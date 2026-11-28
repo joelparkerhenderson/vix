@@ -168,9 +168,32 @@ subproject of itself. A directory whose only marker is `CMakeLists.txt` and
 that lies below a CMake root or another CMake directory is not a subproject:
 it is an `add_subdirectory` of that project, not a project of its own.
 
+The nearest subproject of one file needs no listing (T800c):
+`marker_paths_above` names every marker file that could make one of the
+file's ancestors (its own directory up to and including the root) a
+subproject, the host checks which exist, and
+`nearest_subproject_from_markers` applies the same rules to those, so its
+answer is the one `nearest_subproject` gives over a complete listing (a
+property test checks this). The root's markers are part of the question
+because a CMake root decides whether a `CMakeLists.txt` below it counts.
+
 **Project → Subproject** (`C-c p c m …`) mirrors the top-level lifecycle
 family, resolved at the *nearest enclosing subproject of the active file*
-(`nearest_subproject_for_active_file`) rather than the workspace root — same
+(`nearest_subproject_for_active_file`) rather than the workspace root. The
+App finds it by walking up from the active file's directory: it asks the
+workspace's authority about `marker_paths_above` in one
+`Authority::metadata_batch` (one round trip on a remote machine) and counts
+only regular files. It never consults the file index, so the answer is the
+same right after a file opens, while the background index is still being
+built, past the index's 150,000-file cap and below its depth bound. Only
+what is in the working tree counts: a manifest that `.gitignore` hides or a
+vendor directory holds still marks its directory, and a manifest a sparse
+checkout leaves out is not there, so the file falls to the next subproject
+up, or to none (decision: the walk reports the project the file's own
+directory tree defines, as a build run there would see it). **Find File**
+lists the subproject's files from the file index once that is complete; while
+it is still being built or was cut short, it walks the subproject's own
+directory instead (its first 5,000 files, the index's own walk options) — same
 six lifecycle slots plus **Find File** (`project.subproject.find_file`,
 `C-c p c m f`), which opens the palette scoped to that subproject's
 directory. Any subproject action reports `status.project_no_subproject` when

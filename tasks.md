@@ -10485,7 +10485,7 @@ every task does; none is started.
   the user's own git commands (measured: 365 ms instead of 142 ms until one
   runs). Test: the env var reaches every read-only `ProcessSpec` and no
   writing one; the lock-contention loop from the spec reports no failures.
-- [ ] **T800c — Project → Subproject: find the nearest manifest without the file index.**
+- [x] **T800c — Project → Subproject: find the nearest manifest without the file index.** (Done, from `fix/t800c-subproject-lookup`: walk-up through `Authority::metadata_batch`, `vix_tasks::subproject::marker_paths_above`/`nearest_subproject_from_markers`; Find File walks the subproject while the index is incomplete; a sparse checkout's missing manifest is not found.)
   T800 finding 3: the nearest subproject comes from the file index, which
   holds only the first 5,000 files until the background walk finishes (2 of
   the fixture's 40 manifests) and at most 150,000, so a file in

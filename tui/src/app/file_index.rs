@@ -8,7 +8,7 @@
 //! in and re-filters an open palette. Owning spec:
 //! `crates/vix-palette/spec/index.md` ("File index").
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::mpsc::{self, TryRecvError};
 
 use super::App;
@@ -183,6 +183,26 @@ impl App {
     #[must_use]
     pub fn file_index_len(&self) -> usize {
         self.file_index.len()
+    }
+
+    /// Whether the file index holds every file the walk allows (no walk
+    /// still finishing it, not cut short at the cap).
+    pub(super) fn file_index_complete(&self) -> bool {
+        self.file_index_state == FileIndexState::Complete
+    }
+
+    /// The first [`FILE_INDEX_FIRST_PASS`] files below `dir`, walked now
+    /// with the file index's own options through the authority: a
+    /// subproject's files for **Project → Subproject → Find File** while the
+    /// workspace index is incomplete (T800c).
+    pub(super) fn walk_first_pass(dir: &Path) -> Vec<PathBuf> {
+        let auth = crate::authority::current();
+        walk_folders(
+            auth.as_ref(),
+            &[dir.to_path_buf()],
+            FILE_INDEX_FIRST_PASS,
+            None,
+        )
     }
 
     /// Whether a background file-index walk is running.
