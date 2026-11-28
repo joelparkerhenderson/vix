@@ -19,7 +19,7 @@ lines and comments.
 | Desktop GUI crates (`gui/`) | 7 |
 | Lines of Rust in `src/` | 340,288 |
 | Lines of Rust in `tests/` | 62,922 |
-| Lines of Rust elsewhere (`benches/`, `examples/`, `build.rs`) | 4,613 |
+| Lines of Rust elsewhere (`benches/`, `examples/`, `build.rs`) | 4,719 |
 | Test functions (`#[test]`, `#[tokio::test]`) | 7,021 |
 | Property tests (`#[test]` in `proptest!`) | 132 in 60 blocks |
 | Fuzz targets (`fuzz/fuzz_targets/`) | 17 |
