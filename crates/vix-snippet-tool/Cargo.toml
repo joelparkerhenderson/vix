@@ -8,6 +8,8 @@ repository.workspace = true
 description = "A small library of reusable text snippets, plus the picker's selection state."
 
 [dependencies]
+# Snippet variable transforms (`${NAME/regex/format/options}`, T802).
+regex = { workspace = true }
 
 [lints]
 workspace = true

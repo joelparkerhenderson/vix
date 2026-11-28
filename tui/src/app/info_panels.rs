@@ -587,21 +587,37 @@ impl App {
             return false;
         };
         let body = snippet.body.clone();
+        // Variables are read before the prefix word is selected, so it is
+        // not mistaken for `TM_SELECTED_TEXT` (T802).
+        let vars = self.snippet_variables();
         // Select the prefix word so the snippet insertion replaces it.
         let area = self.editor_view();
         if let Some(t) = self.editor.active_tab_mut() {
             t.editor.set_selection_range(start, cursor);
             t.editor.focus(&area);
         }
-        self.insert_snippet_body(&body);
+        self.insert_snippet_body_with(&body, &vars);
         true
     }
 
     /// Insert a snippet `body` (with `$1`/`${1:…}`/`$0` tabstops) at the cursor.
     /// Places the cursor at the first tabstop and arms a [`SnippetSession`] so Tab
     /// walks the rest; with no tabstops it is a plain insert.
+    ///
+    /// The body's variables (`$TM_FILENAME`, `${CURRENT_YEAR}`, …, T802)
+    /// resolve from the App's state now.
     pub(super) fn insert_snippet_body(&mut self, body: &str) {
-        let parsed = crate::snippet_tool::parse(body);
+        let vars = self.snippet_variables();
+        self.insert_snippet_body_with(body, &vars);
+    }
+
+    /// [`App::insert_snippet_body`] with the variables already captured.
+    pub(super) fn insert_snippet_body_with(
+        &mut self,
+        body: &str,
+        vars: &dyn crate::snippet_tool::Variables,
+    ) {
+        let parsed = crate::snippet_tool::parse_with_variables(body, vars);
         let area = self.layout.editor;
         // Insertion replaces any active selection, so the body begins at the
         // selection start (used by prefix expansion); otherwise at the cursor.
@@ -1179,6 +1195,23 @@ mod tests {
         a.snippet_tab();
         assert!(!a.snippet_active(), "the session ends after the last stop");
         assert!(tab_text(&a).starts_with("for n in xs"));
+    }
+
+    #[test]
+    fn a_prefix_expansion_resolves_variables_but_not_the_prefix_as_selection() {
+        let mut a = app();
+        a.editor.new_tab_with_content("");
+        a.snippet_library = vec![snippet(
+            "sel",
+            "sel",
+            "[${TM_SELECTED_TEXT:none}|$TM_LINE_NUMBER|${TM_CURRENT_WORD/(.*)/${1:/upcase}/}]",
+        )];
+        a.snippet_library_key = Some(String::new());
+        for c in "sel".chars() {
+            press(&mut a, KeyCode::Char(c));
+        }
+        assert!(a.expand_snippet_prefix());
+        assert_eq!(tab_text(&a), "[none|1|SEL]");
     }
 
     #[test]

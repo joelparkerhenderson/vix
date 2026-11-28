@@ -39,7 +39,7 @@
     "prefix": "schema",
     "body": [
       "{",
-      "\t\"$schema\": \"https://json-schema.org/draft/2020-12/schema\",",
+      "\t\"\\$schema\": \"https://json-schema.org/draft/2020-12/schema\",",
       "\t\"title\": \"${1:Title}\",",
       "\t\"type\": \"object\",",
       "\t\"properties\": {",

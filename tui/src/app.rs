@@ -148,6 +148,7 @@ mod scripts;
 mod scripts_off;
 mod semantic_tokens;
 mod session;
+mod snippet_vars;
 mod structural_replace;
 mod task_problems;
 #[cfg(feature = "terminal")]

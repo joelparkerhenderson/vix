@@ -10492,7 +10492,7 @@ every task does; none is started.
   engine for the selection logic; the real `alpine` run extended to the agent
   (`VIX_TEST_DOCKER=1`), and a GitHub-only job with an `sshd` Alpine container.
 
-- [ ] **T802 — TextMate/VS Code snippet variables.** No variable resolves
+- [x] **T802 — TextMate/VS Code snippet variables.** (Done: `vix_snippet_tool::parse_with_variables` + the `Variables` trait resolve all 34 names, the conditional forms and transforms for snippet files and LSP completions; the App side is `tui/src/app/snippet_vars.rs`; month/day names are English; the JSON Schema example's `$schema` escaped.) No variable resolves
   today: in snippet files `$NAME` is literal text, and in LSP snippet
   completions a variable becomes its default text or nothing
   ([`crates/vix-snippets/spec`](crates/vix-snippets/spec/index.md),

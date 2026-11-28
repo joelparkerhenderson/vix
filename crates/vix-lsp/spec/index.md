@@ -153,9 +153,13 @@ character as `triggerKind` 1. Silent when no server handles the file.
 `insertTextFormat` (`insert_text_format`; `is_snippet` for format 2). An
 accepted snippet item goes through the same range replacement and
 `additionalTextEdits` as above, but inserts its body as parsed by the
-shared `vix-snippet-tool` tabstop engine in its LSP dialect
-(`parse_lsp`): the tabstop markers are removed, choices insert their first
-option, and variables resolve to their default text or to nothing. A
+shared `vix-snippet-tool` tabstop engine (`parse_with_variables`, T802): the
+tabstop markers are removed, choices insert their first option, and
+variables resolve as in snippet files — `$TM_FILENAME`, `${CURRENT_YEAR}`,
+`${TM_SELECTED_TEXT:default}`, the conditional forms and
+`${NAME/regex/format/options}` transforms, with an unknown variable inserted
+as a placeholder named after it (see the
+[snippets spec](../../vix-snippets/spec/index.md#variables-t802)). A
 tabstop session then starts over the inserted text — the same session the
 snippet picker uses — so `$1`'s placeholder is selected, Tab moves to `$2`,
 …, then `$0`, a further Tab (or Esc) ends it, and a nested placeholder

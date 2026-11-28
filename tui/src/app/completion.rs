@@ -286,6 +286,8 @@ impl App {
             .active_path()
             .map_or(Encoding::Utf16, |p| self.lsp.encoding_for(&p));
         let area = self.layout.editor;
+        // Snippet variables resolve from the state before the edit (T802).
+        let vars = item.is_snippet().then(|| self.snippet_variables());
         let Some(tab) = self.editor.active_tab_mut() else {
             return;
         };
@@ -293,9 +295,9 @@ impl App {
             return;
         }
         tab.editor.clear_carets();
-        let snippet = item
-            .is_snippet()
-            .then(|| crate::snippet_tool::parse_lsp(&item.insert_text));
+        let snippet = vars
+            .as_ref()
+            .map(|v| crate::snippet_tool::parse_with_variables(&item.insert_text, v));
         let insert = snippet
             .as_ref()
             .map_or(item.insert_text.as_str(), |p| &p.text);
@@ -738,6 +740,19 @@ mod tests {
         key(&mut app, KeyCode::Tab);
         assert!(!app.snippet_active(), "Tab past $0 ends the session");
         assert_eq!(text(&app), "x = foo(zz, b)", "and inserts nothing");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_snippet_item_resolves_variables() {
+        let (mut app, dir) = app_with("snippet-vars", "fo");
+        app.on_completion_list(CompletionList::new(
+            vec![snippet("foo", "foo($TM_LINE_NUMBER, ${NOPE:${1:d}})$0")],
+            false,
+        ));
+        key(&mut app, KeyCode::Enter);
+        assert_eq!(text(&app), "foo(1, d)");
+        assert_eq!(sel(&mut app), (7, 8), "the default's $1 is a stop");
         let _ = std::fs::remove_dir_all(&dir);
     }
 

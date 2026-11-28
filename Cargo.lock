@@ -6897,6 +6897,9 @@ dependencies = [
 [[package]]
 name = "vix-snippet-tool"
 version = "3.0.0"
+dependencies = [
+ "regex",
+]
 
 [[package]]
 name = "vix-snippets"
@@ -7034,6 +7037,7 @@ dependencies = [
  "confy",
  "criterion",
  "crossterm",
+ "getrandom 0.4.3",
  "image",
  "include_dir",
  "insta",
