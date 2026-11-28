@@ -931,6 +931,46 @@ mod tests {
         std::fs::remove_dir_all(dir).unwrap();
     }
 
+    #[test]
+    fn a_handoff_picker_holds_the_queue_and_recall_needs_an_empty_draft() {
+        let (dir, mut app) = trusted("followups-handoff");
+        choose(&mut app, 1);
+        send_to_fake(&mut app, "stop");
+        drop(app);
+        let mut app = app_at(&dir);
+        choose(&mut app, 0);
+        send_to_fake(&mut app, "stop");
+        queue_prompt(&mut app, "waiting");
+        drop(app);
+        let mut app = app_at(&dir);
+        // The Codex conversation, most recently updated, holds the queue.
+        choose(&mut app, 2);
+        let unexpected = |_: &[String], _: &Path| panic!("unexpected delivery");
+        ctrl_key(&mut app, 'p');
+        assert!(!app.native_panel.as_ref().unwrap().queue_paused);
+        ctrl_key(&mut app, 'r');
+        assert!(app.choice_list.is_some());
+        assert!(app.native_panel.as_ref().unwrap().queue_paused);
+        app.poll_native_agents_with(unexpected);
+        app.on_key(code(KeyCode::Enter));
+        assert!(app.native_panel.as_ref().unwrap().handoff.is_some());
+        // Ctrl+P cannot resume delivery behind an open preview.
+        ctrl_key(&mut app, 'p');
+        app.poll_native_agents_with(unexpected);
+        app.on_key(code(KeyCode::Esc));
+        let native = app.native_panel.as_ref().unwrap();
+        assert!(native.handoff.is_none() && native.queue_paused);
+        app.poll_native_agents_with(unexpected);
+        app.on_paste("my draft");
+        ctrl_key(&mut app, 'u');
+        assert_eq!(app.status, t!("ui.agent_recall_draft"));
+        let native = app.native_panel.as_ref().unwrap();
+        assert_eq!(native.panel.input, "my draft");
+        assert_eq!(native.conversation.follow_ups().len(), 1);
+        drop(app);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
     fn screen(app: &mut App) -> String {
         let mut screen =
             ratatui::Terminal::new(ratatui::backend::TestBackend::new(120, 32)).unwrap();

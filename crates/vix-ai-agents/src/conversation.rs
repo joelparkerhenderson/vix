@@ -70,6 +70,8 @@ impl Id {
 }
 
 /// Visible context a user can share with another native conversation.
+#[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct Handoff {
     /// Provider credited for replies in this excerpt.
     pub provider: Provider,
