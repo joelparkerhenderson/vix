@@ -75,12 +75,57 @@ The body uses the TextMate/VS Code tabstop syntax:
   first occurrence; the other copies are plain text.
 - `\$`, `\}`, `\\` — a literal dollar sign, closing brace, backslash.
 - A malformed construct (an unclosed `${1:`) is inserted as literal text.
-- `$NAME` variables are literal text in snippet files; only LSP snippet
-  completions resolve them (see the
-  [lsp spec](../../vix-lsp/spec/index.md#snippet-completions-t613)).
+- `$NAME`, `${NAME}`, `${NAME:default}` and the other variable forms
+  resolve (see [Variables](#variables-t802)); `\$NAME` is a literal `$NAME`.
 - `\t` / `\n` in JSON strings are a literal tab / newline in the body.
 
 Interpolated shell code and `\u` escapes are **not** supported.
+
+## Variables (T802)
+
+Snippet files and LSP snippet completions resolve the same TextMate/VS Code
+variables, in the one engine (`vix-snippet-tool`, see its
+[spec](../../vix-snippet-tool/spec/index.md#variables-t802) for the grammar).
+The App reads the values when the snippet is inserted, before the insertion
+changes the buffer (`tui/src/app/snippet_vars.rs`):
+
+| Variable | Value |
+| -------- | ----- |
+| `TM_SELECTED_TEXT` | the selection (empty for prefix and postfix expansion: the replaced word is not a selection) |
+| `TM_CURRENT_LINE` | the caret's line, without its line ending |
+| `TM_CURRENT_WORD` | the word under the caret, or the one it just ended |
+| `TM_LINE_INDEX`, `TM_LINE_NUMBER` | the caret's line, from 0 and from 1 |
+| `TM_FILENAME`, `TM_FILENAME_BASE` | the file's name, and without its last extension |
+| `TM_DIRECTORY`, `TM_FILEPATH` | the file's folder and full path |
+| `RELATIVE_FILEPATH` | the path relative to its workspace folder (the full path outside every folder) |
+| `WORKSPACE_FOLDER`, `WORKSPACE_NAME` | the workspace folder holding the file (else the workspace root), and its name |
+| `CLIPBOARD` | the clipboard text |
+| `CURSOR_INDEX`, `CURSOR_NUMBER` | `0` and `1` (snippets are single-caret, T622) |
+| `CURRENT_YEAR`, `CURRENT_YEAR_SHORT`, `CURRENT_MONTH`, `CURRENT_DATE`, `CURRENT_HOUR`, `CURRENT_MINUTE`, `CURRENT_SECOND` | local time, zero-padded (`2026`, `26`, `03`, `04`, `05`, …) |
+| `CURRENT_MONTH_NAME`, `CURRENT_MONTH_NAME_SHORT`, `CURRENT_DAY_NAME`, `CURRENT_DAY_NAME_SHORT` | `March`, `Mar`, `Wednesday`, `Wed` |
+| `CURRENT_SECONDS_UNIX`, `CURRENT_TIMEZONE_OFFSET` | Unix seconds; the UTC offset as `+01:00` |
+| `RANDOM`, `RANDOM_HEX`, `UUID` | six random decimal digits, six random hex digits, a version 4 UUID; drawn afresh for each occurrence |
+| `LINE_COMMENT`, `BLOCK_COMMENT_START`, `BLOCK_COMMENT_END` | the language's comment tokens (`//`, `/*`, `*/` for Rust; `#` for Python, shell, TOML, YAML, Org; `--` for Lua and SQL; `<!--` `-->` for HTML and Markdown); empty where the language has none |
+
+An unsaved buffer has no path, so its path variables are empty (a default
+stands in). **Decision:** month and day names are English, as `jiff`'s
+`strftime` gives them and as VS Code inserts them in its English UI; they are
+inserted text, not interface text, so they are not translated.
+
+**Remote workspaces** (`ssh://`, containers, `wsl://`, T713): `TM_FILENAME`,
+`TM_FILENAME_BASE`, `TM_DIRECTORY`, `TM_FILEPATH`, `RELATIVE_FILEPATH`,
+`WORKSPACE_FOLDER` and `WORKSPACE_NAME` come from the **remote** path (the
+path on the remote host, as the workspace shows it); the line, word, selection
+and comment variables from the buffer; `CLIPBOARD`, the date and time set,
+`CURRENT_TIMEZONE_OFFSET`, `RANDOM`, `RANDOM_HEX` and `UUID` from the local
+machine running Vix. A Cowork buffer's path variables use its shared relative
+path (without the `cowork:` prefix).
+
+**Compatibility.** A `$NAME` in a snippet file used to be literal text; it now
+resolves, and an unknown one becomes a placeholder named after it. Write
+`\$NAME` (`"\\$NAME"` in JSON) for a literal one. The bundled example
+`application/json` "JSON Schema" snippet's `"$schema"` was the one such case
+in the repository and is now escaped.
 
 ## Scopes and file locations
 
@@ -119,8 +164,9 @@ relative to the project root).
   scope }`, and provides the picker's filter state. `to_json`/`save_file` write
   the same shape back out (New Snippet from Selection). Pure parsing/merging
   and the round trip are unit tested.
-- `crate::snippet_tool::parse` turns a body into `Parsed { text, stops }` (the
-  tabstop engine), shared by both the picker and prefix expansion.
+- `crate::snippet_tool::parse_with_variables` turns a body into `Parsed {
+  text, stops }` (the tabstop engine) with its variables resolved, shared by
+  the picker, prefix and postfix expansion, and LSP snippet completions.
 - The host (`App`) builds the in-scope library for the active buffer's media
   type, renders the searchable picker, expands a typed prefix on Tab, and drives
   the tabstop session (`insert_snippet_body`, `snippet_tab`).

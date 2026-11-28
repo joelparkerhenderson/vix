@@ -846,12 +846,14 @@ impl App {
             return false;
         };
         let start = cursor.minus(exp.replace_chars);
+        // Variables first, so the selected expression is not `TM_SELECTED_TEXT`.
+        let vars = self.snippet_variables();
         let area = self.editor_view();
         if let Some(t) = self.editor.active_tab_mut() {
             t.editor.set_selection_range(start, cursor);
             t.editor.focus(&area);
         }
-        self.insert_snippet_body(&exp.body);
+        self.insert_snippet_body_with(&exp.body, &vars);
         true
     }
 }
