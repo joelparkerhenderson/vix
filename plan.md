@@ -679,7 +679,7 @@ these two workflows first. Calendar layout can proceed independently.
 | 3. Calendar layout | The month grid counts from Monday, the weekday heading is one translated string and a mouse click selects a date by its grid column. Translating the heading alone cannot change which date a column selects. | Persist an independent first-weekday preference. Drive the header, date placement and hit testing from the same grid (T797). |
 
 To reproduce the catalog counts, run
-`cargo test -p vix-tui --test i18n_keys i18n_coverage_report_and_floor -- --nocapture`.
+`cargo test -p vix-tui --test main i18n_keys::i18n_coverage_report_and_floor -- --nocapture`.
 That report measures the presence of entries. Review of wording belongs
 in the save-warning task. The [worldwide spec](spec/worldwide/index.md#acceptance-criteria-for-worldwide-editing)
 defines the outcomes and [Run X in the checklist](tasks.md#run-x--worldwide-editing)

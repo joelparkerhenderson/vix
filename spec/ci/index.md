@@ -495,7 +495,7 @@ The opt-in `cowork` feature is in no default or
 --lib cowork` (its unit and two-peer loopback integration tests). The opt-in
 `jupyter` feature is handled the same way: `cargo clippy --features jupyter
 --all-targets -- -D warnings`, `cargo test --features jupyter --lib jupyter`
-and `cargo test --features jupyter --test jupyter` (the App against an
+and `cargo test --features jupyter --test authority jupyter::` (the App against an
 in-process fake kernel; no Python). The opt-in `matrix` feature (T793) too:
 `cargo clippy --features matrix --all-targets -- -D warnings`, `cargo test
 --features matrix --lib matrix` (the App against an in-memory helper) and

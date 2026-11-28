@@ -10,8 +10,9 @@
 //! the cached agent, and the App's change poll as one round trip with and
 //! without the agent.
 //!
-//! The authority slot is process-wide, so this is its own test binary and
-//! one `#[test]`.
+//! The authority slot is process-wide, so this is a module of the
+//! `authority` test binary (`tests/authority.rs`) and its one `#[test]` holds
+//! that binary's slot lock.
 #![cfg(all(unix, feature = "tasks"))]
 #![allow(
     clippy::unwrap_used,
@@ -19,8 +20,7 @@
     reason = "benches, examples and tests fail loudly on a broken fixture"
 )]
 
-#[path = "support/script.rs"]
-mod script;
+use crate::script;
 
 use std::os::unix::fs::PermissionsExt as _;
 use std::path::{Path, PathBuf};
@@ -97,6 +97,7 @@ fn settle(app: &mut App) {
 
 #[test]
 fn the_remote_agent_is_uploaded_verified_and_used() {
+    let _slot = crate::slot();
     let scratch = std::env::temp_dir().join(format!("vix-remote-agent-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&scratch);
     std::fs::create_dir_all(&scratch).unwrap();

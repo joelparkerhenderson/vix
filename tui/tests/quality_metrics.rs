@@ -8,9 +8,9 @@
 )]
 
 #[path = "support/quality_metrics.rs"]
-mod quality_metrics;
+mod metrics;
 
-use quality_metrics::{
+use metrics::{
     Catalog, add_catalog_file, allowlist, count_file, mask, percent, round_to, rounded_lines,
     thousands,
 };

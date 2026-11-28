@@ -465,7 +465,7 @@ if in_tier full; then
 	# against an in-process fake kernel (no Python needed).
 	cargo clippy -p vix-tui --features jupyter --all-targets -- -D warnings
 	cargo test -p vix-tui --features jupyter --lib jupyter
-	cargo test -p vix-tui --features jupyter --test jupyter
+	cargo test -p vix-tui --features jupyter --test authority jupyter::
 	# The opt-in `matrix` feature likewise (T793): the App against an in-memory
 	# helper, and the helper pump against a fake helper process (no server).
 	cargo clippy -p vix-tui --features ai-agents --all-targets -- -D warnings

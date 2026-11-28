@@ -428,7 +428,11 @@ fn in_sandbox(test: &str, body: fn(&Path)) {
     .unwrap();
     let progress = base.join("progress");
     let mut child = Command::new(std::env::current_exe().unwrap())
-        .args(["--exact", test, "--nocapture"])
+        .args([
+            "--exact",
+            &crate::test_path(module_path!(), test),
+            "--nocapture",
+        ])
         .current_dir(&home)
         .env(SANDBOX_VAR, "1")
         .env(PROGRESS_VAR, &progress)
@@ -460,7 +464,10 @@ fn in_sandbox(test: &str, body: fn(&Path)) {
     let last = std::fs::read_to_string(&progress).unwrap_or_default();
     let _ = std::fs::remove_dir_all(&base);
     match status {
-        Some(status) => assert!(status.success(), "{test} failed at {last:?}"),
+        Some(status) => {
+            assert!(status.success(), "{test} failed at {last:?}");
+            assert!(!last.is_empty(), "{test} never ran in the sandbox");
+        }
         None => panic!("{test} hung at {last:?}"),
     }
 }

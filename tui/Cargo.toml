@@ -546,119 +546,15 @@ windows-native-keyring-store = { workspace = true, optional = true }
 [lints]
 workspace = true
 
+# Every integration test file is a module of one binary (`tests/main.rs`): one
+# link step and one process instead of one per file. A new file is a new `mod`
+# line there, never a new `[[test]]` entry.
 [[test]]
-name = "action_catalog"
-path = "tests/action_catalog.rs"
+name = "main"
+path = "tests/main.rs"
 
+# The tests that install a fake authority share one process-wide slot, so
+# they get a binary of their own (`tests/authority.rs`).
 [[test]]
-name = "action_sweep"
-path = "tests/action_sweep.rs"
-
-[[test]]
-name = "rebind_sandbox"
-path = "tests/rebind_sandbox.rs"
-
-[[test]]
-name = "oc_sandbox"
-path = "tests/oc_sandbox.rs"
-
-[[test]]
-name = "e2e_tmux"
-path = "tests/e2e_tmux.rs"
-
-[[test]]
-name = "jupyter"
-path = "tests/jupyter.rs"
-required-features = ["jupyter"]
-
-[[test]]
-name = "authority_fake"
-path = "tests/authority_fake.rs"
-
-[[test]]
-name = "authority_search"
-path = "tests/authority_search.rs"
-
-[[test]]
-name = "authority_ssh"
-path = "tests/authority_ssh.rs"
-
-[[test]]
-name = "remote_ui"
-path = "tests/remote_ui.rs"
-
-[[test]]
-name = "remote_container"
-path = "tests/remote_container.rs"
-
-[[test]]
-name = "authority_remote_tools"
-path = "tests/authority_remote_tools.rs"
-
-[[test]]
-name = "remote_agent"
-path = "tests/remote_agent.rs"
-
-[[test]]
-name = "ai_provider_smoke"
-path = "tests/ai_provider_smoke.rs"
-
-[[test]]
-name = "db_smoke"
-path = "tests/db_smoke.rs"
-
-[[test]]
-name = "example_scripts"
-path = "tests/example_scripts.rs"
-
-[[test]]
-name = "i18n_keys"
-path = "tests/i18n_keys.rs"
-
-[[test]]
-name = "keymaps_reference"
-path = "tests/keymaps_reference.rs"
-
-[[test]]
-name = "lsp_smoke"
-path = "tests/lsp_smoke.rs"
-
-[[test]]
-name = "lsp_file_ops"
-path = "tests/lsp_file_ops.rs"
-
-[[test]]
-name = "mcp_stdio"
-path = "tests/mcp_stdio.rs"
-
-[[test]]
-name = "prettier"
-path = "tests/prettier.rs"
-
-[[test]]
-name = "snapshots"
-path = "tests/snapshots.rs"
-
-[[test]]
-name = "spawn_sites"
-path = "tests/spawn_sites.rs"
-
-[[test]]
-name = "code_lints"
-path = "tests/code_lints.rs"
-
-[[test]]
-name = "docs_crate_graph"
-path = "tests/docs_crate_graph.rs"
-
-[[test]]
-name = "crate_layering"
-path = "tests/crate_layering.rs"
-
-[[test]]
-name = "quality_metrics"
-path = "tests/quality_metrics.rs"
-
-[[test]]
-name = "secret_scan"
-path = "tests/secret_scan.rs"
+name = "authority"
+path = "tests/authority.rs"

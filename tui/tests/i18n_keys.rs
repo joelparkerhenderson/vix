@@ -19,8 +19,6 @@ use std::path::{Path, PathBuf};
 
 use vix_i18n::t;
 
-vix_i18n::surface!();
-
 /// The repository root (this test's package lives in `tui/`).
 fn workspace_root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))

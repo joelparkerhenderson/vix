@@ -9,7 +9,8 @@
 //! kernelspec inside an untrusted workspace is not used (T734f).
 //!
 //! The authority slot is process-wide and the remote test installs a fake
-//! one, so every test here takes [`LOCK`] first.
+//! one, so this is a module of the `authority` test binary
+//! (`tests/authority.rs`) and every test here takes [`LOCK`] first.
 //!
 //! `real_ipykernel_runs_code` runs only when `VIX_JUPYTER_PYTHON` names a
 //! Python with `ipykernel` installed.
@@ -38,7 +39,7 @@ const BOMB: &str = "iVBORw0KGgoAAAANSUhEUgABhqAAAAAKCAYAAAA3ueYW";
 const WAIT: Duration = Duration::from_secs(10);
 
 /// Serializes the tests (the authority slot is process-wide).
-static LOCK: Mutex<()> = Mutex::new(());
+use crate::SLOT as LOCK;
 
 fn lock() -> MutexGuard<'static, ()> {
     LOCK.lock().unwrap_or_else(PoisonError::into_inner)

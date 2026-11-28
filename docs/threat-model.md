@@ -421,7 +421,7 @@ maintainer's to do.
       have not grown without a reason.
 - [ ] **Secrets in history.** `scripts/secret-scan-history` exits 0 over all
       refs; a finding is revoked first and handled as an incident, never by
-      rewriting history unasked. `cargo test -p vix-tui --test secret_scan`
+      rewriting history unasked. `cargo test -p vix-tui --test main secret_scan::`
       passes and the `allow` lines in `scripts/secret-patterns` still have
       reasons that hold.
 - [ ] **Threat model.** Each trust boundary above still matches the code:

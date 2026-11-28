@@ -22,7 +22,7 @@
 # each time). Examples:
 #
 #   scripts/flaky-hunt -n 30 -l cpus -p vix-authority --test ssh_agent
-#   scripts/flaky-hunt -n 50 -l 8 -p vix-tui --test e2e_tmux -- esc
+#   scripts/flaky-hunt -n 50 -l 8 -p vix-tui --test main -- e2e_tmux::
 #   scripts/flaky-hunt -n 10 -c 'cargo build -p vix-tui --target-dir /tmp/load' \
 #       -p vix-db --lib
 #

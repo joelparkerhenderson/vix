@@ -9,7 +9,8 @@
 //! process, never in this one, so no fork here can inherit it.
 //!
 //! Shared by the test binaries that include it with
-//! `#[path = "support/script.rs"] mod script;`. Each published crate keeps
+//! `#[path = "support/script.rs"] mod script;` (in `vix-tui`, the two roots
+//! `tests/main.rs` and `tests/authority.rs`; their modules `use crate::script`). Each published crate keeps
 //! its own copy (`tests/support/script.rs`), since a crate must build from its
 //! own files.
 
