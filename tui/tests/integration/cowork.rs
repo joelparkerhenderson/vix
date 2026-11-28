@@ -8,9 +8,10 @@
 use crate::integration::common::*;
 use vix::app::PromptKind;
 
-/// Run both apps' Cowork pumps until `pred` holds, failing after 10 s.
+/// Run both apps' Cowork pumps until `pred` holds, failing after 60 s
+/// (a deadline for a loaded machine, not an expected time).
 fn pump(host: &mut App, guest: &mut App, pred: impl Fn(&App, &App) -> bool) {
-    let deadline = Instant::now() + Duration::from_secs(10);
+    let deadline = Instant::now() + Duration::from_secs(60);
     loop {
         host.poll_cowork();
         guest.poll_cowork();
@@ -347,10 +348,11 @@ fn settle(host: &mut App, guest: &mut App) {
     }
 }
 
-/// Tick both apps until `pred` holds, failing after 10 s with both screens.
+/// Tick both apps until `pred` holds, failing after 60 s with both screens.
+/// The shell answers in milliseconds when idle; 10 s timed out at load ~170.
 #[cfg(unix)]
 fn until_screens(host: &mut App, guest: &mut App, pred: impl Fn(&str, &str) -> bool) {
-    let deadline = Instant::now() + Duration::from_secs(10);
+    let deadline = Instant::now() + Duration::from_secs(60);
     loop {
         let h = host.terminal_screen_text().unwrap_or_default();
         let g = guest.cowork_terminal_text().unwrap_or_default();

@@ -6,8 +6,9 @@
 //! stays unit-testable without a terminal. The live date/time strings (local,
 //! UTC, ISO week, active zone) moved to `vix-clock-panel`.
 //!
-//! Two layers: [`month_grid`] is a pure function from a date to a Monday-first
-//! grid of day numbers; [`Calendar`] adds the keyboard cursor and the shown
+//! Two layers: [`month_grid_from`] is a pure function from a date and a first
+//! weekday to a grid of day numbers ([`month_grid`] is its Monday-first form,
+//! and [`weekday_header`] lays out the matching weekday row); [`Calendar`] adds the keyboard cursor and the shown
 //! month on top, keeping them in lockstep (the shown month is always the month
 //! of the selected day). All date moves use saturating arithmetic so paging past
 //! `jiff`'s supported range clamps instead of panicking.
@@ -41,7 +42,7 @@
 extern crate vix_i18n;
 vix_i18n::surface!();
 
-use jiff::civil::Date;
+use jiff::civil::{Date, Weekday};
 use jiff::{Span, ZonedDateTime};
 
 /// Current time in the system's local time zone.
@@ -59,10 +60,11 @@ fn first_of_month(date: Date) -> Date {
     Date::new(date.year(), date.month(), 1).expect("first of month is always valid")
 }
 
-/// A month laid out as weeks of seven optional day numbers, Monday first.
+/// A month laid out as weeks of seven optional day numbers, starting on the
+/// first weekday it was built with (Monday for [`month_grid`]).
 /// `None` marks padding cells before the 1st and after the last day.
 pub struct MonthGrid {
-    /// Rows of the grid, each a week of seven cells (Monday first); `None` cells
+    /// Rows of the grid, each a week of seven cells (first weekday first); `None` cells
     /// are padding before the 1st and after the last day.
     pub weeks: Vec<[Option<u8>; 7]>,
     /// Day-of-month of "today", set only when this grid's month is the actual
@@ -71,18 +73,44 @@ pub struct MonthGrid {
     pub today: Option<u8>,
 }
 
-/// Build the day grid for the month containing `month` (any day within it).
-/// Highlights today only when that month is the current local month.
+/// Build the Monday-first day grid for the month containing `month` (any day
+/// within it). Highlights today only when that month is the current local
+/// month. Same as [`month_grid_from`] with [`Weekday::Monday`].
 #[must_use]
 pub fn month_grid(month: Date) -> MonthGrid {
+    month_grid_from(month, Weekday::Monday)
+}
+
+/// Build the day grid for the month containing `month` (any day within it),
+/// each week starting on `first` (T797). Column `c` of every week holds
+/// dates whose weekday is `weekday_order(first)[c]`, the same order
+/// [`weekday_header`] labels. Highlights today only when that month is the
+/// current local month.
+///
+/// ```
+/// use jiff::civil::{Weekday, date};
+/// // 1 May 2026 is a Friday: column 5 with a Sunday start, 6 with Saturday.
+/// let sunday = vix_calendar_panel::month_grid_from(date(2026, 5, 1), Weekday::Sunday);
+/// assert_eq!(sunday.weeks[0][5], Some(1));
+/// let saturday = vix_calendar_panel::month_grid_from(date(2026, 5, 1), Weekday::Saturday);
+/// assert_eq!(saturday.weeks[0][6], Some(1));
+/// assert_eq!(saturday.weeks.len(), 6);
+/// ```
+#[must_use]
+pub fn month_grid_from(month: Date, first: Weekday) -> MonthGrid {
+    grid_at(month, first, now_local().date())
+}
+
+/// [`month_grid_from`] with "today" given, so tests do not depend on the clock.
+fn grid_at(month: Date, first_weekday: Weekday, now: Date) -> MonthGrid {
     let first = first_of_month(month);
-    // 0 = Monday .. 6 = Sunday — the column the 1st lands in.
-    let lead = usize::try_from(first.weekday().to_monday_zero_offset()).unwrap_or(0);
+    // 0..=6: how many days after the week's first weekday the 1st falls, which
+    // is the column it lands in.
+    let lead = usize::try_from(first.weekday().since(first_weekday)).unwrap_or(0);
     let days = u8::try_from(first.days_in_month()).unwrap_or(0);
 
     // "Today" is marked only for the real current month, so a navigated-to
     // month shows no stray marker.
-    let now = now_local().date();
     let today = (now.year() == first.year() && now.month() == first.month())
         .then_some(u8::try_from(now.day()).unwrap_or(0));
 
@@ -105,6 +133,56 @@ pub fn month_grid(month: Date) -> MonthGrid {
         weeks.push(week);
     }
     MonthGrid { weeks, today }
+}
+
+/// The seven weekdays in the order a week starting on `first` shows them.
+#[must_use]
+pub fn weekday_order(first: Weekday) -> [Weekday; 7] {
+    let mut order = [first; 7];
+    let mut day = first;
+    for slot in &mut order {
+        *slot = day;
+        day = day.next();
+    }
+    order
+}
+
+/// Read the `calendar_first_weekday` setting (T797): an English weekday name or
+/// its three-letter abbreviation, in any case (`"sunday"`, `"Sat"`). Anything
+/// else is Monday, the start Vix always had, so a setting that is missing or
+/// mistyped keeps the old layout.
+#[must_use]
+pub fn parse_first_weekday(name: &str) -> Weekday {
+    match name.trim().to_ascii_lowercase().as_str() {
+        "tuesday" | "tue" => Weekday::Tuesday,
+        "wednesday" | "wed" => Weekday::Wednesday,
+        "thursday" | "thu" => Weekday::Thursday,
+        "friday" | "fri" => Weekday::Friday,
+        "saturday" | "sat" => Weekday::Saturday,
+        "sunday" | "sun" => Weekday::Sunday,
+        _ => Weekday::Monday,
+    }
+}
+
+/// The weekday header row for a week starting on `first`: the translated
+/// Monday-first abbreviations (`ui.weekdays`, seven space-separated names)
+/// rotated so they label the columns of [`month_grid_from`] with the same
+/// `first`. A translation that does not hold exactly seven names is shown
+/// as written.
+#[must_use]
+pub fn weekday_header(first: Weekday) -> String {
+    rotate_header(&t!("ui.weekdays"), first)
+}
+
+/// Rotate a Monday-first, space-separated list of seven weekday names to
+/// start on `first`.
+fn rotate_header(monday_first: &str, first: Weekday) -> String {
+    let mut names: Vec<&str> = monday_first.split_whitespace().collect();
+    if names.len() != 7 {
+        return monday_first.to_string();
+    }
+    names.rotate_left(usize::try_from(first.to_monday_zero_offset()).unwrap_or(0));
+    names.join(" ")
 }
 
 /// Why a calendar move was refused.
@@ -204,6 +282,12 @@ impl Calendar {
         self.shift(Span::new().try_years(years), "years")
     }
 
+    /// Select `date`; the displayed month follows (T797).
+    pub fn select(&mut self, date: Date) {
+        self.selected = date;
+        self.sync_shown();
+    }
+
     /// The selected date.
     #[must_use]
     pub fn selected(&self) -> Date {
@@ -268,6 +352,13 @@ impl Calendar {
     #[must_use]
     pub fn grid(&self) -> MonthGrid {
         month_grid(self.shown)
+    }
+
+    /// Day grid for the displayed month with weeks starting on `first` (T797);
+    /// see [`month_grid_from`].
+    #[must_use]
+    pub fn grid_from(&self, first: Weekday) -> MonthGrid {
+        month_grid_from(self.shown, first)
     }
 
     /// Format day-of-month `day` in the displayed month with a `strftime`
@@ -380,6 +471,153 @@ mod tests {
             MoveError::InvalidSpan { figure: "days" }.to_string(),
             "days: not a valid span"
         );
+    }
+
+    const ALL: [Weekday; 7] = [
+        Weekday::Monday,
+        Weekday::Tuesday,
+        Weekday::Wednesday,
+        Weekday::Thursday,
+        Weekday::Friday,
+        Weekday::Saturday,
+        Weekday::Sunday,
+    ];
+
+    /// Every cell of `grid` (for `month`, built with `first`), as dates
+    /// with their row and column.
+    fn cells(grid: &MonthGrid, month: Date) -> Vec<(usize, usize, Date)> {
+        let mut out = Vec::new();
+        for (row, week) in grid.weeks.iter().enumerate() {
+            for (col, cell) in week.iter().enumerate() {
+                if let Some(d) = cell {
+                    let date = Date::new(month.year(), month.month(), i8::try_from(*d).unwrap());
+                    out.push((row, col, date.unwrap()));
+                }
+            }
+        }
+        out
+    }
+
+    #[test]
+    fn every_first_weekday_puts_each_date_under_its_own_weekday() {
+        // T797: all seven offsets, over a whole year so every month start
+        // meets every first weekday.
+        let now = jiff::civil::date(2000, 1, 1);
+        for first in ALL {
+            let order = weekday_order(first);
+            assert_eq!(order[0], first);
+            for m in 1..=12 {
+                let month = jiff::civil::date(2026, m, 1);
+                let grid = grid_at(month, first, now);
+                let all = cells(&grid, month);
+                assert_eq!(all.len(), usize::try_from(month.days_in_month()).unwrap());
+                for (row, col, date) in &all {
+                    assert_eq!(date.weekday(), order[*col], "{first:?} {date}");
+                    // Each row is one week: the row is the week count since
+                    // the first column of row 0.
+                    let lead = usize::try_from(month.weekday().since(first)).unwrap();
+                    let index = usize::try_from(date.day() - 1).unwrap() + lead;
+                    assert_eq!((*row, *col), (index / 7, index % 7), "{first:?} {date}");
+                }
+                // Leading cells before the 1st are empty, and the 1st
+                // follows them.
+                let lead = usize::try_from(month.weekday().since(first)).unwrap();
+                assert!(grid.weeks[0][..lead].iter().all(Option::is_none));
+                assert_eq!(grid.weeks[0][lead], Some(1));
+                assert!(grid.weeks.iter().all(|w| w.iter().any(Option::is_some)));
+            }
+        }
+    }
+
+    #[test]
+    fn the_offset_for_each_first_weekday_and_a_sixth_row() {
+        // 1 May 2026 is a Friday and May has 31 days.
+        let may = jiff::civil::date(2026, 5, 1);
+        let now = jiff::civil::date(2000, 1, 1);
+        let expect = [
+            (Weekday::Monday, 4, 5),
+            (Weekday::Tuesday, 3, 5),
+            (Weekday::Wednesday, 2, 5),
+            (Weekday::Thursday, 1, 5),
+            (Weekday::Friday, 0, 5),
+            (Weekday::Saturday, 6, 6),
+            (Weekday::Sunday, 5, 6),
+        ];
+        for (first, lead, rows) in expect {
+            let grid = grid_at(may, first, now);
+            assert_eq!(grid.weeks[0][lead], Some(1), "{first:?}");
+            assert_eq!(grid.weeks.len(), rows, "{first:?}");
+            assert_eq!(grid.weeks.last().unwrap().iter().flatten().max(), Some(&31));
+        }
+        // The Monday form is unchanged.
+        assert_eq!(
+            month_grid(may).weeks,
+            grid_at(may, Weekday::Monday, may).weeks
+        );
+        // Today is marked in its own month only.
+        assert_eq!(
+            grid_at(may, Weekday::Sunday, jiff::civil::date(2026, 5, 9)).today,
+            Some(9)
+        );
+        assert_eq!(
+            grid_at(may, Weekday::Sunday, jiff::civil::date(2026, 6, 9)).today,
+            None
+        );
+    }
+
+    #[test]
+    fn the_header_rotates_with_the_first_weekday() {
+        let names = "Mo Tu We Th Fr Sa Su";
+        assert_eq!(rotate_header(names, Weekday::Monday), names);
+        assert_eq!(
+            rotate_header(names, Weekday::Sunday),
+            "Su Mo Tu We Th Fr Sa"
+        );
+        assert_eq!(
+            rotate_header(names, Weekday::Saturday),
+            "Sa Su Mo Tu We Th Fr"
+        );
+        assert_eq!(
+            rotate_header(names, Weekday::Wednesday),
+            "We Th Fr Sa Su Mo Tu"
+        );
+        // Each header name sits over the column of its weekday.
+        for first in ALL {
+            let header = rotate_header(names, first);
+            let order = weekday_order(first);
+            for (col, name) in header.split(' ').enumerate() {
+                let monday_index = usize::try_from(order[col].to_monday_zero_offset()).unwrap();
+                assert_eq!(name, names.split(' ').nth(monday_index).unwrap());
+            }
+        }
+        // A translation without seven names is left alone.
+        assert_eq!(rotate_header("a b", Weekday::Sunday), "a b");
+    }
+
+    #[test]
+    fn the_setting_names_every_weekday_and_falls_back_to_monday() {
+        for (name, day) in [
+            ("monday", Weekday::Monday),
+            ("Tuesday", Weekday::Tuesday),
+            ("wed", Weekday::Wednesday),
+            ("THURSDAY", Weekday::Thursday),
+            ("fri", Weekday::Friday),
+            (" saturday ", Weekday::Saturday),
+            ("sun", Weekday::Sunday),
+            ("", Weekday::Monday),
+            ("someday", Weekday::Monday),
+        ] {
+            assert_eq!(parse_first_weekday(name), day, "{name:?}");
+        }
+    }
+
+    #[test]
+    fn select_moves_the_shown_month() {
+        let mut cal = Calendar::new();
+        cal.select(jiff::civil::date(2026, 5, 31));
+        assert_eq!(cal.shown_month(), jiff::civil::date(2026, 5, 1));
+        assert_eq!(cal.selected_day_in_shown(), Some(31));
+        assert_eq!(cal.grid_from(Weekday::Sunday).weeks.len(), 6);
     }
 
     #[test]

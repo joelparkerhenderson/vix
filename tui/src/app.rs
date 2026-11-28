@@ -12571,6 +12571,14 @@ impl App {
         }
     }
 
+    /// The calendar's first weekday, from `settings.calendar_first_weekday`
+    /// (T797). The drawn grid and the mouse hit-test both read it here, so
+    /// they always agree; reading it at the point of use makes a settings
+    /// reload take effect on the next frame.
+    pub(crate) fn calendar_first_weekday(&self) -> jiff::civil::Weekday {
+        crate::calendar::parse_first_weekday(&self.settings.calendar_first_weekday)
+    }
+
     /// `strftime` pattern for inserting a clicked calendar day, by active locale.
     fn locale_date_pattern() -> &'static str {
         match &*rust_i18n::locale() {
@@ -12648,7 +12656,7 @@ impl App {
             let week = usize::from(rel_y.minus(2));
             let col = usize::from(rel_x.quot(3));
             self.calendar
-                .grid()
+                .grid_from(self.calendar_first_weekday())
                 .weeks
                 .get(week)
                 .and_then(|w| w.get(col).copied())

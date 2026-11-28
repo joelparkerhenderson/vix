@@ -17,10 +17,10 @@ lines and comments.
 |---|---|
 | Workspace crates (`tui/` and `crates/`) | 149 |
 | Desktop GUI crates (`gui/`) | 7 |
-| Lines of Rust in `src/` | 336,297 |
-| Lines of Rust in `tests/` | 62,344 |
+| Lines of Rust in `src/` | 336,580 |
+| Lines of Rust in `tests/` | 62,435 |
 | Lines of Rust elsewhere (`benches/`, `examples/`, `build.rs`) | 4,613 |
-| Test functions (`#[test]`, `#[tokio::test]`) | 6,975 |
+| Test functions (`#[test]`, `#[tokio::test]`) | 6,982 |
 | Property tests (`#[test]` in `proptest!`) | 131 in 59 blocks |
 | Fuzz targets (`fuzz/fuzz_targets/`) | 17 |
 | Criterion benchmark files (`benches/`) | 7 |
@@ -114,7 +114,7 @@ file of the crate, property tests included.
 | `vix-bottom-dock` | 274 | 0 | 5 | 0 | 0 |
 | `vix-byte-size` | 173 | 0 | 7 | 0 | 0 |
 | `vix-calculator-tool` | 281 | 0 | 10 | 2 | 0 |
-| `vix-calendar-panel` | 398 | 0 | 7 | 0 | 0 |
+| `vix-calendar-panel` | 636 | 0 | 12 | 0 | 0 |
 | `vix-capped-stack` | 82 | 0 | 4 | 0 | 0 |
 | `vix-case` | 168 | 0 | 5 | 0 | 0 |
 | `vix-checksum-tool` | 127 | 0 | 5 | 0 | 0 |
@@ -213,7 +213,7 @@ file of the crate, property tests included.
 | `vix-roam` | 815 | 0 | 14 | 0 | 0 |
 | `vix-script` | 2,123 | 1,148 | 51 | 0 | 0 |
 | `vix-session` | 937 | 0 | 19 | 0 | 0 |
-| `vix-settings` | 2,514 | 0 | 25 | 0 | 0 |
+| `vix-settings` | 2,542 | 0 | 26 | 0 | 0 |
 | `vix-settings-bundle` | 646 | 0 | 15 | 0 | 0 |
 | `vix-snippet-tool` | 501 | 0 | 10 | 0 | 0 |
 | `vix-snippets` | 1,134 | 0 | 34 | 0 | 0 |
@@ -232,7 +232,7 @@ file of the crate, property tests included.
 | `vix-theme-model` | 928 | 0 | 11 | 0 | 0 |
 | `vix-time-zone-model` | 2,743 | 0 | 4 | 0 | 0 |
 | `vix-todo-tree` | 477 | 0 | 8 | 0 | 0 |
-| `vix-tui` | 112,732 | 44,104 | 2,603 | 0 | 7 |
+| `vix-tui` | 112,749 | 44,195 | 2,604 | 0 | 7 |
 | `vix-tutor` | 498 | 0 | 14 | 0 | 0 |
 | `vix-undo-store` | 1,100 | 0 | 17 | 0 | 0 |
 | `vix-undo-tree-panel` | 499 | 0 | 7 | 0 | 0 |

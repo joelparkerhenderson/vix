@@ -273,6 +273,11 @@ pub struct Settings {
     /// `"America/New_York"`). Chosen via Tools → Time Zone…; used app-wide
     /// (e.g. the clock panel).
     pub time_zone: String,
+    /// The day the calendar box's weeks start on (T797): `"monday"` (default)
+    /// through `"sunday"`, or a three-letter abbreviation, in any case. It is
+    /// independent of the UI language. Missing from older config files, it
+    /// keeps the Monday start; any other value behaves as `"monday"`.
+    pub calendar_first_weekday: String,
     /// The AI optional switch (T730): `"on"` (default) or `"off"`. Off hides
     /// the AI menu and every AI palette entry and refuses every AI request at
     /// run time — the AI menu's actions, the chat panel, the generated commit
@@ -1023,6 +1028,7 @@ impl Default for Settings {
             org_priority_default: '0',
             org_agenda_files: Vec::new(),
             time_zone: "UTC".to_string(),
+            calendar_first_weekday: "monday".to_string(),
             // Placeholders are quoted by `ai_command_line` (single-quoted on
             // Unix, double-quoted on Windows — T547), so the template must
             // NOT add quotes of its own (doing so would let chat text break
@@ -1356,6 +1362,28 @@ mod tests {
         ViewportSettings, cmd_double_quote, sh_single_quote, unquote_placeholders,
     };
     use crate::EntryType;
+
+    /// T797: a config written before the first-weekday setting keeps the
+    /// Monday start, and a chosen day survives a save and reload.
+    #[test]
+    fn calendar_first_weekday_defaults_to_monday_and_round_trips() {
+        let old: Settings = toml::from_str("time_zone = \"UTC\"\n").unwrap();
+        assert_eq!(old.calendar_first_weekday, "monday");
+        for day in [
+            "monday",
+            "tuesday",
+            "wednesday",
+            "thursday",
+            "friday",
+            "saturday",
+            "sunday",
+        ] {
+            let src = format!("calendar_first_weekday = \"{day}\"\n");
+            let s: Settings = toml::from_str(&src).unwrap();
+            let again: Settings = toml::from_str(&toml::to_string(&s).unwrap()).unwrap();
+            assert_eq!(again.calendar_first_weekday, day);
+        }
+    }
 
     /// T781: a legacy config (no `[db_environments]` table) loads with every
     /// connection `local`, and survives a save and reload unchanged.

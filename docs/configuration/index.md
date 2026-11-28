@@ -106,6 +106,7 @@ their defaults, so it is safe to delete or hand-edit.
 | `restore_session` | bool | `true`   | Reopen the previous session (files, focus, cursors) when launched in a workspace with no file argument. |
 | `recent_files_max` | int | `20`     | How many entries to keep in `recent_files`. |
 | `time_zone`     | string | `UTC`    | Active IANA time zone (e.g. `America/New_York`), chosen via **Tools → Time Zone…**. |
+| `calendar_first_weekday` | string | `"monday"` | The day the calendar's weeks start on: `"monday"` through `"sunday"` (or `"mon"`..`"sun"`), independent of the UI language. Missing or unrecognized means Monday. |
 | `org_agenda_files` | list of strings | `[]` | The Org agenda's explicit file list (workspace-relative). Empty means every `.org` file in the project. |
 | `org_capture_templates` | list of tables | `Anything`, `Task`, `Babel`, `Note`, `Contact` | Org-capture templates for **Org → Capture**. See `crates/vix-org-capture/spec/index.md`. |
 | `org_priority_highest` | char | `0`  | Highest `[#X]` priority cookie character (Vix defaults to numeric `0`..`9`, unlike Emacs's `A`..`C`). |
