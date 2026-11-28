@@ -203,6 +203,7 @@ the repo-root `spec/`. Notable ones:
 | `crates/vix-fileops/spec`, `crates/vix-left-dock/spec` | Explorer tree and file operations |
 | `crates/vix-lsp/spec`, `crates/vix-dap/spec` | Language Server Protocol; DAP debugger   |
 | `crates/vix-git/spec`                   | Git status/diff/staging/conflicts             |
+| `spec/git-monorepos`                    | Large-repository costs, measured (T800)       |
 | `crates/vix-db/spec`                    | The database workbench                        |
 | `crates/vix-org/spec`, `crates/vix-org-table/spec`, `crates/vix-org-capture/spec` | Org editing, tables, capture |
 | `crates/vix-theme/spec`, `crates/vix-i18n/spec` | Themes; internationalization          |

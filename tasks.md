@@ -10449,7 +10449,7 @@ every task does; none is started.
   new surface. Tests: a stub `cmake` script that writes a File API reply, so
   presets, target listing and selection are tested without CMake installed,
   and an opt-in run against a real `cmake` (skipped when it is not on `PATH`).
-- [ ] **T800 — Git monorepos: scope the work and the commands to where you are.**
+- [x] **T800 — Git monorepos: scope the work and the commands to where you are.** (Done: research only, numbers on a generated 100,000-file, 40-subproject fixture in `spec/git-monorepos`; nine findings ranked and split into T800a–T800i; sparse checkout and LSP multi-root checked fine; partial clone left unmeasured for T800f; new `monorepo_probe` example.)
   The request is unspecific, so this begins as **research**: read the editor
   against a large monorepo (a 100,000-file tree with many subprojects, a
   sparse checkout, a partial clone, `core.fsmonitor`) and write down what is
@@ -10464,6 +10464,82 @@ every task does; none is started.
   look deleted; and a `CODEOWNERS` file could say who owns the open file. Each
   finding the research confirms becomes its own task with a measured before
   and after. The research writes its numbers into `spec/git-monorepos`.
+
+- [ ] **T800a — Git: refresh git state off the UI thread after a save.**
+  From T800 finding 1 ([`spec/git-monorepos`](spec/git-monorepos/index.md)):
+  `App::refresh_git` runs a whole-repository `git status` synchronously after
+  every save, rename and finished command, 404 ms per save on the
+  100,000-file fixture (160 ms with the untracked cache). Use the T830
+  background refresh there too, coalescing bursts (Save All, a rebase) into
+  one run, and keep the synchronous read only where the caller needs the
+  answer at once (opening the Git panel, a git action). The gutter must not
+  show a stale base after a commit. Measure before and after with
+  `tui/examples/monorepo_probe.rs`; target: a save returns within one frame.
+- [ ] **T800b — Git: read-only git runs take no optional locks.**
+  T800 finding 2: Vix's `git status` takes `index.lock` to save refreshed
+  stat data, and 25 of 300 concurrent `git add` runs failed on it; with
+  `--no-optional-locks` none did, at the same speed. Run every read-only
+  runner (`status`, `diff`, `log`, `blame`, `show`, `rev-parse`,
+  `ls-files`) with `GIT_OPTIONAL_LOCKS=0`, never the writing ones. Write
+  down in `crates/vix-git/spec` that the untracked cache is then only saved by
+  the user's own git commands (measured: 365 ms instead of 142 ms until one
+  runs). Test: the env var reaches every read-only `ProcessSpec` and no
+  writing one; the lock-contention loop from the spec reports no failures.
+- [ ] **T800c — Project → Subproject: find the nearest manifest without the file index.**
+  T800 finding 3: the nearest subproject comes from the file index, which
+  holds only the first 5,000 files until the background walk finishes (2 of
+  the fixture's 40 manifests) and at most 150,000, so a file in
+  `services/p20` reports *no subproject* right after it opens, or forever in a
+  larger tree. Walk up from the active file's directory to the workspace root,
+  checking each directory for a project-type marker through the authority
+  (a few `stat`s), and keep the index only for listing every subproject.
+  Tests: a 6,000-file tree whose active file's manifest is not in the first
+  pass; a nested subproject; a sparse checkout; a remote authority.
+- [ ] **T800d — Scope search, grep, Git status and log to the current subproject.**
+  T800 finding 4: on the fixture a subproject-scoped search is 34× faster
+  (1.88 s → 55 ms), `git grep` 32× (1.86 s → 59 ms) and `git status` 16×
+  (359 ms → 23 ms). Add a *subproject* scope next to the workspace one for
+  Search in Workspace (a path filter set to the nearest subproject), Git →
+  Grep and Git → Log (`-- <dir>`), and a filter in the Git panel; the Git
+  panel's default stays the whole repository (T800 decision, as fugitive's
+  `:Git`). When the workspace root is a subdirectory of the repository, offer
+  the same scope for its status (`-- .`). Menu leaves, palette entries and
+  i18n in every locale.
+- [ ] **T800e — Inline blame off the UI thread.**
+  T800 finding 5: with `inline_blame` on, every move to another line runs
+  `git blame` on the UI thread, 18–101 ms on the fixture's 1,000 commits and
+  more with real history. Run it on a worker after the cursor rests (about
+  150 ms), drop an answer for a line the cursor has left, and cache per
+  (file, revision, line). Measure the key-to-return time of `j` held down,
+  before and after.
+- [ ] **T800f — Partial clones: measure, then keep blob fetches off the UI thread.**
+  T800 finding 6, unmeasured: in a `--filter=blob:none` clone, blame, File
+  History (`--follow`) and Open File at Revision fetch missing blobs on
+  demand. Measure each against a local filtering remote
+  (`uploadpack.allowFilter`) with `GIT_TRACE2_PERF` counting the fetches,
+  add the numbers to `spec/git-monorepos`, then move whichever run fetches to
+  a worker with a "fetching…" status, or say why none needs to.
+- [ ] **T800g — Language servers: watch subproject manifests.**
+  T800 finding 7: `workspace/didChangeWatchedFiles` covers the
+  workspace-root `Cargo.toml`, `package.json`, `go.mod` and the rest but not
+  the same files in subprojects. Forward a change to any subproject manifest
+  the walk knows (T800c's lookup, or the index), matched against the
+  server's registered watchers as today. Test with a server stub that
+  registers `**/Cargo.toml`.
+- [ ] **T800h — Hint when a large repository has no file-system monitor.**
+  T800 finding 8: Vix already honors `core.fsmonitor` and
+  `core.untrackedCache` (it runs the user's `git`), which take the fixture's
+  status from 359 ms to 38 ms, but never says so. When a status takes longer
+  than a threshold (say 200 ms) and `core.fsmonitor` is unset, post one
+  Messages-dock hint per repository naming `git config core.fsmonitor true`
+  and `core.untrackedCache true`; never change the configuration itself.
+- [ ] **T800i — CODEOWNERS: say who owns the open file.**
+  T800 finding 9: read `CODEOWNERS` (`.github/`, root, `docs/`; first found
+  wins, as GitHub does), match the active file with gitignore-style patterns,
+  last match wins, and show the owners in the file-information panel and a
+  **Git → Code Owners** palette entry; GitLab's `[Section]` headers group
+  owners. A pure parser with unit tests and a fuzz target (it reads repository
+  text), and an integration test on a nested match.
 
 - [ ] **T801 — Remote SSH on Alpine and other musl hosts: give them the agent.**
   The shell-script layer already runs on BusyBox and Alpine (the conformance
@@ -11358,7 +11434,9 @@ CI-discovered rounds to get genuinely right on Windows).
 25. **Run Y (user feedback, 2026-11-24):** T798 (a remote SSH dev container)
     builds on the container authority and needs no new design for the scripts;
     T799 (CMake) is the largest, in six slices that each land alone; T800
-    (git monorepos) is research first, its tasks follow the findings; T801
+    (git monorepos) research is done: T800a, T800b and T800c first (a UI
+    stall on every save, failed user git commands, a wrong subproject), then
+    T800d and T800e, then T800f–T800i; T801
     (the agent on Alpine and musl hosts) needs its trust decision written
     before any code. T802 (snippet variables) is the smallest and
     independent; T803 (PDF preview) needs the renderer decision first; T804

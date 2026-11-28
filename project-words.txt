@@ -951,3 +951,8 @@ cpus
 # T860 (CommonMark's underlined heading form)
 setext
 Authenticode
+
+# T800 (spec/git-monorepos: the fixture generator, the no-hit query, git config)
+makedirs
+qzxv
+uploadpack
