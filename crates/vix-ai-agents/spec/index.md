@@ -30,6 +30,12 @@ checkout name derived from its UUID. Its chooser entry and open conversation
 expose this binding to the host. The host creates and validates the Git
 checkout and supplies its working folder to both the process and protocol.
 
+Waiting follow-ups live in an optional `follow_ups` array in the same private
+transcript. Older transcripts open with an empty queue. The exclusive writer
+appends, withdraws, or promotes the first prompt into history. Promotion
+updates the queue and messages in one atomic transcript write. A failed write
+preserves both in-memory collections. Handoffs include sent messages only.
+
 The store can read a bounded handoff from a selected source without taking
 its writer lock. It returns the source provider and visible message excerpt.
 The host formats, sanitizes and previews the exact text for explicit sending.

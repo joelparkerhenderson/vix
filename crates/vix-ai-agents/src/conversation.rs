@@ -2,6 +2,7 @@
 use crate::Provider;
 use serde::{Deserialize, Serialize};
 
+use std::collections::VecDeque;
 use std::fs::{self, File};
 use std::io;
 use std::path::{Path, PathBuf};
@@ -25,6 +26,16 @@ pub struct Transcript {
     pub session: Option<String>,
     /// Messages in chronological order.
     pub messages: Vec<Message>,
+}
+
+// The queue and history must reach disk in one rename. Keep the public
+// transcript format usable by callers that only consume visible history.
+#[derive(Serialize, Deserialize)]
+struct Stored<T, Q> {
+    #[serde(flatten)]
+    transcript: T,
+    #[serde(default)]
+    follow_ups: Q,
 }
 
 /// The filename is also the durable checkout binding. Older Vix versions
@@ -235,7 +246,13 @@ impl Store {
                 messages: Vec::new(),
             },
         )?;
-        conversation.transcript = read(&conversation.path)?;
+        let stored: Stored<Transcript, VecDeque<String>> =
+            serde_json::from_slice(&fs::read(&conversation.path)?)?;
+        conversation.transcript = stored.transcript;
+        conversation.follow_ups = stored.follow_ups;
+        conversation
+            .follow_ups
+            .retain(|prompt| !prompt.trim().is_empty());
         conversation.meta = Some(Meta::of(&conversation.transcript));
         Ok(conversation)
     }
@@ -264,6 +281,7 @@ impl Store {
             lock_path,
             transcript,
             meta: None,
+            follow_ups: VecDeque::new(),
             _lock: lock,
         })
     }
@@ -333,6 +351,7 @@ pub struct Conversation {
     lock_path: PathBuf,
     /// The chooser entry last written, to rewrite it only when it changes.
     meta: Option<Meta>,
+    follow_ups: VecDeque<String>,
     _lock: File,
     /// The current state of the conversation.
     pub transcript: Transcript,
@@ -346,6 +365,59 @@ impl Conversation {
         self.id
             .branch()
             .map(|branch| self.path.with_file_name(branch))
+    }
+
+    /// Waiting prompts in delivery order, separate from sent history.
+    #[must_use]
+    pub fn follow_ups(&self) -> &VecDeque<String> {
+        &self.follow_ups
+    }
+
+    /// Append a nonblank prompt and persist it before the host clears its draft.
+    ///
+    /// # Errors
+    /// The private transcript could not be saved.
+    pub fn enqueue(&mut self, prompt: &str) -> io::Result<()> {
+        if prompt.trim().is_empty() {
+            return Ok(());
+        }
+        self.follow_ups.push_back(prompt.to_owned());
+        if let Err(e) = self.save() {
+            self.follow_ups.pop_back();
+            return Err(e);
+        }
+        Ok(())
+    }
+
+    /// Remove the next waiting prompt for the user to edit or discard.
+    ///
+    /// # Errors
+    /// The private transcript could not be saved.
+    pub fn withdraw_next(&mut self) -> io::Result<Option<String>> {
+        let Some(prompt) = self.follow_ups.pop_front() else {
+            return Ok(None);
+        };
+        if let Err(e) = self.save() {
+            self.follow_ups.push_front(prompt);
+            return Err(e);
+        }
+        Ok(Some(prompt))
+    }
+
+    /// Record the next queued prompt as a user message in the same write
+    /// that removes it from the queue, before sending it to the provider.
+    ///
+    /// # Errors
+    /// The queue is empty or the private transcript could not be saved.
+    pub fn record_next(&mut self) -> io::Result<()> {
+        let prompt = self.follow_ups.pop_front().ok_or(io::ErrorKind::NotFound)?;
+        self.transcript.messages.push(Message::User(prompt.clone()));
+        if let Err(e) = self.save() {
+            self.transcript.messages.pop();
+            self.follow_ups.push_front(prompt);
+            return Err(e);
+        }
+        Ok(())
     }
 
     /// Atomically persist this conversation with private file permissions,
@@ -362,7 +434,11 @@ impl Conversation {
             )?;
             self.meta = Some(meta);
         }
-        vix_fileops::write_atomic_private(&self.path, &serde_json::to_vec(&self.transcript)?)
+        let stored = Stored {
+            transcript: &self.transcript,
+            follow_ups: &self.follow_ups,
+        };
+        vix_fileops::write_atomic_private(&self.path, &serde_json::to_vec(&stored)?)
     }
 }
 
@@ -417,6 +493,38 @@ mod tests {
         let root = std::env::temp_dir().join(Uuid::new_v4().to_string());
         let store = Store::for_workspace(&root.join("session.toml"), "w");
         (root, store)
+    }
+
+    #[test]
+    fn queued_prompts_are_private_to_the_conversation_and_survive_write_failures() {
+        let (root, store) = scratch();
+        let mut c = store.create(Provider::Claude).unwrap();
+        c.enqueue("  ").unwrap();
+        assert!(c.follow_ups().is_empty());
+        c.enqueue("first").unwrap();
+        c.enqueue("second").unwrap();
+        let entry = store.entries().unwrap().pop().unwrap();
+        assert!(store.handoff(&entry).unwrap().messages.is_empty());
+        let backup = c.path.with_extension("backup");
+        fs::rename(&c.path, &backup).unwrap();
+        fs::create_dir(&c.path).unwrap();
+        assert!(c.record_next().is_err());
+        assert!(c.withdraw_next().is_err());
+        assert!(c.enqueue("unsaved").is_err());
+        assert_eq!(c.follow_ups().len(), 2);
+        assert!(c.transcript.messages.is_empty());
+        fs::remove_dir(&c.path).unwrap();
+        fs::rename(backup, &c.path).unwrap();
+        c.record_next().unwrap();
+        drop(c);
+        let mut resumed = store.resume(&entry).unwrap();
+        assert!(
+            matches!(resumed.transcript.messages.as_slice(), [Message::User(s)] if s == "first")
+        );
+        assert_eq!(resumed.withdraw_next().unwrap().as_deref(), Some("second"));
+        drop(resumed);
+        assert!(store.resume(&entry).unwrap().follow_ups().is_empty());
+        fs::remove_dir_all(root).unwrap();
     }
 
     #[test]

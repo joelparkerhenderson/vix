@@ -141,8 +141,15 @@ pub(super) fn draw_ai_panel(app: &mut App, frame: &mut Frame, area: Rect) {
     } else {
         t!("menu.ai")
     };
-    app.layout.ai_panel =
-        draw_conversation(panel, frame, area, &title, &t!("ui.ai_panel_hint"), true);
+    app.layout.ai_panel = draw_conversation(
+        panel,
+        frame,
+        area,
+        &title,
+        &t!("ui.ai_panel_hint"),
+        true,
+        None,
+    );
 }
 
 /// Draw a native provider conversation using the same grid in every host.
@@ -183,6 +190,25 @@ pub(super) fn draw_native_conversation(app: &mut App, frame: &mut Frame, area: R
         t!("ui.agent_conversation_hint")
     };
     let show_input = native.handoff.is_none();
+    let queue = native.conversation.follow_ups();
+    let summary = queue
+        .front()
+        .filter(|_| show_input && !native.awaiting_approval())
+        .map(|prompt| {
+            let next: String = prompt
+                .lines()
+                .next()
+                .unwrap_or_default()
+                .chars()
+                .take(100)
+                .collect();
+            let next = vix_acp::display::sanitize(&next);
+            if native.queue_paused {
+                t!("ui.agent_queue_paused", count = queue.len(), next = next).to_string()
+            } else {
+                t!("ui.agent_queue_active", count = queue.len(), next = next).to_string()
+            }
+        });
     draw_conversation(
         native.displayed_panel(),
         frame,
@@ -190,6 +216,7 @@ pub(super) fn draw_native_conversation(app: &mut App, frame: &mut Frame, area: R
         &title,
         &hint,
         show_input,
+        summary.as_deref(),
     );
 }
 
@@ -200,6 +227,7 @@ fn draw_conversation(
     title: &str,
     hint: &str,
     show_input: bool,
+    queue_summary: Option<&str>,
 ) -> Rect {
     use crate::ai_panel::Role;
     let width = area.width.times(7).quot(10).clamp_fit(30, area.width);
@@ -225,6 +253,7 @@ fn draw_conversation(
         .direction(Direction::Vertical)
         .constraints([
             Constraint::Min(1),
+            Constraint::Length(u16::from(queue_summary.is_some())),
             Constraint::Length(u16::from(show_input)),
             Constraint::Length(1),
         ])
@@ -248,6 +277,13 @@ fn draw_conversation(
     };
     frame.render_widget(Paragraph::new(lines), body);
 
+    if let Some(summary) = queue_summary {
+        frame.render_widget(
+            Paragraph::new(summary).style(theme::dim()),
+            chunk(&chunks, 1),
+        );
+    }
+
     // Input line: a leading prompt glyph then the in-progress text plus a
     // caret. Pasted text may hold control or bidi characters: drawn sanitized.
     let input = vix_acp::display::sanitize(&panel.input.replace('\n', " ↵ "));
@@ -256,10 +292,10 @@ fn draw_conversation(
         Span::raw(input),
         Span::styled("▏", theme::dim()),
     ]);
-    frame.render_widget(Paragraph::new(input_line), chunk(&chunks, 1));
+    frame.render_widget(Paragraph::new(input_line), chunk(&chunks, 2));
 
     let hint = Line::from(Span::styled(hint, theme::dim()));
-    frame.render_widget(Paragraph::new(hint), chunk(&chunks, 2));
+    frame.render_widget(Paragraph::new(hint), chunk(&chunks, 3));
     body
 }
 

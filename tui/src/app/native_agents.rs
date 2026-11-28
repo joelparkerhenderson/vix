@@ -47,6 +47,12 @@ fn saved_row(entry: &Entry) -> String {
     .to_string()
 }
 
+#[derive(Clone, Copy)]
+enum Submission {
+    Composer,
+    FollowUp,
+}
+
 struct Running {
     turn: Turn,
     process: AgentProcess,
@@ -72,6 +78,7 @@ pub(crate) struct NativePanel {
     pub(crate) panel: Panel,
     pub(crate) conversation: Conversation,
     root: PathBuf,
+    pub(crate) queue_paused: bool,
     create_worktree: bool,
     pub(crate) handoff: Option<Panel>,
     running: Option<Running>,
@@ -140,9 +147,21 @@ impl NativePanel {
             .is_some_and(|r| !r.approvals.is_empty())
     }
 
-    /// Whether a provider process is still running or being stopped.
+    /// Whether ticking can advance a provider process or a waiting prompt.
     pub(crate) fn active(&self) -> bool {
-        self.running.is_some() || self.stopping.is_some()
+        self.running.is_some() || self.stopping.is_some() || self.ready_follow_up()
+    }
+
+    fn ready_follow_up(&self) -> bool {
+        !self.queue_paused
+            && !self.conversation.follow_ups().is_empty()
+            && self.running.is_none()
+            && self.stopping.is_none()
+            && self.handoff.is_none()
+    }
+
+    fn pause_follow_ups(&mut self) {
+        self.queue_paused = !self.conversation.follow_ups().is_empty();
     }
 
     /// The oldest permission request stays visible until the user answers it.
@@ -171,6 +190,7 @@ impl NativePanel {
         }
         Self {
             panel,
+            queue_paused: !conversation.follow_ups().is_empty(),
             conversation,
             root,
             create_worktree,
@@ -185,11 +205,26 @@ impl NativePanel {
         &mut self,
         spawn: impl FnOnce(&[String], &std::path::Path) -> io::Result<AgentProcess>,
     ) -> io::Result<()> {
-        let prompt = self
-            .handoff
-            .as_ref()
-            .and_then(Panel::last_assistant)
-            .unwrap_or(&self.panel.input);
+        self.start_turn(Submission::Composer, spawn)
+    }
+
+    fn start_turn(
+        &mut self,
+        submission: Submission,
+        spawn: impl FnOnce(&[String], &std::path::Path) -> io::Result<AgentProcess>,
+    ) -> io::Result<()> {
+        let prompt = match submission {
+            Submission::Composer => self
+                .handoff
+                .as_ref()
+                .and_then(Panel::last_assistant)
+                .unwrap_or(&self.panel.input),
+            Submission::FollowUp => self
+                .conversation
+                .follow_ups()
+                .front()
+                .ok_or(io::ErrorKind::NotFound)?,
+        };
         if self.running.is_some() || prompt.trim().is_empty() {
             return Ok(());
         }
@@ -224,16 +259,21 @@ impl NativePanel {
             }
         })?;
         process.send(&turn.initialize())?;
-        self.conversation
-            .transcript
-            .messages
-            .push(Message::User(prompt.clone()));
-        if let Err(e) = self.conversation.save() {
-            self.conversation.transcript.messages.pop();
-            return Err(e);
+        match submission {
+            Submission::FollowUp => self.conversation.record_next()?,
+            Submission::Composer => {
+                self.conversation
+                    .transcript
+                    .messages
+                    .push(Message::User(prompt.clone()));
+                if let Err(e) = self.conversation.save() {
+                    self.conversation.transcript.messages.pop();
+                    return Err(e);
+                }
+                self.handoff = None;
+                self.panel.input.clear();
+            }
         }
-        self.handoff = None;
-        self.panel.input.clear();
         self.panel.push(Role::User, sanitize(&prompt));
         self.panel.busy = true;
         self.running = Some(Running {
@@ -263,6 +303,7 @@ impl NativePanel {
         let Some(mut run) = self.running.take() else {
             return;
         };
+        self.pause_follow_ups();
         if let Some(interrupt) = run.turn.interrupt() {
             // Best effort: a provider that stopped reading is killed anyway.
             let _ = run.process.send(&interrupt);
@@ -313,6 +354,7 @@ impl NativePanel {
                         return Ok(());
                     }
                     Event::Interrupted => {
+                        self.pause_follow_ups();
                         self.panel.busy = false;
                         self.panel
                             .push(Role::Error, t!("status.agent_interrupted").to_string());
@@ -342,6 +384,7 @@ impl NativePanel {
     }
 
     fn fail(&mut self, error: &io::Error) {
+        self.pause_follow_ups();
         self.running = None;
         self.stop_armed = false;
         self.panel.busy = false;
@@ -349,6 +392,48 @@ impl NativePanel {
             Role::Error,
             t!("status.acp_failed", error = sanitize(&error.to_string())).to_string(),
         );
+    }
+
+    fn follow_up_key(&mut self, key: KeyEvent, status: &mut String) -> bool {
+        match key.code {
+            KeyCode::Enter if self.panel.busy || !self.conversation.follow_ups().is_empty() => {
+                if !self.panel.input.trim().is_empty() {
+                    match self.conversation.enqueue(&self.panel.input) {
+                        Ok(()) => self.panel.input.clear(),
+                        Err(e) => {
+                            *status = t!("status.acp_failed", error = sanitize(&e.to_string()))
+                                .to_string();
+                        }
+                    }
+                }
+                true
+            }
+            KeyCode::Char('p') if App::ctrl(&key) => {
+                if !self.conversation.follow_ups().is_empty() {
+                    self.queue_paused = !self.queue_paused;
+                }
+                true
+            }
+            KeyCode::Char('u') if App::ctrl(&key) => {
+                if self.panel.input.is_empty() {
+                    match self.conversation.withdraw_next() {
+                        Ok(Some(prompt)) => {
+                            self.panel.input = prompt;
+                            self.queue_paused &= !self.conversation.follow_ups().is_empty();
+                        }
+                        Ok(None) => {}
+                        Err(e) => {
+                            *status = t!("status.acp_failed", error = sanitize(&e.to_string()))
+                                .to_string();
+                        }
+                    }
+                } else if !self.conversation.follow_ups().is_empty() {
+                    *status = t!("ui.agent_recall_draft").to_string();
+                }
+                true
+            }
+            _ => false,
+        }
     }
 
     fn answer(&mut self, allow: bool) -> io::Result<()> {
@@ -483,6 +568,13 @@ impl App {
     }
 
     pub(super) fn poll_native_agents(&mut self) {
+        self.poll_native_agents_with(AgentProcess::spawn_isolated);
+    }
+
+    fn poll_native_agents_with(
+        &mut self,
+        spawn: impl FnOnce(&[String], &std::path::Path) -> io::Result<AgentProcess>,
+    ) {
         if self
             .native_panel
             .as_ref()
@@ -495,6 +587,20 @@ impl App {
             && let Err(e) = native.poll()
         {
             native.fail(&e);
+            return;
+        }
+        if self
+            .native_panel
+            .as_ref()
+            .is_some_and(NativePanel::ready_follow_up)
+        {
+            if !self.native_allowed() {
+                self.native_panel = None;
+            } else if let Some(native) = &mut self.native_panel
+                && let Err(e) = native.start_turn(Submission::FollowUp, spawn)
+            {
+                native.fail(&e);
+            }
         }
     }
 
@@ -572,6 +678,7 @@ impl App {
                 native.start(AgentProcess::spawn_isolated)
             }
             _ if native.handoff.is_some() => Ok(()),
+            _ if native.follow_up_key(key, &mut self.status) => Ok(()),
             KeyCode::Enter => native.start(AgentProcess::spawn_isolated),
             KeyCode::Char('v') if Self::ctrl(&key) => {
                 if let Ok(text) = crate::clipboard::get() {
@@ -608,7 +715,7 @@ mod tests {
     fn wait(app: &mut App, what: &str, ready: impl Fn(&NativePanel) -> bool) {
         let deadline = Instant::now() + Duration::from_secs(30);
         loop {
-            app.poll_native_agents();
+            app.poll_native_agents_with(|_, _| panic!("unexpected follow-up"));
             let panel = app.native_panel.as_ref().unwrap();
             if ready(panel) {
                 return;
@@ -676,22 +783,152 @@ mod tests {
     }
 
     fn start_fake(app: &mut App, mode: &str) {
+        app.native_panel
+            .as_mut()
+            .unwrap()
+            .start(|argv, cwd| fake_provider(mode, argv, cwd))
+            .unwrap();
+    }
+
+    fn fake_provider(mode: &str, argv: &[String], cwd: &Path) -> io::Result<AgentProcess> {
         let script =
             Path::new(env!("CARGO_MANIFEST_DIR")).join("../crates/vix-ai-agents/tests/provider.py");
-        let native = app.native_panel.as_mut().unwrap();
-        let provider = native.conversation.transcript.provider;
-        native
-            .start(|argv, cwd| {
-                let mut args = vec![
-                    if cfg!(windows) { "python" } else { "python3" }.to_owned(),
-                    script.display().to_string(),
-                    provider.executable().to_owned(),
-                    mode.to_owned(),
-                ];
-                args.extend_from_slice(&argv[1..]);
-                AgentProcess::spawn_isolated(&args, cwd)
-            })
-            .unwrap();
+        let mut command = vec![
+            if cfg!(windows) { "python" } else { "python3" }.to_owned(),
+            script.display().to_string(),
+            argv[0].clone(),
+            mode.to_owned(),
+        ];
+        command.extend_from_slice(&argv[1..]);
+        AgentProcess::spawn_isolated(&command, cwd)
+    }
+
+    fn queue_prompt(app: &mut App, prompt: &str) {
+        app.on_paste(prompt);
+        app.on_key(code(KeyCode::Enter));
+    }
+
+    fn ctrl_key(app: &mut App, key: char) {
+        app.on_key(KeyEvent::new(KeyCode::Char(key), KeyModifiers::CONTROL));
+    }
+
+    fn drain_follow_ups(app: &mut App) {
+        let deadline = Instant::now() + Duration::from_secs(30);
+        while app.native_panel.as_ref().unwrap().active() {
+            app.poll_native_agents_with(|argv, cwd| fake_provider("followup", argv, cwd));
+            assert!(Instant::now() < deadline, "timed out draining follow-ups");
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        assert_eq!(
+            errors(app.native_panel.as_ref().unwrap()),
+            Vec::<&str>::new()
+        );
+    }
+
+    #[test]
+    fn follow_ups_resume_each_provider_in_order_and_preserve_the_draft() {
+        for (row, name) in [(0, "codex"), (1, "claude")] {
+            let (dir, mut app) = trusted(&format!("followups-{name}"));
+            choose(&mut app, row);
+            send_to_fake(&mut app, "new");
+            queue_prompt(&mut app, "first");
+            queue_prompt(&mut app, "second\n第二");
+            ctrl_key(&mut app, 'p');
+            assert!(screen(&mut app).contains("Paused 2"));
+            app.on_paste("my draft");
+            ctrl_key(&mut app, 'u');
+            wait(&mut app, "the approval", NativePanel::awaiting_approval);
+            app.on_key(code(KeyCode::Enter));
+            if row == 0 {
+                app.on_key(code(KeyCode::Esc));
+            } else {
+                ctrl_key(&mut app, 'y');
+            }
+            wait(&mut app, "the first process to retire", |p| !p.active());
+            assert!(!dir.join("follow-ups.jsonl").exists());
+            ctrl_key(&mut app, 'p');
+            drain_follow_ups(&mut app);
+            let log = std::fs::read_to_string(dir.join("follow-ups.jsonl")).unwrap();
+            let prompts: Vec<String> = log
+                .lines()
+                .map(|s| serde_json::from_str(s).unwrap())
+                .collect();
+            assert_eq!(prompts, ["first", "second\n第二"]);
+            let native = app.native_panel.as_ref().unwrap();
+            assert!(native.conversation.follow_ups().is_empty());
+            assert_eq!(native.panel.input, "my draft");
+            assert_eq!(native.conversation.transcript.messages.len(), 6);
+            drop(app);
+            std::fs::remove_dir_all(dir).unwrap();
+        }
+    }
+
+    #[test]
+    fn a_failed_follow_up_stays_in_history_and_pauses_the_next_one() {
+        let (dir, mut app) = trusted("followup-error");
+        choose(&mut app, 0);
+        send_to_fake(&mut app, "new");
+        queue_prompt(&mut app, "attempt once");
+        queue_prompt(&mut app, "still waiting");
+        wait(&mut app, "approval", NativePanel::awaiting_approval);
+        app.on_key(code(KeyCode::Esc));
+        let deadline = Instant::now() + Duration::from_secs(30);
+        while app.native_panel.as_ref().unwrap().active() {
+            app.poll_native_agents_with(|argv, cwd| fake_provider("followup_failed", argv, cwd));
+            assert!(Instant::now() < deadline);
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        let native = app.native_panel.as_ref().unwrap();
+        assert!(native.queue_paused);
+        assert_eq!(native.conversation.follow_ups().len(), 1);
+        assert_eq!(native.conversation.follow_ups()[0], "still waiting");
+        assert!(
+            matches!(native.conversation.transcript.messages.last(), Some(Message::User(s)) if s == "attempt once")
+        );
+        assert_eq!(
+            std::fs::read_to_string(dir.join("follow-ups.jsonl"))
+                .unwrap()
+                .lines()
+                .count(),
+            1
+        );
+        drop(app);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn reopening_pauses_and_a_failed_launch_preserves_the_queue_head() {
+        let (dir, mut app) = trusted("followups-reopen");
+        choose(&mut app, 0);
+        send_to_fake(&mut app, "stop");
+        queue_prompt(&mut app, "review this");
+        drop(app);
+        let mut app = app_at(&dir);
+        choose(&mut app, 2);
+        let unexpected = |_: &[String], _: &Path| panic!("unexpected delivery");
+        app.poll_native_agents_with(unexpected);
+        assert!(screen(&mut app).contains("Paused 1"));
+        queue_prompt(&mut app, "keep this");
+        ctrl_key(&mut app, 'p');
+        app.poll_native_agents_with(|_, _| Err(io::ErrorKind::NotFound.into()));
+        app.poll_native_agents_with(unexpected);
+        assert!(screen(&mut app).contains("Paused 2"));
+        ctrl_key(&mut app, 'u');
+        let native = app.native_panel.as_ref().unwrap();
+        assert_eq!(native.panel.input, "review this");
+        assert_eq!(
+            native.conversation.follow_ups().front().unwrap(),
+            "keep this"
+        );
+        assert_eq!(native.conversation.transcript.messages.len(), 1);
+        ctrl_key(&mut app, 'p');
+        let mut session = app.load_session();
+        session.set_scripts_trusted(&app.session_key(), Some(false));
+        app.store_session_or_warn(&session);
+        app.poll_native_agents_with(unexpected);
+        assert!(app.native_panel.is_none());
+        assert_eq!(app.status, t!("status.acp_untrusted"));
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     fn screen(app: &mut App) -> String {
@@ -885,7 +1122,10 @@ mod tests {
         assert!(rows[0].contains(source.file_name().unwrap().to_str().unwrap()));
         app.on_key(code(KeyCode::Enter));
         start_fake(app, "handoff");
-        wait(app, "worktree handoff reply", |panel| !panel.panel.busy);
+        queue_prompt(app, "verify in this checkout");
+        drain_follow_ups(app);
+        assert!(receiver.join("sub/follow-ups.jsonl").is_file());
+        assert!(!source.join("sub/follow-ups.jsonl").exists());
         let prompt = std::fs::read_to_string(receiver.join("sub/received-prompt")).unwrap();
         assert!(prompt.contains("codex reply"));
         assert!(!source.join("sub/received-prompt").exists());
@@ -1031,13 +1271,22 @@ mod tests {
                 .push(Message::User("target".into()));
             target.save().unwrap();
             drop(target);
-            let target = store
+            let saved_row = store
                 .entries()
                 .unwrap()
-                .into_iter()
-                .find(|e| e.provider == receiver)
+                .iter()
+                .position(|entry| entry.provider == receiver)
                 .unwrap();
-            app.select_agent_conversation(&dir, &Choice::Resume(target));
+            choose(&mut app, 2 + saved_row);
+            assert_eq!(
+                app.native_panel
+                    .as_ref()
+                    .unwrap()
+                    .conversation
+                    .transcript
+                    .provider,
+                receiver
+            );
             app.on_paste("implement this");
             let import = KeyEvent::new(KeyCode::Char('r'), KeyModifiers::CONTROL);
             for cancel in [true, false] {
@@ -1157,7 +1406,9 @@ mod tests {
         let (dir, mut app) = trusted(name);
         choose(&mut app, row);
         send_to_fake(&mut app, mode);
+        queue_prompt(&mut app, "after failure");
         wait(&mut app, "the end of the turn", |p| !p.panel.busy);
+        assert!(app.native_panel.as_ref().unwrap().queue_paused);
         let native = app.native_panel.as_ref().unwrap();
         let out = errors(native).into_iter().map(str::to_owned).collect();
         drop(app);
@@ -1236,6 +1487,7 @@ mod tests {
             wait(&mut app, "the turn to start", |p| {
                 p.panel.turns.iter().any(|t| t.text == "working")
             });
+            queue_prompt(&mut app, "after stop");
             for c in "draft".chars() {
                 app.on_key(code(KeyCode::Char(c)));
             }
@@ -1248,6 +1500,7 @@ mod tests {
             let native = app.native_panel.as_ref().unwrap();
             assert!(!native.panel.busy && native.running.is_none());
             assert_eq!(native.panel.input, "draft");
+            assert!(native.queue_paused);
             assert_eq!(errors(native), [t!("status.agent_stopped").as_ref()]);
             // The provider saw the interrupt, then end of input, and exits.
             eventually("the interrupt", || dir.join("fake-interrupted").exists());

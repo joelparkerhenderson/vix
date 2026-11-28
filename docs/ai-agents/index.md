@@ -63,6 +63,18 @@ branch prevents further turns in that conversation.
 Worktrees require the default `git` feature alongside `ai-agents`. The
 checkout lives beside the private conversation file, outside the repository.
 
+## Queue follow-ups
+
+While Codex or Claude Code is working, type another prompt and press **Enter**.
+You can add several. The panel shows how many are waiting and the first one in
+line. Each runs in the same conversation and checkout after the preceding turn
+finishes successfully. You can keep typing a separate draft.
+
+Press **Ctrl+P** to pause or resume delivery. To change or cancel the next
+waiting prompt, press **Ctrl+U** with an empty composer. This withdraws it
+into the composer. Edit and submit it again, or discard it. After a stop,
+failure, or restart, review the waiting queue and press **Ctrl+P** to continue.
+
 ## Hand a plan or review to another agent
 
 Open the **receiving** conversation, for example Codex after planning with

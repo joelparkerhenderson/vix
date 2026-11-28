@@ -69,6 +69,9 @@ impl App {
                 sources,
             },
         });
+        if let Some(receiver) = &mut self.native_panel {
+            receiver.pause_follow_ups();
+        }
     }
 
     pub(in crate::app) fn preview_agent_handoff(&mut self, root: &Path, entry: &Entry) {

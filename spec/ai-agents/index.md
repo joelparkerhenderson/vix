@@ -38,8 +38,8 @@ sees or stores an API key for them.
    the request as readable labeled lines (see *Approvals*). Arrow keys
    scroll it. **Ctrl+Y** allows that one request; **n**, **N** (with or
    without Shift) or **Esc** declines it. There is no "allow always".
-6. While a turn runs, the user can keep typing the next prompt (the draft
-   stays in the panel until it is closed). The first **Esc** shows "Press
+6. While a turn runs, the user can keep typing the next prompt and press
+   **Enter** to queue it. The first **Esc** shows "Press
    Esc again to stop the agent" in the hint line and the status bar; a
    second **Esc**, with no other key in between, stops the turn (see
    *Stopping*) and keeps the panel and the draft open. Any other key disarms
@@ -85,6 +85,24 @@ Vix verifies the registered worktree, repository, branch and working folder.
 An unavailable worktree or a build without Git can still show the saved
 transcript. Sending fails there and never falls back to the original folder.
 The user controls review, merge and removal through ordinary Git operations.
+
+## Queued follow-ups
+
+During a running turn, Enter adds the draft to the end of the conversation's
+queue. Empty drafts and drafts containing only whitespace are ignored. The panel shows the count, the next prompt and whether
+delivery is paused. Enter also appends to an existing queue while idle. Ctrl+P
+pauses or resumes delivery. Ctrl+U withdraws the oldest waiting prompt into
+an empty composer for editing or discarding. Approvals and handoff previews
+keep their own keys. Opening a handoff picker pauses a waiting queue.
+
+Each successful turn releases at most one follow-up, after the previous
+process retires. Vix rechecks trust, authority, workspace and checkout and
+starts a normal turn in the same provider session. A later draft stays in the
+composer. Interrupts, failures and reopening a conversation pause the queue.
+A launch failure leaves its prompt first in line. Once a turn is recorded,
+Vix keeps that prompt in history and never automatically replays it after an
+ambiguous provider failure. Closing Vix saves waiting prompts; reopening
+requires Ctrl+P to resume.
 
 ## Reviewed handoffs
 
@@ -242,10 +260,12 @@ one without an explicit key press.
   interrupted and `is_error` turns, a provider exiting mid-turn with its
   stderr, non-JSON and oversized lines, a missing provider, double-Esc and
   close-time interrupts, lock contention and a corrupt transcript in the
-  chooser, and sanitized drafts. Waits sleep-poll with a 30 s deadline. No
+  chooser, sanitized drafts, and ordered follow-ups across pauses, write or
+  provider failures, restarts, trust changes and isolated checkouts. Waits sleep-poll with a 30 s deadline. No
   test runs the real `codex` or `claude`, or reaches the network.
 - The headless BUI test selects a worktree conversation and checks its branch
-  and draft through real window events.
+  and draft through real window events, then recalls a saved follow-up into
+  the composer.
 - `tui/src/app/native_agents/worktree.rs` tests creation and reuse through
   symlinked spellings of the temp folder (macOS `/var` and `/private/var`),
   a detached and a removed checkout, a repository without a commit, an

@@ -237,12 +237,12 @@ fn native_agent_conversation_draws_and_accepts_a_draft() {
         assert!(grid_has(&shared, "draft"));
         assert_ne!(before, after);
 
-        // A transcript written before handoffs existed, in the same store
+        // A saved transcript with one waiting follow-up, in the same store
         // as the open receiver. No installed provider or account is needed.
         let workspace = std::fs::read_dir(root.join("session.toml.agents"))
             .unwrap().next().unwrap().unwrap().path();
         std::fs::write(workspace.join("00000000-0000-4000-8000-000000000001.json"),
-            r#"{"provider":"Claude","session":null,"messages":[{"User":"plan tests"},{"Reply":"check both worktrees"}]}"#).unwrap();
+            r#"{"provider":"Claude","session":null,"messages":[{"User":"plan tests"},{"Reply":"check both worktrees"}],"follow_ups":["queued reminder"]}"#).unwrap();
         cx.simulate_key_with(win.id, "", "r", true, false);
         cx.notify_all();
         cx.draw(win.id);
@@ -257,6 +257,21 @@ fn native_agent_conversation_draws_and_accepts_a_draft() {
         cx.draw(win.id);
         assert!(grid_has(&shared, "draft"));
         assert!(!grid_has(&shared, "check both worktrees"));
+        cx.simulate_key(win.id, "", "Escape");
+        shared.model.borrow_mut().run_action("ai.agent_conversations");
+        for _ in 0..4 {
+            cx.simulate_key(win.id, "", "Down");
+        }
+        cx.simulate_key(win.id, "", "Return");
+        cx.notify_all();
+        cx.draw(win.id);
+        assert!(grid_has(&shared, "Paused 1"));
+        cx.simulate_key_with(win.id, "", "u", true, false);
+        cx.notify_all();
+        cx.draw(win.id);
+        assert!(grid_has(&shared, "› queued reminder"));
+        assert!(!grid_has(&shared, "Paused 1"));
+
     });
     std::fs::remove_dir_all(root).unwrap();
 }

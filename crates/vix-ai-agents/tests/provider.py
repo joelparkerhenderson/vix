@@ -26,7 +26,10 @@ def marker(name):
 
 
 def check_prompt(text):
-    if mode == "handoff":
+    if mode in ("followup", "followup_failed"):
+        with open("follow-ups.jsonl", "a", encoding="utf-8") as out:
+            out.write(json.dumps(text) + "\n")
+    elif mode == "handoff":
         with open("received-prompt", "w", encoding="utf-8", newline="") as out:
             out.write(text)
     else:
@@ -71,7 +74,7 @@ if provider == "codex":
     send({"id": init["id"], "result": {}})
     assert recv()["method"] == "initialized"
     thread = recv()
-    if mode in ("resume", "handoff"):
+    if mode in ("resume", "handoff", "followup", "followup_failed"):
         assert thread["method"] == "thread/resume"
         assert thread["params"]["threadId"] == "codex-id"
     else:
@@ -104,7 +107,7 @@ if provider == "codex":
               "params": {"threadId": "codex-id", "command": "test command"}})
         answer = recv()
         assert answer == {"id": 98, "result": {"decision": "decline"}}
-    if mode == "failed":
+    if mode in ("failed", "followup_failed"):
         note("turn/completed", turn={"id": "turn-1", "status": "failed",
              "error": {"message": "quota exceeded"}})
     elif mode == "interrupted":
@@ -118,7 +121,7 @@ else:
     assert "--permission-mode" not in args
     assert args[:8] == ["-p", "--input-format", "stream-json", "--output-format",
                         "stream-json", "--verbose", "--permission-prompt-tool", "stdio"], args
-    if mode in ("resume", "handoff"):
+    if mode in ("resume", "handoff", "followup", "followup_failed"):
         assert args[-2:] == ["--resume", "claude-id"]
     init = recv()
     assert init["request"]["subtype"] == "initialize"

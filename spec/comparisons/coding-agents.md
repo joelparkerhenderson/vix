@@ -70,9 +70,10 @@ Vix's workspace store also supports this in a build without Git. The user
 chooses the destination checkout and sees the text before sending it.
 [Implemented handoff](../ai-agents/index.md#reviewed-handoffs)
 
-Next, consider queued follow-ups for an active turn. Orca distinguishes
-waiting messages from failed submissions and pauses automatic delivery
-after a stop or failure. Vix would need explicit queue ownership, cancellation
-and retry behavior. Parallel workers and remote bots would also need a
-lifecycle outside the current panel and routing each approval to its owner.
+Orca distinguishes waiting messages from failed submissions and pauses
+delivery after a stop or failure. Vix stores follow-ups with their owning
+conversation, pauses delivery on failure or reopening, and lets the user
+withdraw the next prompt. Parallel workers and remote bots would also need
+a lifecycle outside the current panel and routing each approval to its owner.
+[Implemented follow-ups](../ai-agents/index.md#queued-follow-ups) ·
 [Orca queue contract](https://github.com/stablyai/orca/blob/2d935465dff2171f80e0b96947b1c4facee846f7/src/shared/agent-session/requests/agent-session-queued-message-wire.ts)
