@@ -404,7 +404,19 @@ second. For the workspace and the desktop GUIs it gives lines of Rust under
 property tests (`#[test]` inside `proptest!`) and their blocks; fuzz targets;
 Criterion benchmark files; `#[ignore]` attributes and how many are flaky
 quarantine (`#[ignore = "flaky…"]`); `allow`/`expect` lint suppressions under
-`src/`; and a table per crate. It also gives the crate count per layer (from
+`src/`; and a table per crate.
+
+Line counts are rounded (T873), because exact ones changed with every source
+edit, so nearly every branch had a stale page after a rebase and failed the
+gate's generated-reference step. The summary's three line totals are rounded
+to the nearest 1,000 and the per-crate *src* and *tests* columns to the
+nearest 100, halves up (`round_to`, checked arithmetic, the count itself on
+overflow); a non-zero count that would round to 0 shows as `<500` or `<50`,
+and 0 stays `0`. The page's intro says so. Every other number stays exact:
+crate counts, test, property-test, ignore and suppression counts, fuzz and
+benchmark files, translation keys and allowlist sizes, since those change only
+when the thing they count does. A line count can still move when it crosses a
+rounding boundary. It also gives the crate count per layer (from
 `crate_graph::layers`), the translation keys with each locale's count,
 missing count and completeness, and the size of each written-down exception
 list: `PRINT_ALLOWED` (files and print macros) and `SINK_ALLOWED` in
@@ -416,7 +428,7 @@ needs a parse of every item, not a text scan. Line coverage (`cargo tarpaulin`,
 (`scripts/flaky-hunt`) need a build or many runs and stay where they are
 measured; the page ends with pointers to them. `tui/tests/quality_metrics.rs`
 tests the counters on small inputs (masking, test/property/ignore counts,
-catalog parsing, the allowlist reader, number formatting).
+catalog parsing, the allowlist reader, number formatting and line rounding).
 
 ### Secret scanning (T832)
 

@@ -10,7 +10,10 @@
 #[path = "support/quality_metrics.rs"]
 mod quality_metrics;
 
-use quality_metrics::{Catalog, add_catalog_file, allowlist, count_file, mask, percent, thousands};
+use quality_metrics::{
+    Catalog, add_catalog_file, allowlist, count_file, mask, percent, round_to, rounded_lines,
+    thousands,
+};
 
 #[test]
 fn mask_keeps_offsets_and_blanks_comments_and_literals() {
@@ -128,4 +131,34 @@ fn thousands_groups_digits() {
     assert_eq!(thousands(1000), "1,000");
     assert_eq!(thousands(330_838), "330,838");
     assert_eq!(thousands(1_234_567), "1,234,567");
+}
+
+#[test]
+fn round_to_rounds_halves_up_and_never_overflows() {
+    assert_eq!(round_to(1_249, 100), 1_200);
+    assert_eq!(round_to(1_250, 100), 1_300);
+    assert_eq!(round_to(340_985, 1000), 341_000);
+    assert_eq!(round_to(49, 100), 0);
+    assert_eq!(round_to(7, 0), 7, "a zero step leaves the count alone");
+    assert_eq!(
+        round_to(usize::MAX, 1000),
+        usize::MAX,
+        "overflow keeps the count"
+    );
+}
+
+#[test]
+fn rounded_lines_hide_small_edits() {
+    assert_eq!(rounded_lines(0, 100), "0");
+    assert_eq!(rounded_lines(1, 100), "<50");
+    assert_eq!(rounded_lines(49, 100), "<50");
+    assert_eq!(rounded_lines(50, 100), "100");
+    assert_eq!(rounded_lines(114_112, 100), "114,100");
+    assert_eq!(
+        rounded_lines(114_140, 100),
+        "114,100",
+        "a 28-line edit does not show"
+    );
+    assert_eq!(rounded_lines(499, 1000), "<500");
+    assert_eq!(rounded_lines(340_985, 1000), "341,000");
 }
