@@ -287,7 +287,7 @@ it.
   (so far 2.0.0) also carries a `SHA256SUMS` signed with the maintainer's SSH
   key; the tag-built releases (2.0.1 and later) are neither signed nor
   attested, and the MSI and Linux packages carry no signature of their own.
-  [Verifying a download](docs/verify-release/index.md) gives, per
+  [Verifying a download](https://vixide.github.io/vix/verify-release/index.html) gives, per
   distribution route, the file, its verification material, what that is
   trusted through, the command and the expected result;
   `scripts/verify-release` checks a downloaded release offline.
