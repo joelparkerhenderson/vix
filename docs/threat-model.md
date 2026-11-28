@@ -167,8 +167,14 @@ provider's interrupt, closes its input and, after 500 ms, kills it; on Unix the
 kill takes its whole process group, so the commands it started stop too. The
 provider's stderr is kept only as an 8 KiB tail for error messages. The
 private conversation file contains prompts and visible replies, in an
-owner-only directory. A separate lock keeps another Vix from editing it
-concurrently.
+owner-only directory, with any queued follow-ups. A separate lock keeps
+another Vix from editing it concurrently. A handoff is the one path from one
+agent's output into another agent's prompt: it is started and confirmed by
+the user, sends exactly the reviewed text (each message quoted, invisible
+characters removed) and nothing else, no resume ID, files or approvals.
+Treat a reply in it as untrusted: it may repeat instructions the source agent
+read in a file.
+[Security rules](../spec/ai-agents/security.md) ·
 [Conversation contract](../crates/vix-ai-agents/spec/index.md)
 
 ### ACP agents (the Agent panel)

@@ -70,5 +70,6 @@ The crate's modules:
   `io::ErrorKind::WouldBlock` error. Directories are 0700 and lock files
   0600 on Unix; an unsaved conversation removes its lock file on drop.
 
-The full contract, including the message table, is
-[`spec/ai-agents`](../../../spec/ai-agents/index.md).
+The full contract is [`spec/ai-agents`](../../../spec/ai-agents/index.md):
+the message table in its [providers](../../../spec/ai-agents/providers.md)
+page, the transcript format in [storage](../../../spec/ai-agents/storage.md).

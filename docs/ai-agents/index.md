@@ -39,10 +39,10 @@ This is an opt-in build feature, not part of the released binaries.
 4. When the agent asks to run a command or change a file, the panel shows the
    whole request. Scroll it with the arrow keys, then press **Ctrl+Y** to
    allow that one request, or **N** or **Esc** to decline it.
-5. Press **Esc** (outside a request) to close the panel. This stops the
-   agent, including a reply in progress. Reopen the conversation from the
-   same menu to continue where you left off; the agent resumes its own
-   session.
+5. To stop a reply in progress, press **Esc** twice. With nothing running,
+   **Esc** closes the panel (closing Vix also stops a running agent). Reopen
+   the conversation from the same menu to continue where you left off; the
+   agent resumes its own session.
 
 ## Give a conversation its own Git worktree
 
@@ -66,7 +66,8 @@ checkout lives beside the private conversation file, outside the repository.
 ## Queue follow-ups
 
 While Codex or Claude Code is working, type another prompt and press **Enter**.
-You can add several. The panel shows how many are waiting and the first one in
+You can add several. While prompts are waiting, **Enter** adds to the end of
+the line even when the agent is idle, so a new prompt never jumps ahead. The panel shows how many are waiting and the first one in
 line. Each runs in the same conversation and checkout after the preceding turn
 finishes successfully. You can keep typing a separate draft.
 
@@ -81,20 +82,24 @@ Open the **receiving** conversation, for example Codex after planning with
 Claude Code. Type any instructions you want to add, then press **Ctrl+R**
 and pick a saved conversation from this workspace. Use the arrows or page
 keys to review the prompt, then **Ctrl+Y** to send or **Esc** to keep editing
-your original draft. Vix includes up to eight recent messages from the source.
-The recipient works in its own checkout with its own permissions. A handoff
-transfers text only.
+your original draft. Vix includes up to eight recent messages from the source, each line quoted
+with `> `, and leaves out invisible characters, so what you review is what
+the receiving agent gets. Read it before sending: a reply can contain
+instructions the source agent picked up from a file. The recipient works in
+its own checkout with its own permissions. A handoff transfers text only:
+no files, approvals, session or queued prompts. Opening the list pauses
+waiting follow-ups; press **Ctrl+P** to resume them.
 
 ## What to know
 
 - **The agent can change your files.** It runs in the folder with its own
-  sandbox and permission rules (Codex: `workspace-write`, asking on
-  request; Claude Code: its `default` permission mode plus your settings).
-  Vix shows each request it is asked about and never answers one for you.
+  sandbox and permission rules, from your Codex config and your Claude Code
+  settings; Vix sends none of its own. Vix shows each request it is asked
+  about and never answers one for you.
 - **Sessions are per provider.** Each provider resumes its own conversation.
   Use a handoff to share the relevant messages with a different provider.
-- **Where it is stored.** Your prompts, the visible replies and the
-  provider's resume ID are kept in private files beside Vix's session file,
+- **Where it is stored.** Your prompts, the visible replies, waiting
+  follow-ups and the provider's resume ID are kept in private files beside Vix's session file,
   one folder per workspace. The agent keeps its own full history in its
   own directory, as it does in a terminal.
 - **One window at a time.** A conversation open in one Vix cannot be opened
@@ -106,7 +111,11 @@ transfers text only.
 - [MCP server](../mcp-server/index.md) to give an agent a read-only view of
   a workspace.
 - [Threat model](../threat-model.md#native-codex-and-claude-code-conversations).
-- The specification: [`spec/ai-agents`](../../spec/ai-agents/index.md).
+- The specification: [`spec/ai-agents`](../../spec/ai-agents/index.md), with
+  pages on [follow-ups](../../spec/ai-agents/follow-ups.md),
+  [handoffs](../../spec/ai-agents/handoffs.md),
+  [worktrees](../../spec/ai-agents/worktrees.md) and
+  [security](../../spec/ai-agents/security.md).
 
 ---
 

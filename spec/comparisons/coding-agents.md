@@ -68,12 +68,12 @@ turn lifecycle. A reviewed text handoff lets Claude Code plan a change and
 Codex implement it, or either provider review the other's work. Reading
 Vix's workspace store also supports this in a build without Git. The user
 chooses the destination checkout and sees the text before sending it.
-[Implemented handoff](../ai-agents/index.md#reviewed-handoffs)
+[Implemented handoff](../ai-agents/handoffs.md)
 
 Orca distinguishes waiting messages from failed submissions and pauses
 delivery after a stop or failure. Vix stores follow-ups with their owning
 conversation, pauses delivery on failure or reopening, and lets the user
 withdraw the next prompt. Parallel workers and remote bots would also need
 a lifecycle outside the current panel and routing each approval to its owner.
-[Implemented follow-ups](../ai-agents/index.md#queued-follow-ups) ·
+[Implemented follow-ups](../ai-agents/follow-ups.md) ·
 [Orca queue contract](https://github.com/stablyai/orca/blob/2d935465dff2171f80e0b96947b1c4facee846f7/src/shared/agent-session/requests/agent-session-queued-message-wire.ts)
