@@ -715,6 +715,38 @@ impl Dap {
         breakpoints: HashMap<String, Vec<SourceBreakpoint>>,
         mode: StartMode,
     ) -> bool {
+        let start_request = match mode {
+            StartMode::Launch => ("launch", build_launch_args(adapter, program_path)),
+            StartMode::Attach => ("attach", build_attach_args(adapter, program_path)),
+        };
+        self.start_session(adapter, start_request, breakpoints)
+    }
+
+    /// [`Dap::start`] in launch mode, with `extra` merged into the `launch`
+    /// arguments last (T799: a CMake launch target's `args` array, `cwd` and
+    /// `env` object, which the adapter's string-valued `launch` table cannot
+    /// carry). Returns whether the adapter spawned.
+    pub fn start_launch_with(
+        &mut self,
+        adapter: &DebugAdapter,
+        program_path: &str,
+        breakpoints: HashMap<String, Vec<SourceBreakpoint>>,
+        extra: serde_json::Map<String, Value>,
+    ) -> bool {
+        let mut args = build_launch_args(adapter, program_path);
+        if let Value::Object(map) = &mut args {
+            map.extend(extra);
+        }
+        self.start_session(adapter, ("launch", args), breakpoints)
+    }
+
+    /// Spawn `adapter` and begin the handshake that ends in `start_request`.
+    fn start_session(
+        &mut self,
+        adapter: &DebugAdapter,
+        start_request: (&'static str, Value),
+        breakpoints: HashMap<String, Vec<SourceBreakpoint>>,
+    ) -> bool {
         self.stop();
         let Some(mut child) = spawn_adapter(adapter, self.workdir.as_deref()) else {
             return false;
@@ -728,10 +760,6 @@ impl Dap {
         spawn_reader(stdout, tx);
         let (wtx, wrx) = channel::<Vec<u8>>();
         spawn_writer(stdin, wrx);
-        let start_request = match mode {
-            StartMode::Launch => ("launch", build_launch_args(adapter, program_path)),
-            StartMode::Attach => ("attach", build_attach_args(adapter, program_path)),
-        };
         let mut session = Session {
             child,
             writer: wtx,

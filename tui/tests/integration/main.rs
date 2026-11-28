@@ -16,6 +16,9 @@ mod acp;
 mod ai;
 mod big_buffer;
 mod catalog;
+// Project → CMake needs the `tasks` capability (T799).
+#[cfg(feature = "tasks")]
+mod cmake;
 mod common;
 mod compare;
 mod coverage;

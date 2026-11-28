@@ -49,6 +49,13 @@ pub(crate) enum ChoicePurpose {
         /// The lines a range revert replaces.
         lines: (usize, usize),
     },
+    /// A CMake picker (T799): the value each row chooses.
+    Cmake {
+        /// What the picker chooses.
+        pick: super::cmake::CmakePick,
+        /// The value per row (`None`: no preset).
+        values: Vec<Option<String>>,
+    },
     /// Run configurations, one per row.
     RunConfig {
         /// Configuration name per row.
@@ -223,6 +230,13 @@ impl App {
             ChoicePurpose::LocalHistory { file, ids, lines } => {
                 if let Some(&id) = ids.get(row) {
                     self.local_history_act(&file, id, lines, action);
+                }
+            }
+            ChoicePurpose::Cmake { pick, values } => {
+                if matches!(action, ChoiceAction::Primary)
+                    && let Some(value) = values.get(row)
+                {
+                    self.cmake_chosen(pick, value.clone());
                 }
             }
             ChoicePurpose::RunConfig { names } => {

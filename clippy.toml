@@ -1,5 +1,6 @@
 allow-unwrap-in-tests = true
 allow-expect-in-tests = true
-# `IRCv3` (vix-im-irc) and `ZeroMQ`, `IOPub`, `IPython` (vix-jupyter) are
-# protocol and product names, not code items; ".." keeps the defaults.
-doc-valid-idents = ["IRCv3", "ZeroMQ", "IOPub", "IPython", ".."]
+# `IRCv3` (vix-im-irc), `ZeroMQ`, `IOPub`, `IPython` (vix-jupyter) and
+# `CMake`, `CTest`, `CPack`, `GoogleTest` (vix-tasks) are protocol and product names, not
+# code items; ".." keeps the defaults.
+doc-valid-idents = ["IRCv3", "ZeroMQ", "IOPub", "IPython", "CMake", "CTest", "CPack", "GoogleTest", ".."]

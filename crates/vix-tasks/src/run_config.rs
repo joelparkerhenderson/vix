@@ -274,7 +274,7 @@ pub enum Shell {
 }
 
 /// Quote `s` as one POSIX shell word.
-fn posix_quote(s: &str) -> String {
+pub(crate) fn posix_quote(s: &str) -> String {
     format!("'{}'", s.replace('\'', "'\\''"))
 }
 

@@ -54,8 +54,9 @@ pub(super) fn draw_status_bar(app: &mut App, frame: &mut Frame, area: Rect) {
         app.jupyter_segment()
     );
     let segments = format!(
-        "{before_git}{git}{}{}{info}",
+        "{before_git}{git}{}{}{}{info}",
         app.project_env_segment(),
+        app.cmake_status_segment(),
         app.im_status_segment()
     );
     let (left, right) = fit_segments(

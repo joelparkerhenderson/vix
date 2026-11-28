@@ -2558,6 +2558,67 @@ const PROJECT_SUBPROJECT: &[Item] = &[
     ),
 ];
 
+/// CMake project commands, grouped under Project → CMake (`vix-tasks`'
+/// `cmake`, T799): choose the configure preset, build type, build target and
+/// launch target, then configure, build, clean, install, test, run and debug.
+const PROJECT_CMAKE: &[Item] = &[
+    Item::leaf(
+        "menu.item.project.cmake.select_preset",
+        "project.cmake.select_preset",
+        "",
+    ),
+    Item::leaf(
+        "menu.item.project.cmake.select_build_type",
+        "project.cmake.select_build_type",
+        "",
+    ),
+    Item::leaf(
+        "menu.item.project.cmake.configure",
+        "project.cmake.configure",
+        "",
+    ),
+    SEP,
+    Item::leaf(
+        "menu.item.project.cmake.select_build_target",
+        "project.cmake.select_build_target",
+        "",
+    ),
+    Item::leaf(
+        "menu.item.project.cmake.select_launch_target",
+        "project.cmake.select_launch_target",
+        "",
+    ),
+    SEP,
+    Item::leaf("menu.item.project.cmake.build", "project.cmake.build", ""),
+    Item::leaf("menu.item.project.cmake.clean", "project.cmake.clean", ""),
+    Item::leaf(
+        "menu.item.project.cmake.install",
+        "project.cmake.install",
+        "",
+    ),
+    SEP,
+    Item::leaf("menu.item.project.cmake.test", "project.cmake.test", ""),
+    Item::leaf(
+        "menu.item.project.cmake.select_test",
+        "project.cmake.select_test",
+        "",
+    ),
+    Item::leaf(
+        "menu.item.project.cmake.test_at_point",
+        "project.cmake.test_at_point",
+        "",
+    ),
+    SEP,
+    Item::leaf("menu.item.project.cmake.run", "project.cmake.run", ""),
+    Item::leaf("menu.item.project.cmake.debug", "project.cmake.debug", ""),
+    SEP,
+    Item::leaf(
+        "menu.item.project.cmake.edit_settings",
+        "project.cmake.edit_settings",
+        "",
+    ),
+];
+
 /// Project task running (`vix-tasks`): lifecycle commands, task
 /// discovery/running, test-at-point, and monorepo subproject support. Its
 /// own top-level menu (rather than folded into Tools) since this is a large
@@ -2597,6 +2658,7 @@ const PROJECT: &[Item] = &[
     ),
     SEP,
     Item::sub("menu.item.project.subproject", PROJECT_SUBPROJECT),
+    Item::sub("menu.item.project.cmake", PROJECT_CMAKE),
     SEP,
     Item::leaf("menu.item.project.reload_env", "project.reload_env", ""),
     Item::leaf(

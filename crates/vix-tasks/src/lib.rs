@@ -120,6 +120,10 @@ pub mod discover_make;
 /// file for any given path.
 pub mod subproject;
 
+/// CMake projects (T799): presets, the File API's targets, the chosen build
+/// and launch targets, and their command lines.
+pub mod cmake;
+
 /// Named run configurations from `.vix/run.toml`: before-launch steps,
 /// compounds, and rendering to one shell line.
 pub mod run_config;

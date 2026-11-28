@@ -634,6 +634,20 @@ A handful of ids are dynamically suffixed (`view.theme:Dark`, `script:my_script`
 | `paste_primary` | Paste Primary Selection | Catalog |
 | `previous_split` | Previous Split | Catalog |
 | `previous_tab` | Previous Tab | Catalog |
+| `project.cmake.build` | Build | Menu |
+| `project.cmake.clean` | Clean | Menu |
+| `project.cmake.configure` | Configure | Menu |
+| `project.cmake.debug` | Debug | Menu |
+| `project.cmake.edit_settings` | Edit CMake Settings | Menu |
+| `project.cmake.install` | Install | Menu |
+| `project.cmake.run` | Run | Menu |
+| `project.cmake.select_build_target` | Select Build Target… | Menu |
+| `project.cmake.select_build_type` | Select Build Type… | Menu |
+| `project.cmake.select_launch_target` | Select Launch Target… | Menu |
+| `project.cmake.select_preset` | Select Configure Preset… | Menu |
+| `project.cmake.select_test` | Run Test… | Menu |
+| `project.cmake.test` | Test | Menu |
+| `project.cmake.test_at_point` | Test at Point | Menu |
 | `project.compile` | Compile | Menu |
 | `project.configure` | Configure | Menu |
 | `project.discard_command_cache` | Discard Command Cache | Menu |
@@ -1006,4 +1020,4 @@ A handful of ids are dynamically suffixed (`view.theme:Dark`, `script:my_script`
 | `workspace.open` | Open Workspace from File… | Menu |
 | `workspace.save` | Save Workspace into File… | Menu |
 
-**999 actions.**
+**1013 actions.**

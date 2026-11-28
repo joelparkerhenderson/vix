@@ -37,16 +37,36 @@ pub fn find_subprojects(project_relative_files: &[&str]) -> Vec<Subproject> {
         .flat_map(|t| t.marker_files.iter().copied())
         .collect();
 
-    let mut dirs: Vec<String> = Vec::new();
+    // Marker files per directory, in first-seen order.
+    let mut found: Vec<(String, Vec<&str>)> = Vec::new();
     for path in project_relative_files {
         let (dir, file) = split_dir_file(path);
         if dir.is_empty() || !marker_names.contains(&file) {
             continue;
         }
-        if !dirs.iter().any(|d| d == dir) {
-            dirs.push(dir.to_string());
+        match found.iter_mut().find(|(d, _)| d == dir) {
+            Some((_, files)) => files.push(file),
+            None => found.push((dir.to_string(), vec![file])),
         }
     }
+    // A directory whose only marker is `CMakeLists.txt` below another CMake
+    // directory (or a CMake root) is an `add_subdirectory` of that project,
+    // not a project of its own.
+    let root_is_cmake = project_relative_files.contains(&crate::cmake::MARKER);
+    let cmake_dirs: Vec<String> = found
+        .iter()
+        .filter(|(_, files)| files.contains(&crate::cmake::MARKER))
+        .map(|(d, _)| format!("{d}/"))
+        .collect();
+    let mut dirs: Vec<String> = found
+        .iter()
+        .filter(|(dir, files)| {
+            let only_cmake = files.iter().all(|f| *f == crate::cmake::MARKER);
+            let nested = root_is_cmake || cmake_dirs.iter().any(|a| dir.starts_with(a.as_str()));
+            !(only_cmake && nested)
+        })
+        .map(|(d, _)| d.clone())
+        .collect();
     dirs.sort();
     dirs.into_iter()
         .map(|relative_root| Subproject { relative_root })
@@ -90,6 +110,29 @@ mod tests {
         let subs = find_subprojects(&files);
         let roots: Vec<_> = subs.iter().map(|s| s.relative_root.as_str()).collect();
         assert_eq!(roots, ["crates/vix-org", "crates/vix-tasks", "web"]);
+    }
+
+    #[test]
+    fn nested_cmake_directories_are_not_subprojects() {
+        let files = [
+            "CMakeLists.txt",
+            "src/CMakeLists.txt",
+            "tools/gen/Cargo.toml",
+            "tools/gen/CMakeLists.txt",
+        ];
+        let roots: Vec<_> = find_subprojects(&files)
+            .into_iter()
+            .map(|s| s.relative_root)
+            .collect();
+        assert_eq!(roots, ["tools/gen"]);
+        // Without a CMake root, the top CMake directory is a subproject and
+        // the one below it is not.
+        let files = ["native/CMakeLists.txt", "native/lib/CMakeLists.txt"];
+        let roots: Vec<_> = find_subprojects(&files)
+            .into_iter()
+            .map(|s| s.relative_root)
+            .collect();
+        assert_eq!(roots, ["native"]);
     }
 
     #[test]
