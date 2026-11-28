@@ -1,6 +1,8 @@
 //! Native Codex and Claude conversations shared by the TUI and GUI front ends.
 mod worktree;
 
+mod handoff;
+
 use super::ide_parity::{ChoiceList, ChoicePurpose};
 use super::{App, KeyCode, KeyEvent};
 use crate::ai_panel::{Panel, Role};
@@ -31,6 +33,20 @@ pub(crate) enum Choice {
     Resume(Entry),
 }
 
+fn saved_row(entry: &Entry) -> String {
+    let title = match entry.worktree_branch() {
+        None => sanitize(&entry.title),
+        Some(branch) if entry.title.is_empty() => branch,
+        Some(branch) => format!("{} · {branch}", sanitize(&entry.title)),
+    };
+    t!(
+        "ui.agent_saved_row",
+        provider = entry.provider.name(),
+        title = title
+    )
+    .to_string()
+}
+
 struct Running {
     turn: Turn,
     process: AgentProcess,
@@ -57,6 +73,7 @@ pub(crate) struct NativePanel {
     pub(crate) conversation: Conversation,
     root: PathBuf,
     create_worktree: bool,
+    pub(crate) handoff: Option<Panel>,
     running: Option<Running>,
     stopping: Option<Stopping>,
     /// Esc was pressed once during a turn; a second Esc stops the provider.
@@ -133,7 +150,7 @@ impl NativePanel {
         if let Some((_, panel)) = self.running.as_mut().and_then(|r| r.approvals.front_mut()) {
             panel
         } else {
-            &mut self.panel
+            self.handoff.as_mut().unwrap_or(&mut self.panel)
         }
     }
 
@@ -157,6 +174,7 @@ impl NativePanel {
             conversation,
             root,
             create_worktree,
+            handoff: None,
             running: None,
             stopping: None,
             stop_armed: false,
@@ -167,9 +185,15 @@ impl NativePanel {
         &mut self,
         spawn: impl FnOnce(&[String], &std::path::Path) -> io::Result<AgentProcess>,
     ) -> io::Result<()> {
-        if self.running.is_some() || self.panel.input.trim().is_empty() {
+        let prompt = self
+            .handoff
+            .as_ref()
+            .and_then(Panel::last_assistant)
+            .unwrap_or(&self.panel.input);
+        if self.running.is_some() || prompt.trim().is_empty() {
             return Ok(());
         }
+        let prompt = prompt.to_owned();
         // A stopped turn still winding down gives way to the new one.
         self.stopping = None;
         let cwd = if let Some(checkout) = self.conversation.worktree() {
@@ -187,7 +211,7 @@ impl NativePanel {
             provider,
             cwd.display().to_string(),
             transcript.session.clone(),
-            self.panel.input.clone(),
+            prompt.clone(),
         );
         let mut process = spawn(&turn.argv(), &cwd).map_err(|e| {
             if e.kind() == io::ErrorKind::NotFound {
@@ -200,7 +224,6 @@ impl NativePanel {
             }
         })?;
         process.send(&turn.initialize())?;
-        let prompt = self.panel.input.clone();
         self.conversation
             .transcript
             .messages
@@ -209,6 +232,7 @@ impl NativePanel {
             self.conversation.transcript.messages.pop();
             return Err(e);
         }
+        self.handoff = None;
         self.panel.input.clear();
         self.panel.push(Role::User, sanitize(&prompt));
         self.panel.busy = true;
@@ -420,17 +444,7 @@ impl App {
                 Choice::NewWorktree(p) => {
                     t!("ui.agent_new_worktree", provider = p.name()).to_string()
                 }
-                Choice::Resume(e) => t!(
-                    "ui.agent_saved_row",
-                    provider = e.provider.name(),
-                    title = match e.worktree_branch() {
-                        None => sanitize(&e.title),
-                        // A conversation that never ran a turn has no title.
-                        Some(b) if e.title.is_empty() => b,
-                        Some(b) => format!("{} · {b}", sanitize(&e.title)),
-                    }
-                )
-                .to_string(),
+                Choice::Resume(e) => saved_row(e),
             })
             .collect();
         self.choice_list = Some(ChoiceList {
@@ -503,6 +517,14 @@ impl App {
             self.native_panel = None;
             return;
         }
+        if key.code == KeyCode::Char('r')
+            && Self::ctrl(&key)
+            && !native.panel.busy
+            && native.handoff.is_none()
+        {
+            self.pick_agent_handoff();
+            return;
+        }
         let plain = !Self::ctrl(&key) && !Self::alt(&key);
         let armed = std::mem::take(&mut native.stop_armed);
         let result = match key.code {
@@ -530,6 +552,7 @@ impl App {
                 native.answer(true)
             }
             KeyCode::Char('n' | 'N') if native.awaiting_approval() && plain => native.answer(false),
+            KeyCode::Esc if native.handoff.take().is_some() => Ok(()),
             KeyCode::Esc if native.awaiting_approval() => native.answer(false),
             KeyCode::Esc if native.running.is_some() && armed => {
                 native.stop();
@@ -545,6 +568,10 @@ impl App {
                 return;
             }
             _ if native.awaiting_approval() => Ok(()),
+            KeyCode::Char('y') if native.handoff.is_some() && Self::ctrl(&key) => {
+                native.start(AgentProcess::spawn_isolated)
+            }
+            _ if native.handoff.is_some() => Ok(()),
             KeyCode::Enter => native.start(AgentProcess::spawn_isolated),
             KeyCode::Char('v') if Self::ctrl(&key) => {
                 if let Ok(text) = crate::clipboard::get() {
@@ -563,6 +590,7 @@ impl App {
             _ => Ok(()),
         };
         if let Err(e) = result {
+            native.handoff = None;
             native.fail(&e);
         }
     }
@@ -643,9 +671,13 @@ mod tests {
 
     /// Send "one\ntwo" to the scripted provider in `mode`.
     fn send_to_fake(app: &mut App, mode: &str) {
+        app.on_paste("one\ntwo");
+        start_fake(app, mode);
+    }
+
+    fn start_fake(app: &mut App, mode: &str) {
         let script =
             Path::new(env!("CARGO_MANIFEST_DIR")).join("../crates/vix-ai-agents/tests/provider.py");
-        app.on_paste("one\ntwo");
         let native = app.native_panel.as_mut().unwrap();
         let provider = native.conversation.transcript.provider;
         native
@@ -822,6 +854,8 @@ mod tests {
         // Changing the branch after opening a saved conversation blocks a
         // turn, as does moving the checkout away between consecutive attempts.
         choose(&mut app, 4);
+        check_worktree_handoff(&mut app, &checkouts[0], &checkouts[1]);
+        assert!(!sub.join("received-prompt").exists());
         let panel = app.native_panel.as_mut().unwrap();
         panel.panel.input = "keep this draft".into();
         git(&checkouts[1], &["switch", "-c", "other"]);
@@ -841,6 +875,20 @@ mod tests {
         drop(app);
         fs::remove_dir_all(config).unwrap();
         fs::remove_dir_all(repo).unwrap();
+    }
+
+    #[cfg(feature = "git")]
+    fn check_worktree_handoff(app: &mut App, source: &Path, receiver: &Path) {
+        app.on_key(KeyEvent::new(KeyCode::Char('r'), KeyModifiers::CONTROL));
+        let rows = &app.choice_list.as_ref().unwrap().panel.rows;
+        assert_eq!(rows.len(), 1);
+        assert!(rows[0].contains(source.file_name().unwrap().to_str().unwrap()));
+        app.on_key(code(KeyCode::Enter));
+        start_fake(app, "handoff");
+        wait(app, "worktree handoff reply", |panel| !panel.panel.busy);
+        let prompt = std::fs::read_to_string(receiver.join("sub/received-prompt")).unwrap();
+        assert!(prompt.contains("codex reply"));
+        assert!(!source.join("sub/received-prompt").exists());
     }
 
     /// The worktree rows of the chooser.
@@ -958,6 +1006,90 @@ mod tests {
         assert!(panel.start(|_, _| panic!("started without Git")).is_err());
         drop(app);
         std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn reviewed_handoff_reaches_only_the_receiver_in_both_directions() {
+        for (sender, receiver) in [
+            (Provider::Codex, Provider::Claude),
+            (Provider::Claude, Provider::Codex),
+        ] {
+            let (dir, mut app) = trusted(&format!("handoff-{}", receiver.executable()));
+            let store = app.agent_store().unwrap();
+            let mut source = store.create(sender).unwrap();
+            source.transcript.session = Some("source-token".into());
+            source.transcript.messages = vec![
+                Message::User("make a plan".into()),
+                Message::Reply("plan: \u{1b}[31mfix it\u{202e}".into()),
+            ];
+            source.save().unwrap();
+            let mut target = store.create(receiver).unwrap();
+            target.transcript.session = Some(format!("{}-id", receiver.executable()));
+            target
+                .transcript
+                .messages
+                .push(Message::User("target".into()));
+            target.save().unwrap();
+            drop(target);
+            let target = store
+                .entries()
+                .unwrap()
+                .into_iter()
+                .find(|e| e.provider == receiver)
+                .unwrap();
+            app.select_agent_conversation(&dir, &Choice::Resume(target));
+            app.on_paste("implement this");
+            let import = KeyEvent::new(KeyCode::Char('r'), KeyModifiers::CONTROL);
+            for cancel in [true, false] {
+                app.on_key(import);
+                let rows = &app.choice_list.as_ref().unwrap().panel.rows;
+                assert_eq!(rows.len(), 1);
+                assert!(rows[0].contains("make a plan"));
+                app.on_paste("\n\n");
+                assert!(app.choice_list.is_some(), "paste cannot confirm a handoff");
+                app.on_key(code(KeyCode::Enter));
+                let shown = screen(&mut app);
+                assert!(
+                    shown.contains("plan: fix it") && shown.contains("implement this"),
+                    "{shown}"
+                );
+                app.on_paste("unreviewed");
+                app.on_key(code(KeyCode::Enter)); // key repeat from the picker cannot send
+                assert!(app.native_panel.as_ref().unwrap().handoff.is_some());
+                if cancel {
+                    app.on_key(code(KeyCode::Esc));
+                    let panel = app.native_panel.as_ref().unwrap();
+                    assert!(panel.handoff.is_none() && panel.running.is_none());
+                    assert_eq!(panel.panel.input, "implement this");
+                    assert_eq!(panel.conversation.transcript.messages.len(), 1);
+                }
+            }
+            let expected = app
+                .native_panel
+                .as_ref()
+                .unwrap()
+                .handoff
+                .as_ref()
+                .unwrap()
+                .last_assistant()
+                .unwrap()
+                .to_owned();
+            assert!(!expected.contains("source-token") && !expected.contains("unreviewed"));
+            assert!(!expected.contains('\u{202e}') && !expected.contains('\u{1b}'));
+            start_fake(&mut app, "handoff");
+            wait(&mut app, "handoff reply", |p| !p.panel.busy);
+            let panel = app.native_panel.as_ref().unwrap();
+            assert!(panel.handoff.is_none());
+            assert_eq!(errors(panel), Vec::<&str>::new());
+            assert_eq!(
+                std::fs::read_to_string(dir.join("received-prompt")).unwrap(),
+                expected
+            );
+            assert_eq!(source.transcript.messages.len(), 2);
+            drop(source);
+            drop(app);
+            std::fs::remove_dir_all(dir).unwrap();
+        }
     }
 
     #[test]

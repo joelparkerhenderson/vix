@@ -25,6 +25,14 @@ def marker(name):
         f.write(name)
 
 
+def check_prompt(text):
+    if mode == "handoff":
+        with open("received-prompt", "w", encoding="utf-8", newline="") as out:
+            out.write(text)
+    else:
+        assert text == "one\ntwo"
+
+
 def wait_for_eof():
     """After an interrupt: note it, then wait for Vix to close stdin."""
     marker("fake-interrupted")
@@ -63,7 +71,7 @@ if provider == "codex":
     send({"id": init["id"], "result": {}})
     assert recv()["method"] == "initialized"
     thread = recv()
-    if mode == "resume":
+    if mode in ("resume", "handoff"):
         assert thread["method"] == "thread/resume"
         assert thread["params"]["threadId"] == "codex-id"
     else:
@@ -73,7 +81,7 @@ if provider == "codex":
     assert set(thread["params"]) <= {"cwd", "threadId"}, thread
     send({"id": thread["id"], "result": {"thread": {"id": "codex-id"}}})
     turn = recv()
-    assert turn["params"]["input"][0]["text"] == "one\ntwo"
+    check_prompt(turn["params"]["input"][0]["text"])
     send({"id": turn["id"], "result": {"turn": {"id": "turn-1"}}})
     misbehave(mode)
     if mode == "stop":
@@ -110,13 +118,13 @@ else:
     assert "--permission-mode" not in args
     assert args[:8] == ["-p", "--input-format", "stream-json", "--output-format",
                         "stream-json", "--verbose", "--permission-prompt-tool", "stdio"], args
-    if mode == "resume":
+    if mode in ("resume", "handoff"):
         assert args[-2:] == ["--resume", "claude-id"]
     init = recv()
     assert init["request"]["subtype"] == "initialize"
     send({"type": "control_response", "response": {"subtype": "success",
           "request_id": init["request_id"], "response": {}}})
-    assert recv()["message"]["content"] == "one\ntwo"
+    check_prompt(recv()["message"]["content"])
     send({"type": "system", "subtype": "init", "session_id": "claude-id"})
     misbehave(mode)
     if mode == "stop":

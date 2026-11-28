@@ -86,6 +86,23 @@ An unavailable worktree or a build without Git can still show the saved
 transcript. Sending fails there and never falls back to the original folder.
 The user controls review, merge and removal through ordinary Git operations.
 
+## Reviewed handoffs
+
+In an idle receiving conversation, Ctrl+R opens a chooser of other saved
+conversations in the same trusted local workspace, including ones open in
+another window. The user may first type instructions in the receiving draft.
+Enter on a source previews the exact outbound prompt. It contains only the
+latest eight saved user messages or replies in chronological order, each
+limited to 2,048 Unicode characters with omissions marked, plus the receiving
+draft. The source provider and message roles identify the excerpt. The preview
+supports scrolling. Esc cancels and preserves the draft. Ctrl+Y in the preview
+sends once using the receiving conversation's normal turn and approval path.
+
+A handoff reads an atomic snapshot. It does not write the source or import
+its resume ID, approvals, files, or workspace binding. The receiving
+conversation can belong to the same provider or the other provider. Trust,
+workspace identity and the AI switch are checked before reading and sending.
+
 ## Providers
 
 Each prompt is one *turn*, run by a fresh child process started directly
@@ -242,7 +259,7 @@ one without an explicit key press.
 
 ## Not in v1
 
-- Handing a conversation from one provider to the other.
+- Automatically delegating work or sharing live provider state.
 - Several conversations running at once, or a turn that outlives the panel.
 - "Allow always" or remembered approvals (the provider's own settings do
   that).

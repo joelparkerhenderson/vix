@@ -63,15 +63,24 @@ branch prevents further turns in that conversation.
 Worktrees require the default `git` feature alongside `ai-agents`. The
 checkout lives beside the private conversation file, outside the repository.
 
+## Hand a plan or review to another agent
+
+Open the **receiving** conversation, for example Codex after planning with
+Claude Code. Type any instructions you want to add, then press **Ctrl+R**
+and pick a saved conversation from this workspace. Use the arrows or page
+keys to review the prompt, then **Ctrl+Y** to send or **Esc** to keep editing
+your original draft. Vix includes up to eight recent messages from the source.
+The recipient works in its own checkout with its own permissions. A handoff
+transfers text only.
+
 ## What to know
 
 - **The agent can change your files.** It runs in the folder with its own
   sandbox and permission rules (Codex: `workspace-write`, asking on
   request; Claude Code: its `default` permission mode plus your settings).
   Vix shows each request it is asked about and never answers one for you.
-- **Conversations are per provider.** A Claude Code conversation cannot be
-  continued with Codex or the other way round; pick the provider again for
-  a new conversation.
+- **Sessions are per provider.** Each provider resumes its own conversation.
+  Use a handoff to share the relevant messages with a different provider.
 - **Where it is stored.** Your prompts, the visible replies and the
   provider's resume ID are kept in private files beside Vix's session file,
   one folder per workspace. The agent keeps its own full history in its

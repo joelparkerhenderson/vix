@@ -30,6 +30,10 @@ checkout name derived from its UUID. Its chooser entry and open conversation
 expose this binding to the host. The host creates and validates the Git
 checkout and supplies its working folder to both the process and protocol.
 
+The store can read a bounded handoff from a selected source without taking
+its writer lock. It returns the source provider and visible message excerpt.
+The host formats, sanitizes and previews the exact text for explicit sending.
+
 Codex uses the stdio app server. Claude Code uses its streaming JSON CLI.
 The panel shows replies and asks for individual tool approvals requested by
 the provider. Vix never loosens provider settings: it sends no Codex sandbox

@@ -141,7 +141,8 @@ pub(super) fn draw_ai_panel(app: &mut App, frame: &mut Frame, area: Rect) {
     } else {
         t!("menu.ai")
     };
-    app.layout.ai_panel = draw_conversation(panel, frame, area, &title, &t!("ui.ai_panel_hint"));
+    app.layout.ai_panel =
+        draw_conversation(panel, frame, area, &title, &t!("ui.ai_panel_hint"), true);
 }
 
 /// Draw a native provider conversation using the same grid in every host.
@@ -170,7 +171,9 @@ pub(super) fn draw_native_conversation(app: &mut App, frame: &mut Frame, area: R
         Some(branch) => format!("{title} · {}", branch.to_string_lossy()),
         None => title,
     };
-    let hint = if native.awaiting_approval() {
+    let hint = if native.handoff.is_some() {
+        t!("ui.agent_handoff_preview", provider = name)
+    } else if native.awaiting_approval() {
         t!("ui.agent_decision")
     } else if native.stop_armed {
         t!("status.agent_esc_again")
@@ -179,7 +182,15 @@ pub(super) fn draw_native_conversation(app: &mut App, frame: &mut Frame, area: R
     } else {
         t!("ui.agent_conversation_hint")
     };
-    draw_conversation(native.displayed_panel(), frame, area, &title, &hint);
+    let show_input = native.handoff.is_none();
+    draw_conversation(
+        native.displayed_panel(),
+        frame,
+        area,
+        &title,
+        &hint,
+        show_input,
+    );
 }
 
 fn draw_conversation(
@@ -188,6 +199,7 @@ fn draw_conversation(
     area: Rect,
     title: &str,
     hint: &str,
+    show_input: bool,
 ) -> Rect {
     use crate::ai_panel::Role;
     let width = area.width.times(7).quot(10).clamp_fit(30, area.width);
@@ -213,7 +225,7 @@ fn draw_conversation(
         .direction(Direction::Vertical)
         .constraints([
             Constraint::Min(1),
-            Constraint::Length(1),
+            Constraint::Length(u16::from(show_input)),
             Constraint::Length(1),
         ])
         .split(inner);

@@ -379,11 +379,20 @@ impl App {
             return;
         }
         #[cfg(feature = "ai-agents")]
+        if matches!(
+            self.choice_list.as_ref().map(|c| &c.purpose),
+            Some(super::ide_parity::ChoicePurpose::AgentHandoff { .. })
+        ) {
+            // Newlines in a paste must not select a source and confirm sending.
+            return;
+        }
+        #[cfg(feature = "ai-agents")]
         if self.open_overlays().next_back().map(|o| o.id)
             == Some(super::overlays::OverlayId::AgentConversation)
         {
             if let Some(native) = &mut self.native_panel
                 && !native.awaiting_approval()
+                && native.handoff.is_none()
             {
                 native.panel.input.push_str(&text.replace("\r\n", "\n"));
             }

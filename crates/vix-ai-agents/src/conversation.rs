@@ -58,6 +58,37 @@ impl Id {
     }
 }
 
+/// Visible context a user can share with another native conversation.
+pub struct Handoff {
+    /// Provider credited for replies in this excerpt.
+    pub provider: Provider,
+    /// Up to the eight most recent messages, oldest first. A long message
+    /// ends with an ellipsis after its first 2,048 Unicode scalar values.
+    pub messages: Vec<Message>,
+    /// Earlier messages preceded this excerpt.
+    pub omitted_earlier: bool,
+}
+
+impl Handoff {
+    fn from_transcript(transcript: Transcript) -> Self {
+        let omitted_earlier = transcript.messages.len() > 8;
+        let mut messages: Vec<_> = transcript.messages.into_iter().rev().take(8).collect();
+        messages.reverse();
+        for message in &mut messages {
+            let (Message::User(text) | Message::Reply(text)) = message;
+            if let Some((end, _)) = text.char_indices().nth(2048) {
+                text.truncate(end);
+                text.push('…');
+            }
+        }
+        Self {
+            provider: transcript.provider,
+            messages,
+            omitted_earlier,
+        }
+    }
+}
+
 /// A saved conversation's opaque local identifier and first user prompt.
 #[derive(Debug, Clone)]
 pub struct Entry {
@@ -137,6 +168,26 @@ impl Store {
         }
         entries.sort_by_key(|(time, entry)| std::cmp::Reverse((*time, entry.id)));
         Ok(entries.into_iter().map(|(_, e)| e).collect())
+    }
+
+    /// List source conversations for a handoff, excluding the open receiver.
+    ///
+    /// # Errors
+    /// The workspace directory could not be read.
+    pub fn handoff_sources(&self, receiver: &Conversation) -> io::Result<Vec<Entry>> {
+        let mut entries = self.entries()?;
+        entries.retain(|e| e.id != receiver.id);
+        Ok(entries)
+    }
+
+    /// Read a source's last saved messages without taking its writer lock.
+    /// Atomic replacement by the writer gives a single transcript snapshot.
+    ///
+    /// # Errors
+    /// The selected transcript could not be read or parsed.
+    pub fn handoff(&self, entry: &Entry) -> io::Result<Handoff> {
+        let path = self.0.join(format!("{}.json", entry.id.stem()));
+        read(&path).map(Handoff::from_transcript)
     }
 
     /// Open a new conversation. It is first written when a message is sent.
@@ -406,6 +457,45 @@ mod tests {
                 (Provider::Claude, "old".to_owned())
             ]
         );
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn handoff_reads_one_workspace_snapshot_and_bounds_unicode_without_splitting_it() {
+        let (root, store) = scratch();
+        let mut receiver = store.create(Provider::Claude).unwrap();
+        receiver.save().unwrap();
+        let mut source = store.create(Provider::Codex).unwrap();
+        for n in 0..9 {
+            source
+                .transcript
+                .messages
+                .push(Message::User(n.to_string()));
+        }
+        source
+            .transcript
+            .messages
+            .push(Message::Reply("🦀".repeat(2049)));
+        source.transcript.session = Some("private-token".into());
+        source.save().unwrap();
+        source
+            .transcript
+            .messages
+            .push(Message::User("unsaved".into()));
+        let sources = store.handoff_sources(&receiver).unwrap();
+        assert_eq!(sources.len(), 1);
+        let context = store.handoff(&sources[0]).unwrap();
+        assert_eq!(context.provider, Provider::Codex);
+        assert!(context.omitted_earlier);
+        assert_eq!(context.messages.len(), 8);
+        assert!(matches!(context.messages.first(), Some(Message::User(s)) if s == "2"));
+        assert!(
+            matches!(context.messages.last(), Some(Message::Reply(s)) if s == &format!("{}…", "🦀".repeat(2048)))
+        );
+        let other = Store::for_workspace(&root.join("session.toml"), "other");
+        assert!(other.handoff(&sources[0]).is_err());
+        drop(source);
+        drop(receiver);
         fs::remove_dir_all(root).unwrap();
     }
 
