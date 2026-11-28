@@ -113,6 +113,95 @@ fn calendar_click_inserts_into_editor() {
     );
 }
 
+/// The text the active buffer gained since `before`.
+fn inserted_since(app: &App, before: &str) -> String {
+    let after = app.editor.active_tab().unwrap().text();
+    after.strip_prefix(before).unwrap_or(&after).to_string()
+}
+
+#[test]
+fn calendar_first_weekday_draws_hits_and_enters_the_same_dates() {
+    // T797: the first weekday comes from the settings file (reloaded live),
+    // and the drawn grid, a mouse click and Enter all agree on each date,
+    // under a Saturday, a Sunday and a Monday start in the same UI language.
+    // May 2026 starts on a Friday and has 31 days, so the first week opens
+    // with empty cells, and with a Saturday or Sunday start the 31st sits in
+    // a sixth row.
+    use jiff::civil::{Weekday, date};
+    use ratatui::Terminal;
+    use ratatui::backend::TestBackend;
+    let dir = unique_dir("cal-first-weekday");
+    let cfg = dir.join("config.toml");
+    let mut app = app_at(&dir).with_settings_path(cfg.clone());
+    assert_eq!(app.calendar_first_weekday(), Weekday::Monday, "the default");
+    let mut term = Terminal::new(TestBackend::new(80, 24)).unwrap();
+    // (setting, weekday, week rows, [(day, week row, column)]) for the 1st
+    // and the 31st; Monday last, so a reload also switches back.
+    let cases = [
+        ("saturday", Weekday::Saturday, 6, [(1, 0, 6), (31, 5, 1)]),
+        ("sunday", Weekday::Sunday, 6, [(1, 0, 5), (31, 5, 0)]),
+        ("monday", Weekday::Monday, 5, [(1, 0, 4), (31, 4, 6)]),
+    ];
+    for (name, first, rows, days) in cases {
+        fs::write(
+            &cfg,
+            format!("locale = \"en\"\ncalendar_first_weekday = \"{name}\"\n"),
+        )
+        .unwrap();
+        app.run_action("vix.reload_settings");
+        assert_eq!(app.settings.calendar_first_weekday, name);
+        assert_eq!(app.settings.locale, "en", "the UI language stays the same");
+        assert_eq!(app.calendar_first_weekday(), first);
+
+        for (day, row, col) in days {
+            app.run_action("tools.calendar");
+            assert!(app.visible.contains(vix::app::Visible::CALENDAR));
+            app.calendar.select(date(2026, 5, 1));
+            term.draw(|f| vix::ui::draw(&mut app, f)).unwrap();
+            let cal = app.layout.calendar;
+            let grid = app.calendar.grid_from(first);
+            assert_eq!(grid.weeks.len(), rows, "{name}: week rows in May 2026");
+
+            // An empty leading cell inserts nothing.
+            let before = app.editor.active_tab().unwrap().text();
+            app.on_mouse(click(cal.x + 1, cal.y + 2));
+            assert_eq!(inserted_since(&app, &before), "", "{name}: empty cell");
+
+            // The drawn cell holds the day the click inserts.
+            let x = cal.x + col * 3;
+            let y = cal.y + 2 + row;
+            let buf = term.backend().buffer().clone();
+            let drawn = format!("{}{}", buf[(x, y)].symbol(), buf[(x + 1, y)].symbol());
+            assert_eq!(drawn.trim(), day.to_string(), "{name}: drawn day {day}");
+            app.on_mouse(click(x + 1, y));
+            let clicked = inserted_since(&app, &before);
+            assert!(
+                !clicked.is_empty(),
+                "{name}: clicking day {day} inserted it"
+            );
+            assert!(app.visible.contains(vix::app::Visible::CALENDAR));
+
+            // Enter on the same day, reached by keys, inserts the same text.
+            let before = app.editor.active_tab().unwrap().text();
+            app.calendar.select(date(2026, 5, 1));
+            for _ in 0..(day - 1) / 7 {
+                app.on_key(KeyEvent::new(KeyCode::Down, KeyModifiers::NONE));
+            }
+            for _ in 0..(day - 1) % 7 {
+                app.on_key(KeyEvent::new(KeyCode::Right, KeyModifiers::NONE));
+            }
+            assert_eq!(
+                app.calendar.selected(),
+                date(2026, 5, i8::try_from(day).unwrap())
+            );
+            app.on_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE));
+            assert!(!app.visible.contains(vix::app::Visible::CALENDAR));
+            assert_eq!(inserted_since(&app, &before), clicked, "{name}: day {day}");
+        }
+    }
+    let _ = fs::remove_dir_all(&dir);
+}
+
 #[test]
 fn explorer_left_arrow_collapses_never_opens() {
     let dir = unique_dir("explorerleft");

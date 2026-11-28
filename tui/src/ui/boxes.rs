@@ -69,7 +69,11 @@ pub(super) fn draw_calendar(app: &mut App, frame: &mut Frame, area: Rect) {
     // the Left/Right keys.
     let header = Line::from(format!("{CAL_PREV}{:^19}{CAL_NEXT}", app.calendar.title()));
     frame.render_widget(Paragraph::new(header), chunk(&rows, 0));
-    frame.render_widget(Paragraph::new(month_lines(&app.calendar)), chunk(&rows, 1));
+    let first = app.calendar_first_weekday();
+    frame.render_widget(
+        Paragraph::new(month_lines(&app.calendar, first)),
+        chunk(&rows, 1),
+    );
 
     let help = Line::from(Span::styled(
         t!("ui.calendar_hint").to_string(),
@@ -196,11 +200,16 @@ pub(super) fn draw_dashboard(app: &App, frame: &mut Frame, area: Rect) {
 }
 
 /// Render a month grid as styled lines: a weekday header, then one line per
-/// week. The selected day is reverse-highlighted and today underlined.
-fn month_lines(cal: &calendar::Calendar) -> Vec<Line<'static>> {
-    let grid = cal.grid();
+/// week, both starting on `first` (T797) so the header labels the columns
+/// the mouse hit-test reads. The selected day is reverse-highlighted and
+/// today underlined.
+fn month_lines(cal: &calendar::Calendar, first: jiff::civil::Weekday) -> Vec<Line<'static>> {
+    let grid = cal.grid_from(first);
     let selected = cal.selected_day_in_shown();
-    let mut lines = vec![Line::from(Span::styled(t!("ui.weekdays"), theme::dim()))];
+    let mut lines = vec![Line::from(Span::styled(
+        calendar::weekday_header(first),
+        theme::dim(),
+    ))];
     for week in &grid.weeks {
         let mut spans = Vec::with_capacity(7);
         for (i, cell) in week.iter().enumerate() {

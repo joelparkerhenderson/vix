@@ -10381,7 +10381,7 @@ principle, so it waits for a deliberate decision.
   verify in the App that cancelling an overwrite preserves the existing file.
   Keep the English fallback available for other messages.
   [Localization](crates/vix-i18n/spec/index.md)
-- [ ] **T797 — Make the calendar's first weekday configurable.** Add a
+- [x] **T797 — Make the calendar's first weekday configurable.** (Done, from `feat/t797-calendar-first-weekday`: `calendar_first_weekday` setting, `month_grid_from`/`weekday_header` drive drawing and clicks; config-file only, no menu item.) Add a
   persisted setting with all seven weekdays. Opening older settings preserves
   the current Monday start. In the calendar panel, generate headings and day
   positions from the same first weekday and use that grid for mouse selection.

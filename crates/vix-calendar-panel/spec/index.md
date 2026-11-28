@@ -15,17 +15,35 @@ month area.
   name is translated per `settings.locale` (`calendar.month_01`..
   `calendar.month_12` in `crates/vix-i18n/locales/calendar.yml`), not `jiff`'s
   locale-invariant `%B`.
-- A day grid that starts on Monday: a weekday header row, then up to six
-  week rows. The **selected day** (the keyboard cursor) is
-  reverse-highlighted; **today** is marked only when the displayed month is
-  the current month.
+- A day grid: a weekday header row, then up to six week rows. Weeks start
+  on the **first weekday** (below), Monday by default. The **selected day**
+  (the keyboard cursor) is reverse-highlighted; **today** is marked only when
+  the displayed month is the current month.
 
-**Planned (T797):** a first-weekday setting, any of the seven days and
-independent of the UI language. Settings saved without it keep the Monday
-start. The weekday header, where each date sits and what a mouse click
-selects must all come from the same grid, so the keyboard and the mouse pick
-the same date whatever the first weekday is. See the
-[worldwide acceptance criteria](../../../spec/worldwide/index.md#acceptance-criteria-for-worldwide-editing).
+### First weekday (T797)
+
+The `calendar_first_weekday` setting (`config.toml`) picks the day each week
+starts on: `"monday"` (the default) through `"sunday"`, or a three-letter
+abbreviation (`"sun"`), in any case. It is independent of the UI language: a
+German UI can start on Sunday and an English one on Monday. A config file
+written before the setting existed has no such key and keeps the Monday
+start; any value that is not a weekday name also means Monday. A settings
+reload (**Vix → Reload Settings**, or saving `config.toml`) applies it on the
+next frame, because the host reads it where it is used.
+
+One grid drives everything. `month_grid_from(month, first)` places each date
+in column `weekday_order(first)[c]`, `weekday_header(first)` rotates the
+translated Monday-first names (`ui.weekdays`) into the same order, and the
+host draws that grid and hit-tests mouse clicks against it, so the header
+over a column, the date drawn in a cell and the date a click inserts always
+agree. A month whose 1st falls late in the week opens with empty leading
+cells (a click there inserts nothing) and can need a sixth week row.
+Changing the first weekday never moves the selected date: the selection is a
+date, not a cell. Keyboard navigation is unchanged (↑/↓ are ±7 days in any
+layout), so Enter on a day inserts the same text as a click on it.
+
+Decision: there is no menu item. The option lives in the config file, as
+Vim keeps its options in `vimrc`; it is not derived from the locale.
 
 ## Navigation
 
@@ -48,7 +66,9 @@ the same date whatever the first weekday is. See the
 `calendar_panel` is pure logic over `jiff`: `now_local`, the `Calendar`
 navigation state (`move_days`/`move_months`/`move_years`, `selected`,
 `selected_formatted`, `reset`, `title`), and `month_grid` (a `MonthGrid` of
-optional day numbers, with `today` set only for the current month). The host owns
+optional day numbers, with `today` set only for the current month; `month_grid_from`
+is the same for any first weekday, with `weekday_order`, `weekday_header`,
+`parse_first_weekday`, `Calendar::grid_from` and `Calendar::select` beside it). The host owns
 the `Visible::CALENDAR` flag, the `Calendar` state, the `tools.calendar` toggle, key/mouse
 routing, and `draw_calendar`. See `crates/vix-calendar-panel/spec/index.md`.
 
