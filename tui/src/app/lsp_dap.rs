@@ -1073,7 +1073,7 @@ impl App {
                 }
             }
         }
-        self.refresh_git();
+        self.request_git_refresh();
         self.status = t!("status.renamed_in", n = files).to_string();
     }
 

@@ -2761,8 +2761,13 @@ pub struct App {
     workspace_search_generation: u64,
     /// How long the last completed background workspace search took (T869).
     workspace_search_timing: Option<workspace_search_job::SearchTiming>,
-    /// The first git refresh, running in the background (T830).
+    /// The git refresh running in the background: the first one (T830), or
+    /// one a save, rename or finished command asked for (T800a).
     git_refresh_job: Option<git_refresh::GitRefreshJob>,
+    /// A background git refresh was asked for and has not started yet
+    /// (T800a): the next [`App::tick`] starts it once none is in flight, so
+    /// a burst of requests (Save All, a rebase's commands) costs one run.
+    git_refresh_wanted: bool,
     /// The file sizes past which opening warns or goes to the Large File
     /// Viewer (T830); only tests change them.
     open_thresholds: crate::large_file::Thresholds,
@@ -3271,6 +3276,7 @@ impl App {
             workspace_search_generation: 0,
             workspace_search_timing: None,
             git_refresh_job: None,
+            git_refresh_wanted: false,
             open_thresholds: crate::large_file::Thresholds::default(),
             palette_origin: None,
             palette_file_scope: None,
@@ -4860,7 +4866,8 @@ impl App {
                 self.im_threads_saved(&p);
                 // The text is on disk: its hot-exit backup is obsolete (T629).
                 self.drop_active_backup(None);
-                self.refresh_git();
+                // Off the UI thread, coalesced with the rest of a Save All (T800a).
+                self.request_git_refresh();
                 true
             }
             Err(e) => {
@@ -14417,7 +14424,7 @@ impl App {
                 )]);
                 self.status = t!("status.renamed", path = new_path.display()).to_string();
                 self.explorer.rebuild();
-                self.refresh_git();
+                self.request_git_refresh();
             }
             Err(e) => self.messages.error(
                 t!(
@@ -14631,8 +14638,9 @@ impl App {
             }
             self.cmake_command_finished(exit_code);
             // A finished command may have changed the working tree or HEAD (e.g.
-            // git push/pull/checkout); refresh the cached git state.
-            self.refresh_git();
+            // git push/pull/checkout); refresh the cached git state, in the
+            // background (T800a).
+            self.request_git_refresh();
         }
     }
 
