@@ -85,9 +85,16 @@ jobs:
             vix-minimal-${{ matrix.target }}.${{ matrix.ext }}
             vix-minimal-${{ matrix.target }}.${{ matrix.ext }}.sha256
 
+  # T866: the tagged commit must carry release-qualifying gate evidence before
+  # anything is attached (spec/ci, "Release evidence").
+  release-gate:
+    if: github.ref_type == 'tag'
+    uses: ./.github/workflows/release-gate.yml
+    secrets: inherit
+
   attach:
     name: attach to the GitHub Release
-    needs: build
+    needs: [build, release-gate]
     if: github.ref_type == 'tag'
     runs-on: ubuntu-latest
     steps:

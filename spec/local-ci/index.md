@@ -255,17 +255,26 @@ records a signed note bound to the **tree** of `HEAD`, not the commit, so a
 signed merge, rebase or fast-forward of identical content stays valid:
 
 ```text
-vix-gate-attestation v1
+vix-gate-attestation v2
 tree=<git tree hash>
 tier=full
+scope=all
 gate-version=<git blob hash of scripts/check>
 toolchain=<rustc -V>
+cargo=<cargo -V>
 os=<uname -sm>
 result=pass
+check=<id> <run|skipped|delegated> [<detail, such as the tool and its version>]
+... (one check= line per check the gate reported)
 duration-secs=<seconds>
 finished=<UTC timestamp>
 -----BEGIN SSH SIGNATURE-----
 ```
+
+The `check=` lines (T866) are the gate's own check report, so the signed
+record says which checks ran, which were skipped and which a forge job runs
+instead; see "Check report" below. A `v1` record (before T866) has no check
+lines: it still passes the plain `--verify` but never `--verify --release`.
 
 It is stored as a git note under `refs/notes/vix-gate`, keyed by the tree
 hash. It refuses to run on a dirty working tree and refuses to record if the
@@ -297,6 +306,43 @@ reason:
 5. `gate-version` equals the hash of `scripts/check` in `rev`. (The tree hash
    already covers the script, so this is a second, readable check that the
    record was made by the gate the tree contains.)
+
+The plain `--verify` also prints a note naming any skipped check. It is what
+the pre-push hook and the forge `verify` job use, so an offline run (no
+`cargo-hack`, no `cargo-semver-checks`, no CSpell) still gives feedback and
+can still be pushed.
+
+**Release-qualifying evidence (T866).** `scripts/attest --verify --release [rev]`
+adds, on top of 1–5:
+
+6. the record is format `v2` and `scope=all`;
+7. no `check=` line is `skipped`;
+8. every **release check** has a `check=<id> run` line. The list is
+   `scripts/attest --release-checks`: `fmt`, `build`, `clippy`, `test`,
+   `feature-combos`, `each-feature` (cargo-hack), `examples`,
+   `reference-docs`, `man-page`, `doc`, `semver` (cargo-semver-checks),
+   `packaging`, `check-docs`, `spelling` (CSpell), every
+   `scripts/test-*` step of the gate, and `licenses`. A check the gate
+   stops recording therefore blocks a release instead of disappearing.
+
+`delegated` lines are allowed: they name gate-equivalent checks that only a
+forge runs (`docs-links`, lychee; `deny`, cargo-deny in `security.yml`).
+Every release route requires `--release`: `scripts/release-local` and the
+forge `release-verify` job ([`spec/ci`](../ci/index.md), "Release evidence").
+
+**Check report (T866).** `scripts/check` writes one line per check,
+`<id><TAB><run|skipped|delegated><TAB><detail>`, to `$VIX_CHECK_REPORT` when it
+is set (else to a temporary file of its own). `scripts/attest` sets it, refuses
+to sign an empty or malformed report, and copies it into the record as the
+`check=` lines. A check is `skipped` when a tool is missing or too old
+(`cargo-hack` for `each-feature`, `cargo-semver-checks` 0.51 or newer for
+`semver`, CSpell for `spelling`) or when `--scope changed` or the fast
+tier left it nothing to do; the detail says why, and a `run` line's detail
+names the tool and version (`cargo-hack 0.6.x`, `cargo-semver-checks 0.51.x,
+scope all`, `cspell 9.x`, nextest or `cargo test`). The gate still passes
+with skipped checks, so offline developer runs keep working, but its output
+names them on a `NOTE: skipped ...` line before the final `OK` line and says
+that the pass is not release-qualifying.
 
 **The pre-push hook.** `scripts/hooks/pre-push` is installed by `make hooks`,
 which only runs `git config core.hooksPath scripts/hooks`. For each branch or
@@ -398,7 +444,14 @@ trust root, and it is the same key that signs commits.
 `scripts/test-attest` tests all of this, and the pre-commit hook, against
 throwaway repositories with a generated ed25519 key and a stub gate (it never
 touches real keys, the real repository or its hooks), and runs in the `push`
-tier and above.
+tier and above. Its stub gate writes a check report, so it also shows (T866)
+that an offline run with skipped checks still attests and passes the plain
+`--verify` while `--verify --release` refuses it, and that a missing release
+check, an empty or malformed report, a `v1` record, `scope=changed`, an absent
+record and another tree's record are all refused for a release.
+`scripts/test-check-groups` checks the real gate's report: each step's line,
+tool versions, and a missing `cargo-hack` or an old `cargo-semver-checks`
+recorded as `skipped` while the run still passes.
 
 ## One entrypoint (option 8, T767, implemented)
 
@@ -420,8 +473,9 @@ asset name the packaging templates use, writes a `.sha256` per asset and one
 allowed-signers handling of `scripts/attest`) into `SHA256SUMS.sig`;
 `--verify-dir DIR` verifies a downloaded release (signature, then every hash).
 
-It refuses unless: the tree is clean and on `main`; `scripts/attest --verify`
-passes for HEAD; VERSION is the workspace version with a `## [VERSION]`
+It refuses unless: the tree is clean and on `main`; `scripts/attest --verify
+--release` passes for HEAD (T866: every release check run, none skipped, for
+this tree; this also guards `--tag`); VERSION is the workspace version with a `## [VERSION]`
 changelog section; and every build tool and cross linker exists. The default and
 `--dry-run` do all of that and print the exact `gh`/`tea` commands, but upload and
 tag nothing. Uploading needs `--publish` and a typed line, `publish VERSION to
@@ -436,7 +490,9 @@ consumes the checksums (nothing is published); the templates name the `dist`
 targets, which the Makefile does not build, so the handoff is partial. How-to:
 [`docs/release`](../../docs/release/index.md).
 
-`scripts/test-release-local` tests the refusal paths, the dry run, signing and
+`scripts/test-release-local` tests the refusal paths (T866: a record with
+skipped release checks and evidence for another tree are refused before
+anything is built or tagged), the dry run, signing and
 `--verify-dir`, the confirmation, and that no tag appears without `--tag`, in a
 throwaway repository with a generated key and stub `make`, `gh` and `tea` (no
 network); it runs in the `push` tier and above. It also runs

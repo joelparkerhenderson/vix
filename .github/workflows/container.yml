@@ -24,8 +24,19 @@ env:
   IMAGE: ghcr.io/vixide/vix
 
 jobs:
+  # T866: a tag push publishes only a commit with release-qualifying gate
+  # evidence (spec/ci, "Release evidence"); a manual dry run pushes nothing
+  # and skips the gate.
+  release-gate:
+    if: github.event_name == 'push'
+    uses: ./.github/workflows/release-gate.yml
+    secrets: inherit
+
   build:
     name: build ${{ matrix.platform }}
+    needs: release-gate
+    # Runs after a passing gate, or with the gate skipped (a manual dry run).
+    if: ${{ !failure() && !cancelled() }}
     runs-on: ${{ matrix.os }}
     permissions:
       contents: read

@@ -1,0 +1,53 @@
+# The release gate (T866, spec/ci "Release evidence"): the candidate must carry
+# release-qualifying signed gate evidence before anything is released or
+# published. Called, never triggered on its own:
+#
+#   * by release.yml (dist `local-artifacts-jobs` in dist-workspace.toml), whose
+#     `host` job -- the one that creates the GitHub Release -- and every publish
+#     job after it need this job to succeed;
+#   * by the hand-written upload routes that a tag or a manual run starts on
+#     their own: release-minimal.yml, container.yml, linux-packages.yml
+#     (workflow_dispatch) and packaging.yml.
+#
+# `scripts/ci release-verify` is always required (VIX_VERIFY_REQUIRED does not
+# apply): it fetches refs/notes/vix-gate and runs
+# `scripts/attest --verify --release` on the candidate with the allowed signers
+# from the VIX_ALLOWED_SIGNERS secret, never from the tree under test.
+name: Release gate
+
+on:
+  workflow_call:
+    inputs:
+      # Passed by dist to every local-artifacts job; unused here.
+      plan:
+        required: false
+        type: string
+        default: ""
+      # The release tag, for a caller that is not running on the tag itself
+      # (a manual run); empty means the tag being built (github.ref_name).
+      tag:
+        required: false
+        type: string
+        default: ""
+
+permissions:
+  contents: read
+
+jobs:
+  release-gate:
+    name: release evidence (scripts/ci release-verify)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          # The notes ref (and a dispatched run's tag) is fetched with the
+          # checkout's credentials.
+          persist-credentials: true
+      - name: scripts/ci release-verify
+        env:
+          VIX_ALLOWED_SIGNERS_DATA: ${{ secrets.VIX_ALLOWED_SIGNERS }}
+          VIX_RELEASE_TAG: ${{ inputs.tag || (github.ref_type == 'tag' && github.ref_name) || '' }}
+          # On the tag itself the commit is the one being built; for a named
+          # tag the script fetches the tag and verifies its commit.
+          VIX_CI_SHA: ${{ inputs.tag == '' && github.sha || '' }}
+        run: scripts/ci release-verify

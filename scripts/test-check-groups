@@ -54,7 +54,14 @@ J
 	;;
 semver-checks)
 	if [ "$2" = "--version" ]; then
-		echo "cargo-semver-checks 0.51.0"
+		if [ "${VIX_TEST_SEMVER_OLD:-}" = 1 ]; then echo "cargo-semver-checks 0.47.0"; else echo "cargo-semver-checks 0.51.0"; fi
+		exit 0
+	fi
+	;;
+hack)
+	if [ "$2" = "--version" ]; then
+		[ "${VIX_TEST_NO_HACK:-}" = 1 ] && exit 101
+		echo "cargo-hack 0.6.99"
 		exit 0
 	fi
 	;;
@@ -177,6 +184,22 @@ leftover=$(find "${TMPDIR:-/tmp}" -maxdepth 1 -name 'vix-check-home.*' 2>/dev/nu
 st=$(run noherm VIX_HERMETIC_HOME=0 -- --tier push --scope all)
 [ "$st" = 0 ] || bad "opt-out run exit $st"
 has "VIX_HERMETIC_HOME=0 leaves XDG alone" "$work/log.noherm" "^test .*xdg=unset"
+
+# The check report (T866): each check is recorded run or skipped, with the
+# tool version; a missing cargo-hack or an old cargo-semver-checks still
+# passes (offline feedback) but is recorded as skipped.
+st=$(run report VIX_CHECK_REPORT="$work/report.full" -- --tier full --scope all)
+[ "$st" = 0 ] || bad "report run exit $st"
+tabc=$(printf '\t')
+has "fmt is recorded as run" "$work/report.full" "^fmt${tabc}run"
+has "each-feature is recorded with the cargo-hack version" "$work/report.full" "^each-feature${tabc}run${tabc}cargo-hack 0.6.99"
+has "semver is recorded with its version and scope" "$work/report.full" "^semver${tabc}run${tabc}cargo-semver-checks 0.51.0, scope all"
+has "doc is recorded as run" "$work/report.full" "^doc${tabc}run"
+st=$(run offline VIX_CHECK_REPORT="$work/report.off" VIX_TEST_NO_HACK=1 VIX_TEST_SEMVER_OLD=1 -- --tier full --scope all)
+[ "$st" = 0 ] && ok "a run without cargo-hack and semver still passes" || bad "offline run exit $st"
+has "a missing cargo-hack is recorded as skipped" "$work/report.off" "^each-feature${tabc}skipped"
+has "an old cargo-semver-checks is recorded as skipped" "$work/report.off" "^semver${tabc}skipped${tabc}needs cargo-semver-checks >= 0.51.0 (found: 0.47.0)"
+hasnt "the skipped each-feature check did not run" "$work/log.offline" "^hack .*--each-feature"
 
 # An explicit --scope all widens it again, whatever changed.
 st=$(run wide -- --tier full --scope all)

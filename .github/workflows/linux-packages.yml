@@ -30,7 +30,20 @@ permissions:
   contents: write
 
 jobs:
+  # T866: a manual run uploads to an existing release, so its tag must carry
+  # release-qualifying gate evidence (spec/ci, "Release evidence"). Called from
+  # release.yml, this job is skipped: that run's own gate already passed.
+  release-gate:
+    if: github.event_name == 'workflow_dispatch'
+    uses: ./.github/workflows/release-gate.yml
+    with:
+      tag: ${{ inputs.tag }}
+    secrets: inherit
+
   linux-packages:
+    needs: release-gate
+    # After a passing gate, or with it skipped (called from release.yml).
+    if: ${{ !failure() && !cancelled() }}
     runs-on: ubuntu-latest
     env:
       GH_TOKEN: ${{ github.token }}

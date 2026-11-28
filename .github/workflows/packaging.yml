@@ -81,9 +81,19 @@ jobs:
           fi
           echo "version=${v}" >> "${GITHUB_OUTPUT}"
 
+  # T866: nothing is rendered for publishing unless the release tag carries
+  # release-qualifying gate evidence (spec/ci, "Release evidence").
+  release-gate:
+    needs: version
+    if: needs.version.outputs.version != ''
+    uses: ./.github/workflows/release-gate.yml
+    with:
+      tag: ${{ needs.version.outputs.version }}
+    secrets: inherit
+
   render:
     name: render manifests for the release
-    needs: version
+    needs: [version, release-gate]
     if: needs.version.outputs.version != ''
     runs-on: ubuntu-24.04
     steps:

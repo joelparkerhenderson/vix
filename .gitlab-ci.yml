@@ -261,8 +261,21 @@ binary-licenses:
 # config `[env]` table (those entries are not `force = true`), and
 # `CARGO_TARGET_*_LINKER` overrides the config's `linker`, so setting these
 # three variables is enough to retarget the build.
+# T866: the tagged commit must carry release-qualifying signed gate evidence
+# before anything is built, uploaded or released (spec/ci, "Release evidence").
+# Always required (VIX_VERIFY_REQUIRED does not apply); the trust root is the
+# CI/CD variable VIX_ALLOWED_SIGNERS_DATA, never a file from the tree.
+release:gate:
+  stage: release
+  rules:
+    - if: $CI_COMMIT_TAG
+  cache: {}
+  script:
+    - VIX_CI_SHA="$CI_COMMIT_SHA" VIX_RELEASE_TAG="$CI_COMMIT_TAG" scripts/ci release-verify
+
 release:build:
   stage: release
+  needs: ["release:gate"]
   rules:
     - if: $CI_COMMIT_TAG
   variables:

@@ -31,6 +31,13 @@
 # VIX_PARALLEL=0, which runs them one after another. Semver keeps its baselines
 # in a persistent cache (VIX_SEMVER_TARGET). See spec/local-ci "Faster gate".
 # Every step prints its wall-clock time and a summary table closes the run.
+#
+# Check report (T866): every check records "id<TAB>status<TAB>detail" -- status
+# run, skipped (a tool is missing, so an offline run still gives feedback) or
+# delegated (a forge job runs it instead) -- into $VIX_CHECK_REPORT when that is
+# set (scripts/attest sets it and signs the result), else into a temporary file.
+# Before the final line the gate names every skipped check: such a pass is NOT release-qualifying
+# (scripts/attest --verify --release refuses it). See spec/local-ci, "Check report".
 set -e
 
 usage() {
@@ -150,6 +157,20 @@ if [ "${VIX_PRIVATE_TARGET:-0}" = 1 ]; then
 	export CARGO_TARGET_DIR
 fi
 
+# The check report (T866). An empty VIX_CHECK_REPORT means "not asked for":
+# the gate still keeps one, to name the skipped checks on its final line.
+check_report=${VIX_CHECK_REPORT:-}
+own_report=""
+if [ -z "$check_report" ]; then
+	own_report=$(mktemp "${TMPDIR:-/tmp}/vix-check-report.XXXXXX")
+	check_report=$own_report
+fi
+# record ID STATUS [DETAIL]: one line of the report (a tab or newline in DETAIL
+# becomes a space).
+record() {
+	printf '%s\t%s\t%s\n' "$1" "$2" "$(printf '%s' "${3:-}" | tr '\t\n' '  ')" >>"$check_report"
+}
+
 # A step runs when its tier is at or below the chosen one.
 in_tier() {
 	case "$1" in fast) r=1 ;; push) r=2 ;; *) r=3 ;; esac
@@ -161,19 +182,36 @@ in_tier() {
 tab=$(printf '\t')
 timings=""
 step_name=""
+step_id=""
+step_status=run
+step_detail=""
 step_start=0
 total_start=$(date +%s)
+# step_begin NAME [ID]: a step with an ID is one line of the check report,
+# "run" unless step_skip was called (and step_detail is its detail).
 step_begin() {
 	step_name=$1
+	step_id=${2:-}
+	step_status=run
+	step_detail=""
 	step_start=$(date +%s)
 	echo "==> $1"
+}
+# step_skip REASON: this step did not do its check (an offline run).
+step_skip() {
+	step_status=skipped
+	step_detail=$1
 }
 step_end() {
 	elapsed=$(($(date +%s) - step_start))
 	echo "    [${step_name}: ${elapsed}s]"
 	timings="${timings}${elapsed}${tab}${step_name}
 "
+	if [ -n "$step_id" ]; then
+		record "$step_id" "$step_status" "$step_detail"
+	fi
 	step_name=""
+	step_id=""
 }
 print_summary() {
 	echo
@@ -195,6 +233,9 @@ on_exit() {
 	fi
 	if [ -n "$hermetic_home" ]; then
 		rm -rf "$hermetic_home"
+	fi
+	if [ -n "$own_report" ]; then
+		rm -f "$own_report"
 	fi
 	exit "$status"
 }
@@ -256,17 +297,17 @@ if [ "$tier" = fast ]; then
 	fi
 fi
 
-step_begin "cargo fmt --check"
+step_begin "cargo fmt --check" fmt
 cargo fmt --check
 step_end
 
 if in_tier push; then
-	step_begin "cargo build"
+	step_begin "cargo build" build
 	cargo build --workspace --all-targets
 	step_end
 fi
 
-step_begin "cargo clippy (pedantic, -D warnings)"
+step_begin "cargo clippy (pedantic, -D warnings)" clippy
 if in_tier push; then
 	cargo clippy --workspace --all-targets -- -D warnings
 elif [ -n "$scope" ]; then
@@ -274,10 +315,11 @@ elif [ -n "$scope" ]; then
 	cargo clippy $scope --all-targets -- -D warnings
 else
 	echo "    (no changed crates)"
+	step_skip "fast tier: no changed crates"
 fi
 step_end
 
-step_begin "cargo test"
+step_begin "cargo test" test
 # T604: nextest runs each test in its own process, in parallel across all test
 # binaries. That is a clear win on Linux (spawning a process is cheap) and is
 # the default there when cargo-nextest is installed. On macOS every one of the
@@ -293,9 +335,11 @@ if [ -z "${VIX_NEXTEST:-}" ]; then
 fi
 if in_tier push; then
 	if [ "$VIX_NEXTEST" = 1 ] && command -v cargo-nextest >/dev/null 2>&1; then
+		step_detail="$(cargo nextest --version 2>/dev/null | head -n1) + cargo test --doc"
 		cargo nextest run --workspace
 		cargo test --workspace --doc # nextest does not run doctests
 	else
+		step_detail="cargo test"
 		cargo test --workspace
 	fi
 elif [ -n "$scope" ]; then
@@ -303,6 +347,7 @@ elif [ -n "$scope" ]; then
 	cargo test $scope
 else
 	echo "    (no changed crates)"
+	step_skip "fast tier: no changed crates"
 fi
 step_end
 
@@ -354,6 +399,7 @@ semver_run() {
 		if [ "$flags" = ALL ] || [ -z "$flags" ]; then
 			[ -n "$flags" ] || {
 				echo "    (scope changed: no crate changed -- semver skipped)"
+				step_skip "scope changed: no crate changed"
 				return 0
 			}
 			# shellcheck disable=SC2086 # a word list of --exclude flags
@@ -372,6 +418,7 @@ semver_run() {
 				CARGO_TARGET_DIR=$semver_target cargo semver-checks $keep
 			else
 				echo "    (scope changed: only crates without a release changed -- semver skipped)"
+				step_skip "scope changed: only crates without a release changed"
 			fi
 		fi
 	else
@@ -390,6 +437,7 @@ doc_run() {
 			docflags=--workspace
 		elif [ -z "$docflags" ]; then
 			echo "    (scope changed: no crate changed -- doc skipped)"
+			step_skip "scope changed: no crate changed"
 			return 0
 		fi
 	fi
@@ -401,7 +449,7 @@ doc_run() {
 # page: all use the main target directory.
 grp_main() {
 if in_tier full; then
-	step_begin "feature combinations (T587)"
+	step_begin "feature combinations (T587)" feature-combos
 	cargo clippy -p vix-tui --no-default-features --all-targets -- -D warnings
 	cargo test -p vix-tui --no-default-features
 	# Every crate with its default features off, tests and examples included:
@@ -429,16 +477,20 @@ if in_tier full; then
 	# run only each feature's own tests, so a test elsewhere that assumed the
 	# feature was off failed unseen (the IM /follow test under cowork).
 	cargo test -p vix-tui --features cowork,jupyter,matrix,ai-agents --lib
-	if command -v cargo-hack >/dev/null 2>&1; then
+	# The each-feature check is its own line of the check report (T866): it
+	# is the one part of this step a missing tool skips.
+	if cargo hack --version >/dev/null 2>&1; then
 		# --all-targets: the tests too, so a test of one feature's code is
 		# gated on that feature (a lib-only check let such tests rot).
 		cargo hack check -p vix-tui --each-feature --all-targets
+		record each-feature run "$(cargo hack --version 2>/dev/null | head -n1)"
 	else
 		echo "    (skipping each-feature check: 'cargo install cargo-hack --locked' to enable)"
+		record each-feature skipped "cargo-hack is not installed"
 	fi
 	step_end
 
-	step_begin "run headless examples (T505)"
+	step_begin "run headless examples (T505)" examples
 	cargo run --example list_commands >/dev/null
 	cargo run --example headless_edit >/dev/null
 	cargo run --example render_frame -- index.md >/dev/null
@@ -451,7 +503,7 @@ if in_tier full; then
 fi
 
 if in_tier push; then
-	step_begin "generated reference docs current? (T305)"
+	step_begin "generated reference docs current? (T305)" reference-docs
 	cargo run --example list_commands -- --write >/dev/null
 	git diff --exit-code -- docs/reference/ || {
 		echo "FAIL: docs/reference/ is stale — run 'cargo run --example list_commands -- --write' and commit the result" >&2
@@ -459,7 +511,7 @@ if in_tier push; then
 	}
 	step_end
 
-	step_begin "man page current? (T307)"
+	step_begin "man page current? (T307)" man-page
 	cargo run --example generate_man >/dev/null
 	git diff --exit-code -- tui/man/ || {
 		echo "FAIL: tui/man/vix.1 is stale — run 'cargo run --example generate_man' and commit the result" >&2
@@ -476,7 +528,7 @@ grp_doc() {
 			CARGO_TARGET_DIR="$main_target.par-doc"
 			export CARGO_TARGET_DIR
 		fi
-		step_begin "cargo doc (warnings denied)"
+		step_begin "cargo doc (warnings denied)" doc
 		doc_run
 		step_end
 	fi
@@ -485,7 +537,7 @@ grp_doc() {
 # semver (full tier only).
 grp_semver() {
 	if in_tier full; then
-		step_begin "semver (T602)"
+		step_begin "semver (T602)" semver
 		# Older cargo-semver-checks can't read the rustdoc JSON of a current toolchain
 		# (0.47 stops at format v57, rustc 1.99 writes v61), so require 0.51 or newer.
 		semver_ok=no
@@ -498,9 +550,11 @@ grp_semver() {
 		if [ "$semver_ok" = yes ]; then
 			# A crate with no crates.io release yet has no baseline to compare against:
 			# add `--exclude <crate>` until its first publish.
+			step_detail="cargo-semver-checks $semver_v, scope $scope_mode"
 			semver_run
 		else
 			echo "    (skipping: needs cargo-semver-checks >= 0.51.0 -- 'cargo install cargo-semver-checks --locked'; also needs network for the crates.io baseline)"
+			step_skip "needs cargo-semver-checks >= 0.51.0 (found: ${semver_v:-none})"
 		fi
 		step_end
 	fi
@@ -552,68 +606,94 @@ if [ -n "${VIX_CHECK_STOP_AFTER_GROUPS:-}" ]; then
 fi
 
 if in_tier full; then
-	step_begin "packaging templates (T742)"
+	step_begin "packaging templates (T742)" packaging
 	python3 "$(dirname "$0")/packaging" check
 	step_end
 fi
 
 if in_tier push; then
-	step_begin "scripts/check-docs"
-	python3 "$(dirname "$0")/check-docs"
+	step_begin "scripts/check-docs" check-docs
+	# The spelling pass is its own line of the check report (T866): check-docs
+	# skips it, with a notice, when CSpell is not installed.
+	docs_out=$(mktemp)
+	if python3 "$(dirname "$0")/check-docs" >"$docs_out" 2>&1; then
+		cat "$docs_out"
+	else
+		cat "$docs_out"
+		rm -f "$docs_out"
+		exit 1
+	fi
+	if grep -q "SKIP: spelling not checked" "$docs_out"; then
+		record spelling skipped "CSpell is not installed"
+	else
+		record spelling run "cspell $(cspell --version 2>/dev/null || npx --no-install cspell --version 2>/dev/null || echo '(version unknown)')"
+	fi
+	rm -f "$docs_out"
 	step_end
 
-	step_begin "scripts/test-attest (T761)"
+	step_begin "scripts/test-attest (T761)" test-attest
 	sh "$(dirname "$0")/test-attest"
 	step_end
 
-	step_begin "scripts/test-secret-scan-history (T832)"
+	step_begin "scripts/test-secret-scan-history (T832)" test-secret-scan-history
 	sh "$(dirname "$0")/test-secret-scan-history"
 	step_end
 
-	step_begin "scripts/test-ci (T767)"
+	step_begin "scripts/test-ci (T767)" test-ci
 	sh "$(dirname "$0")/test-ci"
 	step_end
 
-	step_begin "scripts/test-check-linux (T765)"
+	step_begin "scripts/test-check-linux (T765)" test-check-linux
 	sh "$(dirname "$0")/test-check-linux"
 	step_end
 
-	step_begin "scripts/test-check-alpine (T670)"
+	step_begin "scripts/test-check-alpine (T670)" test-check-alpine
 	sh "$(dirname "$0")/test-check-alpine"
 	step_end
 
-	step_begin "scripts/test-build-linux-packages (T670)"
+	step_begin "scripts/test-build-linux-packages (T670)" test-build-linux-packages
 	sh "$(dirname "$0")/test-build-linux-packages"
 	step_end
 
-	step_begin "scripts/test-release-local (T766)"
+	step_begin "scripts/test-release-local (T766)" test-release-local
 	sh "$(dirname "$0")/test-release-local"
 	step_end
 
-	step_begin "scripts/test-verify-release (T870)"
+	step_begin "scripts/test-verify-release (T870)" test-verify-release
 	sh "$(dirname "$0")/test-verify-release"
 	step_end
 
-	step_begin "scripts/test-clean-room (T764)"
+	step_begin "scripts/test-clean-room (T764)" test-clean-room
 	sh "$(dirname "$0")/test-clean-room"
 	step_end
 
-	step_begin "scripts/test-check-groups (faster gate)"
+	step_begin "scripts/test-check-groups (faster gate)" test-check-groups
 	sh "$(dirname "$0")/test-check-groups"
 	step_end
 
-	step_begin "scripts/test-flaky-hunt (T831)"
+	step_begin "scripts/test-flaky-hunt (T831)" test-flaky-hunt
 	sh "$(dirname "$0")/test-flaky-hunt"
 	step_end
 fi
 
 if in_tier full; then
-	step_begin "per-binary licenses (T648)"
+	step_begin "per-binary licenses (T648)" licenses
 	python3 "$(dirname "$0")/check-binary-licenses"
 	step_end
 fi
 
+# Gate-equivalent checks this script never runs because a forge job does
+# (spec/local-ci, "Check report"): recorded so the evidence says so.
+if in_tier full; then
+	record docs-links delegated "forge job: scripts/ci docs-links (lychee)"
+	record deny delegated "forge job: security.yml (cargo-deny)"
+fi
+
 print_summary
+skipped_checks=$(awk -F '\t' '$2 == "skipped" { print $1 }' "$check_report" | sort -u | tr '\n' ' ' | sed 's/ $//')
+if [ -n "$skipped_checks" ]; then
+	echo "NOTE: skipped (a tool is missing or out of scope): $skipped_checks -- this pass is NOT release-qualifying (scripts/attest --verify --release refuses it)"
+fi
 if [ "$scope_mode" = changed ] && [ "$tier" != fast ] && [ "$(changed_crates)" = ALL ]; then
 	# A root, toolchain, lint or gate file changed (or there is no main): the
 	# scoped steps ran on the whole workspace, so this is a full pass.

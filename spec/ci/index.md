@@ -37,8 +37,10 @@ never a substitute.
 under `refs/notes/vix-gate`, bound to the tree hash, that a `pre-push` hook
 (`make hooks`) and a read-only `scripts/attest --verify` check; only `full`
 counts. A forge job may use `--verify` to confirm that the gate already passed
-for exactly this tree instead of re-running it; the forge workflows do not do
-so yet. See [`spec/local-ci`](../local-ci/index.md), "The attestation".
+for exactly this tree instead of re-running it. The record names every check
+and whether it ran, was skipped or is delegated to a forge (T866); only a record
+with every release check run qualifies a release (`--verify --release`, "Release
+evidence" below). See [`spec/local-ci`](../local-ci/index.md), "The attestation".
 
 Nothing merges that does not pass all nine. Run `scripts/check` (or
 `make check`) locally first; CI should only ever confirm what the local gate
@@ -89,6 +91,7 @@ deliberately copied into each file, which is a standing risk of drift.
 | `feature-combos` | every feature combination (T587), run on the schedule and on tags |
 | `docs-check`, `docs-links`, `docs-links-external`, `docs` | `scripts/check-docs`; lychee offline (blocking); lychee http(s) (advisory, marked so by the workflow); the first two together |
 | `verify` | the signed gate attestation for the pushed tip (below) |
+| `release-verify` | release-qualifying evidence for a release candidate, always required (T866; "Release evidence" below) |
 
 What deliberately stays in a workflow file: triggers and path filters,
 `concurrency`, runner images, installing Rust, CSpell, lychee, cargo-hack or
@@ -126,6 +129,50 @@ The forge workflows themselves **cannot be run locally**: the YAML was parsed
 and the jobs they call were run, but the first real run on each forge is the
 first test of the glue (checkout credentials for the notes fetch, secret
 exposure, the GitLab job's `ssh-keygen`).
+
+### Release evidence (T866)
+
+No forge creates, uploads or publishes a release until the candidate's tree
+has **release-qualifying** signed gate evidence: `scripts/attest --verify
+--release` ([`spec/local-ci`](../local-ci/index.md), "Release-qualifying
+evidence"), so a gate run that skipped `cargo-hack`, `cargo-semver-checks` or
+CSpell, a record for another tree and a missing record all stop it. The one
+shared contract is the job `scripts/ci release-verify`:
+
+- the candidate is `VIX_RELEASE_TAG` (required). Its version (a leading `v` or
+  `name/` prefix dropped) must be the candidate's workspace version in
+  `Cargo.toml`. The commit is `VIX_CI_SHA`, else the tag fetched from the
+  remote; when both are known they must agree;
+- the trust root and the notes fetch are `verify`'s (`VIX_ALLOWED_SIGNERS_DATA`
+  from the `VIX_ALLOWED_SIGNERS` secret or CI/CD variable, never a committed
+  file), but it is **never advisory**: `VIX_VERIFY_REQUIRED` does not apply,
+  and a missing secret, notes ref, record or check fails it.
+
+Where each forge runs it, before the first release-creating or publishing step:
+
+| Forge | Route | Gate |
+| --- | --- | --- |
+| GitHub | `release.yml` (dist) | `.github/workflows/release-gate.yml`, wired in through dist's supported `local-artifacts-jobs = ["./release-gate"]` in `dist-workspace.toml` (the workflow is regenerated, never edited, and `dist generate --check` passes for every mode). `host`, the job that creates the GitHub Release and uploads to it, lists the gate in `needs` and runs only if it succeeded; the Homebrew, npm and Linux-packages publish jobs and `announce` all come after `host`. A local-artifacts job, not a plan job: a failed plan job only skips the builds, and `host` accepts skipped builds, so it would have released anyway. `plan`'s `dist host --steps=create` makes no forge call for GitHub hosting (dist 0.33.1 computes URLs only), so `host` is the first release-creating step |
+| GitHub | `release-minimal.yml` (tag) | a `release-gate` job calling the same workflow; `attach` needs it |
+| GitHub | `container.yml` (tag) | the same; the image build (which pushes by digest) and so the tag merge need it; a manual dry run skips it and pushes nothing |
+| GitHub | `linux-packages.yml` (manual run for a tag) | the same, with the dispatched tag; called from `release.yml` it is skipped (that run's gate passed) |
+| GitHub | `packaging.yml` (after Release, or manual) | the same, with the release version; `render` and so every publish job need it |
+| Codeberg | `.forgejo/workflows/release.yml` | a `release-gate` job; `release` (build + publish) needs it |
+| GitLab | `release` stage | `release:gate`; `release:build` needs it, then `release:upload` and `release:publish` |
+
+Tagging and publishing still need the maintainer: a tag is pushed only by a
+person (see `AI_STATEMENT.md`), and `scripts/release-local --publish` still
+asks for its typed confirmation; the gate only adds a refusal. Like `verify`,
+the verifier code comes from the tree under release, so review of
+`scripts/attest`, `scripts/ci` and the workflows stays the real guard.
+`scripts/test-ci` runs `release-verify` against a throwaway repository (valid
+evidence passes, also for a `v`-prefixed tag and for a tag fetched by name; no
+tag, no signers, a wrong signer, a version mismatch, a tag on another commit, a
+skipped mandatory check, an absent record and another tree's record fail) and
+checks the forge files: each gate job and its `needs` edges above, and that
+every workflow that creates, uploads or publishes a release on a trigger of its
+own references the gate. Not run on a forge yet: the first tag is the first
+test of the glue.
 
 ## Build caching and the local environment (T764)
 
