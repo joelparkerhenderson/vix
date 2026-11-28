@@ -62,8 +62,8 @@ exact commands Vix runs; a `±` below 5 % is left out.
 
 | Path | Commands | When | Thread |
 | ---- | -------- | ---- | ------ |
-| `App::refresh_git` | `rev-parse --is-inside-work-tree`, `rev-parse --abbrev-ref HEAD`, `status --porcelain` (and `rev-parse --show-cdup --show-prefix` once per directory) | after **every save**, a rename, every finished terminal command, opening the Git panel, any git action | **UI** |
-| `App::start_git_refresh` (T830) | the same | startup only | worker |
+| `App::refresh_git` | `rev-parse --is-inside-work-tree`, `rev-parse --abbrev-ref HEAD`, `status --porcelain` (and `rev-parse --show-cdup --show-prefix` once per directory) | opening the Git panel, any git action, switching the workspace; before T800a also after **every save**, a rename and every finished terminal command | **UI** |
+| `App::start_git_refresh` (T830, T800a) | the same | startup; since T800a also after a save, a rename and a finished command (`App::request_git_refresh`, coalesced) | worker |
 | `App::refresh_inline_blame` | `blame --line-porcelain -L n,n` | every cursor move to another line, when `inline_blame` is on (off by default) | **UI** |
 | `git.file_history` | `log --follow -n 200 -- path` | on demand | UI |
 | `git.blame` | `blame --line-porcelain -L n,n` | on demand | UI |
@@ -148,14 +148,37 @@ than 1,000 commits.
   It was built but not run in T800 (the sandbox refused to run it on the
   fixture); each follow-up runs it for its before and after.
 
+### After T800a and T800b
+
+`monorepo_probe` on the fixture (bench profile, 10 samples, p50 / p90 in
+ms), saving `f1000.rs` of `services/p20` unchanged:
+
+| Row | Before T800a | After |
+| --- | -----------: | ----: |
+| `refresh_git` (still synchronous for git actions) | 425 / 556 | 428 / 585 |
+| a save returns (what the next key waits for) | 436 / 565 | **10.2 / 12.6** |
+| a save until the new git state is installed (ticking as the loop does) | 436 / 565 | 603 / 622 |
+
+A save now returns within one frame; the branch, the Git panel's rows and
+the gutter catch up in the background. The status itself is no cheaper
+(T800d and `core.fsmonitor` are the ways to make it so), and the
+background path takes longer to land than the synchronous one took, the
+loop's 50 ms tick and the work beside it included. Both runs carry T800b's
+`GIT_OPTIONAL_LOCKS=0`. The lock-contention loop, rebuilt as
+`status_never_makes_a_concurrent_git_add_fail` in
+`crates/vix-git/tests/runners_r3.rs` (a 200-file repository, Vix's
+`status` beside 150 `git add` runs), reports no failures; with the variable
+removed 17 of 150 failed.
+
 ## Findings, ranked
 
 1. **Every save blocks the UI on a whole-repository `git status`
-   (T800a).** `refresh_git` is synchronous after a save, a rename and every
+   (T800a, fixed: the save returns in 10 ms, the refresh runs on a worker).** `refresh_git` is synchronous after a save, a rename and every
    finished command: 404 ms with git's defaults, 160 ms with the untracked
    cache, about 50 ms with `core.fsmonitor` (its status alone is 38 ms). Only startup uses the background
    refresh. Saving in a monorepo freezes typing for a third of a second.
-2. **Vix's `git status` makes the user's own git commands fail (T800b).** It
+2. **Vix's `git status` makes the user's own git commands fail (T800b,
+   fixed: read-only runs carry `GIT_OPTIONAL_LOCKS=0`).** It
    takes git's optional `index.lock` to write refreshed stat data back; a
    concurrent `git add` failed 8 % of the time. `--no-optional-locks` (or
    `GIT_OPTIONAL_LOCKS=0`) removed every failure at no cost in time. Caveat,

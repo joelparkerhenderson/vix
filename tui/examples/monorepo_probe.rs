@@ -4,14 +4,18 @@
 //! finder and workspace search build, and one workspace search that has to
 //! read every file. Given a FILE inside a subproject, it also checks that
 //! **Project → Subproject** finds that subproject straight after the file
-//! opens, before the background file index has finished.
+//! opens, before the background file index has finished, and times a
+//! save of FILE: how long the save takes to return (what typing waits for)
+//! and how long until the background git refresh it asks for has landed
+//! (T800a).
 //!
 //! Run with:
 //! `cargo run --profile bench --example monorepo_probe -p vix-tui -- DIR [samples] [FILE]`
 //!
 //! `DIR` is any checkout (the T800 numbers come from a generated
 //! 100,000-file, 40-subproject repository; `spec/git-monorepos` says how to
-//! make one). Nothing in `DIR` is written. The figures are percentiles in
+//! make one). Nothing in `DIR` is changed: FILE is saved with the text it
+//! already has. The figures are percentiles in
 //! milliseconds; run it once first so the operating system's file cache is
 //! warm, as it is for a project being worked on.
 #![allow(
@@ -86,6 +90,31 @@ fn main() {
             search.push(t.complete);
         }
     }
+    let mut save = Vec::new();
+    let mut save_git = Vec::new();
+    if let Some(file) = &file {
+        // No Local History snapshot or undo file outside DIR: the probe
+        // writes nothing but FILE, unchanged.
+        let mut settings = Settings::default();
+        settings.editor_behavior.local_history_keep = 0;
+        settings.editor_behavior.persistent_undo = false;
+        let mut app = App::new(root.clone(), settings);
+        app.open_initial(file);
+        app.refresh_git();
+        for _ in 0..samples {
+            // A save, as Ctrl+S runs it: what the next key waits for.
+            let start = Instant::now();
+            app.run_action("file.save");
+            save.push(start.elapsed());
+            // Until the git state it asked for is installed, ticking as the
+            // event loop does.
+            while app.git_refresh_busy() {
+                std::thread::sleep(Duration::from_millis(1));
+                app.tick();
+            }
+            save_git.push(start.elapsed());
+        }
+    }
     if let Some(file) = file {
         let mut app = App::new(root, Settings::default());
         app.open_initial(&file);
@@ -99,6 +128,10 @@ fn main() {
         println!("  once the index is complete: {:?}", app.status);
     }
     line("refresh_git (UI thread)", refresh);
+    if !save.is_empty() {
+        line("save returns (UI thread)", save);
+        line("save, git state installed", save_git);
+    }
     line("file index complete", index);
     if !search.is_empty() {
         line("workspace search, no hits", search);

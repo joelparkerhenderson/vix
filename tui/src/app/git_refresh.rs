@@ -1,14 +1,20 @@
-//! The first git refresh, run in the background (T830).
+//! Git refreshes run in the background (T830, T800a).
 //!
 //! [`App::refresh_git`] shells out to `git` three times (repo?, branch,
-//! status), which costs tens of milliseconds and grows with the repository.
+//! status), which costs tens of milliseconds and grows with the repository
+//! (404 ms on the 100,000-file fixture of `spec/git-monorepos`).
 //! [`App::start`] does not pay that on the UI thread: it calls
 //! [`App::start_git_refresh`], which runs the same three commands on a worker
 //! thread and posts a [`GitSnapshot`] on a channel; [`App::poll_git_refresh`]
 //! (from [`App::tick`]) installs it, so the status-bar branch and the change
-//! gutter fill in a frame or two after the first one. Anything that needs git
-//! state at once (opening the Git panel, a save, a git action) still calls
-//! [`App::refresh_git`], which supersedes a background refresh in flight.
+//! gutter fill in a frame or two after the first one.
+//!
+//! A save, a rename and a finished command call [`App::request_git_refresh`]
+//! (T800a): it only marks a refresh as wanted, and the next tick starts one
+//! once none is in flight, so a burst (Save All, a rebase's commands) costs
+//! one run, or two when the burst began while one was already running.
+//! Anything that needs git state at once (opening the Git panel, a git
+//! action) still calls [`App::refresh_git`], which supersedes both.
 //! Owning spec: `crates/vix-git/spec/index.md` ("When git state is read").
 
 #![cfg_attr(
@@ -52,9 +58,11 @@ pub(crate) struct GitRefreshJob {
 
 impl App {
     /// Read the git state on a worker thread (T830); [`App::poll_git_refresh`]
-    /// installs it when it lands. A refresh already in flight is replaced.
+    /// installs it when it lands. A refresh already in flight is replaced,
+    /// and a wanted one ([`App::request_git_refresh`]) is satisfied.
     /// Without the `git` capability this does nothing.
     pub fn start_git_refresh(&mut self) {
+        self.git_refresh_wanted = false;
         #[cfg(feature = "git")]
         {
             let root = self.root.clone();
@@ -73,10 +81,60 @@ impl App {
         }
     }
 
-    /// Install a finished background git refresh. Called once per event-loop
-    /// iteration; cheap when none is running. A snapshot of a workspace root
-    /// the App has since left is dropped.
+    /// Ask for the git state to be read again in the background (T800a):
+    /// after a save, a rename or a finished command, which must not wait
+    /// for a whole-repository `git status`. Nothing runs here; the next
+    /// [`App::poll_git_refresh`] starts the refresh once no other is in
+    /// flight, so requests made before then share one run. One already
+    /// running may have read the tree before the change that asked, so
+    /// another starts after it lands. Without the `git` capability this
+    /// does nothing.
+    ///
+    /// The gutter's non-HEAD base texts (the saved file, the index, a
+    /// branch) are dropped here, at once, so a gutter against `disk` or
+    /// `index` never compares with what the file was before the change;
+    /// the HEAD blobs go when the new snapshot lands, as after any refresh.
+    pub fn request_git_refresh(&mut self) {
+        self.git_refresh_wanted = cfg!(feature = "git");
+        #[cfg(feature = "git")]
+        {
+            self.git_gutter_base_cache.clear();
+            self.git_gutter_cache_key = None;
+        }
+    }
+
+    /// Block until no git refresh is wanted or in flight, installing its
+    /// answer: for tests, benches and probes that save and then read the git
+    /// state, as the event loop would a frame or two later. A wanted refresh
+    /// is read synchronously ([`App::refresh_git`]).
+    pub fn wait_for_git_refresh(&mut self) {
+        if self.git_refresh_wanted {
+            self.refresh_git();
+            return;
+        }
+        let Some(job) = self.git_refresh_job.take() else {
+            return;
+        };
+        if let Ok(snapshot) = job.rx.recv()
+            && job.root == self.root
+        {
+            self.apply_git_snapshot(snapshot);
+        }
+    }
+
+    /// Install a finished background git refresh, then start a wanted one
+    /// ([`App::request_git_refresh`]) if none is in flight. Called once per
+    /// event-loop iteration; cheap when none is running. A snapshot of a
+    /// workspace root the App has since left is dropped.
     pub fn poll_git_refresh(&mut self) {
+        self.land_git_refresh();
+        if self.git_refresh_wanted && self.git_refresh_job.is_none() {
+            self.start_git_refresh();
+        }
+    }
+
+    /// Install the background refresh's snapshot if it has landed.
+    fn land_git_refresh(&mut self) {
         let snapshot = {
             let Some(job) = self.git_refresh_job.as_ref() else {
                 return;
@@ -99,10 +157,11 @@ impl App {
         }
     }
 
-    /// Whether a background git refresh is running.
+    /// Whether a background git refresh is running or wanted (so the event
+    /// loop ticks soon enough to start and install it).
     #[must_use]
     pub fn git_refresh_busy(&self) -> bool {
-        self.git_refresh_job.is_some()
+        self.git_refresh_job.is_some() || self.git_refresh_wanted
     }
 }
 
@@ -180,6 +239,140 @@ mod tests {
         wait(&mut app);
         assert!(!app.flags.contains(AppFlags::GIT_REPO));
         assert_eq!(app.git_branch, None);
+        let _ = std::fs::remove_dir_all(&d);
+    }
+    /// The diff gutter's mark count on the active tab.
+    fn marks(app: &App) -> usize {
+        app.editor
+            .active_tab()
+            .and_then(|t| t.editor.gutter_marks().map(Vec::len))
+            .unwrap_or(0)
+    }
+
+    #[test]
+    fn a_save_asks_for_a_refresh_and_does_not_run_git_itself() {
+        let d = repo("bg-save", &[("a.txt", "one\n")]);
+        let mut app = App::new(d.clone(), Settings::default());
+        app.refresh_git();
+        app.open_initial(&d.join("a.txt"));
+        assert!(!app.git_dirty());
+        app.on_key(vix_input::KeyEvent::new(
+            vix_input::KeyCode::Char('x'),
+            vix_input::KeyModifiers::NONE,
+        ));
+        app.run_action("file.save");
+        // Nothing read yet: the save returned without a `git status`.
+        assert!(app.git_refresh_job.is_none(), "no worker before the tick");
+        assert!(app.git_refresh_busy(), "the loop ticks soon");
+        assert!(!app.git_dirty(), "still the snapshot from before the save");
+        assert!(app.poll_interval() <= std::time::Duration::from_millis(50));
+        wait(&mut app);
+        assert!(app.git_dirty(), "the saved change is listed once it lands");
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn a_burst_of_requests_costs_one_run() {
+        let d = repo("bg-burst", &[("a.txt", "one\n")]);
+        let mut app = App::new(d.clone(), Settings::default());
+        // Save All over three files, a rebase's commands: one request each.
+        for _ in 0..3 {
+            app.request_git_refresh();
+        }
+        app.poll_git_refresh();
+        assert!(app.git_refresh_job.is_some(), "one run started");
+        assert!(!app.git_refresh_wanted, "every request shares it");
+        app.wait_for_git_refresh();
+        app.poll_git_refresh();
+        assert!(!app.git_refresh_busy(), "nothing else starts");
+        assert!(app.flags.contains(AppFlags::GIT_REPO));
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn a_request_while_a_refresh_runs_reads_again_after_it() {
+        let d = repo("bg-again", &[("a.txt", "one\n")]);
+        let mut app = App::new(d.clone(), Settings::default());
+        // A refresh in flight that read the tree before the change below.
+        let (tx, rx) = std::sync::mpsc::channel();
+        app.git_refresh_job = Some(super::GitRefreshJob {
+            rx,
+            root: d.clone(),
+        });
+        std::fs::write(d.join("b.txt"), "new\n").unwrap();
+        app.request_git_refresh();
+        app.poll_git_refresh();
+        assert!(app.git_refresh_wanted, "waits for the running one");
+        tx.send(super::GitSnapshot {
+            repo: true,
+            branch: Some("main".into()),
+            status: Vec::new(),
+        })
+        .unwrap();
+        app.poll_git_refresh();
+        assert!(!app.git_dirty(), "the first, older answer is installed");
+        assert!(app.git_refresh_job.is_some(), "and a second run started");
+        assert!(!app.git_refresh_wanted);
+        wait(&mut app);
+        assert!(app.git_dirty(), "the second run saw the new file");
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn a_synchronous_refresh_satisfies_a_wanted_one() {
+        let d = repo("bg-sync", &[("a.txt", "one\n")]);
+        let mut app = App::new(d.clone(), Settings::default());
+        app.request_git_refresh();
+        app.refresh_git();
+        assert!(!app.git_refresh_busy());
+        app.poll_git_refresh();
+        assert!(app.git_refresh_job.is_none(), "nothing left to run");
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    /// A commit made outside a git action (a terminal command, the user's own
+    /// shell): once the refresh the finished command asked for lands, the
+    /// gutter compares with the new HEAD, not the one before the commit.
+    #[test]
+    fn the_gutter_follows_a_commit_once_the_refresh_lands() {
+        let d = repo("bg-gutter", &[("a.txt", "one\n")]);
+        let mut app = App::new(d.clone(), Settings::default());
+        app.refresh_git();
+        app.open_initial(&d.join("a.txt"));
+        app.on_key(vix_input::KeyEvent::new(
+            vix_input::KeyCode::Char('x'),
+            vix_input::KeyModifiers::NONE,
+        ));
+        app.run_action("file.save");
+        app.refresh_git_gutter();
+        assert_eq!(marks(&app), 1, "the saved edit differs from HEAD");
+        git(&d, &["commit", "-q", "-am", "edit"]);
+        app.request_git_refresh();
+        wait(&mut app);
+        app.refresh_git_gutter();
+        assert_eq!(marks(&app), 0, "the new HEAD holds the edit");
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    /// A gutter against the saved file sees the save at once, before the
+    /// background refresh lands.
+    #[test]
+    fn a_disk_gutter_sees_the_save_before_the_refresh_lands() {
+        let d = repo("bg-disk", &[("a.txt", "one\n")]);
+        let mut app = App::new(d.clone(), Settings::default());
+        app.refresh_git();
+        app.set_gutter_base("disk");
+        app.open_initial(&d.join("a.txt"));
+        app.on_key(vix_input::KeyEvent::new(
+            vix_input::KeyCode::Char('x'),
+            vix_input::KeyModifiers::NONE,
+        ));
+        app.refresh_git_gutter();
+        assert_eq!(marks(&app), 1, "the unsaved edit");
+        app.run_action("file.save");
+        assert!(app.git_refresh_busy(), "the refresh has not landed");
+        app.refresh_git_gutter();
+        assert_eq!(marks(&app), 0, "compared with what was just saved");
         let _ = std::fs::remove_dir_all(&d);
     }
 }

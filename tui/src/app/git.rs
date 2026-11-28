@@ -165,9 +165,12 @@ impl App {
     /// root. Cheap enough to call after saves and git actions; not per-frame.
     ///
     /// Synchronous: it supersedes a background refresh in flight
-    /// ([`App::start_git_refresh`], T830), whose older answer is dropped.
+    /// ([`App::start_git_refresh`], T830), whose older answer is dropped,
+    /// and satisfies one asked for ([`App::request_git_refresh`], T800a).
+    /// A save, a rename and a finished command ask instead of calling this.
     pub fn refresh_git(&mut self) {
         self.git_refresh_job = None;
+        self.git_refresh_wanted = false;
         let snapshot = GitSnapshot::take(&self.root);
         self.apply_git_snapshot(snapshot);
     }

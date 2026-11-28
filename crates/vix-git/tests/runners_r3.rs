@@ -605,3 +605,57 @@ fn worktree_branch_accessor_follows_the_checkout_kind() {
     assert_eq!(list[1].branch(), None);
     assert_eq!(list[2].branch(), None);
 }
+
+/// T800b, the lock-contention loop of `spec/git-monorepos`: Vix's
+/// `status` running over and over (a tracked file touched before each, as
+/// editing does) beside the user's own `git add`. Before T800b the status
+/// took `index.lock` to save refreshed stat data and some `git add` runs
+/// failed on it; read-only runs now take no optional locks, so none does.
+#[test]
+fn status_never_makes_a_concurrent_git_add_fail() {
+    let dir = repo("lockloop");
+    for i in 0..200 {
+        fs::write(dir.join(format!("f{i:03}.txt")), format!("{i}\n")).unwrap();
+    }
+    fixture_git(&dir, &["add", "-A"]);
+    fixture_git(&dir, &["commit", "-q", "-m", "files"]);
+    let stop = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let reader = {
+        let (dir, stop) = (dir.clone(), std::sync::Arc::clone(&stop));
+        std::thread::spawn(move || {
+            let mut n = 0_u32;
+            while !stop.load(std::sync::atomic::Ordering::Relaxed) {
+                // A new mtime, so status has stat data to refresh.
+                fs::write(dir.join("f000.txt"), format!("0\n{n}\n")).unwrap();
+                let _ = vix_git::status(&dir);
+                n = n.saturating_add(1);
+            }
+            n
+        })
+    };
+    let mut failed = Vec::new();
+    for i in 0..150 {
+        fs::write(dir.join("added.txt"), format!("{i}\n")).unwrap();
+        let out = Command::new("git")
+            .current_dir(&dir)
+            .env("GIT_CONFIG_GLOBAL", "/dev/null")
+            .env("GIT_CONFIG_NOSYSTEM", "1")
+            .args(["add", "added.txt"])
+            .output()
+            .expect("git runs");
+        if !out.status.success() {
+            failed.push(String::from_utf8_lossy(&out.stderr).into_owned());
+        }
+    }
+    stop.store(true, std::sync::atomic::Ordering::Relaxed);
+    let statuses = reader.join().unwrap();
+    assert!(statuses > 0, "the status loop ran");
+    assert!(
+        failed.is_empty(),
+        "git add failed {} times: {:?}",
+        failed.len(),
+        failed.first()
+    );
+    // The status runs never left the index unwritable.
+    assert!(!dir.join(".git/index.lock").exists());
+}

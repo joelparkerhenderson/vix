@@ -229,6 +229,44 @@ the user's own signing setup). `tui/tests/authority_search.rs` runs
 `status` and `head_blob` under a `FakeAuthority` and asserts the `git`
 `command` call; `tui/tests/authority_ssh.rs` runs status over a fake `ssh`.
 
+## No optional locks for read-only runs (T800b)
+
+Every runner whose subcommand only reads (`READ_ONLY_SUBCOMMANDS`:
+`status`, `diff`, `log`, `blame`, `show`, `rev-parse`, `ls-files`,
+`rev-list`, `cat-file`, `ls-tree`, `for-each-ref`, `merge-base`,
+`grep`, `describe`) runs with `GIT_OPTIONAL_LOCKS=0`, the environment
+form of `git --no-optional-locks`, set on that one process through its
+`ProcessSpec` (so a remote authority sets it where git runs). Without it,
+`git status` takes `index.lock` to save refreshed stat data, and the
+user's own `git add` or `git commit` beside Vix failed on that lock 25
+times in 300 on the monorepo fixture ([`spec/git-monorepos`](../../../spec/git-monorepos/index.md)),
+none with it, at the same speed. The subcommand is the first argument that
+is not a global option (`git_subcommand` skips `--no-pager` and the values
+of `-C` and `-c`). Every other subcommand (`add`, `commit`, `checkout`,
+`update-index`, `stash`, `worktree`, `config`, …) may write and keeps
+git's default; `stash list` and `worktree list` count as writers because
+their subcommand does. `vix-git-graph` does the same for its `log` and
+`for-each-ref` runs.
+
+**The untracked cache is then saved only by the user's own git commands.**
+With `core.untrackedCache=true`, git writes the cache into the index
+only when it holds the index lock, so a status that never takes the lock
+never saves it: on the fixture a status that only ever ran without locks
+took 365 ms, against 142 ms once the cache was written. Any git command
+the user runs that writes the index (`git status` on the command line,
+`git add`, `git commit`, `git update-index --untracked-cache`) saves it,
+and Vix's later runs read it. Vix never writes it itself and never changes
+the user's git configuration.
+
+Tests: `only_read_only_specs_skip_optional_locks` (the variable reaches
+every read-only `ProcessSpec` and no writing one, whatever global options
+come first), `every_runner_subcommand_is_classified` (each subcommand this
+crate names is read-only or a listed writer), and
+`status_never_makes_a_concurrent_git_add_fail` in
+`crates/vix-git/tests/runners_r3.rs`: the lock-contention loop, `status`
+over and over beside 150 `git add` runs, none failing (17 of 150 failed
+with the variable removed).
+
 ## Literal pathspecs (T651)
 
 Every runner sets `GIT_LITERAL_PATHSPECS=1`, so a path is always a file name
@@ -236,7 +274,7 @@ and never a glob: staging `app/[id]/p` (a Next.js-style route folder) no longer
 also stages `app/i/p`. No caller relies on pathspec magic; one that ever needs
 it opts back in with `:(glob)`.
 
-## When git state is read (T830)
+## When git state is read (T830, T800a)
 
 The App keeps a snapshot of the workspace's git state: whether it is a
 repository, the branch, and `git status --porcelain` (`App::refresh_git`,
@@ -249,11 +287,36 @@ gutter), which renders correctly. When it lands the status-bar branch fills
 in and the gutter caches are cleared, so the next frame computes the change
 gutter of a tracked file.
 
+**After a save, a rename or a finished command (T800a)** the snapshot is
+read in the background too: those call `App::request_git_refresh`, which
+only marks a refresh as wanted. The next `App::poll_git_refresh` starts one
+when none is in flight, so a burst of requests in one frame (**Save All**, an
+LSP rename that writes several files) costs one run. A request made while a
+run is in flight waits for it, and another run starts after it lands: the
+running one may have read the tree before the change that asked. While a
+refresh is wanted or running, `App::git_refresh_busy` is true and the loop
+ticks every 50 ms. Measured on the 100,000-file fixture of
+[`spec/git-monorepos`](../../../spec/git-monorepos/index.md) with
+`tui/examples/monorepo_probe.rs`: a save used to return after the whole
+404 ms refresh, and now returns within a frame (numbers in that spec).
+
+The change gutter stays right meanwhile. A request drops the cached texts of
+the non-HEAD bases (the saved file, the index, a branch) at once, so a gutter
+against `disk` sees the save straight away; the cached HEAD blobs are
+dropped when the new snapshot lands, as after every refresh, so after a
+commit made outside a git action (a terminal command, the user's own shell)
+the gutter compares with the new HEAD from the frame the snapshot lands.
+
 Everything that needs git state at once still reads it synchronously, and
 that read supersedes a background one in flight, whose older answer is
-dropped: opening the Git panel, a save, a finished command, any git action.
+dropped, and satisfies a wanted one: opening the Git panel, any git action
+(a commit through Vix is one, so its gutter is never stale), and switching
+the workspace (**Project → Switch…**, a worktree: the old repository's state must not
+show for the new root, and Vim's own `:cd` has no background step either).
 A snapshot taken for a workspace root the App has since left is dropped too.
-Without the `git` capability `start_git_refresh` does nothing.
+`App::wait_for_git_refresh` blocks until nothing is wanted or in flight, for
+tests, benches and the probe. Without the `git` capability
+`start_git_refresh` and `request_git_refresh` do nothing.
 
 Implemented in `tui/src/app/git_refresh.rs` (`GitSnapshot`, the job, polling)
 and `tui/src/app/git.rs` (`GitSnapshot::take`, `App::apply_git_snapshot`).

@@ -700,6 +700,21 @@ pub fn valid_name(s: &str) -> bool {
     !s.is_empty() && !s.starts_with('-') && !s.chars().any(|c| c.is_whitespace() || c.is_control())
 }
 
+/// The `git -C dir args...` process [`run`] starts. The read-only runs
+/// (`log`, `for-each-ref`) take no optional locks (T800b, as in `vix-git`):
+/// they never write `index.lock` under the user's own `git add`; the
+/// writing ones (`switch`, `cherry-pick`) keep git's default.
+#[cfg(feature = "process")]
+fn spec(dir: &Path, args: &[&str]) -> vix_authority::ProcessSpec {
+    let spec = vix_authority::ProcessSpec::new("git").arg("-C").arg(dir);
+    let spec = if matches!(args.first(), Some(&("log" | "for-each-ref"))) {
+        spec.env("GIT_OPTIONAL_LOCKS", "0")
+    } else {
+        spec
+    };
+    spec.args(args)
+}
+
 /// Run `git -C dir args...` and return its stdout. Goes through the workspace
 /// authority so a remote workspace executes git where its files live.
 #[cfg(feature = "process")]
@@ -707,12 +722,7 @@ fn run(dir: &Path, args: &[&str]) -> Result<String, GraphError> {
     // Built by the workspace authority (T710): a remote workspace runs git
     // where its files are.
     let out = vix_authority::current()
-        .command(
-            &vix_authority::ProcessSpec::new("git")
-                .arg("-C")
-                .arg(dir)
-                .args(args),
-        )?
+        .command(&spec(dir, args))?
         .output()?;
     if out.status.success() {
         Ok(String::from_utf8_lossy(&out.stdout).into_owned())
@@ -866,6 +876,28 @@ pub fn cherry_pick(dir: &Path, sha: &str) -> Result<(), GraphError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// T800b: the read-only runs carry `GIT_OPTIONAL_LOCKS=0`, the writing
+    /// ones do not.
+    #[cfg(feature = "process")]
+    #[test]
+    fn only_read_only_runs_skip_optional_locks() {
+        let locks = |args: &[&str]| {
+            spec(Path::new("/r"), args)
+                .envs()
+                .iter()
+                .any(|(k, v)| k == "GIT_OPTIONAL_LOCKS" && v.as_deref() == Some("0".as_ref()))
+        };
+        assert!(locks(&["log", "--all"]));
+        assert!(locks(&["for-each-ref", "refs/heads"]));
+        for writer in [
+            &["switch", "main"][..],
+            &["switch", "-c", "x"],
+            &["cherry-pick", "abc"],
+        ] {
+            assert!(!locks(writer), "{writer:?}");
+        }
+    }
 
     fn c(sha: &str, parents: &[&str]) -> Commit {
         Commit {

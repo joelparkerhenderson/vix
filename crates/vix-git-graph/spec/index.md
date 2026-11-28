@@ -44,6 +44,9 @@ ref), `list_refs`, `checkout`, `create_branch_at`, `cherry_pick`. Every
 failure is a `GraphError` (`NotInstalled`, `Io`, `Failed { code, stderr }`,
 `InvalidArgument`, `Parse`), the same shape as `vix_git::GitError`. Names and
 hashes are validated before git runs and passed after `--end-of-options`.
+The read-only runs (`fetch_page`'s `log`, `list_refs`'s `for-each-ref`)
+set `GIT_OPTIONAL_LOCKS=0` and the writing ones (`switch`, `cherry-pick`)
+do not, as in `vix-git` (T800b, [its spec](../../vix-git/spec/index.md)).
 
 ## The overlay
 

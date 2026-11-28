@@ -10465,7 +10465,7 @@ every task does; none is started.
   finding the research confirms becomes its own task with a measured before
   and after. The research writes its numbers into `spec/git-monorepos`.
 
-- [ ] **T800a — Git: refresh git state off the UI thread after a save.**
+- [x] **T800a — Git: refresh git state off the UI thread after a save.** (Done: a save, a rename, a finished command and an LSP rename's writes call `App::request_git_refresh`, which the next tick turns into one background run (a request during a run gets one more after it); `monorepo_probe` now times a save: 436 ms → 10.2 ms p50 on the fixture, git state installed 603 ms later; non-HEAD gutter bases dropped at once, HEAD blobs when the snapshot lands; Git panel, git actions and workspace switch stay synchronous; 6 tests in `git_refresh.rs`.)
   From T800 finding 1 ([`spec/git-monorepos`](spec/git-monorepos/index.md)):
   `App::refresh_git` runs a whole-repository `git status` synchronously after
   every save, rename and finished command, 404 ms per save on the
@@ -10475,7 +10475,7 @@ every task does; none is started.
   answer at once (opening the Git panel, a git action). The gutter must not
   show a stale base after a commit. Measure before and after with
   `tui/examples/monorepo_probe.rs`; target: a save returns within one frame.
-- [ ] **T800b — Git: read-only git runs take no optional locks.**
+- [x] **T800b — Git: read-only git runs take no optional locks.** (Done: `vix-git`'s `git_spec` sets `GIT_OPTIONAL_LOCKS=0` for `READ_ONLY_SUBCOMMANDS` (the seven named plus `rev-list`, `cat-file`, `ls-tree`, `for-each-ref`, `merge-base`, `grep`, `describe`), `vix-git-graph` for `log`/`for-each-ref`; spec records the untracked-cache caveat; unit tests on the specs, a source scan that every runner's subcommand is classified, and the lock-contention loop as `status_never_makes_a_concurrent_git_add_fail`: 0 of 150 `git add` fail, 17 without the variable.)
   T800 finding 2: Vix's `git status` takes `index.lock` to save refreshed
   stat data, and 25 of 300 concurrent `git add` runs failed on it; with
   `--no-optional-locks` none did, at the same speed. Run every read-only

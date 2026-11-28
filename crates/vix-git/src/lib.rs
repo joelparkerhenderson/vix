@@ -700,16 +700,79 @@ fn git_command_env(dir: &Path, args: &[&str], env: &[(&str, &str)]) -> std::io::
     } else {
         OsString::from("git")
     };
+    auth.command(&git_spec(program, dir, args, env))
+}
+
+/// The git subcommands Vix runs only to read (T800b): run with
+/// `GIT_OPTIONAL_LOCKS=0`, so they never take `index.lock` to save
+/// refreshed stat data and never make the user's own `git add` or
+/// `git commit` fail on it. Every other subcommand may write and keeps
+/// git's default.
+pub const READ_ONLY_SUBCOMMANDS: &[&str] = &[
+    "status",
+    "diff",
+    "log",
+    "blame",
+    "show",
+    "rev-parse",
+    "ls-files",
+    "rev-list",
+    "cat-file",
+    "ls-tree",
+    "for-each-ref",
+    "merge-base",
+    "grep",
+    "describe",
+];
+
+/// The subcommand of a git argument list: the first argument that is not a
+/// global option, skipping the values of `-C` and `-c`. `None` when there
+/// is none (`git --version`).
+#[must_use]
+pub fn git_subcommand<'a>(args: &[&'a str]) -> Option<&'a str> {
+    let mut it = args.iter();
+    while let Some(&a) = it.next() {
+        if a == "-C" || a == "-c" {
+            it.next();
+        } else if !a.starts_with('-') {
+            return Some(a);
+        }
+    }
+    None
+}
+
+/// Whether `args` run a read-only git subcommand ([`READ_ONLY_SUBCOMMANDS`],
+/// T800b), which takes no optional locks.
+#[must_use]
+pub fn is_read_only(args: &[&str]) -> bool {
+    git_subcommand(args).is_some_and(|s| READ_ONLY_SUBCOMMANDS.contains(&s))
+}
+
+#[cfg(feature = "process")]
+/// The process [`git_command_env`] starts: `program` with `args` in `dir`,
+/// literal pathspecs (T651), no optional locks for a read-only subcommand
+/// (T800b), then `env`.
+fn git_spec(
+    program: impl AsRef<std::ffi::OsStr>,
+    dir: &Path,
+    args: &[&str],
+    env: &[(&str, &str)],
+) -> vix_authority::ProcessSpec {
     let mut spec = vix_authority::ProcessSpec::new(program)
         .current_dir(dir)
         // T651: every path Vix hands git is a literal file name, never a
         // pattern -- without this, staging `app/[id]/p` also stages `app/i/p`.
-        .env("GIT_LITERAL_PATHSPECS", "1")
-        .args(args);
+        .env("GIT_LITERAL_PATHSPECS", "1");
+    if is_read_only(args) {
+        // T800b: a read-only run never writes refreshed stat data (or the
+        // untracked cache) back to the index, so it takes no `index.lock`.
+        spec = spec.env("GIT_OPTIONAL_LOCKS", "0");
+    }
+    spec = spec.args(args);
     for (k, v) in env {
         spec = spec.env(k, v);
     }
-    auth.command(&spec)
+    spec
 }
 
 #[cfg(feature = "process")]
@@ -1517,6 +1580,134 @@ fn run_ok(dir: &Path, args: &[&str]) -> Result<(), GitError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Whether `spec` sets `GIT_OPTIONAL_LOCKS=0`.
+    #[cfg(feature = "process")]
+    fn skips_optional_locks(spec: &vix_authority::ProcessSpec) -> bool {
+        spec.envs()
+            .iter()
+            .any(|(k, v)| k == "GIT_OPTIONAL_LOCKS" && v.as_deref() == Some("0".as_ref()))
+    }
+
+    /// T800b: every read-only run carries `GIT_OPTIONAL_LOCKS=0` and no
+    /// writing one does, whatever global options come first.
+    #[cfg(feature = "process")]
+    #[test]
+    fn only_read_only_specs_skip_optional_locks() {
+        let dir = Path::new("/r");
+        for args in [
+            &["status", "--porcelain"][..],
+            &["diff", "--staged"],
+            &["log", "-n", "200"],
+            &["blame", "--line-porcelain", "-L", "1,1", "--", "a"],
+            &["show", "HEAD:a"],
+            &["rev-parse", "--is-inside-work-tree"],
+            &["ls-files", "-s", "--", "a"],
+            &["rev-list", "--count", "HEAD"],
+            &["--no-pager", "log"],
+            &["-c", "core.quotepath=off", "status"],
+            &["-C", "sub", "diff"],
+        ] {
+            assert!(is_read_only(args), "{args:?}");
+            assert!(
+                skips_optional_locks(&git_spec("git", dir, args, &[])),
+                "{args:?}"
+            );
+        }
+        for args in [
+            &["add", "--", "a"][..],
+            &["commit", "-m", "x"],
+            &["commit", "--amend", "--no-edit"],
+            &["checkout", "main"],
+            &["switch", "-c", "x"],
+            &["restore", "--staged", "a"],
+            &["reset", "--hard"],
+            &["update-index", "--cacheinfo", "100644,abc,a"],
+            &["apply", "--cached", "-"],
+            &["stash", "push"],
+            &["stash", "list"],
+            &["rebase", "-i", "HEAD~2"],
+            &["cherry-pick", "abc"],
+            &["worktree", "add", "x"],
+            &["branch", "-D", "x"],
+            &["init"],
+            &["config", "user.name"],
+            &["hash-object", "-w", "--stdin"],
+            &["-c", "status", "add"],
+            &["--version"],
+        ] {
+            assert!(!is_read_only(args), "{args:?}");
+            let spec = git_spec("git", dir, args, &[("GIT_EDITOR", "true")]);
+            assert!(!skips_optional_locks(&spec), "{args:?}");
+            // The literal-pathspec rule and the caller's variables still apply.
+            assert!(
+                spec.envs()
+                    .iter()
+                    .any(|(k, _)| k == "GIT_LITERAL_PATHSPECS")
+            );
+            assert!(spec.envs().iter().any(|(k, _)| k == "GIT_EDITOR"));
+        }
+    }
+
+    /// Every subcommand this crate's runners name is classified on purpose:
+    /// read-only ([`READ_ONLY_SUBCOMMANDS`]) or in the writers below. A new
+    /// runner with an unlisted subcommand fails here until someone decides.
+    #[test]
+    fn every_runner_subcommand_is_classified() {
+        const WRITERS: &[&str] = &[
+            "add",
+            "apply",
+            "branch",
+            "checkout",
+            "cherry-pick",
+            "clone",
+            "commit",
+            "config",
+            "hash-object",
+            "init",
+            "merge",
+            "push",
+            "pull",
+            "fetch",
+            "rebase",
+            "reset",
+            "restore",
+            "rm",
+            "mv",
+            "stash",
+            "switch",
+            "tag",
+            "update-index",
+            "update-ref",
+            "worktree",
+        ];
+        let sources = [
+            include_str!("lib.rs"),
+            include_str!("rebase.rs"),
+            include_str!("stash.rs"),
+            include_str!("worktree.rs"),
+        ];
+        let mut seen = 0_usize;
+        for src in sources {
+            for piece in src.split("&[\"").skip(1) {
+                let Some(word) = piece.split('"').next() else {
+                    continue;
+                };
+                let is_sub = !word.is_empty()
+                    && word.chars().all(|c| c.is_ascii_lowercase() || c == '-')
+                    && !word.starts_with('-');
+                if !is_sub {
+                    continue;
+                }
+                seen = seen.saturating_add(1);
+                assert!(
+                    READ_ONLY_SUBCOMMANDS.contains(&word) || WRITERS.contains(&word),
+                    "git {word} is neither read-only nor a known writer"
+                );
+            }
+        }
+        assert!(seen > 10, "the scan found the runners ({seen})");
+    }
 
     #[cfg(feature = "process")]
     #[test]
