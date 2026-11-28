@@ -85,6 +85,20 @@ pub const PROJECT_TYPES: &[ProjectType] = &[
         package_cmd: Some("bun run build"),
         run_cmd: Some("bun start"),
     },
+    // Before `make`: an in-source CMake build writes a `Makefile` beside
+    // `CMakeLists.txt`, and the CMake commands are the ones to run.
+    ProjectType {
+        name: "cmake",
+        marker_files: &["CMakeLists.txt"],
+        configure_cmd: Some(
+            "cmake -S . -B build -DCMAKE_BUILD_TYPE=Debug -DCMAKE_EXPORT_COMPILE_COMMANDS=ON",
+        ),
+        compile_cmd: Some("cmake --build build -j"),
+        test_cmd: Some("ctest --test-dir build --output-on-failure"),
+        install_cmd: Some("cmake --install build"),
+        package_cmd: Some("cpack --config build/CPackConfig.cmake"),
+        run_cmd: None,
+    },
     ProjectType {
         name: "make",
         marker_files: &["Makefile", "makefile", "GNUmakefile"],

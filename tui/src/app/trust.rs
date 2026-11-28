@@ -100,7 +100,24 @@ impl App {
         if !self.lsp_allowed() || self.remote_host().is_some() || !self.project_scripts_trusted() {
             return Vec::new();
         }
-        crate::lsp::defaults::available(&self.settings.lsp_servers, |p| self.program_on_path(p))
+        let mut servers = crate::lsp::defaults::available(&self.settings.lsp_servers, |p| {
+            self.program_on_path(p)
+        });
+        // A CMake workspace points clangd at its build directory's
+        // `compile_commands.json` (T799).
+        if servers
+            .iter()
+            .any(|s| s.command.first().is_some_and(|p| p == "clangd"))
+        {
+            let args = self.cmake_clangd_args();
+            for s in servers
+                .iter_mut()
+                .filter(|s| s.command.first().is_some_and(|p| p == "clangd"))
+            {
+                s.command.extend(args.iter().cloned());
+            }
+        }
+        servers
     }
 
     /// Start the built-in language servers once the workspace is trusted

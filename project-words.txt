@@ -956,3 +956,6 @@ Authenticode
 makedirs
 qzxv
 uploadpack
+DCMAKE
+cpack
+subdirs

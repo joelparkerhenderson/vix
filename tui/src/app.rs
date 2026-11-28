@@ -53,6 +53,7 @@ use crate::geo::{Geo, later};
 use cowork as cowork_state;
 #[cfg(not(feature = "cowork"))]
 use cowork_off as cowork_state;
+mod cmake;
 mod file_browser_input;
 #[cfg(feature = "git")]
 mod git;
@@ -2797,6 +2798,11 @@ pub struct App {
     project_last_command: Option<String>,
     /// Context for a pending [`PromptKind::ProjectCommand`] prompt.
     pending_project_command: Option<PendingProjectCommand>,
+    /// The CMake status-bar segment (T799), recomputed when the CMake
+    /// settings change; empty outside a CMake project.
+    cmake_segment: String,
+    /// A `project.cmake.debug` launch waiting for its build to succeed.
+    cmake_debug_after_build: Option<cmake::CmakeDebugLaunch>,
     /// Action ids of commands recently run from the palette, most-recent first
     /// (capped). Surfaced at the top of the `>` command list when the query is
     /// empty, and used as a tiebreak when ranking matches.
@@ -3276,6 +3282,8 @@ impl App {
             project_history: ProjectHistory::default(),
             project_last_command: None,
             pending_project_command: None,
+            cmake_segment: String::new(),
+            cmake_debug_after_build: None,
             command_recents,
             last_search: None,
             closed_tabs: Vec::new(),
@@ -3859,6 +3867,7 @@ impl App {
                 self.open_subproject_command_prompt(ProjectSlot::Package);
             }
             "project.subproject.run" => self.open_subproject_command_prompt(ProjectSlot::Run),
+            a if self.run_cmake_action(a) => {}
             _ => return false,
         }
         true
@@ -6798,7 +6807,13 @@ impl App {
     fn resolve_lifecycle(&mut self, slot: ProjectSlot, dir: &Path) -> Option<String> {
         self.ensure_project_session_loaded();
         let types = Self::detect_project_types_at(dir);
-        let default = crate::tasks::lifecycle::default_lifecycle(&types);
+        let mut default = crate::tasks::lifecycle::default_lifecycle(&types);
+        // A CMake workspace root resolves its slots from the chosen preset,
+        // build type and targets (T799); a CMake subproject keeps the static
+        // `cmake -S . -B build` defaults, run in its own directory.
+        if dir == self.root && types.iter().any(|t| t.name == "cmake") {
+            default = self.cmake_lifecycle_over(default);
+        }
         let over = self.load_project_override();
         let effective = crate::tasks::lifecycle::effective_lifecycle(
             &default,
@@ -6814,6 +6829,13 @@ impl App {
     /// stops when the slot has no command for this project type.
     fn open_project_command_prompt(&mut self, slot: ProjectSlot, dir: Option<PathBuf>) {
         let detect_dir = dir.clone().unwrap_or_else(|| self.root.clone());
+        if slot == ProjectSlot::Configure
+            && dir.is_none()
+            && crate::authority::current().is_file(&self.root.join(crate::tasks::cmake::MARKER))
+        {
+            // The configure that follows answers the File API queries (T799).
+            self.cmake_prepare_queries();
+        }
         let Some(cmd) = self.resolve_lifecycle(slot, &detect_dir) else {
             self.status = t!("status.project_no_command").to_string();
             return;
@@ -14607,6 +14629,7 @@ impl App {
             if self.flags.contains(AppFlags::TEST_CAPTURE) {
                 self.finish_test_run(exit_code);
             }
+            self.cmake_command_finished(exit_code);
             // A finished command may have changed the working tree or HEAD (e.g.
             // git push/pull/checkout); refresh the cached git state.
             self.refresh_git();

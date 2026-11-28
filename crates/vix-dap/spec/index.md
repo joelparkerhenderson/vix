@@ -36,6 +36,12 @@ numeric ids and ports. `launch` values stay strings.
 - **Start** / **Stop** — launch or terminate the session for the active file.
 - **Attach** (`run.attach`, T617) — start the active file's adapter and send
   `attach` with its `debug_adapters.attach` table instead of `launch`.
+- **Project → CMake → Debug** (`project.cmake.debug`, T799) — after the launch
+  target builds, `Dap::start_launch_with` starts the C/C++ adapter with
+  `program` set to the artifact and typed `args` (array), `cwd` and `env`
+  (object) merged into `launch` last, which the string-valued
+  `debug_adapters.launch` table cannot express. See
+  [`crates/vix-tasks/spec`](../../vix-tasks/spec/index.md).
 - **Toggle Breakpoint** — add/remove a breakpoint on the cursor's line (shown as
   `●` in the gutter). Breakpoints update live on a running session.
 - **Edit Breakpoint…** (`run.edit_breakpoint`, T617) — three prompts in a row,

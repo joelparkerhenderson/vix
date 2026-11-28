@@ -936,6 +936,7 @@ pub mod dispatch_scan {
         ("tui/src/app/ai.rs", "run_ai_action"),
         ("tui/src/app/http.rs", "run_http_action"),
         ("tui/src/app/ide_parity.rs", "run_ide_parity_action"),
+        ("tui/src/app/cmake.rs", "run_cmake_action"),
         ("tui/src/app/code_lens.rs", "run_code_lens_action"),
         ("tui/src/app/doc_links.rs", "run_doc_link_action"),
         ("tui/src/app/hl7.rs", "run_hl7_action"),

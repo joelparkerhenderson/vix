@@ -314,7 +314,7 @@ impl App {
     }
 
     /// The debug adapter configured for `path`'s file extension, if any.
-    fn adapter_for(&self, path: &Path) -> Option<crate::dap::DebugAdapter> {
+    pub(super) fn adapter_for(&self, path: &Path) -> Option<crate::dap::DebugAdapter> {
         let ext = path
             .extension()
             .and_then(|e| e.to_str())?
@@ -355,6 +355,21 @@ impl App {
         }
     }
 
+    /// Every breakpoint, keyed by file path, as a debug session starts with.
+    pub(super) fn breakpoint_map(
+        &self,
+    ) -> std::collections::HashMap<String, Vec<crate::dap::SourceBreakpoint>> {
+        self.breakpoints
+            .iter()
+            .map(|(p, l)| {
+                (
+                    p.to_string_lossy().into_owned(),
+                    l.values().cloned().collect(),
+                )
+            })
+            .collect()
+    }
+
     /// Start debugging the active file with its configured adapter, sending
     /// `launch` or (Run → Attach, T617) `attach`.
     pub(super) fn start_debugger(&mut self, mode: crate::dap::StartMode) {
@@ -366,16 +381,7 @@ impl App {
             self.status = t!("status.debug_no_adapter").to_string();
             return;
         };
-        let bps: std::collections::HashMap<String, Vec<crate::dap::SourceBreakpoint>> = self
-            .breakpoints
-            .iter()
-            .map(|(p, l)| {
-                (
-                    p.to_string_lossy().into_owned(),
-                    l.values().cloned().collect(),
-                )
-            })
-            .collect();
+        let bps = self.breakpoint_map();
         // A remote adapter starts in the workspace root, not the remote
         // home (T716); a local one keeps Vix's own working directory.
         let remote = !crate::authority::current().is_local();

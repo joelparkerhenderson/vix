@@ -10419,8 +10419,8 @@ every task does; none is started.
   conformance suite, so the whole path runs without a network; an opt-in real
   run (`VIX_TEST_SSH` plus a Docker host). Document under
   [`docs/remote-editing`](docs/remote-editing/index.md).
-- [ ] **T799 — CMake projects: configure, build, and choose the build and
-  launch targets.** `vix-tasks` has no CMake support at all
+- [x] **T799 — CMake projects: configure, build, and choose the build and
+  launch targets.** (Done, on `feat/t799-cmake-projects`: `vix_tasks::cmake` (presets, `[cmake]` settings, File API reply, CTest list, C/C++ test at point, command lines), **Project → CMake** with 14 `project.cmake.*` actions, lifecycle slots resolve to CMake, clangd `--compile-commands-dir`, Debug via `Dap::start_launch_with`; stub-`cmake` and opt-in real-`cmake` tests; Run uses the task runner, not the integrated terminal.) `vix-tasks` has no CMake support at all
   ([`crates/vix-tasks/spec/index.md`](crates/vix-tasks/spec/index.md)). Add a
   `cmake` project type, detected by `CMakeLists.txt`, with these pieces, each
   its own slice:

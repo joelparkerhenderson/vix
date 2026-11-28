@@ -16,6 +16,10 @@ discovered tasks, subprojects, and test-at-point. It has three parts:
 - **Test at point** (`project.test_at_point`): finds the test enclosing or
   preceding the cursor and runs just that one, for the languages `vix-tasks`
   supports.
+- **CMake projects** (**Project → CMake**, `project.cmake.*`, T799): configure
+  presets, the File API's target list, the chosen build and launch targets,
+  and the commands that build, test, run and debug them; see
+  [CMake projects](#cmake-projects-t799).
 
 All of the above resolves *what command string to run*; running it (spawning
 the shell, streaming output, reporting exit status) always goes through
@@ -62,7 +66,9 @@ marker-file presence: `cargo`, `npm`/`yarn`/`pnpm`/`bun` (told apart by
 lockfile — `package.json` alone means `npm`), `make`, `just`,
 `python-poetry`/`python` (told apart by `pyproject.toml`'s content:
 `[tool.poetry]` means `python-poetry`, otherwise a bare `pyproject.toml` is
-unclassified), `go`, and `deno`. More than one type can match a directory
+unclassified), `go`, `deno`, and `cmake` (`CMakeLists.txt`; registered before
+`make`, since an in-source CMake build writes a `Makefile` beside it — see
+[CMake projects](#cmake-projects-t799)). More than one type can match a directory
 (e.g. `cargo` + `just`); [`default_lifecycle`](../src/lifecycle.rs) merges
 their default commands, earliest-registered type winning a slot collision.
 Each type declares up to six default commands, one per lifecycle slot below —
@@ -119,8 +125,10 @@ updates the project's last-run-command-of-any-kind.
 
 Two tiers, matching the precedence above:
 
-- **Shareable**: `<root>/.vix/project.toml`, read-only to this crate (the
-  host never writes it) — a team-shared override file.
+- **Shareable**: `<root>/.vix/project.toml` — a team-shared override file.
+  The host never writes its lifecycle keys; the one table it writes is
+  `[cmake]` (the CMake choices below), and only when the file parses, keeping
+  its other keys (comments are not kept).
 - **Private, per-user**: the resolved-command cache, per-slot history, and
   last-run command, held in `App` and persisted to the session store keyed
   by workspace root, lazily loaded once per run
@@ -156,7 +164,9 @@ For monorepos, `vix_tasks::subproject::find_subprojects` scans a project's own
 file listing (gitignore-aware, supplied by the host) for any directory below
 the root containing a project-type marker file, one `Subproject` per such
 directory (deduplicated, sorted by relative root). The root itself is never a
-subproject of itself.
+subproject of itself. A directory whose only marker is `CMakeLists.txt` and
+that lies below a CMake root or another CMake directory is not a subproject:
+it is an `add_subdirectory` of that project, not a project of its own.
 
 **Project → Subproject** (`C-c p c m …`) mirrors the top-level lifecycle
 family, resolved at the *nearest enclosing subproject of the active file*
@@ -334,6 +344,168 @@ one line for the host's single command pipeline: stages joined by `&&`, a
 stage's members run as background jobs and `wait` on POSIX, in order on
 `cmd.exe`; `cwd` and `env` are applied with quoting. Pure: no I/O besides
 `load`. Documented in `docs/ide-parity/index.md`.
+
+## CMake projects (T799)
+
+A workspace whose root holds `CMakeLists.txt` is a CMake project. **Project →
+CMake** (`project.cmake.*`) chooses what to configure, build and launch, and
+the lifecycle slots (`project.configure` … `project.run`, so the `C-c p c …`
+chords and Repeat Last Task) resolve to the CMake commands for those choices.
+`vix_tasks::cmake` holds the logic; it starts no process. Every command runs
+through `App::run_command`, so output, cancel, the problem matchers (`gcc`
+covers GCC and Clang diagnostics, giving Next Error and the Problems panel)
+and the notification behave as for any task.
+
+| Item                       | Action                                | Does |
+| -------------------------- | ------------------------------------- | ---- |
+| Select Configure Preset…   | `project.cmake.select_preset`         | Picker: a "no preset" row, then the visible configure presets |
+| Select Build Type…         | `project.cmake.select_build_type`     | Picker: `Debug`, `Release`, `RelWithDebInfo`, `MinSizeRel` |
+| Configure                  | `project.cmake.configure`             | Write the File API queries, then configure |
+| Select Build Target…       | `project.cmake.select_build_target`   | Picker: `all`, then every buildable target with its type |
+| Select Launch Target…      | `project.cmake.select_launch_target`  | Picker: the executable targets |
+| Build / Clean / Install    | `project.cmake.build` / `clean` / `install` | `cmake --build` (the build target), `--target clean`, `cmake --install` |
+| Test                       | `project.cmake.test`                  | `ctest --test-dir B --output-on-failure` |
+| Run Test…                  | `project.cmake.select_test`           | Picker over the CTest tests; runs the chosen one (`-R ^name$`) |
+| Test at Point              | `project.cmake.test_at_point`         | Runs the C/C++ test case at the cursor through `ctest -R` |
+| Run                        | `project.cmake.run`                   | Build the launch target, then start it |
+| Debug                      | `project.cmake.debug`                 | Build the launch target, then start it under the debugger |
+| Edit CMake Settings        | `project.cmake.edit_settings`         | Open `.vix/project.toml`, adding a commented `[cmake]` starter |
+
+Outside a CMake project every item but Edit CMake Settings only reports
+`status.cmake_not_project`. In an untrusted remote workspace the items that
+run something wait for trust, like the other project commands.
+
+### Presets and configure
+
+`presets_from` reads `CMakePresets.json` and `CMakeUserPresets.json` (the
+files `cmake --list-presets` lists; Vix reads them rather than running CMake
+to list them): every visible configure preset, project file first, with
+`inherits` applied (a string or a list; earlier parents win; an unknown or
+circular parent is `CmakeError::Inherits`), `hidden` presets used only as
+parents, and `binaryDir`'s `${sourceDir}`, `${sourceParentDir}`,
+`${sourceDirName}`, `${presetName}`, `${generator}`, `${dollar}` and
+`${pathListSep}` expanded (`$env{…}` is left to CMake). `include` is not
+followed. Malformed JSON is `CmakeError::Presets`, reported once, and the
+pickers then offer only "no preset".
+
+Configure is `cmake --preset P` (plus `-B build` when no preset in the chain
+sets `binaryDir`), or without a preset `cmake -S . -B DIR`, `DIR` being the
+`build_dir` setting or `build`. It always passes
+`-DCMAKE_EXPORT_COMPILE_COMMANDS=ON`, and `-DCMAKE_BUILD_TYPE=T` for the
+chosen build type (without a preset and with no choice, `Debug`; with a
+preset and no choice, the preset's own). The build type also reaches
+`--config` / `-C` for multi-config generators.
+
+### Settings (`[cmake]` in `.vix/project.toml`)
+
+```toml
+[cmake]
+preset = "dev"          # absent: no preset (cmake -S . -B <build_dir>)
+build_type = "Debug"
+build_dir = "build"     # only without a preset
+jobs = 8                # cmake --build -j 8 (absent: -j, the native default)
+
+[cmake.targets.dev]     # per preset; "no-preset" without one
+build = "core"          # absent: all
+launch = "app"
+
+[cmake.launch.app]      # per launch target
+args = ["--verbose"]
+cwd = "data"            # relative to the workspace root; absent: the root
+env = { APP_LOG = "debug" }
+```
+
+Choosing in a picker writes this table (`save_settings`) and refreshes the
+status-bar segment `CMake <preset/type or build dir> · <build target> ▸
+<launch target>` (`ui.cmake_indicator`), shown in a CMake workspace from
+startup. A project file that does not parse is never overwritten
+(`CmakeError::ProjectFile`, reported). A chosen preset that no longer exists
+counts as no preset.
+
+### Targets from the File API
+
+Configure first writes the stateless queries `<build>/.cmake/api/v1/query/
+codemodel-v2` and `cache-v2` (empty files), so CMake writes their replies.
+`load_reply` reads the newest `reply/index-*.json` (the greatest name; CMake
+names them by time), the code model's targets for the chosen build type's
+configuration (or the first), each target's `type` (`TargetKind`:
+executable, the five library kinds, utility), `sources` and `artifacts`
+(relative ones joined to the build directory), and the cache entries. A reply
+names files in its own directory only; a name with a path separator or `..`
+is refused. With no reply yet the target pickers say to configure first
+(`status.cmake_configure_first`). Target lists never come from scraping
+`--target help`.
+
+The build-target picker offers `all` (no `--target`, so every generator builds
+its default) and every target but `INTERFACE_LIBRARY` ones, by name; the
+launch-target picker offers the executables. The launch target's program is
+its first artifact.
+
+### Lifecycle slots
+
+In a CMake workspace root, `Resolved::lifecycle` replaces the slots it defines
+before the `.vix/project.toml` override and the command cache apply: configure
+as above, compile `cmake --build B [--target T] -j`, test `ctest`, install
+`cmake --install B`, package `cpack --config B/CPackConfig.cmake`, and run
+(only with a launch target whose artifact the reply lists) the Run command
+below. `project.configure` writes the File API queries when its prompt opens.
+A CMake *subproject* keeps the static `cmake` project-type defaults
+(`cmake -S . -B build` …), run in its own directory.
+
+### Tests
+
+`list_tests` reads the generated `CTestTestfile.cmake` tree (following
+`subdirs(…)` and `include(…)`, so `gtest_discover_tests` results appear once
+the tests are built), at most 512 files, without running `ctest -N`;
+`…_NOT_BUILT` placeholders are skipped. Test at Point (`test_name_at`, the
+same upward line scan as [Test at point](#test-at-point)) recognizes
+GoogleTest `TEST`/`TEST_F`/`TEST_P`/`TYPED_TEST`(`_P`) as `Suite.Name`
+(regex `Suite\.Name(/[0-9]+)?$`, so a parameterized `Prefix/Suite.Name/N`
+matches), Catch2/doctest `TEST_CASE("…")`, `TEST_CASE_METHOD(F, "…")` and
+`SCENARIO("…")` (as `Scenario: …`), and Boost.Test `BOOST_AUTO_TEST_CASE`,
+`BOOST_FIXTURE_TEST_CASE` and `BOOST_DATA_TEST_CASE`, anchored `^name$`. It
+selects the name the CMake discovery helpers register; a test added by hand
+under another name is not found that way (Run Test… still lists it).
+
+### Run and debug
+
+**Run** is one `&&`-chained line: build the launch target, `cd` to its
+working directory, apply its environment (`env K=V` on POSIX, `set` on
+`cmd.exe`), then start the artifact with its arguments, each quoted as one
+word. **Decision:** it runs in the bottom dock through the task runner, like
+every other project command (output, cancel, problem matching), not in the
+integrated terminal, so it works in builds without the `terminal` feature; a
+program that reads standard input belongs in a terminal of its own.
+
+**Debug** runs the build as a task and, when it exits 0, starts the debug
+adapter configured for C/C++ (the first `debug_adapters` entry handling
+`cpp`, `c`, `cc` or `cxx`) with `launch` arguments `program` (the artifact),
+`args` (an array), `cwd` and `env` (an object), through
+`vix_dap::Dap::start_launch_with`; with no such adapter it reports
+`status.debug_no_adapter`. A failed or cancelled build starts nothing.
+
+### Language server
+
+Configure always exports `compile_commands.json`. The built-in `clangd`
+(`crates/vix-lsp` defaults) gets `--compile-commands-dir=<build>` for the
+resolved build directory when the workspace root is a CMake project
+(`App::builtin_lsp_servers`); a `clangd` the user configured in
+`lsp_servers` is left as written. The argument is fixed when the server
+starts, so after changing the preset restart the language server.
+
+### Tests of this feature
+
+`crates/vix-tasks/src/cmake/tests.rs` (parsers, settings round trip,
+commands, test at point, a never-panics property test);
+`crates/vix-tasks/tests/cmake_stub.rs` (a stub `cmake` script that answers
+the File API queries, so presets, configure, target listing, test listing and
+selection are tested without CMake; and an opt-in run against a real
+`cmake` that returns early when it is not on `PATH`);
+`tui/tests/integration/cmake.rs` (the pickers, persistence, status segment,
+lifecycle resolution, Run, Test at Point and clangd through the real `App`).
+
+Code: `vix_tasks::cmake`, `tui/src/app/cmake.rs` (`App::run_cmake_action`),
+`App::resolve_lifecycle`, `ChoicePurpose::Cmake`.
 
 ## Checked arithmetic
 

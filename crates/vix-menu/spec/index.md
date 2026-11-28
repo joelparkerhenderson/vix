@@ -470,9 +470,13 @@ the resolved command before running, except Test at Point which runs
 immediately), Run Task… (the merged user-configured + discovered task
 chooser), Repeat Last Task, Subproject ▸ (the same seven commands — plus
 Find File — resolved and run at the nearest enclosing subproject instead of
-the workspace root), and Discard Command Cache (no keybinding — it's a
-deliberately rare, palette/menu-only action). Every leaf's shortcut column
-shows its `C-c p c …` chord.
+the workspace root), CMake ▸ (T799: Select Configure Preset…, Select Build
+Type…, Configure, Select Build Target…, Select Launch Target…, Build, Clean,
+Install, Test, Run Test…, Test at Point, Run, Debug and Edit CMake Settings,
+`project.cmake.*`; no chords of their own, since the lifecycle chords already
+resolve to the CMake commands in a CMake project), and Discard Command Cache
+(no keybinding — it's a deliberately rare, palette/menu-only action). Every
+lifecycle leaf's shortcut column shows its `C-c p c …` chord.
 
 ## Help menu
 
