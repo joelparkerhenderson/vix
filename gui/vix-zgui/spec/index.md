@@ -211,7 +211,10 @@ the close box closing the window, or the event loop ending.
 There is **no screenshot smoke test**. zgui 0.1.0's published crates expose no
 off-screen window or pixel readback, and its headless platform
 (`zgui-platform-headless`) is not on crates.io. So `gui.yml`'s macOS render
-loop leaves vix-zgui out, and there is no `screenshot` feature.
+loop leaves vix-zgui out, and there is no `screenshot` feature. It is not a
+production candidate (T871, `gui/spec/index.md`, "Support qualification"):
+qualifying it would need a real-window check recorded by hand on each target,
+in place of the screenshot, and a crash hook, which it does not install.
 
 ## Limits (zgui 0.1)
 

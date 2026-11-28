@@ -10,9 +10,14 @@ Vix saves a report to the `crashes` folder in its data folder (usually
 on Windows) and prints the exact path after the terminal is restored. The next time you start Vix, it says once that a report
 is waiting.
 
+The desktop app `vix-egui` does the same: it prints the path on its standard
+error (not visible when it was started from the Dock or a launcher) and says
+so on its next start. The other desktop GUIs do not save reports yet.
+
 ## What a report holds
 
 - the Vix version, your operating system and its architecture;
+- which Vix app crashed (`vix`, or a desktop app such as `vix-egui`);
 - the panic message, with quoted text removed, and where in Vix's source it
   happened;
 - a backtrace of Vix's own code.

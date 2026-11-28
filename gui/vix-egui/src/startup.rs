@@ -10,6 +10,32 @@ use vix::app::App;
 use vix::cli::Cli;
 use vix::settings::Settings;
 
+/// The front end's name in a crash report (`frontend: vix-egui`).
+pub const FRONTEND: &str = "vix-egui";
+
+/// The debug-build variable that makes `main` panic right after startup
+/// loads settings, so the crash-report path can be exercised in a subprocess
+/// (`tests/crash_report.rs`). Its value is the panic message. Release builds
+/// ignore it.
+pub const SYNTHETIC_PANIC_VAR: &str = "VIX_EGUI_SYNTHETIC_PANIC";
+
+/// Install the local crash-report hook (`spec/crash-reports`): a panic
+/// writes a scrubbed, owner-only report to `<data dir>/crashes/`, keeps the
+/// newest ten, prints where it is on stderr, and the next start says a report
+/// is waiting. Nothing is sent anywhere. Call first in `main`.
+pub fn install_crash_reporting() {
+    vix::crash::install_hook_for(FRONTEND);
+}
+
+/// In a debug build, panic with the message in [`SYNTHETIC_PANIC_VAR`] when it
+/// is set: the synthetic crash the subprocess test drives.
+pub fn synthetic_panic_if_asked() {
+    #[cfg(debug_assertions)]
+    if let Some(message) = std::env::var_os(SYNTHETIC_PANIC_VAR) {
+        panic!("{}", message.to_string_lossy());
+    }
+}
+
 /// Settings as loaded, plus the load error to report once the App exists.
 pub struct Loaded {
     /// The settings (defaults if loading failed).

@@ -12,7 +12,7 @@
 // A release build on Windows is a GUI app: no console window opens beside it.
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
-// `t!` is used only by `menu_tree`.
+// `t!` is used only by `menu_tree` (and the tests).
 #[cfg_attr(any(target_os = "macos", test), macro_use)]
 extern crate vix_i18n;
 vix_i18n::surface!();
@@ -33,6 +33,9 @@ mod screenshot;
 mod startup;
 mod view;
 
+#[cfg(test)]
+mod qualification;
+
 use clap::Parser;
 use eframe::egui::{Theme, ViewportBuilder};
 use vix::cli::Cli;
@@ -46,8 +49,11 @@ use crate::view::VixEgui;
 fn main() -> eframe::Result {
     // Started from the Dock or a launcher: take the login shell's PATH.
     vix::reexec_with_login_shell_path();
+    // A panic from here on leaves a local, scrubbed crash report.
+    startup::install_crash_reporting();
     let cli = Cli::parse();
     let loaded = startup::load(&cli);
+    startup::synthetic_panic_if_asked();
     let root = cli.root_dir();
 
     let options = eframe::NativeOptions {

@@ -424,6 +424,10 @@ Homebrew's `gtk4`; Windows runners have no GTK, so `vix-gtk4` is excluded there.
 `ubuntu-22.04` and `ubuntu-22.04-arm`, the runners `release.yml` builds the GUIs on: dist
 releases `vix-gpui`, `vix-egui`, `vix-iced` and `vix-slint` (not `vix-gtk4`, `vix-bui` or `vix-zgui`) from the same tag as `vix-tui` (T645; `dist-workspace.toml`
 members `cargo:.` and `cargo:gui`), so a GUI that does not build there fails the whole release.
+One job is not advisory: `egui-qualification` (T871) runs `vix-egui`'s tests and,
+in a real window on macOS with a throwaway `HOME`, edits, saves and reopens a
+file, crashes a debug build on purpose and checks the report and the next
+start, because `vix-egui` is the production candidate.
 See `gui/spec/index.md`.
 
 ### Packaging channels (T742)
@@ -679,6 +683,19 @@ exactly the subset of Vix's five software licenses that graph permits. The rule 
 the current results are in `spec/license/index.md` ("Binary licenses").
 
 ## Docs links
+
+**Book includes (T872).** A page that pulls a repo-root file into the mdBook
+site with `{{#include ../X.md}}` (`docs/contributing-security.md` takes
+`SECURITY.md`) gets that file's relative links unchanged, and mdBook resolves
+them from the including page, so a link written for the forge
+(`docs/threat-model.md`) points at `docs/docs/…` in the book. `check-docs`
+fails on any relative link in an included file that does not reach the same
+file from both places; such links go to the repository on GitHub
+(`https://github.com/vixide/vix/blob/main/…`, which must name a real file) or
+to the published book (`https://vixide.github.io/vix/….html`, which must be a
+page `docs/SUMMARY.md` lists). `AGENTS.md`, `AI_STATEMENT.md`, `CHANGELOG.md`
+and `spec/index/index.md` still have such links and are listed as pending in
+the script, to be fixed and removed from that list, never added to.
 
 `lychee` link-checks every `*.md` on every push and pull request, on all three
 forges, as two passes:

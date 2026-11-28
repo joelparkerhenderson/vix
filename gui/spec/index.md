@@ -12,7 +12,9 @@ before committing to one.
 
 **Status:** experimental. GUI Phase 0 (T640) and Phase 1 (T641, T642)
 shipped, with iced, GTK 4 and Slint front ends added in T647 BUI in T769 and zgui in T791; Phase 2 (native components) not started, and waits on choosing a
-toolkit.
+toolkit. One front end, `vix-egui`, is the production candidate (T871); see
+[Support qualification](#support-qualification-t871). The other six stay
+experimental, and the comparison stays open.
 
 ```sh
 cargo run --manifest-path gui/Cargo.toml --release -p vix-gpui [-- FILE…]
@@ -158,6 +160,75 @@ Clipboard keys (`Cmd/Ctrl+X/C/V`) arrive as plain keys in every build
 (egui needs `NativeOptions::clipboard_shortcuts = false` for that); Vix
 reads the clipboard itself. In every build the in-grid Vix menu bar works
 too.
+
+## Support qualification (T871)
+
+An external audit (PQ-10) found every GUI experimental, GUI CI advisory,
+`vix-zgui` without a pixel check, and no GUI installing the crash-report
+hook. Supporting a GUI for production means naming its targets and owner and
+keeping evidence for the user paths below. This is done for one front end;
+the other six are unchanged and stay independent implementations (no code
+was shared to qualify this one).
+
+**Front end:** `vix-egui`. Chosen because it builds on all three desktop
+platforms with no system toolkit (unlike `vix-gtk4`), is already released by
+`dist` with installers, and delivers IME commits with the candidate window at
+the cursor (`vix-gpui`, `vix-slint` and `vix-bui` have no IME).
+
+**Owner:** the maintainer (the contact in [`SECURITY.md`](../../SECURITY.md)).
+
+**Targets:**
+
+| Target | Status |
+| --- | --- |
+| macOS on Apple silicon (`aarch64-apple-darwin`) | qualified: headless tests and the recorded real-window check below |
+| macOS on Intel, Linux `x86_64`/`aarch64` (X11, Wayland), Windows `x86_64` | candidate: built and unit-tested by `gui.yml` and released by `dist`, but no real-window evidence yet, so not supported |
+
+A candidate target becomes supported once the real-window check below is run
+and recorded on it.
+
+**Evidence per user path:**
+
+| Path | Headless (`cargo test --manifest-path gui/Cargo.toml -p vix-egui`) | Real window |
+| --- | --- | --- |
+| Launch | `qualification::open_edit_save_and_reopen_through_the_window_input_path`: `startup::load` and `startup::start`, as `main` | the scripted window opens, draws and quits |
+| Text input | the same test, through `keys::key_events` (the window's own conversion): typed text, a space, Enter, the save chord | typed text and Enter, scripted |
+| IME | the same test: an `Ime(Commit("日本"))` event lands as typed text | not checked: needs a person with an input method (no scripted IME). No preedit in any build |
+| Open, edit, save, reopen | the same test: the file on disk, then a fresh App on the file | edit, Ctrl+S, file read back, reopened in a second window |
+| Recovery after a crash | `qualification::after_a_crash_the_next_start_offers_the_report`: the next start says a report is waiting, once; Help → Report a Crash… shows it read-only | a synthetic crash, then the next window's status line and message drawer say a report was saved |
+| Crash report | `tests/crash_report.rs` runs the real binary in a subprocess with synthetic data and a temporary home and data folder | (the same subprocess) |
+
+The qualification tests run their bodies in a child process (the test
+binary re-run on one test) whose home, configuration, data, state and cache
+folders are a temporary directory, so they never read or write the
+developer's own folders and change no environment variable in the test
+process.
+
+**Recorded real-window check** (2026-11-28, macOS 27.2.1 on arm64, from
+`5648d999` plus T871): the `screenshot` build, with a throwaway `HOME` and
+`XDG_*` folders, typed `escape h i space t h e r e enter ctrl-s` into
+`notes.txt` (`first line`); the file then held `hi there` and `first line`, a
+second window showed both lines, a debug build run with
+`VIX_EGUI_SYNTHETIC_PANIC` saved `crash-<stamp>.txt` and printed its path, and
+the next window's status line read "Vix crashed last time. A report was saved
+and nothing was sent". That check found a bug in the scripted keys: a
+scripted `space` typed nothing (fixed; `keys::scripted` sends the space as
+text, as egui-winit does). `gui.yml`'s `egui-qualification` job repeats the
+same steps on every run, and is not advisory.
+
+**Crash diagnostics.** `main` calls `startup::install_crash_reporting`
+(`vix::crash::install_hook_for("vix-egui")`) before anything else that can
+fail, so a panic in the window saves the same local report as the terminal
+app's (`spec/crash-reports`), with `frontend: vix-egui`, the same scrubbing,
+owner-only file, ten kept, and the next-start notice. Nothing is sent. In a
+debug build only, `VIX_EGUI_SYNTHETIC_PANIC=<message>` makes `main` panic
+right after loading settings, before any window opens: the synthetic crash
+the subprocess test and the CI job use. A Windows release build has no
+console, so the stderr line is not seen there; the next-start notice is.
+
+The other GUIs install no crash hook yet, and `vix-zgui` keeps no automated
+pixel check (its spec says why); qualifying any of them means the same
+evidence as above.
 
 ## Errors (T610)
 
