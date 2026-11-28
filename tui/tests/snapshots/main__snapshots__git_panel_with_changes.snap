@@ -14,7 +14,7 @@ expression: screen
                   │  [ ] M README.md                                             │
                   │                                                              │
                   │↑↓ select   Space stage/unstage   Enter diff   d discard      │
-                  │c commit   r refresh   Esc close                              │
+                  │c commit   f filter   r refresh   Esc close                   │
                   ╰──────────────────────────────────────────────────────────────╯
                        │                                                 ││
                        │                                                 ││

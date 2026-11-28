@@ -170,6 +170,23 @@ loop's 50 ms tick and the work beside it included. Both runs carry T800b's
 `status` beside 150 `git add` runs), reports no failures; with the variable
 removed 17 of 150 failed.
 
+### After T800d
+
+Each whole-tree command now has a subproject scope beside it, and the exact
+commands it runs are the ones measured above: **Git → In Subproject →
+Status** runs `git status -- services/p20` (23 ms against 359 ms), **Grep…**
+`git grep -n -e … -- services/p20` (59 ms against 1.86 s), **Log** `git log --
+services/p20`, and **Project → Subproject → Search in Subproject…** sets
+Search in Workspace's include filter to `^services/p20/`, so only that
+subproject's files are read (the `rg` proxy: 55 ms against 1.88 s). The Git
+panel opened on a subproject re-reads only that subproject's status. A
+workspace opened at a subdirectory gets the same saving for its status from
+**Git → In Workspace Folder** (`-- .`). `monorepo_probe` with a FILE now also
+times **Git → Changes…** against **In Subproject → Changes…** and a no-hit
+**Search in Subproject…**; those rows were not run on the fixture in T800d
+(the sandbox it was built in refused to create the fixture repository), so
+the next run of the probe records them here.
+
 ## Findings, ranked
 
 1. **Every save blocks the UI on a whole-repository `git status`
@@ -199,7 +216,8 @@ removed 17 of 150 failed.
    no status on success, which made a found subproject read as an empty
    status line).
 4. **Search, Git → Grep, the Git panel and Git → Log are workspace-wide
-   (T800d).** Limiting them to the active file's subproject is 32–34× faster
+   (T800d, fixed: each has a subproject scope beside it, and the status a
+   workspace-folder scope).** Limiting them to the active file's subproject is 32–34× faster
    on the fixture (search 1.88 s → 55 ms, `git grep` 1.86 s → 59 ms, status
    359 ms → 23 ms). Only **Find File** has a subproject scope today
    (`project.subproject.find_file`). A workspace opened at a subdirectory of

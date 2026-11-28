@@ -196,7 +196,11 @@ it is still being built or was cut short, it walks the subproject's own
 directory instead (its first 5,000 files, the index's own walk options) — same
 six lifecycle slots plus **Find File** (`project.subproject.find_file`,
 `C-c p c m f`), which opens the palette scoped to that subproject's
-directory. Any subproject action reports `status.project_no_subproject` when
+directory, and **Search in Subproject…** (`search.subproject`, T800d), which
+opens Search in Workspace with its include-path filter set to `^<dir>/`, so
+only that subproject's files are read (clearing the field widens it again).
+The Git menu's **In Subproject ▸** uses the same lookup (`crates/vix-git/spec`,
+Path scopes). Any subproject action reports `status.project_no_subproject` when
 the active file is not inside one. The active file is placed under the root
 by its path, and, when that prefix does not match, by both paths
 canonicalized (a root given through a symlink, such as macOS's `/var`, while

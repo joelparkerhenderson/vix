@@ -83,6 +83,14 @@ rendering, so the edge adds nothing to the build. Moving the two items would
 need a new crate for them alone, which AGENTS.md's "When to add a new crate"
 argues against.
 
+## Subproject scope (T800d)
+
+**Project → Subproject → Search in Subproject…** (`search.subproject`) opens
+this panel with `include_path` set to `^<dir>/` (the directory regex-escaped),
+`<dir>` being the active file's nearest subproject. The filter is applied to a
+file's path before the file is read, so only that subproject costs anything;
+it is an ordinary field, and clearing it searches the workspace again.
+
 ## Remote search (T715)
 
 The App's scans (this panel, **Search in Workspace (to dock)**, the TODO

@@ -451,7 +451,8 @@ pub(super) fn draw_git_panel(app: &mut App, frame: &mut Frame, area: Rect) {
     let Some(selected) = app.git_panel.as_ref().map(|p| p.selected) else {
         return;
     };
-    let rows = app.git_status.len().max(1);
+    let shown = app.git_panel_rows();
+    let rows = shown.len().max(1);
     let width = 64u16.min(area.width);
     let (hint, hint_rows) = super::hint_paragraph(&t!("ui.git_changes_hint"), width.minus(2));
     let max_rows = area.height.minus(hint_rows.plus(3)).max(1);
@@ -464,10 +465,21 @@ pub(super) fn draw_git_panel(app: &mut App, frame: &mut Frame, area: Rect) {
         height,
     };
     frame.render_widget(Clear, rect);
-    let title = match app.git_branch.as_deref() {
+    let mut title = match app.git_branch.as_deref() {
         Some(b) => format!(" {} {} — {} ", icon::BRANCH, t!("ui.git_changes"), b),
         None => format!(" {} {} ", icon::BRANCH, t!("ui.git_changes")),
     };
+    // T800d: a narrowed panel names what it lists.
+    let scope = match &app.git_panel_scope {
+        crate::git::PathScope::Workspace => Some(t!("ui.git_scope_workspace").to_string()),
+        crate::git::PathScope::Dir(d) => Some(format!("{d}/")),
+        _ => None,
+    };
+    if let Some(scope) = scope {
+        title.push_str("— ");
+        title.push_str(&scope);
+        title.push(' ');
+    }
     let block = Block::default()
         .style(theme::base())
         .borders(Borders::ALL)
@@ -482,12 +494,11 @@ pub(super) fn draw_git_panel(app: &mut App, frame: &mut Frame, area: Rect) {
         .constraints([Constraint::Min(1), Constraint::Length(hint_rows)])
         .split(inner);
 
-    if app.git_status.is_empty() {
+    if shown.is_empty() {
         let clean = Line::from(Span::styled(t!("ui.git_clean").to_string(), theme::dim()));
         frame.render_widget(Paragraph::new(clean), chunk(&chunks, 0));
     } else {
-        let items: Vec<ListItem> = app
-            .git_status
+        let items: Vec<ListItem> = shown
             .iter()
             .map(|s| {
                 // "[x] M  path" — [x] when staged; the letter is colored by change.
@@ -504,7 +515,7 @@ pub(super) fn draw_git_panel(app: &mut App, frame: &mut Frame, area: Rect) {
             .collect();
         let list = List::new(items).highlight_style(theme::selected());
         let mut state = ListState::default();
-        state.select(Some(selected.min(app.git_status.len().minus(1))));
+        state.select(Some(selected.min(shown.len().minus(1))));
         frame.render_stateful_widget(list, chunk(&chunks, 0), &mut state);
     }
 
@@ -514,7 +525,7 @@ pub(super) fn draw_git_panel(app: &mut App, frame: &mut Frame, area: Rect) {
         x: chunk(&chunks, 0).x,
         y: chunk(&chunks, 0).y,
         width: chunk(&chunks, 0).width,
-        height: u16::try_from(app.git_status.len())
+        height: u16::try_from(shown.len())
             .unwrap_or(u16::MAX)
             .min(chunk(&chunks, 0).height),
     };

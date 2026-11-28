@@ -321,6 +321,57 @@ tests, benches and the probe. Without the `git` capability
 Implemented in `tui/src/app/git_refresh.rs` (`GitSnapshot`, the job, polling)
 and `tui/src/app/git.rs` (`GitSnapshot::take`, `App::apply_git_snapshot`).
 
+## Path scopes (T800d)
+
+In a monorepo a whole-repository `git status`, `git grep` or `git log` pays
+for every subproject; limited to the one being worked on it pays for that one
+(on the [T800 fixture](../../../spec/git-monorepos/index.md) status 359 ms →
+23 ms, `git grep` 1.86 s → 59 ms). [`PathScope`] names what a command covers:
+
+| Scope | Pathspec | Status rows it keeps |
+| ----- | -------- | -------------------- |
+| `Repository` (default) | none | every row, `../` ones included |
+| `Workspace` | `-- .` | rows inside the workspace root (no `../` row) |
+| `Dir("services/p20")` | `-- services/p20` | rows equal to the directory or below it, whole path components only (`services/p2` does not hold `services/p20`) |
+
+- **Pure.** [`PathScope::pathspec`] gives the text after `--` (relative to the
+  workspace root, where Vix runs git; a directory starting with `:` gets a
+  `./` so git never reads it as pathspec magic) and [`PathScope::contains`]
+  tests a status row as [`status`] gives it (root-relative, `../` outside,
+  T650). [`merge_scoped_status`] replaces the rows inside a scope with a scoped
+  run's rows, where the first replaced row was, and keeps every other row.
+- **Runners.** [`status_in`] runs `git status --porcelain -- <pathspec>` and
+  makes the paths root-relative as [`status`] does; [`workspace_prefix`] is
+  the root's `--show-prefix` (non-empty when the workspace was opened below
+  the top level, the case `Workspace` exists for).
+- **In the App.** The Git menu has **In Subproject ▸** (**Status**,
+  **Changes…**, **Log**, **Grep…**: `git.status_subproject`,
+  `git.changes_subproject`, `git.log_subproject`, `git.grep_subproject`) and
+  **In Workspace Folder ▸** (**Status**, **Changes…**: `git.status_workspace`,
+  `git.changes_workspace`), each with a palette entry. The subproject is the
+  active file's nearest one, the same lookup as **Project → Subproject**
+  (`crates/vix-tasks/spec`, Subprojects); without one each says
+  `status.project_no_subproject` and runs nothing. Status, Log and Grep stream
+  `git --no-pager status|log -- <dir>` and `git --no-pager grep -n -e
+  <pattern> -- <dir>` into the bottom dock; **Grep…**'s prompt names the
+  directory, and the scope is used by that one search only. **In Workspace
+  Folder** is offered whatever the root; at the top level it lists what the
+  unscoped command lists.
+- **The Changes panel keeps the whole repository by default** (T800 decision,
+  as Vim's fugitive `:Git` status): **Git → Changes…** always opens unscoped.
+  The scoped entries open it filtered, re-reading only their scope
+  ([`status_in`] merged into the cached status, so the rest of the status the
+  explorer and the status bar use is kept); see
+  [git-panel](git-panel/index.md) for `f`. A background refresh in flight is
+  dropped and asked for again, so rows outside the scope catch up off the UI
+  thread.
+
+Code: `crates/vix-git/src/scope.rs`, `tui/src/app/git.rs`
+(`open_git_panel_scoped`, `refresh_git_panel`, `git_panel_rows`). Tests: the
+unit tests in `scope.rs` and `tui/src/app/git/scope_tests.rs` (a two-subproject
+repository, a workspace opened at a subdirectory, a sparse checkout whose
+out-of-cone files never read as deleted).
+
 ## Checked arithmetic
 
 The crate follows the `rust-checked-arithmetic` spec and, outside tests, denies `arithmetic_side_effects`, `integer_division`, `modulo_arithmetic`, `as_conversions`, `indexing_slicing` and `string_slice` (RCA-ENF-3). Status, gutter and blame parsing use `chars`, `get`, `checked_*` and `skip` instead of slicing and casts. **Changed:** a blame entry whose `author-time` or `author-tz` is malformed (a zone that is not a sign and four digits with minutes below 60) is no longer read as time 0 or offset 0: the entry is `None`, as for any other unreadable entry. **Declared (GIT-F1):** outside a repository, or when git fails, the branch list is empty; a rebase todo line with no action word or hash is kept as an `Other` line; moving a rebase commit past either end does nothing. Diff run ends carry an `RCA-EXC-2` proof.

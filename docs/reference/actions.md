@@ -244,6 +244,8 @@ A handful of ids are dynamically suffixed (`view.theme:Dark`, `script:my_script`
 | `git.blame_inline` | Toggle Inline Blame | Menu |
 | `git.browse_log` | Browse Log… | Menu |
 | `git.changes` | Changes… | Menu |
+| `git.changes_subproject` | Changes… | Menu |
+| `git.changes_workspace` | Changes… | Menu |
 | `git.cherry_pick` | Cherry-Pick… | Menu |
 | `git.clone` | Clone… | Menu |
 | `git.conflict_both` | Keep Both | Menu |
@@ -261,6 +263,7 @@ A handful of ids are dynamically suffixed (`view.theme:Dark`, `script:my_script`
 | `git.file_history` | File History | Menu |
 | `git.graph` | Graph… | Menu |
 | `git.grep` | Grep… | Menu |
+| `git.grep_subproject` | Grep… | Menu |
 | `git.gutter_base` | Change Gutter Base… | Menu |
 | `git.init` | Init | Menu |
 | `git.log` | All | Menu |
@@ -268,6 +271,7 @@ A handful of ids are dynamically suffixed (`view.theme:Dark`, `script:my_script`
 | `git.log_since_1_day_ago` | Since 1 day ago | Menu |
 | `git.log_since_1_month_ago` | Since 1 month ago | Menu |
 | `git.log_since_1_week_ago` | Since 1 week ago | Menu |
+| `git.log_subproject` | Log | Menu |
 | `git.merge_branch` | Merge… | Menu |
 | `git.new_branch` | New… | Menu |
 | `git.open_at_revision` | Open File at Revision… | Menu |
@@ -297,6 +301,8 @@ A handful of ids are dynamically suffixed (`view.theme:Dark`, `script:my_script`
 | `git.stash_list` | Stash List… | Menu |
 | `git.stash_pop` | Stash Pop | Menu |
 | `git.status` | Status… | Menu |
+| `git.status_subproject` | Status | Menu |
+| `git.status_workspace` | Status | Menu |
 | `git.switch_branch` | Switch… | Menu |
 | `git.unstage_hunk` | Unstage Hunk | Menu |
 | `git.worktree_add` | Add… | Menu |
@@ -721,6 +727,7 @@ A handful of ids are dynamically suffixed (`view.theme:Dark`, `script:my_script`
 | `search.edit_results` | Edit Search Results | Palette |
 | `search.next_selection` | Find Selection | Menu |
 | `search.prev_selection` | Find Previous Occurrence of Selection | Palette |
+| `search.subproject` | Search in Subproject… | Menu |
 | `search.workspace` | Search in Workspace | Palette |
 | `search.workspace_dock` | Search in Workspace → Dock | Palette |
 | `search.workspace_replace` | Search and Replace in Workspace | Palette |
@@ -1020,4 +1027,4 @@ A handful of ids are dynamically suffixed (`view.theme:Dark`, `script:my_script`
 | `workspace.open` | Open Workspace from File… | Menu |
 | `workspace.save` | Save Workspace into File… | Menu |
 
-**1013 actions.**
+**1020 actions.**
