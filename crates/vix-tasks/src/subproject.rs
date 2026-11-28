@@ -93,6 +93,58 @@ pub fn nearest_subproject<'a>(
         .max_by_key(|s| s.relative_root.len())
 }
 
+/// Every marker file that could make a directory enclosing
+/// `project_relative_file` a subproject (T800c): each registered marker
+/// name in the file's own directory, then in each parent up to and including
+/// the project root, as `/`-separated project-relative paths. A host checks
+/// which of them exist (a few `stat`s through its file-system authority,
+/// one batch on a remote machine) and passes those to
+/// [`nearest_subproject_from_markers`], so finding the active file's
+/// subproject needs no listing of the whole project. The root's own markers
+/// are included because a CMake root decides whether a `CMakeLists.txt`
+/// below it is a project of its own.
+#[must_use]
+pub fn marker_paths_above(project_relative_file: &str) -> Vec<String> {
+    let marker_names: Vec<&str> = PROJECT_TYPES
+        .iter()
+        .flat_map(|t| t.marker_files.iter().copied())
+        .collect();
+    let mut out = Vec::new();
+    let mut dir = split_dir_file(project_relative_file.trim_matches('/')).0;
+    loop {
+        for name in &marker_names {
+            let path = if dir.is_empty() {
+                (*name).to_string()
+            } else {
+                format!("{dir}/{name}")
+            };
+            if !out.contains(&path) {
+                out.push(path);
+            }
+        }
+        if dir.is_empty() {
+            break;
+        }
+        dir = split_dir_file(dir).0;
+    }
+    out
+}
+
+/// The nearest subproject enclosing `project_relative_file`, given which of
+/// [`marker_paths_above`]'s paths exist (`present_markers`, in any order).
+/// The same rules as [`find_subprojects`] apply — the project root is never
+/// a subproject, and a directory whose only marker is `CMakeLists.txt` below
+/// a CMake root or another CMake directory is not one — so the answer is
+/// the one [`nearest_subproject`] gives over a complete file listing.
+#[must_use]
+pub fn nearest_subproject_from_markers(
+    project_relative_file: &str,
+    present_markers: &[&str],
+) -> Option<Subproject> {
+    let subprojects = find_subprojects(present_markers);
+    nearest_subproject(&subprojects, project_relative_file.trim_matches('/')).cloned()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -180,7 +232,90 @@ mod tests {
         assert!(nearest.is_some());
     }
 
+    /// Which of `marker_paths_above(file)` exist in `files`.
+    fn present<'a>(file: &str, files: &[&'a str]) -> Vec<&'a str> {
+        let wanted = marker_paths_above(file);
+        files
+            .iter()
+            .copied()
+            .filter(|f| wanted.iter().any(|w| w == f))
+            .collect()
+    }
+
+    #[test]
+    fn marker_paths_cover_every_ancestor_and_the_root() {
+        let paths = marker_paths_above("services/p20/src/main.rs");
+        for want in [
+            "services/p20/src/Cargo.toml",
+            "services/p20/Cargo.toml",
+            "services/Cargo.toml",
+            "Cargo.toml",
+            "services/p20/package.json",
+            "CMakeLists.txt",
+        ] {
+            assert!(paths.iter().any(|p| p == want), "{want} missing: {paths:?}");
+        }
+        // Each name once per directory, even when two project types share it.
+        let count = paths
+            .iter()
+            .filter(|p| *p == "services/p20/package.json")
+            .count();
+        assert_eq!(count, 1);
+        assert!(
+            !paths
+                .iter()
+                .any(|p| p.starts_with("services/p20/src/main.rs/"))
+        );
+        // A file at the root asks only about the root.
+        assert!(
+            marker_paths_above("README.md")
+                .iter()
+                .all(|p| !p.contains('/'))
+        );
+    }
+
+    #[test]
+    fn markers_find_the_nearest_and_nested_subproject() {
+        let files = [
+            "Cargo.toml",
+            "packages/package.json",
+            "packages/core/package.json",
+            "packages/core/src/index.ts",
+        ];
+        let file = "packages/core/src/index.ts";
+        let found = nearest_subproject_from_markers(file, &present(file, &files));
+        assert_eq!(found.unwrap().relative_root, "packages/core");
+        let file = "packages/README.md";
+        let found = nearest_subproject_from_markers(file, &present(file, &files));
+        assert_eq!(found.unwrap().relative_root, "packages");
+        // A manifest only at the root: no subproject.
+        assert!(nearest_subproject_from_markers("src/main.rs", &["Cargo.toml"]).is_none());
+    }
+
+    #[test]
+    fn markers_follow_the_cmake_nesting_rule() {
+        let files = ["CMakeLists.txt", "src/CMakeLists.txt", "src/a.c"];
+        assert!(nearest_subproject_from_markers("src/a.c", &present("src/a.c", &files)).is_none());
+        let files = ["native/CMakeLists.txt", "native/lib/CMakeLists.txt"];
+        let file = "native/lib/x.c";
+        let found = nearest_subproject_from_markers(file, &present(file, &files));
+        assert_eq!(found.unwrap().relative_root, "native");
+    }
+
     proptest! {
+        /// The marker walk answers as the full listing does.
+        #[test]
+        fn markers_agree_with_the_full_listing(
+            paths in proptest::collection::vec("(a|b|c)(/(a|b|c)){0,3}/(Cargo.toml|CMakeLists.txt|x.rs)", 1..12),
+            pick in 0usize..12,
+        ) {
+            let refs: Vec<&str> = paths.iter().map(String::as_str).collect();
+            let file = refs[pick % refs.len()];
+            let all = find_subprojects(&refs);
+            let want = nearest_subproject(&all, file).cloned();
+            prop_assert_eq!(nearest_subproject_from_markers(file, &present(file, &refs)), want);
+        }
+
         #[test]
         fn find_subprojects_never_panics(paths in proptest::collection::vec("[a-zA-Z0-9/._-]{0,20}", 0..10)) {
             let refs: Vec<&str> = paths.iter().map(String::as_str).collect();

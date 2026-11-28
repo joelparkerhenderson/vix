@@ -62,6 +62,9 @@ mod save;
 #[cfg(feature = "script")]
 mod scripting;
 mod structural_replace;
+// Project → Subproject needs `tasks`; the sparse-checkout fixture needs git.
+#[cfg(all(feature = "tasks", feature = "git"))]
+mod subproject;
 mod task_problems;
 mod terminal_protocol;
 #[cfg(all(unix, feature = "terminal"))]

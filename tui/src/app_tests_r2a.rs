@@ -4939,6 +4939,106 @@ fn subproject_actions_work_when_the_root_is_a_symlink() {
     let _ = std::fs::remove_dir_all(&real);
 }
 
+/// T800c: the subproject comes from the active file's own ancestors, not
+/// the file index. In a 6,000-file tree the first pass of the index (5,000
+/// files) does not hold the subproject's manifest, yet Find File and the
+/// lifecycle actions find it, and Find File lists the subproject's files.
+#[cfg(feature = "tasks")]
+#[test]
+fn subproject_is_found_before_the_file_index_holds_its_manifest() {
+    let dir = tmp("subproject-6000");
+    std::fs::write(dir.join("Cargo.toml"), "[workspace]\n").unwrap();
+    for d in 0..60 {
+        let sub = dir.join(format!("bulk/d{d:02}"));
+        std::fs::create_dir_all(&sub).unwrap();
+        for f in 0..100 {
+            std::fs::write(sub.join(format!("f{f:03}.txt")), "x\n").unwrap();
+        }
+    }
+    std::fs::create_dir_all(dir.join("services/p20/src")).unwrap();
+    std::fs::write(
+        dir.join("services/p20/Cargo.toml"),
+        "[package]\nname=\"p20\"\nversion=\"0.1.0\"\n",
+    )
+    .unwrap();
+    std::fs::write(dir.join("services/p20/src/main.rs"), "fn main() {}\n").unwrap();
+    let mut a = app_in(&dir);
+    a.open_path(&dir.join("services/p20/src/main.rs"), false);
+    a.build_file_index();
+    assert_eq!(
+        a.file_index_state,
+        super::file_index::FileIndexState::Building
+    );
+    // Whatever order the walk visits directories in, make the first pass
+    // the one the task describes: it does not hold the subproject.
+    let services = dir.join("services");
+    a.file_index.retain(|p| !p.starts_with(&services));
+    a.run_action("project.subproject.find_file");
+    assert!(a.palette.is_some(), "status: {}", a.status);
+    assert_eq!(a.palette_file_scope(), Some("services/p20"));
+    let labels: Vec<&str> = a
+        .palette
+        .as_ref()
+        .unwrap()
+        .entries
+        .iter()
+        .map(|e| e.label.as_str())
+        .collect();
+    assert!(labels.contains(&"services/p20/src/main.rs"), "{labels:?}");
+    assert!(
+        labels.iter().all(|l| l.starts_with("services/p20/")),
+        "{labels:?}"
+    );
+    a.palette = None;
+    a.palette_file_scope = None;
+    a.palette_files_override = None;
+    a.status.clear();
+    a.run_action("project.subproject.compile");
+    assert_ne!(a.status, t!("status.project_no_subproject").to_string());
+    if let Some(pending) = a.pending_project_command.as_ref() {
+        assert_eq!(
+            pending.dir.as_deref(),
+            Some(dir.join("services/p20").as_path())
+        );
+    }
+    // Once the index is complete (and so the lookup could have used it),
+    // the answer is the same.
+    while a.file_index_busy() {
+        std::thread::sleep(std::time::Duration::from_millis(2));
+        a.tick();
+    }
+    a.prompt = None;
+    a.pending_project_command = None;
+    a.run_action("project.subproject.find_file");
+    assert_eq!(a.palette_file_scope(), Some("services/p20"));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// T800c: a subproject below the file index's depth bound is never in the
+/// index, and is still found; a nested subproject wins over its parent.
+#[cfg(feature = "tasks")]
+#[test]
+fn subproject_lookup_finds_deep_and_nested_subprojects() {
+    let dir = tmp("subproject-deep");
+    std::fs::write(dir.join("package.json"), "{}\n").unwrap();
+    let deep = "a/b/c/d/e/f/g/h/i/j/k/l/m/pkg";
+    std::fs::create_dir_all(dir.join(deep).join("lib")).unwrap();
+    std::fs::write(dir.join("a/package.json"), "{}\n").unwrap();
+    std::fs::write(dir.join(deep).join("package.json"), "{}\n").unwrap();
+    std::fs::write(dir.join(deep).join("lib/index.js"), "1\n").unwrap();
+    std::fs::write(dir.join("a/b/notes.md"), "n\n").unwrap();
+    let mut a = app_in(&dir);
+    a.open_path(&dir.join(deep).join("lib/index.js"), false);
+    a.run_action("project.subproject.find_file");
+    assert_eq!(a.palette_file_scope(), Some(deep), "status: {}", a.status);
+    a.palette = None;
+    a.palette_file_scope = None;
+    a.open_path(&dir.join("a/b/notes.md"), false);
+    a.run_action("project.subproject.find_file");
+    assert_eq!(a.palette_file_scope(), Some("a"), "status: {}", a.status);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 #[cfg(feature = "tasks")]
 #[test]
 fn subproject_actions_scope_to_the_nearest_nested_project() {

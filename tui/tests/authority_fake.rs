@@ -95,6 +95,41 @@ fn explorer_open_and_save_go_through_an_installed_fake_authority() {
             .any(|c| c.op == "write_atomic" && c.path.starts_with(root.join(".vix/im/threads")))
     );
 
+    // Project → Subproject (T800c): the nearest manifest is found by asking
+    // the authority about the active file's ancestors, not by walking the
+    // workspace; the answer is a remote directory.
+    #[cfg(feature = "tasks")]
+    {
+        std::fs::create_dir_all(backing.join("proj/svc/api/src")).unwrap();
+        std::fs::write(backing.join("proj/Cargo.toml"), "[workspace]\n").unwrap();
+        std::fs::write(backing.join("proj/svc/api/Cargo.toml"), "[package]\n").unwrap();
+        std::fs::write(backing.join("proj/svc/api/src/lib.rs"), "\n").unwrap();
+        app.open_initial(&root.join("svc/api/src/lib.rs"));
+        fake.clear_calls();
+        app.run_action("project.subproject.find_file");
+        assert_eq!(
+            app.palette_file_scope(),
+            Some("svc/api"),
+            "status: {}",
+            app.status
+        );
+        let calls = fake.calls();
+        assert!(
+            calls
+                .iter()
+                .any(|c| c.op == "metadata" && c.path == root.join("svc/api/Cargo.toml")),
+            "{calls:?}"
+        );
+        assert!(
+            calls.iter().all(|c| c.op != "metadata"
+                || root
+                    .join("svc/api/src")
+                    .starts_with(c.path.parent().unwrap())),
+            "only the active file's ancestors are asked about: {calls:?}"
+        );
+        app.palette = None;
+    }
+
     vix_authority::install(previous);
     let _ = std::fs::remove_dir_all(&scratch);
 }

@@ -7047,19 +7047,6 @@ impl App {
         }
     }
 
-    /// Every subproject below the workspace root (monorepo support), from
-    /// the already gitignore-aware, vendor-pruned file index.
-    fn subprojects(&self) -> Vec<crate::tasks::subproject::Subproject> {
-        let relative_paths: Vec<String> = self
-            .file_index
-            .iter()
-            .filter_map(|p| p.strip_prefix(&self.root).ok())
-            .map(|p| p.to_string_lossy().replace('\\', "/"))
-            .collect();
-        let refs: Vec<&str> = relative_paths.iter().map(String::as_str).collect();
-        crate::tasks::subproject::find_subprojects(&refs)
-    }
-
     /// `path` relative to the workspace root, or `None` outside it (unlike
     /// [`Self::root_relative`], which is for display). Tabs hold canonical paths while
     /// the root may be given through a symlink (macOS's `/var` is one), so
@@ -7081,17 +7068,37 @@ impl App {
     /// The nearest enclosing subproject for the active tab's file, or `None`
     /// if it has none (no path, or no subproject manifest between it and the
     /// workspace root).
-    fn nearest_subproject_for_active_file(
-        &mut self,
-    ) -> Option<crate::tasks::subproject::Subproject> {
-        self.build_file_index();
+    ///
+    /// Walks up from the file's directory to the workspace root, asking the
+    /// authority which project-type marker files exist there (one
+    /// [`Authority::metadata_batch`](crate::authority::Authority::metadata_batch),
+    /// a single round trip on a remote machine), so the answer does not
+    /// depend on how much of the file index is built (T800c).
+    fn nearest_subproject_for_active_file(&self) -> Option<crate::tasks::subproject::Subproject> {
         let path = self.editor.active_tab().and_then(|t| t.path.clone())?;
         let rel = self
             .path_under_root(&path)?
             .to_string_lossy()
             .replace('\\', "/");
-        let subs = self.subprojects();
-        crate::tasks::subproject::nearest_subproject(&subs, &rel).cloned()
+        let candidates = crate::tasks::subproject::marker_paths_above(&rel);
+        let full: Vec<PathBuf> = candidates.iter().map(|c| self.root.join(c)).collect();
+        let refs: Vec<&Path> = full.iter().map(PathBuf::as_path).collect();
+        let stats = crate::authority::current().metadata_batch(&refs);
+        let present: Vec<&str> = candidates
+            .iter()
+            .zip(stats)
+            .filter(|(_, stat)| stat.as_ref().is_ok_and(crate::authority::FileStat::is_file))
+            .map(|(c, _)| c.as_str())
+            .collect();
+        crate::tasks::subproject::nearest_subproject_from_markers(&rel, &present)
+    }
+
+    /// The project-relative directory the palette's file finder is limited
+    /// to (set by **Project → Subproject → Find File**), or `None` when it
+    /// lists the whole workspace.
+    #[must_use]
+    pub fn palette_file_scope(&self) -> Option<&str> {
+        self.palette_file_scope.as_deref()
     }
 
     /// `project.subproject.find_file`: open the palette's fuzzy file finder
@@ -7102,8 +7109,16 @@ impl App {
             self.status = t!("status.project_no_subproject").to_string();
             return;
         };
+        let dir = self.root.join(&sub.relative_root);
         self.palette_file_scope = Some(sub.relative_root);
         self.open_palette_seeded("");
+        // While the file index is still being built (or was cut short), it
+        // may not hold this subproject's files yet: list them from a walk of
+        // the subproject's own directory instead (T800c).
+        if !self.file_index_complete() {
+            self.palette_files_override = Some(Self::walk_first_pass(&dir));
+            self.recompute_palette();
+        }
     }
 
     /// `project.subproject.{configure,compile,test,install,package,run}`:

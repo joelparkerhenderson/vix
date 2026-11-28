@@ -118,14 +118,23 @@ fn main() {
     if let Some(file) = file {
         let mut app = App::new(root, Settings::default());
         app.open_initial(&file);
+        // Find File opens the palette scoped to the subproject (and sets no
+        // status); without one it says so in the status line.
+        let found = |app: &App| match app.palette_file_scope() {
+            Some(scope) => format!("{scope:?}"),
+            None => format!("none ({:?})", app.status),
+        };
+        let start = Instant::now();
         app.run_action("project.subproject.find_file");
-        let early = app.status.clone();
+        let took = start.elapsed();
+        let early = found(&app);
+        app.palette = None;
         wait_index(&mut app);
         app.status.clear();
         app.run_action("project.subproject.find_file");
         println!("subproject of {}:", file.display());
-        println!("  right after opening: {early:?}");
-        println!("  once the index is complete: {:?}", app.status);
+        println!("  right after opening: {early} in {:.1} ms", ms(took));
+        println!("  once the index is complete: {}", found(&app));
     }
     line("refresh_git (UI thread)", refresh);
     if !save.is_empty() {

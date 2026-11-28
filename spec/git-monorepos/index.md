@@ -193,7 +193,11 @@ removed 17 of 150 failed.
    `services/p20` reports *no subproject* (and a nested one can resolve to its
    parent) until the walk completes, and forever past the cap. Walking up
    from the file's own directory to the nearest manifest is a few `stat`s
-   and needs no index.
+   and needs no index. *Done (T800c):* the lookup walks up through the
+   authority, and Find File walks the subproject itself while the index is
+   incomplete; the probe now prints the subproject Find File chose (it sets
+   no status on success, which made a found subproject read as an empty
+   status line).
 4. **Search, Git → Grep, the Git panel and Git → Log are workspace-wide
    (T800d).** Limiting them to the active file's subproject is 32–34× faster
    on the fixture (search 1.88 s → 55 ms, `git grep` 1.86 s → 59 ms, status
