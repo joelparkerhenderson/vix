@@ -1741,6 +1741,36 @@ const GIT_LOG: &[Item] = &[
     Item::leaf("menu.item.git.open_at_revision", "git.open_at_revision", ""),
 ];
 
+/// Git commands limited to the active file's nearest subproject (T800d),
+/// grouped under Git → In Subproject: each adds `-- <dir>` to the command
+/// (the Changes panel filters its rows instead).
+const GIT_SUBPROJECT: &[Item] = &[
+    Item::leaf(
+        "menu.item.git.status_subproject",
+        "git.status_subproject",
+        "",
+    ),
+    Item::leaf(
+        "menu.item.git.changes_subproject",
+        "git.changes_subproject",
+        "",
+    ),
+    Item::leaf("menu.item.git.log_subproject", "git.log_subproject", ""),
+    Item::leaf("menu.item.git.grep_subproject", "git.grep_subproject", ""),
+];
+
+/// Git commands limited to the workspace root's own folder (`-- .`, T800d),
+/// grouped under Git → In Workspace Folder: narrower than the repository when
+/// the workspace was opened at a subdirectory of it.
+const GIT_WORKSPACE_FOLDER: &[Item] = &[
+    Item::leaf("menu.item.git.status_workspace", "git.status_workspace", ""),
+    Item::leaf(
+        "menu.item.git.changes_workspace",
+        "git.changes_workspace",
+        "",
+    ),
+];
+
 /// Branch commands, grouped under Git → Branch.
 const GIT_BRANCH: &[Item] = &[
     Item::leaf("menu.item.git.new_branch", "git.new_branch", ""),
@@ -1795,6 +1825,8 @@ const GIT: &[Item] = &[
     Item::leaf("menu.item.git.changes", "git.changes", ""),
     Item::sub("menu.item.git.log", GIT_LOG),
     Item::leaf("menu.item.git.grep", "git.grep", ""),
+    Item::sub("menu.item.git.in_subproject", GIT_SUBPROJECT),
+    Item::sub("menu.item.git.in_workspace_folder", GIT_WORKSPACE_FOLDER),
     Item::leaf("menu.item.git.blame", "git.blame", ""),
     Item::leaf("menu.item.git.blame_inline", "git.blame_inline", ""),
     SEP,
@@ -2524,6 +2556,11 @@ const PROJECT_SUBPROJECT: &[Item] = &[
         "menu.item.project.subproject.find_file",
         "project.subproject.find_file",
         "C-c p c m f",
+    ),
+    Item::leaf(
+        "menu.item.project.subproject.search",
+        "search.subproject",
+        "",
     ),
     SEP,
     Item::leaf(

@@ -36,6 +36,7 @@
 // The `process`-gated runners are re-exported only when that feature is on,
 // leaving the pure parsers usable without spawning `git`.
 mod rebase;
+mod scope;
 mod stash;
 mod worktree;
 
@@ -49,6 +50,9 @@ pub use rebase::{
     rebase_continue, rebase_in_progress, rebase_interactive,
 };
 
+pub use scope::{PathScope, merge_scoped_status};
+#[cfg(feature = "process")]
+pub use scope::{status_in, workspace_prefix};
 pub use stash::{StashEntry, parse_stash_list, stash_ref};
 #[cfg(feature = "process")]
 pub use stash::{stash_apply, stash_drop, stash_list, stash_pop_at, stash_show};

@@ -10495,7 +10495,7 @@ every task does; none is started.
   (a few `stat`s), and keep the index only for listing every subproject.
   Tests: a 6,000-file tree whose active file's manifest is not in the first
   pass; a nested subproject; a sparse checkout; a remote authority.
-- [ ] **T800d — Scope search, grep, Git status and log to the current subproject.**
+- [x] **T800d — Scope search, grep, Git status and log to the current subproject.** (Done: `vix-git` `PathScope` (repository / workspace folder `-- .` / directory), `status_in`, `merge_scoped_status`, `workspace_prefix`; **Git → In Subproject** (Status, Changes…, Log, Grep…) and **In Workspace Folder** (Status, Changes…), **Project → Subproject → Search in Subproject…** (include filter `^<dir>/`), palette entries in every locale; the Git panel's `f` cycles repository → workspace folder → subproject and a scoped panel re-reads only its scope, **Git → Changes…** stays whole-repository; 6 tests in `scope_tests.rs` incl. a sparse checkout, unit tests in `scope.rs`; `monorepo_probe` rows added but not run on the fixture.)
   T800 finding 4: on the fixture a subproject-scoped search is 34× faster
   (1.88 s → 55 ms), `git grep` 32× (1.86 s → 59 ms) and `git status` 16×
   (359 ms → 23 ms). Add a *subproject* scope next to the workspace one for

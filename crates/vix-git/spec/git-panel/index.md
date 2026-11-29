@@ -12,6 +12,21 @@ current staging state of each file (a `[✓]` checkbox plus the M/A/?/D/R/U chan
 letter). Stage/unstage with `Space`/`s`/`u`, open a file's diff with `Enter`, discard its
 unstaged changes with `d` (after a confirm), commit with `c`, refresh with `r`.
 
+## Filter (T800d)
+
+The panel lists the **whole repository** by default, wherever the workspace
+root sits in it (a workspace opened at a subdirectory shows the rest as `../`
+rows, T650), as Vim's fugitive `:Git` does. `f` cycles a filter over the rows
+already read: the whole repository → the **workspace folder** (only when the
+root is below the repository's top level; rows without `../`) → the active
+file's **subproject** (when it has one) → the whole repository. The title names
+a narrowed panel (`— services/p20/`, `— workspace folder`), `↑`/`↓`, Space,
+`s`, `u`, `Enter`, `d` and a click act on the listed rows, and `r` and a
+stage re-read only the filter's part of the tree (`git status -- <pathspec>`).
+**Git → In Subproject → Changes…** and **Git → In Workspace Folder →
+Changes…** open the panel already filtered; **Git → Changes…** always opens it
+unfiltered. `c` still commits everything staged, as `git commit` does.
+
 Vix re-reads `git status` on open, after each save, and after every git action,
 so changes you make on the command line are reflected (press `r` to refresh on
 demand).

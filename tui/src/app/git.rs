@@ -90,6 +90,12 @@ impl App {
     pub(super) fn run_git_action(&mut self, action: &str) -> bool {
         match action {
             "git.changes" => self.open_git_panel(),
+            "git.changes_subproject" => self.open_git_panel_subproject(),
+            "git.changes_workspace" => self.open_git_panel_scoped(crate::git::PathScope::Workspace),
+            "git.status_subproject" => self.git_status_subproject(),
+            "git.status_workspace" => self.git_status_scoped(&crate::git::PathScope::Workspace),
+            "git.log_subproject" => self.git_log_subproject(),
+            "git.grep_subproject" => self.git_begin_grep_subproject(),
             "git.push" => self.git_remote_command("git push"),
             "git.pull_ff" => self.git_remote_command("git pull --ff-only"),
             "git.pull_rebase" => self.git_remote_command("git pull --rebase"),
@@ -125,6 +131,7 @@ impl App {
                 ));
             }
             "git.grep" => {
+                self.git_grep_scope = None;
                 self.prompt = Some(Prompt::new(
                     PromptKind::GitGrep,
                     t!("prompt.git_grep").to_string(),
@@ -758,12 +765,101 @@ impl App {
     /// Open the git changes panel (refreshing status first). Reports a status when
     /// the workspace root is not a git repository.
     fn open_git_panel(&mut self) {
+        self.git_panel_scope = crate::git::PathScope::Repository;
         self.refresh_git();
         if !self.flags.contains(AppFlags::GIT_REPO) {
             self.status = t!("status.git_not_repo").into();
             return;
         }
         self.git_panel = Some(GitPanel { selected: 0 });
+    }
+
+    /// **Git → In Subproject → Changes…** (T800d): the changes panel listing
+    /// only the active file's nearest subproject.
+    fn open_git_panel_subproject(&mut self) {
+        if let Some(scope) = self.git_subproject_scope() {
+            self.open_git_panel_scoped(scope);
+        }
+    }
+
+    /// Open the changes panel limited to `scope` (T800d): only that part of
+    /// the tree is re-read (`git status -- <pathspec>`, 16× faster than the
+    /// whole repository on the T800 fixture); the rest of the cached status
+    /// is kept.
+    pub(super) fn open_git_panel_scoped(&mut self, scope: crate::git::PathScope) {
+        if !self.require_git_repo() {
+            return;
+        }
+        self.flags.insert(AppFlags::GIT_REPO);
+        self.git_panel_scope = scope;
+        self.refresh_git_panel();
+        self.git_panel = Some(GitPanel { selected: 0 });
+    }
+
+    /// The active file's nearest subproject as a path scope, or `None` with
+    /// the standard "no subproject" status (T800d). Uses the same lookup as
+    /// **Project → Subproject** (T800c).
+    fn git_subproject_scope(&mut self) -> Option<crate::git::PathScope> {
+        let Some(sub) = self.nearest_subproject_for_active_file() else {
+            self.status = t!("status.project_no_subproject").to_string();
+            return None;
+        };
+        Some(crate::git::PathScope::dir(&sub.relative_root))
+    }
+
+    /// Re-read git state for the changes panel: everything when it lists the
+    /// whole repository ([`App::refresh_git`]), otherwise only its scope's
+    /// rows, merged into the cached status (T800d). A background refresh in
+    /// flight is dropped as [`App::refresh_git`] drops it, since it may
+    /// predate the change just made, and asked for again so the rows outside
+    /// the scope catch up off the UI thread.
+    fn refresh_git_panel(&mut self) {
+        let scope = self.git_panel_scope.clone();
+        if scope == crate::git::PathScope::Repository {
+            self.refresh_git();
+            return;
+        }
+        if self.git_refresh_job.take().is_some() {
+            self.request_git_refresh();
+        }
+        let fresh = crate::git::status_in(&self.root, &scope);
+        crate::git::merge_scoped_status(&mut self.git_status, &scope, fresh);
+        self.git_branch = crate::git::branch(&self.root);
+        self.git_head_cache.clear();
+        self.git_gutter_base_cache.clear();
+        self.git_gutter_cache_key = None;
+    }
+
+    /// The scopes `f` in the changes panel cycles through, in order: the
+    /// whole repository, the workspace folder (only when the workspace root
+    /// is below the repository's top level) and the active file's subproject
+    /// (when it has one).
+    fn git_panel_scope_cycle(&mut self) -> Vec<crate::git::PathScope> {
+        let mut out = vec![crate::git::PathScope::Repository];
+        if crate::git::workspace_prefix(&self.root).is_some_and(|p| !p.is_empty()) {
+            out.push(crate::git::PathScope::Workspace);
+        }
+        if let Some(sub) = self.nearest_subproject_for_active_file() {
+            out.push(crate::git::PathScope::dir(&sub.relative_root));
+        }
+        out
+    }
+
+    /// `f` in the changes panel: show the next scope (T800d). Only a
+    /// filter over the status already read; `r` re-reads it.
+    fn git_panel_next_scope(&mut self) {
+        let cycle = self.git_panel_scope_cycle();
+        let next = cycle
+            .iter()
+            .position(|s| *s == self.git_panel_scope)
+            .and_then(|i| cycle.get(i.plus(1)))
+            .or_else(|| cycle.first())
+            .cloned()
+            .unwrap_or_default();
+        self.git_panel_scope = next;
+        if let Some(p) = self.git_panel.as_mut() {
+            p.selected = 0;
+        }
     }
 
     /// Handle a key in the Git status panel: Up/Down move; Space toggles, `s` stages, `u`
@@ -777,8 +873,9 @@ impl App {
                 }
             }
             KeyCode::Down => {
+                let rows = self.git_panel_rows().len();
                 if let Some(p) = self.git_panel.as_mut()
-                    && p.selected.plus(1) < self.git_status.len()
+                    && p.selected.plus(1) < rows
                 {
                     p.selected = p.selected.plus(1);
                 }
@@ -798,9 +895,10 @@ impl App {
             #[cfg(feature = "ai")]
             KeyCode::Char('g' | 'G') => self.git_generate_commit_message(),
             KeyCode::Char('r' | 'R') => {
-                self.refresh_git();
+                self.refresh_git_panel();
                 self.clamp_git_selection();
             }
+            KeyCode::Char('f' | 'F') => self.git_panel_next_scope(),
             KeyCode::Esc => self.git_panel = None,
             _ => {}
         }
@@ -813,7 +911,7 @@ impl App {
         let Some(row) = crate::app::hit::left_click_row(r, mouse) else {
             return;
         };
-        if row < self.git_status.len() {
+        if row < self.git_panel_rows().len() {
             if let Some(p) = self.git_panel.as_mut() {
                 p.selected = row;
             }
@@ -824,13 +922,14 @@ impl App {
     /// The repo-relative path of the selected changed file.
     fn git_selected_path(&self) -> Option<String> {
         let idx = self.git_panel.as_ref()?.selected;
-        self.git_status.get(idx).map(|s| s.path.clone())
+        self.git_panel_rows().get(idx).map(|s| s.path.clone())
     }
 
     /// Keep the panel selection inside the (possibly shrunk) status list after a refresh.
     fn clamp_git_selection(&mut self) {
+        let rows = self.git_panel_rows().len();
         if let Some(p) = self.git_panel.as_mut() {
-            p.selected = p.selected.min(self.git_status.len().minus(1));
+            p.selected = p.selected.min(rows.minus(1));
         }
     }
 
@@ -851,17 +950,18 @@ impl App {
             self.messages
                 .error(t!("msg.git_failed_reason", error = git_error_text(&e)).to_string());
         }
-        self.refresh_git();
+        self.refresh_git_panel();
         self.clamp_git_selection();
     }
 
     /// Toggle the selected file between staged and unstaged based on its current
     /// state (staged → unstage; otherwise stage).
     fn git_toggle_stage(&mut self) {
+        let rows = self.git_panel_rows();
         let staged = self
             .git_panel
             .as_ref()
-            .and_then(|p| self.git_status.get(p.selected))
+            .and_then(|p| rows.get(p.selected).copied())
             .is_some_and(crate::git::FileStatus::is_staged);
         self.git_stage_selected(!staged);
     }
@@ -1238,6 +1338,60 @@ impl App {
         self.run_command("git --no-pager status");
     }
 
+    /// **Git → In Subproject → Status** (T800d): `git status -- <dir>` for the
+    /// active file's nearest subproject, streamed into the bottom dock.
+    fn git_status_subproject(&mut self) {
+        if let Some(scope) = self.git_subproject_scope() {
+            self.git_status_scoped(&scope);
+        }
+    }
+
+    /// `git status -- <pathspec>` for `scope`, streamed into the bottom dock
+    /// (T800d): **In Subproject → Status**, and **In Workspace Folder →
+    /// Status** (`-- .`) for a workspace opened below the repository's top
+    /// level.
+    fn git_status_scoped(&mut self, scope: &crate::git::PathScope) {
+        if !self.require_git_repo() {
+            return;
+        }
+        self.git_panel = None;
+        let Some(spec) = scope.pathspec() else {
+            self.run_command("git --no-pager status");
+            return;
+        };
+        self.run_argv("git", &["--no-pager", "status", "--", &spec]);
+    }
+
+    /// **Git → Log → Subproject Log** (T800d): `git log -- <dir>` for the
+    /// active file's nearest subproject, streamed into the bottom dock.
+    fn git_log_subproject(&mut self) {
+        let Some(scope) = self.git_subproject_scope() else {
+            return;
+        };
+        if !self.require_git_repo() {
+            return;
+        }
+        self.git_panel = None;
+        let Some(spec) = scope.pathspec() else {
+            return;
+        };
+        self.run_argv("git", &["--no-pager", "log", "--", &spec]);
+    }
+
+    /// **Git → In Subproject → Grep…** (T800d): the Git Grep prompt, its
+    /// search limited to the active file's nearest subproject.
+    fn git_begin_grep_subproject(&mut self) {
+        let Some(scope) = self.git_subproject_scope() else {
+            return;
+        };
+        let dir = scope.pathspec().unwrap_or_default();
+        self.git_grep_scope = Some(scope);
+        self.prompt = Some(Prompt::new(
+            PromptKind::GitGrep,
+            t!("prompt.git_grep_subproject", dir = dir).to_string(),
+        ));
+    }
+
     /// Initialize a git repository in the workspace, refusing (for safety) if one
     /// already exists (a `.git` directory or a detected repo).
     fn git_init(&mut self) {
@@ -1325,6 +1479,7 @@ impl App {
     /// Search the repository for `pattern` (`git grep`), streaming matches with
     /// line numbers into the bottom dock.
     pub(super) fn git_grep(&mut self, pattern: &str) {
+        let scope = self.git_grep_scope.take();
         let pattern = pattern.trim();
         if pattern.is_empty() {
             return;
@@ -1339,7 +1494,17 @@ impl App {
             self.status = t!("status.git_bad_argument").into();
             return;
         }
-        self.run_argv("git", &["--no-pager", "grep", "-n", "-e", pattern]);
+        // T800d: a subproject grep adds `-- <dir>` (32× faster on the T800
+        // fixture than the whole tree).
+        match scope.and_then(|s| s.pathspec()) {
+            Some(spec) => {
+                self.run_argv(
+                    "git",
+                    &["--no-pager", "grep", "-n", "-e", pattern, "--", &spec],
+                );
+            }
+            None => self.run_argv("git", &["--no-pager", "grep", "-n", "-e", pattern]),
+        }
     }
 
     /// Annotate the cursor's current line with its `git blame` attribution
@@ -1682,7 +1847,8 @@ impl App {
         let Some(idx) = self.git_panel.as_ref().map(|p| p.selected) else {
             return;
         };
-        let Some(row) = self.git_status.get(idx) else {
+        let rows = self.git_panel_rows();
+        let Some(row) = rows.get(idx).copied() else {
             return;
         };
         if row.unstaged == Some(crate::git::Change::Untracked) {
@@ -1785,5 +1951,7 @@ impl App {
 mod cov_r3;
 #[cfg(test)]
 mod cov_r4;
+#[cfg(test)]
+mod scope_tests;
 #[cfg(test)]
 pub(super) mod tests;

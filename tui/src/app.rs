@@ -2271,6 +2271,14 @@ pub struct App {
     pub(crate) context_menu: Option<ContextMenu>,
     /// Git changes panel (stage/unstage/commit), when open.
     pub(crate) git_panel: Option<GitPanel>,
+    /// Which rows the Git changes panel lists (T800d): the whole repository
+    /// by default (as fugitive's `:Git`), or only the workspace folder or the
+    /// active file's subproject; `f` in the panel cycles it.
+    pub(crate) git_panel_scope: crate::git::PathScope,
+    /// The directory the open **Git → Grep** prompt searches (T800d): set by
+    /// `git.grep_subproject`, `None` for the whole tree under the root.
+    #[cfg(feature = "git")]
+    pub(crate) git_grep_scope: Option<crate::git::PathScope>,
     /// The open list chooser (branch, stash, recent files, ...), if any. One slot
     /// for all of them: two choosers cannot be open at once (T611 step 2).
     pub(crate) chooser: Option<chooser::Chooser>,
@@ -3084,6 +3092,9 @@ impl App {
             spell_suggest: None,
             context_menu: None,
             git_panel: None,
+            git_panel_scope: crate::git::PathScope::Repository,
+            #[cfg(feature = "git")]
+            git_grep_scope: None,
             chooser: None,
             info: None,
             edit: None,
@@ -4151,6 +4162,7 @@ impl App {
                 }
             }
             "search.workspace" => self.open_workspace_search(false),
+            "search.subproject" => self.open_subproject_search(),
             "search.workspace_replace" => self.open_workspace_search(true),
             "search.edit_results" => self.open_wgrep_results(),
             "explorer.edit_directory" => self.open_dir_edit(),
@@ -7047,6 +7059,15 @@ impl App {
         }
     }
 
+    /// The rows the Git changes panel lists: the cached status filtered by
+    /// the panel's scope (T800d).
+    pub(crate) fn git_panel_rows(&self) -> Vec<&crate::git::FileStatus> {
+        self.git_status
+            .iter()
+            .filter(|s| self.git_panel_scope.contains(&s.path))
+            .collect()
+    }
+
     /// `path` relative to the workspace root, or `None` outside it (unlike
     /// [`Self::root_relative`], which is for display). Tabs hold canonical paths while
     /// the root may be given through a symlink (macOS's `/var` is one), so
@@ -7119,6 +7140,25 @@ impl App {
             self.palette_files_override = Some(Self::walk_first_pass(&dir));
             self.recompute_palette();
         }
+    }
+
+    /// `search.subproject` (**Project → Subproject → Search in
+    /// Subproject…**, T800d): Search in Workspace with its include-path
+    /// filter set to the nearest subproject's directory, so only that
+    /// subproject's files are read (34× faster than the whole tree on the T800
+    /// fixture). The filter is an ordinary field: clearing it widens the
+    /// search back to the workspace.
+    fn open_subproject_search(&mut self) {
+        let Some(sub) = self.nearest_subproject_for_active_file() else {
+            self.status = t!("status.project_no_subproject").to_string();
+            return;
+        };
+        self.picker_preview_cache = None;
+        self.build_file_index();
+        let mut panel = WorkspaceSearch::new(false);
+        panel.include_path = subproject_include_filter(&sub.relative_root);
+        self.workspace_search = Some(panel);
+        self.run_workspace_search();
     }
 
     /// `project.subproject.{configure,compile,test,install,package,run}`:
@@ -14789,6 +14829,15 @@ impl App {
 }
 
 /// Whether the terminal cell `(col, row)` lies inside `r`.
+/// The Search in Workspace include-path regex that admits exactly the files
+/// under `dir` (a subproject's workspace-root-relative directory, T800d):
+/// `^` plus the escaped directory plus `/`, so `services/p2` never admits
+/// `services/p20`. The search matches it against `/`-separated paths.
+fn subproject_include_filter(dir: &str) -> String {
+    let dir = dir.replace('\\', "/");
+    format!("^{}/", regex::escape(dir.trim_end_matches('/')))
+}
+
 fn rect_contains(r: Rect, col: u16, row: u16) -> bool {
     col >= r.x && col < r.x.plus(r.width) && row >= r.y && row < r.y.plus(r.height)
 }
@@ -15765,6 +15814,21 @@ mod tests {
             "git@x: Permission denied (publickey)."
         ));
         assert!(!is_auth_failure_line("Everything up-to-date"));
+    }
+
+    /// T800d: the subproject include filter admits whole path components
+    /// only, with regex metacharacters in the directory taken literally.
+    #[test]
+    fn subproject_include_filter_matches_only_that_directory() {
+        let f = subproject_include_filter("services/p2/");
+        assert_eq!(f, "^services/p2/");
+        let pf = crate::find_panel::PathFilter::new(&f, "");
+        assert!(pf.allows("services/p2/src/a.rs"));
+        assert!(!pf.allows("services/p20/src/a.rs"));
+        assert!(!pf.allows("x/services/p2/a.rs"));
+        let dots = crate::find_panel::PathFilter::new(&subproject_include_filter("a.b"), "");
+        assert!(dots.allows("a.b/c"));
+        assert!(!dots.allows("axb/c"));
     }
 
     /// T569: `run_argv` hands every argument to the program as one argv element,

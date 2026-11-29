@@ -7,7 +7,8 @@
 //! opens, before the background file index has finished, and times a
 //! save of FILE: how long the save takes to return (what typing waits for)
 //! and how long until the background git refresh it asks for has landed
-//! (T800a).
+//! (T800a), and the subproject scopes against their whole-tree
+//! counterparts (T800d): the Git changes panel and a no-hit search.
 //!
 //! Run with:
 //! `cargo run --profile bench --example monorepo_probe -p vix-tui -- DIR [samples] [FILE]`
@@ -55,6 +56,42 @@ fn wait_index(app: &mut App) {
         std::thread::sleep(Duration::from_millis(1));
         app.tick();
     }
+}
+
+/// T800d: **Git → Changes…** against **Git → In Subproject → Changes…**,
+/// each opened from closed, and a no-hit **Search in Subproject…**, with
+/// FILE open and the file index complete.
+fn scoped(
+    root: &std::path::Path,
+    file: &std::path::Path,
+    samples: usize,
+) -> (Vec<Duration>, Vec<Duration>, Vec<Duration>) {
+    let esc = KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE);
+    let mut app = App::new(root.to_path_buf(), Settings::default());
+    app.open_initial(file);
+    wait_index(&mut app);
+    let (mut changes, mut changes_sub, mut search_sub) = (Vec::new(), Vec::new(), Vec::new());
+    for _ in 0..samples {
+        let start = Instant::now();
+        app.run_action("git.changes");
+        changes.push(start.elapsed());
+        app.on_key(esc);
+        let start = Instant::now();
+        app.run_action("git.changes_subproject");
+        changes_sub.push(start.elapsed());
+        app.on_key(esc);
+        // A query no file holds: every file of the subproject is read.
+        app.run_action("search.subproject");
+        for c in "qzxv".chars() {
+            app.on_key(KeyEvent::new(KeyCode::Char(c), KeyModifiers::NONE));
+        }
+        app.wait_for_workspace_search();
+        if let Some(t) = app.workspace_search_timing() {
+            search_sub.push(t.complete);
+        }
+        app.on_key(esc);
+    }
+    (changes, changes_sub, search_sub)
 }
 
 fn main() {
@@ -115,6 +152,10 @@ fn main() {
             save_git.push(start.elapsed());
         }
     }
+    let (changes, changes_sub, search_sub) = match &file {
+        Some(f) => scoped(&root, f, samples),
+        None => Default::default(),
+    };
     if let Some(file) = file {
         let mut app = App::new(root, Settings::default());
         app.open_initial(&file);
@@ -144,5 +185,12 @@ fn main() {
     line("file index complete", index);
     if !search.is_empty() {
         line("workspace search, no hits", search);
+    }
+    if !changes.is_empty() {
+        line("Git changes panel, repository", changes);
+        line("Git changes panel, subproject", changes_sub);
+    }
+    if !search_sub.is_empty() {
+        line("subproject search, no hits", search_sub);
     }
 }

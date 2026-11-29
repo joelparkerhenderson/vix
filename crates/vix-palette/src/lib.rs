@@ -337,6 +337,7 @@ pub const COMMANDS: &[(&str, &str)] = &[
     ("cmd.find_prev_selection", "search.prev_selection"),
     ("cmd.toggle_highlight", "toggle_highlight_search"),
     ("cmd.search_workspace", "search.workspace"),
+    ("cmd.search_subproject", "search.subproject"),
     ("cmd.search_workspace_dock", "search.workspace_dock"),
     ("cmd.search_replace_workspace", "search.workspace_replace"),
     ("cmd.search_edit_results", "search.edit_results"),
@@ -443,6 +444,10 @@ pub const COMMANDS: &[(&str, &str)] = &[
     ("cmd.im_clear_history", "im.clear_history"),
     ("cmd.git_status", "git.status"),
     ("cmd.git_changes", "git.changes"),
+    ("cmd.git_status_subproject", "git.status_subproject"),
+    ("cmd.git_changes_subproject", "git.changes_subproject"),
+    ("cmd.git_status_workspace", "git.status_workspace"),
+    ("cmd.git_changes_workspace", "git.changes_workspace"),
     // Reuse the menu item's own (already fully-translated) label rather than
     // adding new `cmd.*` keys: found missing from here entirely while
     // scripting the git-hunks demo (T406) -- `git.stage_hunk`/
@@ -454,6 +459,8 @@ pub const COMMANDS: &[(&str, &str)] = &[
     ("menu.item.git.stage_hunk", "git.stage_hunk"),
     ("menu.item.git.unstage_hunk", "git.unstage_hunk"),
     ("cmd.git_log", "git.log"),
+    ("cmd.git_log_subproject", "git.log_subproject"),
+    ("cmd.git_grep_subproject", "git.grep_subproject"),
     ("cmd.git_diff_head", "git.diff_head"),
     ("cmd.git_diff_index", "git.diff_index"),
     ("cmd.git_gutter_base", "git.gutter_base"),
