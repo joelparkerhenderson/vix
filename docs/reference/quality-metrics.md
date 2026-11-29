@@ -169,7 +169,7 @@ file of the crate, property tests included.
 | `vix-fileops` | 4,200 | 0 | 80 | 0 | 0 |
 | `vix-find-panel` | 1,100 | 100 | 27 | 4 | 0 |
 | `vix-format-tool` | 500 | 0 | 13 | 0 | 0 |
-| `vix-git` | 4,100 | 1,000 | 92 | 0 | 0 |
+| `vix-git` | 4,200 | 1,000 | 92 | 0 | 0 |
 | `vix-git-graph` | 1,000 | 200 | 15 | 2 | 0 |
 | `vix-greedy-wrap` | 100 | 0 | 7 | 0 | 0 |
 | `vix-hex-rgb` | 100 | 0 | 2 | 0 | 0 |
@@ -239,7 +239,7 @@ file of the crate, property tests included.
 | `vix-theme-model` | 900 | 0 | 11 | 0 | 0 |
 | `vix-time-zone-model` | 2,700 | 0 | 4 | 0 | 0 |
 | `vix-todo-tree` | 500 | 0 | 8 | 0 | 0 |
-| `vix-tui` | 115,600 | 44,800 | 2,647 | 0 | 7 |
+| `vix-tui` | 115,700 | 44,800 | 2,647 | 0 | 7 |
 | `vix-tutor` | 500 | 0 | 14 | 0 | 0 |
 | `vix-undo-store` | 1,100 | 0 | 17 | 0 | 0 |
 | `vix-undo-tree-panel` | 500 | 0 | 7 | 0 | 0 |
