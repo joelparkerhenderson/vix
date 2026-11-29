@@ -10519,7 +10519,7 @@ every task does; none is started.
   (`uploadpack.allowFilter`) with `GIT_TRACE2_PERF` counting the fetches,
   add the numbers to `spec/git-monorepos`, then move whichever run fetches to
   a worker with a "fetching…" status, or say why none needs to.
-- [ ] **T800g — Language servers: watch subproject manifests.**
+- [x] **T800g — Language servers: watch subproject manifests.** (Done: the watched-files poll stats the eight manifest names in each open file's subproject (walked up once per open file, T800c) and each directory the file index holds one in, at most 256, filtered by the registered watchers and stat'ed in one authority batch; a lost connection reports nothing; test `subproject_manifests_reach_a_server_watching_every_cargo_toml` with the `**/Cargo.toml` mock server and a filler directory that exhausts the recursive scan.)
   T800 finding 7: `workspace/didChangeWatchedFiles` covers the
   workspace-root `Cargo.toml`, `package.json`, `go.mod` and the rest but not
   the same files in subprojects. Forward a change to any subproject manifest

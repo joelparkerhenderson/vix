@@ -236,6 +236,11 @@ the next run of the probe records them here.
    workspace-root `Cargo.toml`, `package.json`, `go.mod` and the rest, not
    for the same files in subprojects, so editing the `Cargo.toml` of `services/p20` in
    a terminal is not reported to a server that registered a watcher for it.
+   *Done (T800g):* the watched-files poll also stats those manifests in the
+   open files' subprojects (walked up, as T800c) and in every directory the
+   file index holds one in (at most 256), where a registered watcher covers
+   them, so the edit reaches the server even when the recursive scan's
+   10,000-entry budget runs out first.
 8. **No hint when a large repository has no file-system monitor (T800h).**
    Vix runs the user's `git`, so it already honors `core.untrackedCache`,
    `core.fsmonitor` and `feature.manyFiles` when they are set; with them the

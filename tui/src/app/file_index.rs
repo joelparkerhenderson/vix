@@ -106,6 +106,7 @@ impl App {
             && self.file_index_state != FileIndexState::Building;
         if !have_full {
             self.file_index = walk_folders(auth.as_ref(), &folders, FILE_INDEX_FIRST_PASS, None);
+            self.watch_scan.index_changed();
             self.file_index_folders.clone_from(&folders);
             if self.file_index.len() < FILE_INDEX_FIRST_PASS {
                 self.file_index_state = FileIndexState::Complete;
@@ -168,6 +169,7 @@ impl App {
             FileIndexState::Complete
         };
         self.file_index = files;
+        self.watch_scan.index_changed();
         self.file_index_folders.clone_from(&job.folders);
         if self.palette.is_some() {
             self.recompute_palette();

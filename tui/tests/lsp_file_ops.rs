@@ -350,3 +350,74 @@ fn recursive_scan_reports_nested_watched_files() {
     );
     app.lsp.shutdown();
 }
+
+/// Subproject manifests are watched too (T800g): with a directory sorted
+/// ahead of them big enough to use up the recursive scan's budget, a change
+/// to `services/p20/Cargo.toml` (the open file's subproject, found by walking
+/// up) and to `services/p21/Cargo.toml` (known only from the file index)
+/// still reaches the server that registered `**/Cargo.toml`, and a
+/// `package.json` no watcher covers does not.
+#[test]
+fn subproject_manifests_reach_a_server_watching_every_cargo_toml() {
+    if !tool_available("python3") {
+        eprintln!("python3 not available; skipping");
+        return;
+    }
+    let fx = Fixture::new("subproject");
+    let filler = fx.root.join("aaa");
+    std::fs::create_dir_all(&filler).unwrap();
+    for i in 0..=vix::lsp_core::file_ops::SCAN_MAX_ENTRIES {
+        std::fs::write(filler.join(format!("f{i:05}.txt")), "").unwrap();
+    }
+    let p20 = fx.root.join("services/p20");
+    let p21 = fx.root.join("services/p21");
+    std::fs::create_dir_all(p20.join("src")).unwrap();
+    std::fs::create_dir_all(&p21).unwrap();
+    std::fs::write(p20.join("Cargo.toml"), "[package]\n").unwrap();
+    std::fs::write(p21.join("Cargo.toml"), "[package]\n").unwrap();
+    std::fs::write(p21.join("package.json"), "{}\n").unwrap();
+    let file = p20.join("src/lib.rs");
+    std::fs::write(&file, "abc\n").unwrap();
+
+    let mut app = app_with_server(&fx);
+    app.open_initial(&file);
+    wait_until(&mut app, "the server to be ready", |app| {
+        app.lsp.watches_files() && !app.lsp.diagnostics_for(&file).is_empty()
+    });
+    // Quick Open builds the file index, which finishes in the background.
+    app.run_action("tools.palette");
+    wait_until(&mut app, "the file index", |app| {
+        !app.file_index_busy() && app.file_index_len() > 10_000
+    });
+    // Let the polls record every manifest's baseline.
+    let settle = Instant::now() + Duration::from_secs(4);
+    while Instant::now() < settle {
+        app.tick();
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    assert!(!fx.logged().contains("services"), "baseline is silent");
+
+    std::fs::write(p20.join("Cargo.toml"), "[package]\nname = \"p20\"\n").unwrap();
+    std::fs::write(p21.join("Cargo.toml"), "[package]\nname = \"p21\"\n").unwrap();
+    std::fs::write(p21.join("package.json"), "{\"name\": \"p21\"}\n").unwrap();
+    assert!(
+        fx.wait_for("p20/Cargo.toml", || app.tick()),
+        "{}",
+        fx.logged()
+    );
+    assert!(
+        fx.wait_for("p21/Cargo.toml", || app.tick()),
+        "{}",
+        fx.logged()
+    );
+    let text = fx.logged();
+    app.lsp.shutdown();
+    for sub in ["services/p20/Cargo.toml", "services/p21/Cargo.toml"] {
+        assert!(
+            text.lines()
+                .any(|l| l.starts_with("watch 2 ") && l.ends_with(sub)),
+            "{text}"
+        );
+    }
+    assert!(!text.contains("package.json"), "{text}");
+}
