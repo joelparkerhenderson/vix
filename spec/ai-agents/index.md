@@ -61,6 +61,7 @@ sees or stores an API key for them.
 | **Esc**, **Esc** | Stop the running turn (the first one only warns) |
 | **Esc** | Close a handoff preview; with nothing running, close the panel |
 | **Ctrl+P** | Pause or resume queued follow-ups |
+| **Ctrl+L** | Review, reorder, withdraw or delete waiting follow-ups |
 | **Ctrl+U** | Withdraw the next queued follow-up into an empty composer |
 | **Ctrl+R** | Choose a conversation to hand off from (idle only) |
 | **Ctrl+V** | Paste the clipboard into the draft |

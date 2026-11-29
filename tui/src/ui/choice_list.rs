@@ -25,11 +25,16 @@ use crate::theme::{self, icon};
 /// Draw the overlay when one is open; records the row rectangle in
 /// `app.layout.choice_list` for click-to-select.
 pub(super) fn draw_choice_list(app: &mut App, frame: &mut Frame, area: Rect) {
-    let Some(open) = app.choice_list.as_ref() else {
+    let Some(open) = app.choice_list.as_mut() else {
         return;
     };
+    app.layout.choice_list = draw_picker(&mut open.panel, frame, area);
+}
+
+/// Draw a list and return the rectangle occupied by its rows.
+pub(super) fn draw_picker(p: &mut vix_choice_list::Panel, frame: &mut Frame, area: Rect) -> Rect {
     let width = 100u16.min(area.width);
-    let height = (u16::try_from(open.panel.len()).unwrap_or(u16::MAX))
+    let height = (u16::try_from(p.len()).unwrap_or(u16::MAX))
         .plus(4)
         .clamp(6, area.height.minus(4).max(6))
         .min(area.height);
@@ -45,7 +50,7 @@ pub(super) fn draw_choice_list(app: &mut App, frame: &mut Frame, area: Rect) {
         .borders(Borders::ALL)
         .border_type(BorderType::Rounded)
         .border_style(theme::title(true))
-        .title(format!(" {} {} ", icon::LIST, open.panel.title));
+        .title(format!(" {} {} ", icon::LIST, p.title));
     let inner = block.inner(rect);
     frame.render_widget(block, rect);
     let chunks = Layout::default()
@@ -54,12 +59,7 @@ pub(super) fn draw_choice_list(app: &mut App, frame: &mut Frame, area: Rect) {
         .split(inner);
 
     let view_h = usize::from(chunk(&chunks, 0).height);
-    if let Some(o) = app.choice_list.as_mut() {
-        o.panel.ensure_visible(view_h);
-    }
-    let Some(p) = app.choice_list.as_ref().map(|o| &o.panel) else {
-        return;
-    };
+    p.ensure_visible(view_h);
     let total = p.len();
     let show_bar = total > view_h && chunk(&chunks, 0).width > 1;
     let row_area = if show_bar {
@@ -98,12 +98,12 @@ pub(super) fn draw_choice_list(app: &mut App, frame: &mut Frame, area: Rect) {
         Paragraph::new(Line::from(Span::styled(p.hint.clone(), theme::dim()))),
         chunk(&chunks, 1),
     );
-    app.layout.choice_list = Rect {
+    Rect {
         x: chunk(&chunks, 0).x,
         y: chunk(&chunks, 0).y,
         width: row_area.width,
         height: u16::try_from(view_h)
             .unwrap_or(u16::MAX)
             .min(chunk(&chunks, 0).height),
-    };
+    }
 }

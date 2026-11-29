@@ -396,14 +396,44 @@ impl Conversation {
     /// # Errors
     /// The private transcript could not be saved.
     pub fn withdraw_next(&mut self) -> io::Result<Option<String>> {
-        let Some(prompt) = self.follow_ups.pop_front() else {
+        self.withdraw_at(0)
+    }
+
+    /// Withdraw the waiting prompt at a zero-based position, if present.
+    ///
+    /// # Errors
+    /// The transcript could not be saved. The prompt keeps its position.
+    pub fn withdraw_at(&mut self, position: usize) -> io::Result<Option<String>> {
+        let Some(prompt) = self.follow_ups.remove(position) else {
             return Ok(None);
         };
         if let Err(e) = self.save() {
-            self.follow_ups.push_front(prompt);
+            self.follow_ups.insert(position, prompt);
             return Err(e);
         }
         Ok(Some(prompt))
+    }
+
+    /// Move a waiting prompt to a new zero-based position, keeping the
+    /// other prompts in order. Return whether the order changed.
+    ///
+    /// # Errors
+    /// The transcript could not be saved. The original order is restored.
+    pub fn move_follow_up(&mut self, from: usize, to: usize) -> io::Result<bool> {
+        if from == to || to >= self.follow_ups.len() {
+            return Ok(false);
+        }
+        let Some(prompt) = self.follow_ups.remove(from) else {
+            return Ok(false);
+        };
+        self.follow_ups.insert(to, prompt);
+        if let Err(e) = self.save() {
+            if let Some(prompt) = self.follow_ups.remove(to) {
+                self.follow_ups.insert(from, prompt);
+            }
+            return Err(e);
+        }
+        Ok(true)
     }
 
     /// Record the next queued prompt as a user message in the same write
@@ -498,6 +528,34 @@ mod tests {
     }
 
     #[test]
+    fn moving_and_withdrawing_selected_prompts_preserves_order_across_restart() {
+        let (root, store) = scratch();
+        let mut c = store.create(Provider::Claude).unwrap();
+        for prompt in ["a", "b", "a", "c"] {
+            c.enqueue(prompt).unwrap();
+        }
+        assert!(!c.move_follow_up(9, 0).unwrap());
+        assert!(!c.move_follow_up(0, 9).unwrap());
+        assert!(c.move_follow_up(3, 0).unwrap());
+        assert!(c.move_follow_up(1, 3).unwrap());
+        assert_eq!(c.withdraw_at(2).unwrap().as_deref(), Some("a"));
+        assert!(c.withdraw_at(9).unwrap().is_none());
+        let entry = store.entries().unwrap().pop().unwrap();
+        drop(c);
+        let resumed = store.resume(&entry).unwrap();
+        assert_eq!(
+            resumed
+                .follow_ups()
+                .iter()
+                .map(String::as_str)
+                .collect::<Vec<_>>(),
+            ["c", "b", "a"]
+        );
+        drop(resumed);
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
     fn queued_prompts_are_private_to_the_conversation_and_survive_write_failures() {
         let (root, store) = scratch();
         let mut c = store.create(Provider::Claude).unwrap();
@@ -510,6 +568,8 @@ mod tests {
         let backup = c.path.with_extension("backup");
         fs::rename(&c.path, &backup).unwrap();
         fs::create_dir(&c.path).unwrap();
+        assert!(c.move_follow_up(1, 0).is_err());
+        assert!(c.withdraw_at(1).is_err());
         assert!(c.record_next().is_err());
         assert!(c.withdraw_next().is_err());
         assert!(c.enqueue("unsaved").is_err());

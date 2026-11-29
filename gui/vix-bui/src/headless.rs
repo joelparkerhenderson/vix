@@ -242,7 +242,7 @@ fn native_agent_conversation_draws_and_accepts_a_draft() {
         let workspace = std::fs::read_dir(root.join("session.toml.agents"))
             .unwrap().next().unwrap().unwrap().path();
         std::fs::write(workspace.join("00000000-0000-4000-8000-000000000001.json"),
-            r#"{"provider":"Claude","session":null,"messages":[{"User":"plan tests"},{"Reply":"check both worktrees"}],"follow_ups":["queued reminder"]}"#).unwrap();
+            r#"{"provider":"Claude","session":null,"messages":[{"User":"plan tests"},{"Reply":"check both worktrees"}],"follow_ups":["later","queued reminder"]}"#).unwrap();
         cx.simulate_key_with(win.id, "", "r", true, false);
         cx.notify_all();
         cx.draw(win.id);
@@ -265,12 +265,19 @@ fn native_agent_conversation_draws_and_accepts_a_draft() {
         cx.simulate_key(win.id, "", "Return");
         cx.notify_all();
         cx.draw(win.id);
-        assert!(grid_has(&shared, "Paused 1"));
+        assert!(grid_has(&shared, "Paused 2"));
+        cx.simulate_key_with(win.id, "", "l", true, false);
+        cx.notify_all();
+        cx.draw(win.id);
+        assert!(grid_has(&shared, "Waiting prompts"));
+        cx.simulate_key(win.id, "", "Down");
+        cx.simulate_key_with(win.id, "", "Up", true, false);
+        cx.simulate_key(win.id, "", "Escape");
         cx.simulate_key_with(win.id, "", "u", true, false);
         cx.notify_all();
         cx.draw(win.id);
         assert!(grid_has(&shared, "› queued reminder"));
-        assert!(!grid_has(&shared, "Paused 1"));
+        assert!(grid_has(&shared, "Paused 1"));
 
     });
     std::fs::remove_dir_all(root).unwrap();

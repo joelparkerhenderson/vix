@@ -2,6 +2,7 @@
 mod worktree;
 
 mod handoff;
+mod queue;
 
 use super::ide_parity::{ChoiceList, ChoicePurpose};
 use super::{App, KeyCode, KeyEvent};
@@ -81,6 +82,7 @@ pub(crate) struct NativePanel {
     pub(crate) queue_paused: bool,
     create_worktree: bool,
     pub(crate) handoff: Option<Panel>,
+    pub(crate) queue_list: Option<vix_choice_list::Panel>,
     running: Option<Running>,
     stopping: Option<Stopping>,
     /// Esc was pressed once during a turn; a second Esc stops the provider.
@@ -195,6 +197,7 @@ impl NativePanel {
             root,
             create_worktree,
             handoff: None,
+            queue_list: None,
             running: None,
             stopping: None,
             stop_armed: false,
@@ -623,6 +626,13 @@ impl App {
             self.native_panel = None;
             return;
         }
+        if !native.awaiting_approval()
+            && native.handoff.is_none()
+            && native.queue_list_key(key, &mut self.status)
+        {
+            native.stop_armed = false;
+            return;
+        }
         if key.code == KeyCode::Char('r')
             && Self::ctrl(&key)
             && !native.panel.busy
@@ -928,6 +938,82 @@ mod tests {
         app.poll_native_agents_with(unexpected);
         assert!(app.native_panel.is_none());
         assert_eq!(app.status, t!("status.acp_untrusted"));
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn queue_picker_recalls_the_selected_prompt_verbatim() {
+        let (dir, mut app) = trusted("queue-recall-selected");
+        choose(&mut app, 1);
+        let c = &mut app.native_panel.as_mut().unwrap().conversation;
+        c.enqueue("first").unwrap();
+        let full = format!("  keep whitespace\n{}  ", "界".repeat(200));
+        c.enqueue(&full).unwrap();
+        ctrl_key(&mut app, 'l');
+        app.on_key(code(KeyCode::Down));
+        app.on_paste("ignore paste\n");
+        app.on_key(code(KeyCode::Enter));
+        let native = app.native_panel.as_ref().unwrap();
+        assert_eq!(native.panel.input, full);
+        assert!(native.queue_list.is_none());
+        assert!(native.queue_paused);
+        assert_eq!(native.conversation.follow_ups().len(), 1);
+        assert_eq!(native.conversation.follow_ups()[0], "first");
+        ctrl_key(&mut app, 'l');
+        app.on_key(code(KeyCode::Delete));
+        let native = app.native_panel.as_ref().unwrap();
+        assert!(native.queue_list.is_none());
+        assert!(!native.queue_paused);
+        assert_eq!(native.panel.input, full);
+        drop(app);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn queue_picker_reorders_and_removes_while_approvals_keep_priority() {
+        let (dir, mut app) = trusted("queue-picker");
+        choose(&mut app, 0);
+        send_to_fake(&mut app, "new");
+        for prompt in ["first", "second", "third\nline"] {
+            queue_prompt(&mut app, prompt);
+        }
+        ctrl_key(&mut app, 'l');
+        app.on_paste("never typed");
+        app.on_key(code(KeyCode::Down));
+        app.on_key(code(KeyCode::Down));
+        let earlier = KeyEvent::new(KeyCode::Up, KeyModifiers::CONTROL);
+        app.on_key(earlier);
+        app.on_key(earlier);
+        wait(
+            &mut app,
+            "approval during queue review",
+            NativePanel::awaiting_approval,
+        );
+        let approval = screen(&mut app);
+        assert!(approval.contains("Ctrl+Y") && !approval.contains("Waiting prompts"));
+        app.on_key(code(KeyCode::Delete));
+        app.on_key(code(KeyCode::Esc));
+        wait(&mut app, "paused after approval", |p| !p.active());
+        let shown = screen(&mut app);
+        assert!(shown.contains("Waiting prompts") && shown.contains("third line"));
+        app.on_key(code(KeyCode::Down));
+        app.on_key(code(KeyCode::Delete));
+        app.on_key(code(KeyCode::Esc));
+        app.on_paste("draft");
+        ctrl_key(&mut app, 'l');
+        app.on_key(code(KeyCode::Enter));
+        assert!(app.native_panel.as_ref().unwrap().queue_list.is_some());
+        app.on_key(code(KeyCode::Esc));
+        ctrl_key(&mut app, 'p');
+        drain_follow_ups(&mut app);
+        let log = std::fs::read_to_string(dir.join("follow-ups.jsonl")).unwrap();
+        let received: Vec<String> = log
+            .lines()
+            .map(|line| serde_json::from_str(line).unwrap())
+            .collect();
+        assert_eq!(received, ["third\nline", "second"]);
+        assert_eq!(app.native_panel.as_ref().unwrap().panel.input, "draft");
+        drop(app);
         std::fs::remove_dir_all(dir).unwrap();
     }
 

@@ -15,10 +15,21 @@ A line above the composer shows the count, the first line of the next prompt
 | --- | --- |
 | **Enter** | Queue the draft (turn running, or a queue waiting) |
 | **Ctrl+P** | Pause or resume delivery (nothing with an empty queue) |
-| **Ctrl+U** | With an empty composer, withdraw the oldest waiting prompt into it for editing or discarding; with a draft and a waiting queue, say *Clear the draft to recall the next prompt.* and change nothing |
+| **Ctrl+U** | With an empty composer, withdraw the oldest waiting prompt into it for editing or discarding; with a draft and a waiting queue, say *Clear the draft to recall a queued prompt.* and change nothing |
 
 Approval requests and a handoff preview keep their own keys: while one is
 shown, these keys do nothing and the queue line is hidden.
+
+## Managing waiting prompts
+
+**Ctrl+L** opens a list of the waiting prompts in delivery order and pauses
+delivery. Use the arrows or page keys to select a prompt. **Ctrl+Up** and
+**Ctrl+Down** move it one place, **Delete** removes it, and **Enter**
+withdraws it into an empty composer. Recall keeps the full original text.
+A draft already in the composer prevents recall. **Esc** closes the list.
+After leaving the list, use **Ctrl+P** to resume any remaining prompts.
+An approval arriving during review takes precedence. The list returns
+after the decision. A paste into the list has no effect.
 
 ## Delivery
 
@@ -68,12 +79,15 @@ never part of a [handoff](handoffs.md).
   stop and failure tests (`esc_twice_interrupts_the_turn_and_keeps_the_draft`,
   `failed_interrupted_and_refused_turns_say_why`) and
   `isolated_providers_resume_in_distinct_checkouts_of_the_open_subfolder`.
-- The headless BUI test opens a saved conversation with a waiting prompt,
-  sees it paused and recalls it with **Ctrl+U**.
+- The queue picker test reorders and removes prompts, answers an approval
+  during review, then checks the delivery order with a separate draft.
+  Store tests cover duplicate prompts, invalid positions, reopening, and
+  restoring the order when a write fails.
+- The headless BUI test opens a saved queue, moves the second prompt to
+  the front with window key events, and recalls it with **Ctrl+U**.
 
 ## Open items
 
-- Only the oldest prompt can be withdrawn; there is no reordering or editing
-  in place.
+- Editing a waiting prompt uses the composer. Submitting it again appends it.
 - A queue runs only while its conversation's panel is open: closing the
   panel keeps the prompts but delivers none.

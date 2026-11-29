@@ -158,6 +158,12 @@ pub(super) fn draw_native_conversation(app: &mut App, frame: &mut Frame, area: R
     let Some(native) = &mut app.native_panel else {
         return;
     };
+    if !native.awaiting_approval()
+        && let Some(list) = &mut native.queue_list
+    {
+        super::choice_list::draw_picker(list, frame, area);
+        return;
+    }
     let name = native.conversation.transcript.provider.name();
     let title = if native.panel.busy {
         t!(

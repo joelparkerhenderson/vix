@@ -393,6 +393,7 @@ impl App {
             if let Some(native) = &mut self.native_panel
                 && !native.awaiting_approval()
                 && native.handoff.is_none()
+                && native.queue_list.is_none()
             {
                 native.panel.input.push_str(&text.replace("\r\n", "\n"));
             }
