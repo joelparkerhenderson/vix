@@ -38,6 +38,16 @@ lacks() {
 cd "$root" || exit 1
 s=scripts/check-linux
 
+# A stand-in `docker` first on PATH (T876). The dry-run cases never run a
+# container, but check-linux still asks the engine its size (`docker info`),
+# and a real daemon that hangs blocked this test, and so the gate, for 45
+# minutes. The stand-in answers nothing at once, so the size is unknown.
+mkdir -p "$work/nodocker"
+printf '#!/bin/sh\nexit 1\n' >"$work/nodocker/docker"
+chmod +x "$work/nodocker/docker"
+PATH="$work/nodocker:$PATH"
+export PATH
+
 echo "== arguments"
 fail "unknown argument" "$s" --nonsense
 has "unknown argument"
