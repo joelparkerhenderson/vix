@@ -87,6 +87,8 @@ mod im_net;
 mod im_off;
 pub(crate) mod im_threads;
 mod info_panels;
+#[cfg(feature = "git")]
+mod inline_blame;
 mod inline_diagnostics;
 mod insert_tools;
 #[cfg(feature = "jj")]
@@ -2501,10 +2503,10 @@ pub struct App {
     /// position against the target buffer instead of trusting the row's
     /// column, which is only the raw protocol column plus one.
     lsp_row_origins: Vec<Option<lsp_dap::LspRowOrigin>>,
-    /// Inline-blame cache: the `(path, 1-based line)` last blamed, so the blame is
-    /// recomputed only when the cursor moves to a different line.
+    /// Inline blame (T800e): where the cursor rests, the blame running on a
+    /// worker, and the notes already found.
     #[cfg(feature = "git")]
-    blame_cache: Option<(PathBuf, usize)>,
+    inline_blame: inline_blame::InlineBlame,
     /// What the status line last showed for the cursor's diagnostic (T614), so
     /// it updates only when the cursor's line or its diagnostic changes.
     diag_status: inline_diagnostics::DiagStatus,
@@ -3195,7 +3197,7 @@ impl App {
             lsp_synced: std::collections::HashMap::new(),
             lsp_row_origins: Vec::new(),
             #[cfg(feature = "git")]
-            blame_cache: None,
+            inline_blame: inline_blame::InlineBlame::default(),
             diag_status: None,
             dap: crate::dap::Dap::new(),
             breakpoints: std::collections::HashMap::new(),

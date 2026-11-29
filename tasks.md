@@ -10505,7 +10505,7 @@ every task does; none is started.
   `:Git`). When the workspace root is a subdirectory of the repository, offer
   the same scope for its status (`-- .`). Menu leaves, palette entries and
   i18n in every locale.
-- [ ] **T800e — Inline blame off the UI thread.**
+- [x] **T800e — Inline blame off the UI thread.** (Done: `tui/src/app/inline_blame.rs` blames on a worker once the cursor rests 150 ms, one at a time; an answer for a line the cursor left is cached, not shown; cache per (file, `HEAD`, buffer revision, line), dropped when a git refresh lands; held `j` on the fixture 113–116 ms → under 0.1 ms p50 per key, note about 320 ms after release (`monorepo_probe --blame`); 5 tests in `inline_blame_tests.rs` with an injected runner.)
   T800 finding 5: with `inline_blame` on, every move to another line runs
   `git blame` on the UI thread, 18–101 ms on the fixture's 1,000 commits and
   more with real history. Run it on a worker after the cursor rests (about

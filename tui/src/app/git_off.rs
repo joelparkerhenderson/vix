@@ -47,6 +47,17 @@ impl App {
         debug_assert!(self.git_branch.is_none());
     }
 
+    /// No inline blame ever runs.
+    #[must_use]
+    pub fn inline_blame_busy(&self) -> bool {
+        false
+    }
+
+    /// No inline blame to wait for.
+    pub fn wait_for_inline_blame(&mut self) {
+        debug_assert!(self.git_branch.is_none());
+    }
+
     /// Nothing is ever dirty.
     #[must_use]
     pub fn git_dirty(&self) -> bool {
