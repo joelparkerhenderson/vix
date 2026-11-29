@@ -56,8 +56,9 @@ rfd = "0.17"
 # No npm package: a desktop app is not a Node tool.
 [package.metadata.dist]
 dist = true
-formula = "vix-egui"
-installers = ["shell", "powershell", "homebrew", "msi"]
+# No Homebrew formula: Homebrew gets the macOS app as the cask `vix-egui`,
+# which a formula of the same name would shadow (spec/brew/casks.md).
+installers = ["shell", "powershell", "msi"]
 targets = ["aarch64-apple-darwin", "x86_64-apple-darwin", "aarch64-unknown-linux-gnu", "x86_64-unknown-linux-gnu", "x86_64-pc-windows-msvc"]
 
 # Linux build-time system libraries (the same set as .github/workflows/gui.yml).

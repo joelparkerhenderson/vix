@@ -120,7 +120,7 @@ block_lacks "...and is never advisory" $gh/release-gate.yml release-gate "VIX_VE
 block_has "release.yml: the gate job calls the shared workflow" $gh/release.yml custom-release-gate "uses: ./.github/workflows/release-gate.yml"
 block_has "release.yml: host (creates the Release) needs the gate" $gh/release.yml host "- custom-release-gate"
 block_has "release.yml: host refuses a failed gate" $gh/release.yml host "needs.custom-release-gate.result == 'success'"
-for j in publish-homebrew-formula custom-publish-npm custom-linux-packages announce; do
+for j in custom-publish-homebrew custom-publish-npm custom-linux-packages announce; do
 	block_has "release.yml: $j comes after host" $gh/release.yml "$j" "- host"
 done
 block_has "release-minimal.yml: attach needs the gate" $gh/release-minimal.yml attach "release-gate"
@@ -128,6 +128,9 @@ block_has "release-minimal.yml: the gate calls the shared workflow" $gh/release-
 block_has "container.yml: the image build needs the gate" $gh/container.yml build "needs: release-gate"
 block_has "container.yml: the gate calls the shared workflow" $gh/container.yml release-gate "uses: ./.github/workflows/release-gate.yml"
 block_has "linux-packages.yml: a manual upload needs the gate" $gh/linux-packages.yml linux-packages "needs: release-gate"
+block_has "publish-homebrew.yml: a manual tap push needs the gate" $gh/publish-homebrew.yml publish-homebrew "needs: release-gate"
+# shellcheck disable=SC2016 # the literal workflow expression
+block_has "publish-homebrew.yml: the gate names the dispatched tag" $gh/publish-homebrew.yml release-gate 'tag: ${{ inputs.tag }}'
 # shellcheck disable=SC2016 # the literal workflow expression
 block_has "linux-packages.yml: the gate names the dispatched tag" $gh/linux-packages.yml release-gate 'tag: ${{ inputs.tag }}'
 block_has "packaging.yml: render (then every publish) needs the gate" $gh/packaging.yml render "release-gate"

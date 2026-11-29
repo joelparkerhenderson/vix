@@ -30,8 +30,9 @@ GitHub Release is always the maintainer's decision** ([`AI_STATEMENT.md`](../../
    static musl build, whose flags come from `.github/dist/build-setup.yml`),
    the shell and PowerShell installers, the MSIs and the GUI archives, creates
    the GitHub Release (with a CycloneDX SBOM, `<program>.cdx.xml`, for
-   `vix-tui` and each GUI), pushes the formulas to the `vixide/homebrew-tap`
-   Homebrew tap and publishes `@vixide/vix` to npm; the `linux-packages`
+   `vix-tui` and each GUI), runs the Homebrew job (the `vix` formula, the
+   seven macOS app bundles and their casks, pushed to `vixide/homebrew-tap`;
+   see [`spec/brew`](../../spec/brew/index.md)) and publishes `@vixide/vix` to npm; the `linux-packages`
    workflow then builds and tests the `.deb`, `.rpm` and Arch packages. A
    failed publish job can be re-run on its own once its cause is fixed.
 5. Publish the crates: `cargo publish` for every workspace crate, in

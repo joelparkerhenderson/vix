@@ -1,0 +1,128 @@
+# Publish the release to the Homebrew tap vixide/homebrew-tap (T879) — see
+# spec/brew/index.md.
+#
+# dist runs this as a custom publish job (`publish-jobs` in
+# dist-workspace.toml) once the GitHub Release exists, passing its plan. It
+# replaces dist's built-in Homebrew job, which could only push formulas:
+#
+#   1. the `vix` formula dist generated (spec/brew/formula.md), unchanged;
+#   2. a macOS .app bundle per desktop app (spec/brew/casks.md): vix-egui,
+#      vix-gpui, vix-iced and vix-slint from the release's own macOS archives
+#      (universal, no rebuild), vix-gtk4, vix-bui and vix-zgui built here
+#      (Apple silicon only); each zipped and uploaded to the release;
+#   3. a cask per app, rendered from packaging/homebrew/cask.rb.in;
+#   4. the tap's housekeeping: Formula/vix-tui.rb and every GUI formula a cask
+#      replaces are removed, formula_renames.json maps vix-tui to vix.
+#
+# It can also be run by hand for an existing release tag (Actions → Publish
+# Homebrew → Run workflow), behind the same release gate as linux-packages.yml.
+# Pushing to the tap needs the HOMEBREW_TAP_TOKEN secret
+# (spec/homebrew-tap-token); without it the push step fails and nothing else
+# is lost. Nothing is signed with a Developer ID (none exists): the bundles are
+# ad-hoc signed and each cask says so in its caveats.
+
+name: Publish Homebrew
+
+on:
+  workflow_call:
+    inputs:
+      plan:
+        required: true
+        type: string
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag to publish to the tap (e.g. 3.1.0)"
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  # T866: a manual run uploads to an existing release and pushes the tap, so
+  # its tag must carry release-qualifying gate evidence (spec/ci, "Release
+  # evidence"). Called from release.yml, this job is skipped: that run's own
+  # gate already passed.
+  release-gate:
+    if: github.event_name == 'workflow_dispatch'
+    uses: ./.github/workflows/release-gate.yml
+    with:
+      tag: ${{ inputs.tag }}
+    secrets: inherit
+
+  publish-homebrew:
+    needs: release-gate
+    # After a passing gate, or with it skipped (called from release.yml).
+    if: ${{ !failure() && !cancelled() }}
+    runs-on: macos-latest
+    timeout-minutes: 150
+    env:
+      GH_TOKEN: ${{ github.token }}
+      PLAN: ${{ inputs.plan }}
+      DISPATCH_TAG: ${{ inputs.tag }}
+    steps:
+      - name: Resolve the release tag
+        id: tag
+        run: |
+          if [ -n "$PLAN" ]; then
+            tag=$(printf '%s' "$PLAN" | jq -r '.announcement_tag')
+          else
+            tag=$DISPATCH_TAG
+          fi
+          printf 'tag=%s\n' "$tag" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ steps.tag.outputs.tag }}
+          persist-credentials: false
+      - name: Download the formulas and the macOS GUI archives
+        env:
+          TAG: ${{ steps.tag.outputs.tag }}
+        run: |
+          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --dir release \
+            --pattern '*.rb' --pattern 'vix-*-apple-darwin.tar.xz'
+          ls -l release
+      # vix-gtk4 links Homebrew's GTK 4 (its cask depends on the gtk4 formula);
+      # vix-bui's C kit builds with CMake.
+      - name: Build-time libraries
+        run: brew install gtk4 cmake pkgconf
+      - name: Build the app bundles and render the casks
+        env:
+          TAG: ${{ steps.tag.outputs.tag }}
+        run: scripts/macos-app release "$TAG" --archives release --out apps
+      - name: Upload the app bundles to the release
+        env:
+          TAG: ${{ steps.tag.outputs.tag }}
+        run: |
+          set -- apps/*.app.zip
+          [ -e "$1" ] || { echo "no app bundles were built"; exit 0; }
+          gh release upload "$TAG" --repo "$GITHUB_REPOSITORY" --clobber apps/*.app.zip apps/*.app.zip.sha256
+      - uses: actions/checkout@v7
+        with:
+          repository: "vixide/homebrew-tap"
+          token: ${{ secrets.HOMEBREW_TAP_TOKEN }}
+          path: tap
+          persist-credentials: true
+      - name: Update the tap
+        env:
+          TAG: ${{ steps.tag.outputs.tag }}
+        run: |
+          scripts/macos-app tap tap --formulas release --casks apps/Casks
+          cd tap
+          # As dist's job did: fix layout, never rewrite the text we wrote.
+          brew style --except-cops FormulaAudit/Homepage,FormulaAudit/Desc,FormulaAuditStrict --fix Formula Casks || true
+          git config user.name "vix release"
+          git config user.email "vix-release@users.noreply.github.com"
+          git add -A Formula Casks formula_renames.json
+          if git diff --cached --quiet; then echo "tap already current"; exit 0; fi
+          git commit -m "vix ${TAG}: formula and casks"
+          for attempt in 1 2 3; do
+            git push && exit 0
+            git pull --rebase
+          done
+          exit 1
+      # Every app that failed to build is reported, after the others were
+      # published.
+      - name: Every app was bundled
+        run: |
+          if [ -s apps/failed.txt ]; then cat apps/failed.txt; exit 1; fi

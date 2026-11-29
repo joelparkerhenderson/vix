@@ -62,7 +62,7 @@ installers (T668), so Linux users can install with their own package manager:
 ## Pipeline
 
 - **Release.** `.github/workflows/linux-packages.yml` is a dist custom
-  publish job (`publish-jobs = ["homebrew", "./linux-packages"]` in
+  publish job (`publish-jobs = ["./publish-homebrew", "./publish-npm", "./linux-packages"]` in
   `dist-workspace.toml`), so it runs after the GitHub Release is created. It:
   1. downloads the release's Linux archives;
   2. builds the packages;

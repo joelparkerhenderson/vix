@@ -10,7 +10,7 @@ editor widget (`vix-editor-core`). Shared reference for where things live.
 `crates/<crate>/spec/index.md` (multi-topic crates keep `spec/<topic>/index.md`
 sub-specs). The top-level `spec/` keeps only cross-cutting / app-level and
 build/meta docs (`index`, `navigation`, `comparisons`, `emacs-menus`, `license`,
-`trademarks`, `debian`, `homebrew-tap-token`, `ci`, `rust-cargo-*`,
+`trademarks`, `debian`, `brew`, `homebrew-tap-token`, `ci`, `rust-cargo-*`,
 `rust-clippy-pedantic`, `main-rs-and-lib-rs-boilerplate`, `test`, `tools`).
 
 ## Lint posture
