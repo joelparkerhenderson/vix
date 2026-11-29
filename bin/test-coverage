@@ -1,5 +1,30 @@
 #!/usr/bin/env bash
-# Measure test coverage with cargo-tarpaulin: make test-coverage
+# Measure test coverage with cargo-llvm-cov: make test-coverage (or make coverage)
+#
+# Runs the whole workspace once, then writes the reports Vix's CI coverage job
+# uploads (advisory; see spec/ci and docs/coverage) to target/llvm-cov/:
+#   cobertura.xml  Vix's own coverage gutter reads it (Tools -> Load Coverage File...)
+#   lcov.info      LCOV
+#   html/          HTML report (open html/index.html)
+#   summary.json   JSON summary (totals per file and overall)
+#
+# Needs `cargo install cargo-llvm-cov` and `rustup component add llvm-tools-preview`.
+# Pass extra `cargo llvm-cov` flags (for example `--fail-under-lines 80`) after the
+# command; they apply to the test run.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-cargo tarpaulin --config tarpaulin.toml
+
+out=target/llvm-cov
+# Not part of the measured workspace: the GUIs and the fuzz targets are their own
+# workspaces. Tests, examples and benches are excluded by cargo-llvm-cov already.
+# Registry sources (a relocated CARGO_HOME can hide them from cargo-llvm-cov's own filter).
+ignore='(^|/)(gui|fuzz)/|/\.cargo/(registry|git)/'
+
+mkdir -p "$out"
+# A failing test must not stop the reports: the test jobs report failures, this one measures.
+cargo llvm-cov --workspace --no-report --ignore-run-fail --ignore-filename-regex "$ignore" "$@"
+cargo llvm-cov report --ignore-filename-regex "$ignore" --cobertura --output-path "$out/cobertura.xml"
+cargo llvm-cov report --ignore-filename-regex "$ignore" --lcov --output-path "$out/lcov.info"
+cargo llvm-cov report --ignore-filename-regex "$ignore" --json --summary-only --output-path "$out/summary.json"
+cargo llvm-cov report --ignore-filename-regex "$ignore" --html --output-dir "$out"
+cargo llvm-cov report --ignore-filename-regex "$ignore"

@@ -757,9 +757,8 @@ pub fn render(root: &Path, layers: &BTreeMap<String, usize>) -> String {
         "\n## Not on this page\n\n\
          Metrics that need a build, a long run or a particular machine are kept\n\
          where they are measured:\n\n\
-         - **Line coverage**: `cargo tarpaulin --config tarpaulin.toml` (LLVM\n  \
-         engine; `cargo llvm-cov` works too), locally through `bin/test-coverage`\n  \
-         and in CI's coverage job; see [`spec/ci`](../../spec/ci/index.md).\n\
+         - **Line coverage**: `cargo llvm-cov` (flags in `bin/test-coverage`,\n  \
+         which `make coverage` runs), and in CI's coverage job; see [`spec/ci`](../../spec/ci/index.md).\n\
          - **Mutation score**: `.github/workflows/mutants.yml` runs `cargo mutants`\n  \
          weekly and uploads `mutants.out/`; see [`spec/test`](../../spec/test/index.md#mutation-testing).\n\
          - **Flakiness**: `scripts/flaky-hunt` reruns a test under load; see\n  \
