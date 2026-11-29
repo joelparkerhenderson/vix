@@ -2,8 +2,8 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <!--
   The Info.plist of every Vix desktop app bundle (spec/brew/casks.md), one
-  template for all seven. scripts/macos-app fills in the @...@ fields from
-  packaging/macos/apps.json. CFBundleName and CFBundleDisplayName are the
+  template for all seven. scripts/desktop-apps fills in the @...@ fields from
+  packaging/apps.json. CFBundleName and CFBundleDisplayName are the
   package name, so Finder, Launchpad, Spotlight and "Open With" show exactly
   "vix-egui", "vix-gpui" and so on.
 -->

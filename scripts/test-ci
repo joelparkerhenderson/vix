@@ -128,7 +128,12 @@ block_has "release-minimal.yml: the gate calls the shared workflow" $gh/release-
 block_has "container.yml: the image build needs the gate" $gh/container.yml build "needs: release-gate"
 block_has "container.yml: the gate calls the shared workflow" $gh/container.yml release-gate "uses: ./.github/workflows/release-gate.yml"
 block_has "linux-packages.yml: a manual upload needs the gate" $gh/linux-packages.yml linux-packages "needs: release-gate"
-block_has "publish-homebrew.yml: a manual tap push needs the gate" $gh/publish-homebrew.yml publish-homebrew "needs: release-gate"
+block_has "publish-homebrew.yml: the macOS uploads need the gate" $gh/publish-homebrew.yml macos-apps "needs: release-gate"
+block_has "publish-homebrew.yml: the Linux AppImage uploads need the gate" $gh/publish-homebrew.yml linux-appimages "needs: release-gate"
+block_has "publish-homebrew.yml: the tap push needs both build jobs" $gh/publish-homebrew.yml publish-homebrew "needs: \[macos-apps, linux-appimages\]"
+for j in macos-apps linux-appimages; do
+	block_lacks "publish-homebrew.yml: $j never sees the tap token" $gh/publish-homebrew.yml "$j" "HOMEBREW_TAP_TOKEN"
+done
 # shellcheck disable=SC2016 # the literal workflow expression
 block_has "publish-homebrew.yml: the gate names the dispatched tag" $gh/publish-homebrew.yml release-gate 'tag: ${{ inputs.tag }}'
 # shellcheck disable=SC2016 # the literal workflow expression

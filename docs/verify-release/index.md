@@ -142,11 +142,11 @@ route below also gives the plain command, for a machine without the script.
 
 - **Producer:** `dist` writes the formula with the archive's URL and SHA-256;
   the release's Homebrew job pushes it, and a cask per desktop app with its
-  `.app.zip`'s SHA-256, to the `vixide/homebrew-tap` repository
+  `.app.zip`'s and its AppImages' SHA-256, to the `vixide/homebrew-tap` repository
   ([`spec/brew`](../../spec/brew/index.md)).
 - **Command:** `brew fetch --formula vixide/tap/vix` (`vix-tui` up to 3.0.0)
   downloads the archive and checks it against the formula; `brew fetch --cask
-  vixide/tap/vix-egui` does the same for an app's zip, which also has a
+  vixide/tap/vix-egui` does the same for an app's zip (its AppImage on Linux), which also has a
   `<file>.sha256` on the release; `brew install` does the same.
 - **Expected:** a `SHA256:` line equal to the archive's line in `sha256.sum`; a
   mismatch stops with `SHA256 mismatch`. That check trusts the tap, so comparing

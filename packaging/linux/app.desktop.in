@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=@NAME@
+GenericName=Text Editor
+Comment=Vix editor in a native window drawn by @TOOLKIT@
+Exec=@NAME@ %F
+Icon=@NAME@
+Terminal=false
+Categories=@CATEGORIES@
+MimeType=@MIME_TYPES@
+Keywords=editor;text;code;vix;
+StartupNotify=true

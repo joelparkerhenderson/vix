@@ -965,6 +965,13 @@ lipo
 daringfireball
 rsvg
 iconutil
+iconset
+appimage
+appimages
+appimagetool
+APPIMAGE
+linuxdeploy
+RUNPATH
 livecheck
 codesign
 xattr

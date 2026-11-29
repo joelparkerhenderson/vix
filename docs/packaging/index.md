@@ -22,7 +22,7 @@ These channels are actively maintained and verified:
 **Install:**
 ```sh
 brew install vixide/tap/vix            # the vix command (formula; was vix-tui)
-brew install --cask vixide/tap/vix-egui # a desktop app (macOS; one cask per GUI)
+brew install --cask vixide/tap/vix-egui # a desktop app (one cask per GUI: a .app on macOS, an AppImage on Linux)
 ```
 
 **Maintenance:**
