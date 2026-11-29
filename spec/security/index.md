@@ -55,7 +55,10 @@ it adds no step the release process does not already have.
   with `gh api repos/vixide/vix/private-vulnerability-reporting`. GitLab and
   Codeberg have no equivalent, so email stays the channel that works
   everywhere.
-- `docs/contributing-security.md` includes `SECURITY.md` into the book, and
+- `docs/contributing-security.md` includes `SECURITY.md` into the book, so
+  `SECURITY.md` links other files by absolute URL (the repository on GitHub,
+  or the published book for a book page), never repo-root-relative, which
+  breaks in the book; `scripts/check-docs` enforces it (T872). And
   [`docs/security-checklist.md`](../../docs/security-checklist.md) is the
   contributor checklist the policy points to.
 - [`docs/threat-model.md`](../../docs/threat-model.md) is the detailed

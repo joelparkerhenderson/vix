@@ -51,7 +51,18 @@ pub fn crashes_dir() -> Option<PathBuf> {
 
 /// Install the panic hook that writes a report, in front of the hook already
 /// installed (ratatui's, which restores the terminal and prints the panic).
+///
+/// The report names the terminal front end (`frontend: vix`); a desktop GUI
+/// calls [`install_hook_for`] with its own name instead.
 pub fn install_hook() {
+    install_hook_for("vix");
+}
+
+/// [`install_hook`] for the front end named `frontend` (`"vix-egui"`, …),
+/// which the report names on its `frontend:` line. A desktop GUI calls it
+/// first thing in `main`; the hook it chains to is then the standard one,
+/// which prints the panic to stderr.
+pub fn install_hook_for(frontend: &'static str) {
     // Parse the active locale's messages now, not inside the hook (see
     // [`saved_notice`]).
     let _ = saved_notice(Path::new(""));
@@ -68,11 +79,14 @@ pub fn install_hook() {
                 .location()
                 .map_or_default(|l| format!("{}:{}:{}", l.file(), l.line(), l.column()));
             let backtrace = std::backtrace::Backtrace::force_capture().to_string();
-            let report = report_text(&Crash {
-                message: &message,
-                location: &location,
-                backtrace: &backtrace,
-            });
+            let report = report_text_for(
+                &Crash {
+                    message: &message,
+                    location: &location,
+                    backtrace: &backtrace,
+                },
+                frontend,
+            );
             save(&dir, &report, &timestamp()).ok()
         });
         previous(info);
@@ -110,9 +124,15 @@ pub struct Crash<'a> {
     pub backtrace: &'a str,
 }
 
-/// The report text for `crash`, scrubbed.
+/// The report text for `crash` in the terminal front end, scrubbed.
 #[must_use]
 pub fn report_text(crash: &Crash<'_>) -> String {
+    report_text_for(crash, "vix")
+}
+
+/// The report text for `crash` in the front end named `frontend`, scrubbed.
+#[must_use]
+pub fn report_text_for(crash: &Crash<'_>, frontend: &str) -> String {
     let home = home_dir();
     let user = user_name();
     let scrub = |s: &str| scrub(s, home.as_deref(), user.as_deref());
@@ -122,6 +142,7 @@ pub fn report_text(crash: &Crash<'_>) -> String {
         "Vix crash report\n\
          version: {}\n\
          os: {} {}\n\
+         frontend: {}\n\
          panic: {}\n\
          at: {}\n\
          \n\
@@ -129,6 +150,7 @@ pub fn report_text(crash: &Crash<'_>) -> String {
         env!("CARGO_PKG_VERSION"),
         std::env::consts::OS,
         std::env::consts::ARCH,
+        frontend,
         message.trim(),
         scrub(crash.location),
         scrub(crash.backtrace).trim_end()
@@ -356,6 +378,16 @@ mod tests {
             std::env::consts::ARCH
         )));
         assert!(r.contains("panic: boom of `<removed>`"), "{r}");
+        assert!(r.contains("\nfrontend: vix\npanic: "), "{r}");
+        let gui = report_text_for(
+            &Crash {
+                message: "m",
+                location: "",
+                backtrace: "",
+            },
+            "vix-egui",
+        );
+        assert!(gui.contains("\nfrontend: vix-egui\n"), "{gui}");
         assert!(r.contains("at: tui/src/app.rs:10:5"));
         assert!(r.contains("backtrace:\n   0: vix::app::run"));
         assert!(!r.contains("my private line"));

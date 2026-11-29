@@ -21,7 +21,16 @@ development — so they are checked like code. This script fails on:
    `spec/llms-json-and-llms-txt/index.md` sets, and name the same set of
    links — `llms.json` is the structured twin of `llms.txt`, not a second,
    independently curated list.
-6. **Spelling.** CSpell (`cspell.json`, words in `project-words.txt`) finds no
+6. **Links in book includes.** A file pulled into the book with mdBook's
+   `{{#include ../X.md}}` (`SECURITY.md` into `docs/contributing-security.md`)
+   keeps its own relative links, which mdBook then resolves from the including
+   page, so a repo-root-relative link (`docs/threat-model.md`) breaks in the
+   built book (T872). Each relative link in such a file must reach the same
+   file from both places; a link to this repository on GitHub
+   (`https://github.com/vixide/vix/blob/main/<path>`) must name a file that
+   exists, and a link to the published book
+   (`https://vixide.github.io/vix/<page>.html`) a page `docs/SUMMARY.md` lists.
+7. **Spelling.** CSpell (`cspell.json`, words in `project-words.txt`) finds no
    unknown word in any markdown file. A genuine term goes in
    `project-words.txt`; don't reword around it. When CSpell isn't installed the
    check is skipped with a notice, unless `VIX_REQUIRE_CSPELL=1` (set in CI)
@@ -96,6 +105,81 @@ def check_references():
             if not any(os.path.exists(c) for c in candidates):
                 bad.append((os.path.relpath(path, ROOT), ref))
     return bad
+
+
+INCLUDE = re.compile(r"\{\{#include\s+([^}\s:]+)")
+REPO_BLOB = "https://github.com/vixide/vix/blob/main/"
+BOOK_SITE = "https://vixide.github.io/vix/"
+
+# Included files whose links predate the include check (T872) and are still
+# repo-root-relative. Remove an entry once its links work in the book too;
+# never add one.
+INCLUDE_LINKS_PENDING = {
+    "AGENTS.md",
+    "AI_STATEMENT.md",
+    "CHANGELOG.md",
+    os.path.join("spec", "index", "index.md"),
+}
+
+
+def book_pages():
+    """The pages `docs/SUMMARY.md` lists, relative to `docs/`."""
+    summary = os.path.join(ROOT, "docs", "SUMMARY.md")
+    if not os.path.exists(summary):
+        return set()
+    text = open(summary, encoding="utf-8").read()
+    return {os.path.normpath(m.group(1).split("#")[0]) for m in LINK.finditer(text)}
+
+
+def check_included_links():
+    """Report links in book-included files that break in the book or on the forge."""
+    bad = []
+    pages = book_pages()
+    docs = os.path.join(ROOT, "docs")
+    for dirpath, _dirnames, filenames in os.walk(docs):
+        for name in filenames:
+            if not name.endswith(".md"):
+                continue
+            page = os.path.join(dirpath, name)
+            for m in INCLUDE.finditer(open(page, encoding="utf-8").read()):
+                source = os.path.normpath(os.path.join(dirpath, m.group(1)))
+                rel_source = os.path.relpath(source, ROOT)
+                if not source.endswith(".md") or rel_source in INCLUDE_LINKS_PENDING:
+                    continue
+                for link in LINK.finditer(open(source, encoding="utf-8").read()):
+                    bad += included_link_problems(rel_source, page, link.group(1), pages)
+    return bad
+
+
+def included_link_problems(rel_source, page, target, pages):
+    """Why `target`, a link in `rel_source` included into `page`, is broken."""
+    ref = target.split("#")[0].strip()
+    if not ref or ref.startswith("mailto:"):
+        return []
+    if ref.startswith(REPO_BLOB):
+        path = ref[len(REPO_BLOB):]
+        if not os.path.exists(os.path.join(ROOT, path)):
+            return [(rel_source, f"{target} names no file in the repository")]
+        return []
+    if ref.startswith(BOOK_SITE):
+        path = ref[len(BOOK_SITE):]
+        md = os.path.normpath(path[: -len(".html")] + ".md") if path.endswith(".html") else None
+        if md is None or md not in pages:
+            return [(rel_source, f"{target} is not a page of the book")]
+        return []
+    if ref.startswith(("http://", "https://")):
+        return []
+    from_source = os.path.normpath(os.path.join(ROOT, os.path.dirname(rel_source), ref))
+    from_page = os.path.normpath(os.path.join(os.path.dirname(page), ref))
+    if from_source != from_page or not os.path.exists(from_source):
+        return [
+            (
+                rel_source,
+                f"{target} resolves differently from {os.path.relpath(page, ROOT)} in the book;"
+                f" link {REPO_BLOB}… or {BOOK_SITE}… instead",
+            )
+        ]
+    return []
 
 
 def check_readme_twins():
@@ -387,6 +471,15 @@ def main():
             print(f"  {path}: {ref}")
     else:
         print("OK: every documentation reference resolves")
+
+    bad_includes = check_included_links()
+    if bad_includes:
+        failures += 1
+        print(f"FAIL: {len(bad_includes)} link(s) in book-included files break in the book")
+        for path, msg in bad_includes:
+            print(f"  {path}: {msg}")
+    else:
+        print("OK: every link in a book-included file works in the book and on the forge")
 
     drifted = check_readme_twins()
     if drifted:

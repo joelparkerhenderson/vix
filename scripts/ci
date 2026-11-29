@@ -30,6 +30,9 @@
 #   docs-links-external  lychee, http(s) (advisory; the workflow marks it so)
 #   docs            docs-check then docs-links
 #   verify          the signed gate attestation for the pushed tip (T761)
+#   release-verify  release-qualifying evidence for the release candidate (T866):
+#                   always required, run before any release-creating or
+#                   publishing step on every forge
 #
 # `verify` trust model. The allowed-signers file is the trust root and must NOT
 # come from the content under verification (a push could swap it). It is
@@ -43,6 +46,15 @@
 # variable once the first attested pushes verify cleanly. The notes ref is
 # fetched from $VIX_ATTEST_REMOTE (default origin); the revision checked is
 # $VIX_CI_SHA, else HEAD.
+#
+# `release-verify` (T866) uses the same trust root and notes fetch but is never
+# advisory (VIX_VERIFY_REQUIRED is ignored): it fails unless the candidate has a
+# record that `scripts/attest --verify --release` accepts (every release check
+# run, none skipped, the candidate's own tree). The candidate is named by
+# VIX_RELEASE_TAG (required; a leading "v" or "name/" prefix is dropped to get
+# the version, which must be the workspace version of the candidate's
+# Cargo.toml); the commit is $VIX_CI_SHA, else the tag fetched from the remote.
+# When both are known they must agree.
 #
 # VIX_CI_DRY_RUN=1 prints each command instead of running it (used by
 # scripts/test-ci).
@@ -130,21 +142,22 @@ job_docs() {
 	job_docs_links
 }
 
-job_verify() {
-	required=${VIX_VERIFY_REQUIRED:-0}
-	remote=${VIX_ATTEST_REMOTE:-origin}
-	rev=${VIX_CI_SHA:-HEAD}
+# fail MSG...: required -> error; advisory -> warning, exit 0. Uses $required
+# and $jobname, set by the job.
+fail() {
+	if [ "$required" = 1 ]; then
+		echo "scripts/ci $jobname: FAILED (required): $*" >&2
+		exit 1
+	fi
+	echo "scripts/ci $jobname: WARNING (advisory, not failing): $*" >&2
+	exit 0
+}
+
+# trusted_signers: the allowed-signers file from outside the tree, in $signers;
+# then fetch the notes ref from $remote. Shared by verify and release-verify.
+trusted_signers_and_notes() {
 	tmp=$(mktemp -d)
 	trap 'rm -rf "$tmp"' EXIT
-	# fail MSG...: required -> error; advisory -> warning, exit 0.
-	fail() {
-		if [ "$required" = 1 ]; then
-			echo "scripts/ci verify: FAILED (required): $*" >&2
-			exit 1
-		fi
-		echo "scripts/ci verify: WARNING (advisory, not failing): $*" >&2
-		exit 0
-	}
 	if [ -n "${VIX_ALLOWED_SIGNERS_DATA:-}" ]; then
 		printf '%s\n' "$VIX_ALLOWED_SIGNERS_DATA" >"$tmp/allowed"
 		signers=$tmp/allowed
@@ -156,10 +169,47 @@ job_verify() {
 	[ -s "$signers" ] || fail "allowed-signers file is missing or empty: $signers"
 	run git fetch --no-tags "$remote" "+refs/notes/vix-gate:refs/notes/vix-gate" ||
 		fail "could not fetch refs/notes/vix-gate from $remote (push it with: git push $remote refs/notes/vix-gate)"
+}
+
+job_verify() {
+	jobname=verify
+	required=${VIX_VERIFY_REQUIRED:-0}
+	remote=${VIX_ATTEST_REMOTE:-origin}
+	rev=${VIX_CI_SHA:-HEAD}
+	trusted_signers_and_notes
 	# Always pass the file explicitly so attest never falls back to git config
 	# or to the pushed .allowed_signers.
 	VIX_ALLOWED_SIGNERS=$signers run sh scripts/attest --verify "$rev" ||
 		fail "no valid signed full-tier attestation for $rev"
+}
+
+job_release_verify() {
+	jobname=release-verify
+	required=1 # never advisory: VIX_VERIFY_REQUIRED does not apply
+	remote=${VIX_ATTEST_REMOTE:-origin}
+	tag=${VIX_RELEASE_TAG:-}
+	[ -n "$tag" ] || fail "VIX_RELEASE_TAG is not set: it names the release candidate"
+	trusted_signers_and_notes
+	rev=${VIX_CI_SHA:-}
+	if [ -z "$rev" ]; then
+		run git fetch --no-tags "$remote" "+refs/tags/$tag:refs/tags/$tag" ||
+			fail "could not fetch tag $tag from $remote"
+		rev=$(git rev-parse --verify --quiet "refs/tags/$tag^{commit}") ||
+			fail "tag $tag does not name a commit"
+	elif tagged=$(git rev-parse --verify --quiet "refs/tags/$tag^{commit}" 2>/dev/null); then
+		[ "$tagged" = "$(git rev-parse --verify --quiet "$rev^{commit}" 2>/dev/null)" ] ||
+			fail "tag $tag is $tagged, not the commit under release ($rev)"
+	fi
+	git rev-parse --verify --quiet "$rev^{commit}" >/dev/null ||
+		fail "the release commit $rev is not in this checkout"
+	version=${tag##*/}
+	version=${version#v}
+	wsver=$(git show "$rev:Cargo.toml" 2>/dev/null | awk '/^\[workspace\.package\]/ { p = 1; next } /^\[/ { p = 0 } p && /^version[ ]*=/ { gsub(/[" ]/, "", $0); sub(/^version=/, "", $0); print; exit }')
+	[ "$wsver" = "$version" ] ||
+		fail "tag $tag is version '$version', but the candidate's workspace version is '${wsver:-unknown}'"
+	VIX_ALLOWED_SIGNERS=$signers run sh scripts/attest --verify --release "$rev" ||
+		fail "no release-qualifying gate evidence for $tag ($rev): see the line above"
+	echo "scripts/ci release-verify: OK $tag ($rev) has release-qualifying evidence" >&2
 }
 
 [ $# -ge 1 ] || die "usage: scripts/ci <job> | list"
@@ -178,7 +228,7 @@ list)
 esac
 name=$(printf '%s' "$job" | tr '-' '_')
 case "$name" in
-fmt | clippy | build | test | examples | doc | reference_docs | man_page | licenses | check | feature_combos | docs_check | docs_links | docs_links_external | docs | verify)
+fmt | clippy | build | test | examples | doc | reference_docs | man_page | licenses | check | feature_combos | docs_check | docs_links | docs_links_external | docs | verify | release_verify)
 	"job_$name"
 	;;
 *) die "unknown job '$job' (try: scripts/ci list)" ;;

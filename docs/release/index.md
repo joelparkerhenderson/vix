@@ -12,9 +12,15 @@ GitHub Release is always the maintainer's decision** ([`AI_STATEMENT.md`](../../
 
 1. Cut the changelog: `CHANGELOG.md` needs a `## [2.0.2]` section (not just
    `[Unreleased]`) and the workspace version must match.
-2. Run the whole gate on the commit to release (`scripts/check`, or
-   `scripts/attest`, see [Contributing](../contributing-workflow.md)), push it
-   to `main`, and wait for CI to be green.
+2. Attest the commit to release with `scripts/attest` (see
+   [Contributing](../contributing-workflow.md)) on a machine with
+   `cargo-hack`, `cargo-semver-checks` 0.51 or newer and CSpell installed,
+   check it with `scripts/attest --verify --release`, push it to `main` with
+   `git push origin refs/notes/vix-gate`, and wait for CI to be green. Every
+   forge's release jobs refuse a tag whose tree has no such record (T866,
+   [`spec/ci`](../../spec/ci/index.md), "Release evidence"); the
+   `VIX_ALLOWED_SIGNERS` secret must be set on GitHub and Codeberg (CI/CD
+   variable `VIX_ALLOWED_SIGNERS_DATA` on GitLab).
 3. **Tag only a commit that is already on `main` on GitHub.** `dist`'s `host`
    job creates the GitHub Release with the tagged commit as its target, and
    `GITHUB_TOKEN` gets `HTTP 403: Resource not accessible by integration` for a
@@ -61,7 +67,9 @@ given the separate `--tag` flag.
 ### What it refuses
 
 A tree that is not clean, a branch other than `main`, a `HEAD` tree without a
-valid full-tier attestation (`scripts/attest --verify`), a version that is not
+release-qualifying attestation (`scripts/attest --verify --release`: every
+release check run and none skipped, so an attestation made without
+`cargo-hack`, `cargo-semver-checks` or CSpell installed does not count), a version that is not
 the workspace version or has no changelog section, a missing build tool or cross
 linker, and (for `--publish`) a missing tag or a confirmation that does not match.
 

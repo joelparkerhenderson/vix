@@ -123,9 +123,16 @@ git config tag.gpgsign false
 mkdir -p scripts .cargo
 cp "$src/attest" scripts/attest
 cp "$src/release-local" scripts/release-local
+# A stub gate: asked for a check report (as scripts/attest asks), it reports
+# every release check as run, except the ids in STUB_SKIP (reported skipped).
 cat >scripts/check <<'EOF'
 #!/bin/sh
-exit 0
+[ -n "${VIX_CHECK_REPORT:-}" ] || exit 0
+for c in $(sh scripts/attest --release-checks); do
+	status=run
+	case " ${STUB_SKIP:-} " in *" $c "*) status=skipped ;; esac
+	printf '%s\t%s\tstub\n' "$c" "$status" >>"$VIX_CHECK_REPORT"
+done
 EOF
 chmod +x scripts/attest scripts/release-local scripts/check
 cat >Cargo.toml <<'EOF'
@@ -164,10 +171,29 @@ expect_fail "no attestation is refused" sh $rl 2.0.0
 expect_msg "attestation"
 [ "$(build_count)" = 0 ] && ok "no attestation: nothing built" || bad "no attestation: nothing built"
 
+# PQ-05: a record from an offline run that skipped mandatory checks (here
+# cargo-hack's each-feature check and semver) stops the release before any build.
+STUB_SKIP="each-feature semver" sh scripts/attest >/dev/null 2>&1 || {
+	echo "could not attest the throwaway repo"
+	exit 1
+}
+expect_fail "a record with skipped mandatory checks is refused" sh $rl 2.0.0 --dry-run
+expect_msg "skipped checks: each-feature semver"
+expect_fail "...for --tag too" sh $rl 2.0.0 --tag
+[ "$(build_count)" = 0 ] && ok "skipped checks: nothing built" || bad "skipped checks: nothing built"
+[ "$(git tag -l | wc -l | tr -d ' ')" = 0 ] && ok "skipped checks: no tag" || bad "skipped checks: no tag"
+
 sh scripts/attest >/dev/null 2>&1 || {
 	echo "could not attest the throwaway repo"
 	exit 1
 }
+# Wrong tree: the evidence is for the parent's tree, not this candidate's.
+echo more >>LICENSE
+git commit -q -am "unattested change"
+expect_fail "evidence for another tree is refused" sh $rl 2.0.0 --dry-run
+expect_msg "no gate attestation"
+[ "$(build_count)" = 0 ] && ok "wrong tree: nothing built" || bad "wrong tree: nothing built"
+git reset -q --hard HEAD~1
 
 echo dirty >>LICENSE
 expect_fail "a dirty tree is refused" sh $rl 2.0.0

@@ -6,6 +6,9 @@
 # desktop platforms. Advisory for now (`continue-on-error`): both toolkits are
 # pre-1.0 and their platform layers still move, so a GUI break should be visible
 # without blocking the terminal editor. GitHub only; see spec/ci/index.md.
+# The one exception is the `egui-qualification` job (T871): vix-egui is the
+# production candidate (gui/spec/index.md, "Support qualification"), so its
+# tests and its real-window edit/save/reopen/crash check are not advisory.
 
 name: GUI
 
@@ -104,4 +107,54 @@ jobs:
         with:
           name: vix-gui-screenshots
           path: ${{ runner.temp }}/vix-*.png
+          if-no-files-found: ignore
+
+  # T871: the production candidate's own checks, not advisory. Its tests
+  # include the crash-report subprocess (tests/crash_report.rs) and the
+  # isolated open/edit/save/reopen and next-start-after-a-crash runs
+  # (src/qualification.rs); then the same user path in a real window, which
+  # needs the macOS runner's window server. Every run uses a throwaway HOME.
+  egui-qualification:
+    name: vix-egui qualification (macOS)
+    runs-on: macos-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: gui
+      - name: cargo test -p vix-egui
+        run: cargo test --manifest-path gui/Cargo.toml --locked -p vix-egui
+      - name: build the scripted window
+        run: cargo build --manifest-path gui/Cargo.toml --locked -p vix-egui --features screenshot
+      - name: real window - edit, save, reopen, crash, next start
+        shell: bash
+        run: |
+          set -euo pipefail
+          bin="$GITHUB_WORKSPACE/gui/target/debug/vix-egui"
+          ws="$RUNNER_TEMP/egui-qualify"
+          mkdir -p "$ws/home"
+          printf 'first line\n' > "$ws/notes.txt"
+          cd "$ws"
+          export HOME="$ws/home" XDG_CONFIG_HOME="$ws/home/.config" \
+            XDG_DATA_HOME="$ws/home/.local/share" XDG_STATE_HOME="$ws/home/.local/state" \
+            XDG_CACHE_HOME="$ws/home/.cache"
+          VIX_GUI_SCREENSHOT="$RUNNER_TEMP/vix-egui-edit.png" \
+            VIX_GUI_SCREENSHOT_KEYS="escape h i space t h e r e enter ctrl-s" "$bin" notes.txt
+          test "$(cat notes.txt)" = "$(printf 'hi there\nfirst line')"
+          VIX_GUI_SCREENSHOT="$RUNNER_TEMP/vix-egui-reopen.png" VIX_GUI_SCREENSHOT_KEYS="escape" "$bin" notes.txt
+          test -s "$RUNNER_TEMP/vix-egui-reopen.png"
+          if VIX_EGUI_SYNTHETIC_PANIC="synthetic CI crash" "$bin" notes.txt; then exit 1; fi
+          ls "$XDG_DATA_HOME"/vix/crashes/crash-*.txt
+          VIX_GUI_SCREENSHOT="$RUNNER_TEMP/vix-egui-after-crash.png" VIX_GUI_SCREENSHOT_KEYS="escape" "$bin" notes.txt
+          test -s "$RUNNER_TEMP/vix-egui-after-crash.png"
+      - name: upload screenshots
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: vix-egui-qualification
+          path: ${{ runner.temp }}/vix-egui-*.png
           if-no-files-found: ignore

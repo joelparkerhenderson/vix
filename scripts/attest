@@ -5,16 +5,28 @@
 #                                  record a signed note for the tree of HEAD
 #   scripts/attest --verify [rev]  read-only: check that REV (default HEAD) has
 #                                  a valid, signed, passing, full-tier record
+#   scripts/attest --verify --release [rev]
+#                                  also release-qualifying (T866): format v2,
+#                                  scope all, every release check (below) run
+#                                  and no check skipped
+#   scripts/attest --release-checks  print the release checks, one per line
 #
 # The record is a git note under refs/notes/vix-gate, keyed by the TREE hash of
 # the commit (not the commit), so a signed merge or fast-forward that yields
 # identical content stays valid. It is plain text, then an SSH signature:
 #
-#   vix-gate-attestation v1
-#   tree=<hash>  tier=full  gate-version=<blob hash of scripts/check>
-#   toolchain=<rustc -V>  os=<uname -sm>  result=pass
+#   vix-gate-attestation v2
+#   tree=<hash>  tier=full  scope=all  gate-version=<blob hash of scripts/check>
+#   toolchain=<rustc -V>  cargo=<cargo -V>  os=<uname -sm>  result=pass
+#   check=<id> <run|skipped|delegated> <detail, e.g. a tool version>  (one per check)
 #   duration-secs=<n>  finished=<UTC>
 #   -----BEGIN SSH SIGNATURE----- ...
+#
+# The check lines come from the gate's own report (VIX_CHECK_REPORT, see
+# scripts/check), so a skipped check is recorded as skipped: an offline run
+# still attests (and passes the plain --verify the pre-push hook uses), but only
+# a record whose release checks all ran qualifies a release. v1 records (no
+# check lines) still pass the plain --verify, never --release.
 #
 # Why `ssh-keygen -Y sign` and not a signed notes commit: `git notes` makes its
 # commits itself and does not sign them, and a signed notes commit would bind
@@ -35,6 +47,10 @@ set -eu
 
 ref=vix-gate
 ns=vix-gate
+# The checks a release needs passing evidence for (T866; spec/local-ci, "Check
+# report"): each must be in the record as "run". Every id is a step of
+# scripts/check --tier full.
+release_checks="fmt build clippy test feature-combos each-feature examples reference-docs man-page doc semver packaging check-docs spelling test-attest test-secret-scan-history test-ci test-check-linux test-check-alpine test-build-linux-packages test-release-local test-verify-release test-clean-room test-check-groups test-flaky-hunt licenses"
 die() {
 	echo "scripts/attest: $*" >&2
 	exit 1
@@ -58,6 +74,11 @@ field() {
 }
 
 verify() {
+	release=0
+	if [ "${1:-}" = --release ]; then
+		release=1
+		shift
+	fi
 	rev=${1:-HEAD}
 	commit=$(git rev-parse --verify --quiet "$rev^{commit}" 2>/dev/null) ||
 		die "VERIFY FAILED: '$rev' is not a commit"
@@ -78,8 +99,11 @@ verify() {
 		die "VERIFY FAILED: signature on tree $tree is not from a key in $allowed"
 	ssh-keygen -Y verify -f "$allowed" -I "$principal" -n "$ns" -s "$tmp/sig" <"$tmp/payload" >/dev/null 2>&1 ||
 		die "VERIFY FAILED: bad signature on the attestation for tree $tree"
-	[ "$(head -n1 "$tmp/payload")" = "vix-gate-attestation v1" ] ||
-		die "VERIFY FAILED: unrecognized attestation format"
+	format=$(head -n1 "$tmp/payload")
+	case "$format" in
+	"vix-gate-attestation v1" | "vix-gate-attestation v2") ;;
+	*) die "VERIFY FAILED: unrecognized attestation format" ;;
+	esac
 	[ "$(field tree "$tmp/payload")" = "$tree" ] ||
 		die "VERIFY FAILED: attestation is for tree '$(field tree "$tmp/payload")', not $tree"
 	[ "$(field tier "$tmp/payload")" = full ] ||
@@ -88,7 +112,29 @@ verify() {
 		die "VERIFY FAILED: result is '$(field result "$tmp/payload")', not pass"
 	[ "$(field gate-version "$tmp/payload")" = "$gate" ] ||
 		die "VERIFY FAILED: gate-version is stale (scripts/check is $gate, attested $(field gate-version "$tmp/payload"))"
+	sed -n 's/^check=//p' "$tmp/payload" >"$tmp/checks"
+	skipped=$(awk '$2 == "skipped" { print $1 }' "$tmp/checks" | sort -u | tr '\n' ' ' | sed 's/ $//')
+	if [ "$release" = 1 ]; then
+		[ "$format" = "vix-gate-attestation v2" ] ||
+			die "VERIFY FAILED (release): the record for tree $tree has no check evidence (format v1); re-run scripts/attest"
+		[ "$(field scope "$tmp/payload")" = all ] ||
+			die "VERIFY FAILED (release): scope is '$(field scope "$tmp/payload")', not all"
+		[ -z "$skipped" ] ||
+			die "VERIFY FAILED (release): skipped checks: $skipped (install the tools and re-run scripts/attest)"
+		missing=""
+		for c in $release_checks; do
+			awk -v c="$c" '$1 == c && $2 == "run" { found = 1 } END { exit !found }' "$tmp/checks" ||
+				missing="$missing $c"
+		done
+		[ -z "$missing" ] ||
+			die "VERIFY FAILED (release): no passing evidence for release check(s):$missing"
+		echo "scripts/attest: OK tree $tree release-qualifying: $(wc -l <"$tmp/checks" | tr -d ' ') checks recorded, every release check run; attested by $principal at $(field finished "$tmp/payload")"
+		return 0
+	fi
 	echo "scripts/attest: OK tree $tree attested full-tier by $principal at $(field finished "$tmp/payload")"
+	if [ -n "$skipped" ]; then
+		echo "scripts/attest: note: skipped checks: $skipped -- not release-qualifying (see --verify --release)"
+	fi
 }
 
 attest() {
@@ -116,19 +162,28 @@ attest() {
 
 	start=$(date +%s)
 	echo "scripts/attest: running scripts/check --tier full on tree $tree"
-	scripts/check --tier full --scope all || die "the gate failed; nothing was attested"
+	: >"$tmp/report"
+	VIX_CHECK_REPORT=$tmp/report scripts/check --tier full --scope all || die "the gate failed; nothing was attested"
 	end=$(date +%s)
+	# The gate's check report becomes the record's check lines; a malformed
+	# one is refused rather than signed.
+	[ -s "$tmp/report" ] || die "the gate wrote no check report (VIX_CHECK_REPORT); nothing was attested"
+	awk -F '\t' 'NF < 2 || $1 !~ /^[a-z0-9-]+$/ || ($2 != "run" && $2 != "skipped" && $2 != "delegated") { bad = 1 } END { exit bad }' "$tmp/report" ||
+		die "the gate wrote a malformed check report; nothing was attested"
 	{ [ "$(git rev-parse 'HEAD^{tree}')" = "$tree" ] && [ -z "$(git status --porcelain)" ]; } ||
 		die "the tree changed while the gate ran; nothing was attested"
 
 	{
-		echo "vix-gate-attestation v1"
+		echo "vix-gate-attestation v2"
 		echo "tree=$tree"
 		echo "tier=full"
+		echo "scope=all"
 		echo "gate-version=$gate"
 		echo "toolchain=$(rustc -V 2>/dev/null || echo unknown)"
+		echo "cargo=$(cargo -V 2>/dev/null || echo unknown)"
 		echo "os=$(uname -sm)"
 		echo "result=pass"
+		awk -F '\t' '{ d = $3; for (i = 4; i <= NF; i++) d = d " " $i; sub(/ +$/, "", d); print "check=" $1 " " $2 (d == "" ? "" : " " d) }' "$tmp/report"
 		echo "duration-secs=$((end - start))"
 		echo "finished=$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 	} >"$tmp/payload"
@@ -137,11 +192,23 @@ attest() {
 	cat "$tmp/payload" "$tmp/payload.sig" >"$tmp/note"
 	git notes --ref="$ref" add -f -F "$tmp/note" "$tree"
 	echo "scripts/attest: recorded in refs/notes/$ref for tree $tree (not pushed)"
+	skipped=$(awk -F '\t' '$2 == "skipped" { print $1 }' "$tmp/report" | sort -u | tr '\n' ' ' | sed 's/ $//')
+	if [ -n "$skipped" ]; then
+		echo "scripts/attest: note: skipped checks recorded as skipped: $skipped -- this record does NOT qualify a release"
+	fi
 }
 
 case "${1:-}" in
 "") attest ;;
---verify) verify "${2:-HEAD}" ;;
+--verify)
+	shift
+	[ $# -le 2 ] || die "usage: scripts/attest --verify [--release] [rev]"
+	verify "$@"
+	;;
+--release-checks)
+	# shellcheck disable=SC2086 # one line per word
+	printf '%s\n' $release_checks
+	;;
 -h | --help) sed -n '2,/^set -eu/p' "$0" | sed '$d' | sed 's/^# \{0,1\}//' ;;
-*) die "usage: scripts/attest [--verify [rev]]" ;;
+*) die "usage: scripts/attest [--verify [--release] [rev] | --release-checks]" ;;
 esac

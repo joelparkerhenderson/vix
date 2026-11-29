@@ -75,10 +75,31 @@ mkdir -p scripts/hooks
 cp "$src/attest" scripts/attest
 cp "$src/hooks/pre-push" scripts/hooks/pre-push
 # A stub gate: records its arguments, passes unless a file named FAIL exists.
+# Asked for a check report (VIX_CHECK_REPORT, as scripts/attest asks), it
+# writes one "run" line per release check, except the ids in STUB_SKIP (written
+# "skipped") and STUB_OMIT (left out); STUB_REPORT=none writes no report and
+# STUB_REPORT=bad a malformed one.
 cat >scripts/check <<'EOF'
 #!/bin/sh
 echo "$@" >>"$STUB_LOG"
-[ ! -e "$STUB_FAIL" ]
+[ ! -e "$STUB_FAIL" ] || exit 1
+[ -n "${VIX_CHECK_REPORT:-}" ] || exit 0
+case "${STUB_REPORT:-}" in
+none) exit 0 ;;
+bad)
+	printf 'Not An Id\tmaybe\n' >>"$VIX_CHECK_REPORT"
+	exit 0
+	;;
+esac
+for c in $(sh scripts/attest --release-checks); do
+	case " ${STUB_OMIT:-} " in *" $c "*) continue ;; esac
+	status=run
+	case " ${STUB_SKIP:-} " in *" $c "*) status=skipped ;; esac
+	printf '%s\t%s\t%s\n' "$c" "$status" "stub-tool 1.0" >>"$VIX_CHECK_REPORT"
+done
+dl=delegated
+case " ${STUB_SKIP:-} " in *" docs-links "*) dl=skipped ;; esac
+printf 'docs-links\t%s\tforge job\n' "$dl" >>"$VIX_CHECK_REPORT"
 EOF
 chmod +x scripts/attest scripts/hooks/pre-push scripts/check
 export STUB_LOG="$work/stub.log" STUB_FAIL="$work/FAIL"
@@ -160,6 +181,77 @@ expect_msg "unsigned"
 git notes --ref=vix-gate remove "$tree" >/dev/null 2>&1
 expect_pass "re-attest after cleanup" scripts/attest
 expect_pass "and it verifies" scripts/attest --verify
+
+echo "release-qualifying evidence (T866)"
+note() { git notes --ref=vix-gate show "$(git rev-parse 'HEAD^{tree}')" 2>/dev/null; }
+note_has() { # NAME PATTERN
+	if note | grep -q -- "$2"; then ok "$1"; else
+		bad "$1"
+		note | sed 's/^/       /'
+	fi
+}
+expect_pass "a record with every release check run is release-qualifying" scripts/attest --verify --release
+expect_msg "release-qualifying"
+note_has "the record is format v2" "^vix-gate-attestation v2$"
+note_has "the record names the scope" "^scope=all$"
+note_has "the record names the cargo version" "^cargo="
+note_has "the record names each check, its result and tool version" "^check=semver run stub-tool 1.0$"
+note_has "a delegated check is recorded as delegated" "^check=docs-links delegated forge job$"
+expect_pass "release checks are listed" scripts/attest --release-checks
+expect_msg "^each-feature$"
+expect_msg "^semver$"
+
+# The audit's reproduction (PQ-05): the gate skips cargo-hack and
+# cargo-semver-checks and still passes. Offline feedback stays: it attests and
+# the plain verify (the pre-push hook) passes; only a release refuses it.
+expect_pass "an offline run that skipped tools still attests" env STUB_SKIP="each-feature semver" scripts/attest
+expect_msg "recorded as skipped: each-feature semver"
+note_has "the skip is in the signed record" "^check=each-feature skipped stub-tool 1.0$"
+expect_pass "the plain verify accepts it" scripts/attest --verify
+expect_msg "note: skipped checks: each-feature semver"
+expect_fail "a skipped mandatory check is not release-qualifying" scripts/attest --verify --release
+expect_msg "skipped checks: each-feature semver"
+expect_pass "a skipped check that is not a release check still attests" env STUB_SKIP="docs-links" scripts/attest
+expect_fail "...but any skip refuses a release" scripts/attest --verify --release
+expect_pass "a gate that left out a release check still attests" env STUB_OMIT="licenses" scripts/attest
+expect_fail "...and is not release-qualifying" scripts/attest --verify --release
+expect_msg "no passing evidence for release check(s): licenses"
+expect_fail "a gate that wrote no check report is not attested" env STUB_REPORT=none scripts/attest
+expect_msg "no check report"
+expect_fail "a malformed check report is not attested" env STUB_REPORT=bad scripts/attest
+expect_msg "malformed"
+forge "$tree" full pass "$gate" "$work/key"
+expect_pass "a v1 record (no check lines) passes the plain verify" scripts/attest --verify
+expect_fail "...but never a release" scripts/attest --verify --release
+expect_msg "format v1"
+# resign SED TREE: re-sign the current good record's payload, edited by SED,
+# as the note of TREE.
+expect_pass "re-attest" scripts/attest
+good=$(note | sed '/^-----BEGIN SSH SIGNATURE-----/,$d')
+resign() {
+	printf '%s\n' "$good" | sed "$1" >"$work/p"
+	rm -f "$work/p.sig"
+	ssh-keygen -Y sign -f "$work/key" -n vix-gate "$work/p" >/dev/null 2>&1
+	cat "$work/p" "$work/p.sig" >"$work/n"
+	git notes --ref=vix-gate add -f -F "$work/n" "$2" 2>/dev/null
+}
+resign 's/^scope=all$/scope=changed/' "$tree"
+expect_fail "a record with scope changed is not release-qualifying" scripts/attest --verify --release
+expect_msg "scope is 'changed'"
+resign 's/^check=semver run.*/check=semver skipped no tool/' "$tree"
+expect_fail "a signed record with a skipped check, written by hand, is refused" scripts/attest --verify --release
+echo four >file
+git commit -q -am four
+other=$(git rev-parse 'HEAD^{tree}')
+expect_fail "absent record: a new tree is not release-qualifying" scripts/attest --verify --release
+expect_msg "no gate attestation"
+resign 's/^x//' "$other"
+expect_fail "wrong tree: another tree's record is refused" scripts/attest --verify --release
+expect_msg "attestation is for tree"
+git notes --ref=vix-gate remove "$other" >/dev/null 2>&1
+git reset -q --hard HEAD~1
+expect_pass "re-attest the base tree" scripts/attest
+expect_pass "and it is release-qualifying again" scripts/attest --verify --release
 
 echo "pre-push hook"
 tip=$(git rev-parse HEAD)

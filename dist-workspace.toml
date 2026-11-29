@@ -39,6 +39,14 @@ install-updater = false
 # A GitHub repo to push Homebrew formulas to
 tap = "vixide/homebrew-tap"
 # Publish jobs to run in CI
+# The release gate (T866, spec/ci "Release evidence"): .github/workflows/release-gate.yml
+# runs `scripts/ci release-verify` for the tagged commit. It is a local-artifacts
+# job, not a plan job, on purpose: `host` (the first step that creates or uploads
+# a release; for GitHub hosting `dist host --steps=create` in `plan` makes no
+# forge call) lists local-artifacts jobs in its `needs` and refuses a failed
+# one, so a failed gate stops the release and every publish job after it. A
+# failed plan job would only skip the builds, and `host` accepts skipped builds.
+local-artifacts-jobs = ["./release-gate"]
 publish-jobs = ["homebrew", "./publish-npm", "./linux-packages"]
 # The Linux-packages job (spec/linux-packages) uploads to the release, so it
 # needs contents: write; a called workflow can't raise its caller's. The npm

@@ -26,8 +26,25 @@ env:
   LINUX_TARGET: x86_64-unknown-linux-musl
 
 jobs:
+  # T866: the tagged commit must carry release-qualifying signed gate evidence
+  # before anything is built or published (spec/ci, "Release evidence"). Always
+  # required; the trust root is the VIX_ALLOWED_SIGNERS secret, never the tree.
+  release-gate:
+    name: release evidence (scripts/ci release-verify)
+    runs-on: docker
+    steps:
+      - name: Checkout
+        uses: https://code.forgejo.org/actions/checkout@v4
+      - name: scripts/ci release-verify
+        env:
+          VIX_ALLOWED_SIGNERS_DATA: ${{ secrets.VIX_ALLOWED_SIGNERS }}
+          VIX_RELEASE_TAG: ${{ github.ref_name }}
+          VIX_CI_SHA: ${{ github.sha }}
+        run: scripts/ci release-verify
+
   release:
     name: build + publish
+    needs: release-gate
     runs-on: docker
     steps:
       - name: Checkout

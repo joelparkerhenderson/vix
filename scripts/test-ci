@@ -54,7 +54,7 @@ fail "no job is a usage error" scripts/ci
 fail "unknown job is rejected" scripts/ci nonsense
 has "unknown job"
 pass "list works" scripts/ci list
-for j in fmt clippy build test examples doc reference-docs man-page licenses check feature-combos docs-check docs-links docs-links-external docs verify; do
+for j in fmt clippy build test examples doc reference-docs man-page licenses check feature-combos docs-check docs-links docs-links-external docs verify release-verify; do
 	if grep -qx "$j" "$work/out"; then ok "list names $j"; else bad "list names $j"; fi
 done
 pass "fmt" scripts/ci fmt
@@ -92,6 +92,68 @@ for f in .github/workflows/ci.yml .forgejo/workflows/ci.yml .forgejo/workflows/d
 	done
 done
 
+echo "== release gate contract on the three forges (T866)"
+# job_block FILE JOB: the lines of a top-level job (GitHub/Forgejo: two-space
+# indent under jobs:; GitLab: a column-0 key), comments dropped.
+job_block() {
+	case "$1" in
+	*.gitlab-ci.yml) awk -v j="$2:" '$0 == j { p = 1; next } p && /^[^ #]/ { exit } p' "$1" ;;
+	*) awk -v j="  $2:" '$0 == j { p = 1; next } p && /^  [A-Za-z0-9_:-]+:[ ]*$/ { exit } p' "$1" ;;
+	esac | grep -v '^[[:space:]]*#'
+}
+# block_has NAME FILE JOB PATTERN / block_lacks ...
+block_has() {
+	if job_block "$2" "$3" | grep -q -- "$4"; then ok "$1"; else
+		bad "$1 ($2: job $3 has no '$4')"
+	fi
+}
+block_lacks() {
+	if job_block "$2" "$3" | grep -q -- "$4"; then bad "$1 ($2: job $3 has '$4')"; else ok "$1"; fi
+}
+gh=.github/workflows
+if grep -v '^[[:space:]]*#' dist-workspace.toml | grep -q '^local-artifacts-jobs = .*"./release-gate"'; then
+	ok "dist config runs the gate as a local-artifacts job (host needs it)"
+else bad "dist config runs the gate as a local-artifacts job (host needs it)"; fi
+block_has "the shared gate workflow runs release-verify" $gh/release-gate.yml release-gate "scripts/ci release-verify"
+block_has "...with the signers from the secret" $gh/release-gate.yml release-gate "secrets.VIX_ALLOWED_SIGNERS"
+block_lacks "...and is never advisory" $gh/release-gate.yml release-gate "VIX_VERIFY_REQUIRED"
+block_has "release.yml: the gate job calls the shared workflow" $gh/release.yml custom-release-gate "uses: ./.github/workflows/release-gate.yml"
+block_has "release.yml: host (creates the Release) needs the gate" $gh/release.yml host "- custom-release-gate"
+block_has "release.yml: host refuses a failed gate" $gh/release.yml host "needs.custom-release-gate.result == 'success'"
+for j in publish-homebrew-formula custom-publish-npm custom-linux-packages announce; do
+	block_has "release.yml: $j comes after host" $gh/release.yml "$j" "- host"
+done
+block_has "release-minimal.yml: attach needs the gate" $gh/release-minimal.yml attach "release-gate"
+block_has "release-minimal.yml: the gate calls the shared workflow" $gh/release-minimal.yml release-gate "uses: ./.github/workflows/release-gate.yml"
+block_has "container.yml: the image build needs the gate" $gh/container.yml build "needs: release-gate"
+block_has "container.yml: the gate calls the shared workflow" $gh/container.yml release-gate "uses: ./.github/workflows/release-gate.yml"
+block_has "linux-packages.yml: a manual upload needs the gate" $gh/linux-packages.yml linux-packages "needs: release-gate"
+# shellcheck disable=SC2016 # the literal workflow expression
+block_has "linux-packages.yml: the gate names the dispatched tag" $gh/linux-packages.yml release-gate 'tag: ${{ inputs.tag }}'
+block_has "packaging.yml: render (then every publish) needs the gate" $gh/packaging.yml render "release-gate"
+block_has "Codeberg: the release job needs the gate" .forgejo/workflows/release.yml release "needs: release-gate"
+block_has "Codeberg: the gate runs release-verify" .forgejo/workflows/release.yml release-gate "scripts/ci release-verify"
+block_lacks "Codeberg: ...never advisory" .forgejo/workflows/release.yml release-gate "VIX_VERIFY_REQUIRED"
+block_has "GitLab: release:build needs the gate" .gitlab-ci.yml release:build '"release:gate"'
+# shellcheck disable=SC2016 # the literal job line
+block_has "GitLab: the gate runs release-verify for the tag" .gitlab-ci.yml release:gate 'VIX_RELEASE_TAG="$CI_COMMIT_TAG" scripts/ci release-verify'
+block_has "GitLab: upload comes after build" .gitlab-ci.yml release:upload '"release:build"'
+block_has "GitLab: publish comes after upload" .gitlab-ci.yml release:publish '"release:upload"'
+# Every forge file that can create, upload or publish a release on a trigger
+# of its own (not only as a called workflow) goes through the gate.
+for f in "$gh"/*.yml .forgejo/workflows/*.yml .gitlab-ci.yml; do
+	grep -v '^[[:space:]]*#' "$f" | grep -qE 'gh release (create|upload)|forgejo-release|release-cli|imagetools create|npm publish|packages/generic' || continue
+	# The triggers under on: (GitLab has none: every job runs on the pipeline).
+	triggers=$(awk '/^on:/ { p = 1; next } p && /^[^ ]/ { exit } p && /^  [a-z_]+:/ { print }' "$f")
+	if [ -z "$triggers" ] || printf '%s\n' "$triggers" | grep -qv 'workflow_call:'; then
+		if grep -v '^[[:space:]]*#' "$f" | grep -qE 'release-gate|scripts/ci release-verify'; then
+			ok "$f: its release route goes through the gate"
+		else bad "$f: its release route goes through the gate"; fi
+	else
+		ok "$f: only called (its caller is gated)"
+	fi
+done
+
 echo "== verify (throwaway repository)"
 ssh-keygen -q -t ed25519 -N '' -C test -f "$work/key" || exit 1
 ssh-keygen -q -t ed25519 -N '' -C other -f "$work/other" || exit 1
@@ -108,8 +170,19 @@ git config commit.gpgsign false
 mkdir -p scripts
 cp "$src/attest" scripts/attest
 cp "$src/ci" scripts/ci
-printf '#!/bin/sh\nexit 0\n' >scripts/check
+# A stub gate: asked for a check report (as scripts/attest asks), it reports
+# every release check as run, except the ids in STUB_SKIP (reported skipped).
+cat >scripts/check <<'EOF'
+#!/bin/sh
+[ -n "${VIX_CHECK_REPORT:-}" ] || exit 0
+for c in $(sh scripts/attest --release-checks); do
+	status=run
+	case " ${STUB_SKIP:-} " in *" $c "*) status=skipped ;; esac
+	printf '%s\t%s\tstub\n' "$c" "$status" >>"$VIX_CHECK_REPORT"
+done
+EOF
 chmod +x scripts/attest scripts/ci scripts/check
+printf '[workspace.package]\nversion = "3.1.0"\n' >Cargo.toml
 echo one >file
 git add -A
 git commit -q -m one
@@ -164,6 +237,56 @@ git push -q origin :refs/notes/vix-gate
 git update-ref -d refs/notes/vix-gate
 fail "required: missing notes ref on the remote fails" v VIX_ALLOWED_SIGNERS="$work/allowed" VIX_VERIFY_REQUIRED=1
 pass "advisory: missing notes ref warns, exits 0" v VIX_ALLOWED_SIGNERS="$work/allowed"
+
+echo "== release-verify (throwaway repository, T866)"
+rv() { env -u VIX_ALLOWED_SIGNERS -u VIX_ALLOWED_SIGNERS_DATA -u VIX_VERIFY_REQUIRED -u VIX_CI_SHA "$@" sh scripts/ci release-verify; }
+signers="$(cat "$work/allowed")"
+attest_tip() { # [ENV...]: attest HEAD, push the notes, forget them locally
+	env VIX_ALLOWED_SIGNERS="$work/allowed" VIX_ATTEST_KEY="$work/key" "$@" sh scripts/attest >/dev/null 2>&1 || {
+		echo "  FAIL setup: could not attest"
+		exit 1
+	}
+	git push -q -f origin refs/notes/vix-gate main || exit 1
+	git update-ref -d refs/notes/vix-gate
+}
+attest_tip
+sha=$(git rev-parse HEAD)
+pass "valid evidence for the tagged commit allows the release" rv VIX_ALLOWED_SIGNERS_DATA="$signers" VIX_RELEASE_TAG=3.1.0 VIX_CI_SHA="$sha"
+has "release-qualifying"
+fail "no tag named: fails" rv VIX_ALLOWED_SIGNERS_DATA="$signers" VIX_CI_SHA="$sha"
+has "VIX_RELEASE_TAG"
+fail "no trusted signers: fails even without VIX_VERIFY_REQUIRED" rv VIX_RELEASE_TAG=3.1.0 VIX_CI_SHA="$sha"
+has "FAILED (required)"
+fail "wrong signer: fails" rv VIX_ALLOWED_SIGNERS="$work/attacker-allowed" VIX_RELEASE_TAG=3.1.0 VIX_CI_SHA="$sha"
+fail "a tag that is not the workspace version: fails" rv VIX_ALLOWED_SIGNERS_DATA="$signers" VIX_RELEASE_TAG=3.1.1 VIX_CI_SHA="$sha"
+has "workspace version"
+pass "a v-prefixed tag of the same version passes" rv VIX_ALLOWED_SIGNERS_DATA="$signers" VIX_RELEASE_TAG=v3.1.0 VIX_CI_SHA="$sha"
+git tag 3.1.0 "$sha"
+git push -q origin refs/tags/3.1.0
+git tag -d 3.1.0 >/dev/null
+pass "a named tag is fetched and its commit verified" rv VIX_ALLOWED_SIGNERS_DATA="$signers" VIX_RELEASE_TAG=3.1.0
+fail "a tag naming another commit than the one under release: fails" rv VIX_ALLOWED_SIGNERS_DATA="$signers" VIX_RELEASE_TAG=3.1.0 VIX_CI_SHA="$(git commit-tree "HEAD^{tree}" -p HEAD -m other)"
+has "not the commit under release"
+git tag -d 3.1.0 >/dev/null
+git push -q origin :refs/tags/3.1.0
+# PQ-05: an offline run that skipped mandatory checks attests, but never releases.
+attest_tip STUB_SKIP="each-feature semver"
+fail "a skipped mandatory check stops the release" rv VIX_ALLOWED_SIGNERS_DATA="$signers" VIX_RELEASE_TAG=3.1.0 VIX_CI_SHA="$sha"
+has "skipped checks: each-feature semver"
+pass "...while the advisory push verify still accepts it" v VIX_ALLOWED_SIGNERS="$work/allowed" VIX_VERIFY_REQUIRED=1
+attest_tip
+echo three >file
+git commit -q -am three
+fail "absent record: an unattested candidate stops the release" rv VIX_ALLOWED_SIGNERS_DATA="$signers" VIX_RELEASE_TAG=3.1.0 VIX_CI_SHA="$(git rev-parse HEAD)"
+has "no gate attestation"
+# Wrong tree: the parent's (valid) record copied onto this tree's note.
+git fetch -q --no-tags origin "+refs/notes/vix-gate:refs/notes/vix-gate"
+git notes --ref=vix-gate show "$sha" >/dev/null 2>&1 || git notes --ref=vix-gate show "$(git rev-parse "$sha^{tree}")" >"$work/goodnote"
+git notes --ref=vix-gate add -f -F "$work/goodnote" "$(git rev-parse 'HEAD^{tree}')" 2>/dev/null
+git push -q -f origin refs/notes/vix-gate
+git update-ref -d refs/notes/vix-gate
+fail "wrong tree: another tree's record stops the release" rv VIX_ALLOWED_SIGNERS_DATA="$signers" VIX_RELEASE_TAG=3.1.0 VIX_CI_SHA="$(git rev-parse HEAD)"
+has "attestation is for tree"
 
 echo
 if [ "$fails" -eq 0 ]; then

@@ -217,7 +217,8 @@ def verification(root, dist, err):
         if f"| {channel}" in head:
             err(f"docs/verify-release: {channel} has a route row but is not published")
     security = read(root, "SECURITY.md")
-    if "docs/verify-release" not in security:
+    # The book-safe link (T872) is the published page; either form names it.
+    if "docs/verify-release" not in security and "vix/verify-release/" not in security:
         err("SECURITY.md: Release integrity should link docs/verify-release")
     if re.search(r"artifacts are not (yet )?signed", security):
         err("SECURITY.md: says release artifacts are unsigned, but the local release path signs SHA256SUMS")

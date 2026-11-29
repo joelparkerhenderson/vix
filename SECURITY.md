@@ -3,7 +3,7 @@
 This is the security policy for Vix: what it covers, how to report a
 vulnerability, what happens after you do, and the threat model a report is
 judged against. Its requirements are specified in
-[`spec/security/index.md`](spec/security/index.md).
+[`spec/security/index.md`](https://github.com/vixide/vix/blob/main/spec/security/index.md).
 
 ## Scope
 
@@ -25,7 +25,7 @@ Out of scope:
 - **Vulnerabilities in a dependency.** Report them to that project. Once an
   advisory is published, `cargo deny` flags it here (see
   [Hardening](#hardening)) and the dependency is updated or the advisory is
-  ignored with a dated reason in [`deny.toml`](deny.toml).
+  ignored with a dated reason in [`deny.toml`](https://github.com/vixide/vix/blob/main/deny.toml).
 - **The external programs Vix runs on your behalf:** language servers,
   debug adapters, formatters, Jupyter kernels, AI agents and CLI clients,
   database clients, `git`, `ssh`, `docker` and the like. Vix is in scope for
@@ -103,7 +103,7 @@ other work.
 
 The maintainer's side of these steps, with the commands (the private fork,
 the release, the advisory, yanking a crate version), is written down in the
-[incident-response playbook](docs/incident-response.md).
+[incident-response playbook](https://vixide.github.io/vix/incident-response.html).
 
 ## Coordinated disclosure
 
@@ -166,7 +166,7 @@ A remote workspace (SSH, container, Kubernetes, WSL) starts untrusted too.
 It is remembered per host and path, and until you trust it, its language
 servers, debug adapters and tasks stay off. Its `.vix/settings.toml` is
 never read, trusted or not. See
-[`spec/remote-editing`](spec/remote-editing/index.md).
+[`spec/remote-editing`](https://github.com/vixide/vix/blob/main/spec/remote-editing/index.md).
 
 ### Untrusted always
 
@@ -196,7 +196,7 @@ never read, trusted or not. See
   reject.
 - **User scripts** (Rhai) have no file, network or process access at all.
   They can only read and edit the active buffer and register commands and
-  keys. See [`crates/vix-script/spec`](crates/vix-script/spec/index.md).
+  keys. See [`crates/vix-script/spec`](https://github.com/vixide/vix/blob/main/crates/vix-script/spec/index.md).
 
 ### Network
 
@@ -207,7 +207,7 @@ does:
 - **Crash reports** stay on your machine. Vix writes one when it crashes,
   scrubbed of your home folder, user name and quoted text, and only opens a
   prefilled GitHub issue if you choose **Help → Report a Crash…** and then
-  submit it yourself. See [crash reports](docs/crash-reports/index.md).
+  submit it yourself. See [crash reports](https://vixide.github.io/vix/crash-reports/index.html).
 - **AI providers** use HTTPS by default. A local model endpoint defaults to
   plain HTTP on `localhost`. The endpoint is yours to set.
 - **`vix --mcp`** speaks MCP over stdio only, with no listening socket. It is
@@ -259,10 +259,10 @@ it.
 - **No unsafe code.** `unsafe_code = "forbid"` applies to every crate
   through the workspace lints.
 - **Supply chain.** Every push and pull request, and a weekly schedule, runs
-  `cargo deny check` against [`deny.toml`](deny.toml): RustSec advisories, a
+  `cargo deny check` against [`deny.toml`](https://github.com/vixide/vix/blob/main/deny.toml): RustSec advisories, a
   license allow-list, a ban on wildcard version requirements, a warning (not a
   ban) when two major versions of one dependency are present, and allowed
-  registry sources. See [`spec/ci`](spec/ci/index.md).
+  registry sources. See [`spec/ci`](https://github.com/vixide/vix/blob/main/spec/ci/index.md).
 - **Fuzzing.** `fuzz/fuzz_targets/` fuzzes the parsers and text transforms
   that take input Vix did not write, asserting invariants rather than only
   the absence of a panic. Every target runs for two minutes each week in CI
@@ -275,7 +275,7 @@ it.
   checks every commit in history with the same rules; the opt-in git hooks
   (`make hooks`) run them on what you commit and push.
 - **Quarterly audit.** Once a quarter the maintainer works through the
-  [quarterly audit checklist](docs/threat-model.md#quarterly-audit-checklist):
+  [quarterly audit checklist](https://vixide.github.io/vix/threat-model.html#quarterly-audit-checklist):
   advisories and licenses, dependency review, the history secret scan, the
   threat model and its file-system audit table, and the claims in this
   section.
@@ -287,18 +287,18 @@ it.
   (so far 2.0.0) also carries a `SHA256SUMS` signed with the maintainer's SSH
   key; the tag-built releases (2.0.1 and later) are neither signed nor
   attested, and the MSI and Linux packages carry no signature of their own.
-  [Verifying a download](docs/verify-release/index.md) gives, per
+  [Verifying a download](https://vixide.github.io/vix/verify-release/index.html) gives, per
   distribution route, the file, its verification material, what that is
   trusted through, the command and the expected result;
   `scripts/verify-release` checks a downloaded release offline.
 
 ## Checklist for contributors
 
-The [threat model](docs/threat-model.md) takes each trust boundary in turn
+The [threat model](https://vixide.github.io/vix/threat-model.html) takes each trust boundary in turn
 (assets, entry points, mitigations with the code that enforces them, open
 risks) and ends with a short checklist for a new feature, which the pull
 request template links. The longer [Security
-Checklist](docs/security-checklist.md) covers what to think about when a
+Checklist](https://vixide.github.io/vix/security-checklist.html) covers what to think about when a
 change adds input handling, process spawning, network access or stored
 secrets. A change that adds or moves a trust boundary updates the
 [Threat model](#threat-model) above in the same change.

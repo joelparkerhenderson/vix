@@ -160,6 +160,11 @@ pub fn scripted(stroke: &str) -> (Vec<Event>, Modifiers) {
         });
     }
     let chord = m.ctrl || m.mac_cmd;
+    // egui-winit sends a typed space as Text too; the Key event alone types
+    // nothing (`types_text`).
+    if key == "space" && !chord {
+        events.push(Event::Text(" ".into()));
+    }
     let mut chars = key.chars();
     if let (Some(c), None) = (chars.next(), chars.next())
         && !chord
@@ -255,5 +260,13 @@ mod tests {
         let (events, held) = scripted("shift-t");
         let keys: Vec<_> = events.iter().flat_map(|e| key_events(e, held)).collect();
         assert_eq!(keys[0].code, KeyCode::Char('T'));
+        // A scripted space typed nothing (T871's real-window smoke typed
+        // "hithere" for "hi there").
+        let (events, held) = scripted("space");
+        let keys: Vec<_> = events.iter().flat_map(|e| key_events(e, held)).collect();
+        assert_eq!(
+            keys,
+            [KeyEvent::new(KeyCode::Char(' '), KeyModifiers::NONE)]
+        );
     }
 }

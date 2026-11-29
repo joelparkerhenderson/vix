@@ -7,8 +7,9 @@
 #   scripts/release-local --verify-dir DIR
 #
 # 1. Preconditions, each of which refuses (nothing is built or written):
-#    clean tree on main; HEAD's tree has a valid full-tier attestation
-#    (scripts/attest --verify); VERSION is the workspace version and has a
+#    clean tree on main; HEAD's tree has a release-qualifying attestation
+#    (scripts/attest --verify --release: every release check run, none
+#    skipped; T866); VERSION is the workspace version and has a
 #    "## [VERSION]" section in CHANGELOG.md; every build tool is present.
 # 2. Builds the three Makefile targets with `make build-macos build-windows
 #    build-linux` (not duplicated here), packs each as the asset name the
@@ -123,7 +124,7 @@ printf '%s' "$version" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+([-+][0-9A-Za-z.-]+)?$
 echo "scripts/release-local: checking preconditions for $version"
 [ "$(git rev-parse --abbrev-ref HEAD)" = main ] || die "refusing: not on main"
 [ -z "$(git status --porcelain)" ] || die "refusing: working tree is not clean"
-sh scripts/attest --verify HEAD || die "refusing: HEAD's tree has no valid full-tier attestation (run scripts/attest)"
+sh scripts/attest --verify --release HEAD || die "refusing: HEAD's tree has no release-qualifying attestation (every release check run, none skipped: install the missing tools and run scripts/attest)"
 wsver=$(awk '/^\[workspace\.package\]/ { p = 1; next } /^\[/ { p = 0 } p && /^version[ ]*=/ { gsub(/[" ]/, "", $0); sub(/^version=/, "", $0); print; exit }' Cargo.toml)
 [ "$wsver" = "$version" ] || die "refusing: workspace version is '$wsver', not $version"
 grep -Eq "^## \[$(printf '%s' "$version" | sed 's/[.]/\\./g')\]" CHANGELOG.md ||
