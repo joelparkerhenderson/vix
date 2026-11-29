@@ -49,6 +49,31 @@ The selected scope is a single Vix-drawn conversation UI for native Codex
 and Claude Code in the TUI and all seven GUI front ends. Both providers use
 their existing logins. The optional `vix-ai-agents` crate owns their message
 formats and saved conversations. The ACP client continues to serve configured
-ACP agents. A future cross-provider handoff needs a user-visible context
-transfer even when both providers share the same UI.
+ACP agents. The reviewed handoff described below adds explicit context
+transfer between conversations in that shared UI.
 [Native conversation contract](../../crates/vix-ai-agents/spec/index.md)
+
+## Orca and the next Vix workflow
+
+Orca runs agents side by side in worktrees and offers human intervention
+from desktop or mobile. Its history handoff prepares a focused continuation
+and can also offer a full continuation when a transcript path is available.
+For some database-backed agents it snapshots one conversation into a file.
+[Orca product](https://orca.dev/) ·
+[Handoff prompt](https://github.com/stablyai/orca/blob/2d935465dff2171f80e0b96947b1c4facee846f7/src/main/ai-vault/session-handoff-prompt.ts) ·
+[Snapshot code](https://github.com/stablyai/orca/blob/2d935465dff2171f80e0b96947b1c4facee846f7/src/main/ai-vault/session-handoff-snapshot.ts)
+
+Vix already owns visible conversation history and the receiving provider's
+turn lifecycle. A reviewed text handoff lets Claude Code plan a change and
+Codex implement it, or either provider review the other's work. Reading
+Vix's workspace store also supports this in a build without Git. The user
+chooses the destination checkout and sees the text before sending it.
+[Implemented handoff](../ai-agents/handoffs.md)
+
+Orca distinguishes waiting messages from failed submissions and pauses
+delivery after a stop or failure. Vix stores follow-ups with their owning
+conversation, pauses delivery on failure or reopening, and lets the user
+withdraw the next prompt. Parallel workers and remote bots would also need
+a lifecycle outside the current panel and routing each approval to its owner.
+[Implemented follow-ups](../ai-agents/follow-ups.md) ·
+[Orca queue contract](https://github.com/stablyai/orca/blob/2d935465dff2171f80e0b96947b1c4facee846f7/src/shared/agent-session/requests/agent-session-queued-message-wire.ts)

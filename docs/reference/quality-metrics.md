@@ -17,16 +17,16 @@ lines and comments.
 |---|---|
 | Workspace crates (`tui/` and `crates/`) | 149 |
 | Desktop GUI crates (`gui/`) | 7 |
-| Lines of Rust in `src/` | 341,245 |
+| Lines of Rust in `src/` | 342,451 |
 | Lines of Rust in `tests/` | 63,244 |
 | Lines of Rust elsewhere (`benches/`, `examples/`, `build.rs`) | 4,761 |
-| Test functions (`#[test]`, `#[tokio::test]`) | 7,043 |
+| Test functions (`#[test]`, `#[tokio::test]`) | 7,055 |
 | Property tests (`#[test]` in `proptest!`) | 133 in 60 blocks |
 | Fuzz targets (`fuzz/fuzz_targets/`) | 17 |
 | Criterion benchmark files (`benches/`) | 7 |
 | Ignored tests (`#[ignore]`) | 8 (none in flaky quarantine) |
 | Lint suppressions in `src/` (`allow`/`expect` attributes) | 172 |
-| Translation keys (`crates/vix-i18n/locales/`) | 4,119 in 12 files |
+| Translation keys (`crates/vix-i18n/locales/`) | 4,128 in 12 files |
 
 ## Crates per layer
 
@@ -44,38 +44,38 @@ each crate is listed in [Crate Layers](crate-layers.md).
 
 ## Translations
 
-4,119 keys; a locale missing a key falls back to `en`. Locales with only a
+4,128 keys; a locale missing a key falls back to `en`. Locales with only a
 few keys are deliberate partial catalogs.
 
 | Locale | Keys | Missing | Complete |
 |---|---|---|---|
-| `ar` | 4,119 | 0 | 100.0% |
-| `bn` | 4,119 | 0 | 100.0% |
-| `cy` | 4,119 | 0 | 100.0% |
-| `de` | 4,119 | 0 | 100.0% |
-| `en` | 4,119 | 0 | 100.0% |
-| `es` | 4,119 | 0 | 100.0% |
-| `fr` | 4,119 | 0 | 100.0% |
-| `ga` | 4,119 | 0 | 100.0% |
-| `gd` | 4,119 | 0 | 100.0% |
-| `hi` | 4,119 | 0 | 100.0% |
-| `ja` | 4,119 | 0 | 100.0% |
-| `pl` | 4,119 | 0 | 100.0% |
-| `pt` | 4,119 | 0 | 100.0% |
-| `ru` | 4,119 | 0 | 100.0% |
-| `zh` | 4,119 | 0 | 100.0% |
-| `tlh` | 21 | 4,098 | 0.5% |
-| `sjn` | 19 | 4,100 | 0.4% |
-| `el` | 16 | 4,103 | 0.3% |
-| `fa` | 16 | 4,103 | 0.3% |
-| `id` | 16 | 4,103 | 0.3% |
-| `it` | 16 | 4,103 | 0.3% |
-| `ko` | 16 | 4,103 | 0.3% |
-| `nl` | 16 | 4,103 | 0.3% |
-| `th` | 16 | 4,103 | 0.3% |
-| `tr` | 16 | 4,103 | 0.3% |
-| `uk` | 16 | 4,103 | 0.3% |
-| `vi` | 16 | 4,103 | 0.3% |
+| `ar` | 4,128 | 0 | 100.0% |
+| `bn` | 4,128 | 0 | 100.0% |
+| `cy` | 4,128 | 0 | 100.0% |
+| `de` | 4,128 | 0 | 100.0% |
+| `en` | 4,128 | 0 | 100.0% |
+| `es` | 4,128 | 0 | 100.0% |
+| `fr` | 4,128 | 0 | 100.0% |
+| `ga` | 4,128 | 0 | 100.0% |
+| `gd` | 4,128 | 0 | 100.0% |
+| `hi` | 4,128 | 0 | 100.0% |
+| `ja` | 4,128 | 0 | 100.0% |
+| `pl` | 4,128 | 0 | 100.0% |
+| `pt` | 4,128 | 0 | 100.0% |
+| `ru` | 4,128 | 0 | 100.0% |
+| `zh` | 4,128 | 0 | 100.0% |
+| `tlh` | 21 | 4,107 | 0.5% |
+| `sjn` | 19 | 4,109 | 0.4% |
+| `el` | 16 | 4,112 | 0.3% |
+| `fa` | 16 | 4,112 | 0.3% |
+| `id` | 16 | 4,112 | 0.3% |
+| `it` | 16 | 4,112 | 0.3% |
+| `ko` | 16 | 4,112 | 0.3% |
+| `nl` | 16 | 4,112 | 0.3% |
+| `th` | 16 | 4,112 | 0.3% |
+| `tr` | 16 | 4,112 | 0.3% |
+| `uk` | 16 | 4,112 | 0.3% |
+| `vi` | 16 | 4,112 | 0.3% |
 
 ## Allowlists
 
@@ -101,7 +101,7 @@ file of the crate, property tests included.
 | `vix-acp` | 2,652 | 273 | 48 | 0 | 0 |
 | `vix-action-catalog` | 1,089 | 0 | 4 | 0 | 0 |
 | `vix-affix` | 135 | 0 | 3 | 0 | 0 |
-| `vix-ai-agents` | 1,423 | 0 | 18 | 0 | 0 |
+| `vix-ai-agents` | 1,683 | 0 | 21 | 0 | 0 |
 | `vix-ai-core` | 830 | 158 | 30 | 0 | 0 |
 | `vix-ai-diff` | 342 | 0 | 9 | 0 | 0 |
 | `vix-ai-panel` | 246 | 0 | 4 | 0 | 0 |
@@ -232,7 +232,7 @@ file of the crate, property tests included.
 | `vix-theme-model` | 928 | 0 | 11 | 0 | 0 |
 | `vix-time-zone-model` | 2,743 | 0 | 4 | 0 | 0 |
 | `vix-todo-tree` | 477 | 0 | 8 | 0 | 0 |
-| `vix-tui` | 114,144 | 44,584 | 2,628 | 0 | 7 |
+| `vix-tui` | 115,047 | 44,584 | 2,637 | 0 | 7 |
 | `vix-tutor` | 498 | 0 | 14 | 0 | 0 |
 | `vix-undo-store` | 1,100 | 0 | 17 | 0 | 0 |
 | `vix-undo-tree-panel` | 499 | 0 | 7 | 0 | 0 |
@@ -252,7 +252,7 @@ file of the crate, property tests included.
 
 | Crate | src | tests | Test fns | Property tests | Ignored |
 |---|---|---|---|---|---|
-| `vix-bui` | 3,768 | 0 | 63 | 0 | 0 |
+| `vix-bui` | 3,811 | 0 | 63 | 0 | 0 |
 | `vix-egui` | 2,125 | 102 | 20 | 0 | 0 |
 | `vix-gpui` | 1,703 | 0 | 16 | 0 | 0 |
 | `vix-gtk4` | 2,287 | 0 | 23 | 0 | 0 |

@@ -39,6 +39,11 @@ pub(crate) enum ChoicePurpose {
         root: PathBuf,
         choices: Vec<super::native_agents::Choice>,
     },
+    #[cfg(feature = "ai-agents")]
+    AgentHandoff {
+        root: PathBuf,
+        sources: Vec<vix_ai_agents::conversation::Entry>,
+    },
     /// Local History snapshots of `file`, newest first; `lines` is the
     /// 0-based `start..end` line range "revert selection" applies to.
     LocalHistory {
@@ -225,6 +230,14 @@ impl App {
                     && let Some(choice) = choices.get(row)
                 {
                     self.select_agent_conversation(&root, choice);
+                }
+            }
+            #[cfg(feature = "ai-agents")]
+            ChoicePurpose::AgentHandoff { root, sources } => {
+                if matches!(action, ChoiceAction::Primary)
+                    && let Some(source) = sources.get(row)
+                {
+                    self.preview_agent_handoff(&root, source);
                 }
             }
             ChoicePurpose::LocalHistory { file, ids, lines } => {

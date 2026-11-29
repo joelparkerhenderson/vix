@@ -30,6 +30,18 @@ checkout name derived from its UUID. Its chooser entry and open conversation
 expose this binding to the host. The host creates and validates the Git
 checkout and supplies its working folder to both the process and protocol.
 
+Waiting follow-ups live in an optional `follow_ups` array in the same private
+transcript. Older transcripts open with an empty queue. The exclusive writer
+appends prompts, withdraws a selected prompt, changes its position, or
+promotes the first prompt into history. Reordering and withdrawal are atomic
+and restore the original order if saving fails. Promotion
+updates the queue and messages in one atomic transcript write. A failed write
+preserves both in-memory collections. Handoffs include sent messages only.
+
+The store can read a bounded handoff from a selected source without taking
+its writer lock. It returns the source provider and visible message excerpt.
+The host formats, sanitizes and previews the exact text for explicit sending.
+
 Codex uses the stdio app server. Claude Code uses its streaming JSON CLI.
 The panel shows replies and asks for individual tool approvals requested by
 the provider. Vix never loosens provider settings: it sends no Codex sandbox
@@ -60,5 +72,6 @@ The crate's modules:
   `io::ErrorKind::WouldBlock` error. Directories are 0700 and lock files
   0600 on Unix; an unsaved conversation removes its lock file on drop.
 
-The full contract, including the message table, is
-[`spec/ai-agents`](../../../spec/ai-agents/index.md).
+The full contract is [`spec/ai-agents`](../../../spec/ai-agents/index.md):
+the message table in its [providers](../../../spec/ai-agents/providers.md)
+page, the transcript format in [storage](../../../spec/ai-agents/storage.md).
