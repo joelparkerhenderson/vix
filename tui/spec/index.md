@@ -2,6 +2,10 @@
 
 The `vix-tui` package is the thin App shell that builds the `vix` command: it owns the event loop, the `App` state and the ratatui rendering, and delegates every feature to a member crate. Feature behavior is specified in each member crate's own spec; this file records only what is true of the shell itself.
 
+## Entry point (T883)
+
+The whole `vix` command is the library function `vix::entry::run` (`tui/src/entry.rs`): parse the command line, run the headless modes, set up the terminal, run the event loop and restore the terminal, returning `std::io::Result<()>` exactly as `main` did, with the same `std::process::exit` statuses (1 for a failed `--remote-agent`, `--mcp` or `--plugin`, 2 for an unreachable remote target). `tui/src/main.rs` is only the MUSL `#[global_allocator]` and a `main` that calls it, so the `vix` binary of the crates.io umbrella package `vix` (`gui/vix`, which declares the same allocator) is the same program byte for byte. A library must not declare a global allocator, so each binary keeps its own.
+
 ## Memory over a long session (T830)
 
 - **Per-file state lives only as long as a tab shows the file.** What the App keeps per file path beside the tabs — the last-seen disk mtime (`disk_mtimes`), the change gutter's HEAD and base blobs (`git_head_cache`, `git_gutter_base_cache`) and the language-server sync state (`lsp_synced`, plus `vix-lsp`'s copy of the text) — is dropped by `App::prune_closed_file_state` once no tab has that path, at the next once-a-second disk poll (`App::poll_file_changes`). For a synced file that means sending `textDocument/didClose`. The sweep is by open paths rather than in each close path, so every way a tab goes (Close Tab, Close All, a preview tab the next preview replaces, a deleted file's buffer, a rename) is covered. A reopened file starts afresh: its first poll only records the mtime, the server gets a new `didOpen`, and the gutter fetches the blob again.
