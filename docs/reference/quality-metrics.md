@@ -17,10 +17,10 @@ lines and comments.
 |---|---|
 | Workspace crates (`tui/` and `crates/`) | 149 |
 | Desktop GUI crates (`gui/`) | 7 |
-| Lines of Rust in `src/` | 342,187 |
-| Lines of Rust in `tests/` | 63,090 |
+| Lines of Rust in `src/` | 342,451 |
+| Lines of Rust in `tests/` | 63,244 |
 | Lines of Rust elsewhere (`benches/`, `examples/`, `build.rs`) | 4,761 |
-| Test functions (`#[test]`, `#[tokio::test]`) | 7,051 |
+| Test functions (`#[test]`, `#[tokio::test]`) | 7,055 |
 | Property tests (`#[test]` in `proptest!`) | 133 in 60 blocks |
 | Fuzz targets (`fuzz/fuzz_targets/`) | 17 |
 | Criterion benchmark files (`benches/`) | 7 |
@@ -120,7 +120,7 @@ file of the crate, property tests included.
 | `vix-checksum-tool` | 127 | 0 | 5 | 0 | 0 |
 | `vix-choice-list` | 162 | 0 | 4 | 0 | 0 |
 | `vix-civil-date` | 181 | 0 | 5 | 0 | 0 |
-| `vix-clipboard` | 401 | 0 | 7 | 0 | 0 |
+| `vix-clipboard` | 401 | 52 | 8 | 0 | 0 |
 | `vix-clock-panel` | 307 | 0 | 5 | 0 | 0 |
 | `vix-color-converter-tool` | 555 | 0 | 8 | 0 | 0 |
 | `vix-column-view` | 1,371 | 0 | 27 | 0 | 0 |
@@ -232,7 +232,7 @@ file of the crate, property tests included.
 | `vix-theme-model` | 928 | 0 | 11 | 0 | 0 |
 | `vix-time-zone-model` | 2,743 | 0 | 4 | 0 | 0 |
 | `vix-todo-tree` | 477 | 0 | 8 | 0 | 0 |
-| `vix-tui` | 115,011 | 44,584 | 2,637 | 0 | 7 |
+| `vix-tui` | 115,047 | 44,584 | 2,637 | 0 | 7 |
 | `vix-tutor` | 498 | 0 | 14 | 0 | 0 |
 | `vix-undo-store` | 1,100 | 0 | 17 | 0 | 0 |
 | `vix-undo-tree-panel` | 499 | 0 | 7 | 0 | 0 |
@@ -253,7 +253,7 @@ file of the crate, property tests included.
 | Crate | src | tests | Test fns | Property tests | Ignored |
 |---|---|---|---|---|---|
 | `vix-bui` | 3,811 | 0 | 63 | 0 | 0 |
-| `vix-egui` | 1,897 | 0 | 17 | 0 | 0 |
+| `vix-egui` | 2,125 | 102 | 20 | 0 | 0 |
 | `vix-gpui` | 1,703 | 0 | 16 | 0 | 0 |
 | `vix-gtk4` | 2,287 | 0 | 23 | 0 | 0 |
 | `vix-iced` | 2,324 | 0 | 21 | 0 | 0 |
