@@ -29,8 +29,12 @@ toolkit it is built on) and of the rest of its dependency graph:
 - **Each binary package declares its own `license`**: exactly the subset of
   the first five that its linked dependencies permit — not more (that would offer
   terms the binary cannot honor), not fewer (that would withhold a choice
-  for no reason). The packages are `vix-tui` (the `vix` command) and each
-  desktop front end in `gui/`.
+  for no reason). The packages are `vix-tui` (the `vix` command), each
+  desktop front end in `gui/`, and the crates.io umbrella package `vix`
+  (`gui/vix`, T883), whose binary set depends on its features: its
+  `license` is the default build's (its one binary, `vix`, is `vix-tui`'s
+  program), and each feature's binary carries the license of the package
+  whose program it is, which its README and `LICENSE` list.
 - **Each binary package ships its own `LICENSE`** (`tui/LICENSE`,
   `gui/<front end>/LICENSE`) stating that subset and why, which `dist`
   bundles into that binary's archives and installers in place of the
@@ -63,6 +67,7 @@ toolkit it is built on) and of the rest of its dependency graph:
 | `vix-slint` | Slint (GPL-3.0-only, or Slint's royalty-free / commercial licenses) | GPL-3.0-only | the framework, used under its GPLv3 option |
 | `vix-zgui` | zgui (Apache-2.0); Servo's Stylo (MPL-2.0) | Apache-2.0 OR BSD-3-Clause OR MIT OR GPL-3.0-only | Apache-2.0-only crates (`winit`, `wgpu`, zgui itself, …); MPL-2.0 is file-level and allows every option |
 | `vix-matrix` | matrix-sdk, vodozemac (Apache-2.0) | Apache-2.0 OR BSD-3-Clause OR MIT OR GPL-3.0-only | Apache-2.0-only crates (the `matrix-sdk-*` crates, vodozemac, `ring`, `prost`, …); the Matrix helper of T793, in `matrix/`, not yet covered by `scripts/check-binary-licenses` |
+| `vix` (crate `vix`, T883) | the umbrella package: each binary is another package's program | Apache-2.0 OR BSD-3-Clause OR MIT OR GPL-3.0-only (the default build's `vix`) | as `vix-tui`; with a feature, that binary carries its package's license (`vix-slint`, `vix-bui`: GPL-3.0-only), stated in its README and `LICENSE` ([`gui/vix/spec`](../../gui/vix/spec/index.md)) |
 | `vix-bui` | BUI / `blenderui` (GPL-3.0-or-later from 0.4.1, derived from Blender) | GPL-3.0-only | the framework's "or later" is taken as v3 (0.4.0 was GPL-2.0-or-later, and the Apache-2.0-only crates ruled out GPLv2 anyway) |
 
 The table is derived, not authoritative: `scripts/check-binary-licenses`

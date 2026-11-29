@@ -13,14 +13,14 @@ archives) are all built by `dist` and `.github/workflows/linux-packages.yml`;
 see [`dist-workspace.toml`](../dist-workspace.toml). How to verify what each of
 them ships is in [`docs/verify-release`](../docs/verify-release/index.md).
 
-## The old `vix` crate
+## The `vix` crate
 
-[`crates-io-vix/`](crates-io-vix/) is the last release of the `vix` crate
-(1.7.2, T644). Vix moved to `vix-tui` at 1.8.0; this package's `vix`
-command only prints how to switch and exits with status 1. It is its own
-one-package workspace and is published by hand
-(`cd packaging/crates-io-vix && cargo publish`), never by `dist` or the
-release workflow.
+The crates.io crate `vix` is the umbrella package in
+[`gui/vix/`](../gui/vix/spec/index.md) (T883): `cargo install vix` installs
+the terminal editor, and a feature per desktop GUI adds that program. It
+replaces the 1.7.2 stub (T644), whose `vix` command only said that Vix had
+moved to `vix-tui`. It is published with `cargo publish` after `vix-tui`
+and every GUI, never by `dist` or the release workflow.
 
 ## Tooling and CI (spec: [`spec/packaging`](../spec/packaging/index.md))
 

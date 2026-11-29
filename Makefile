@@ -96,7 +96,7 @@ test-github-discussions:
 ##
 # make ci-minimum-supported-rust-version: Check and test on the minimum
 # supported Rust version (N-2) and the version after it (N-1), for the terminal
-# app, matrix/ and packaging/crates-io-vix (spec/rust-msrv-n-minus-2/).
+# app and matrix/ (spec/rust-msrv-n-minus-2/).
 ##
 .PHONY: ci-minimum-supported-rust-version
 ci-minimum-supported-rust-version:

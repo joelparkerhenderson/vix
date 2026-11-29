@@ -62,14 +62,16 @@ jobs:
         if: runner.os == 'Linux'
         run: sh scripts/gui-build-deps --gtk4
       # vix-gtk4 links the system GTK 4: Homebrew's on macOS. Windows runners
-      # have no GTK, so vix-gtk4 is left out there (EXCLUDE below).
+      # have no GTK, so vix-gtk4 is left out there (EXCLUDE below), and so is the
+      # crates.io umbrella package `vix` (T883), whose --all-features build
+      # includes vix-gtk4.
       - name: macOS GTK 4
         if: runner.os == 'macOS'
         run: brew install gtk4
       - name: Windows excludes vix-gtk4
         if: runner.os == 'Windows'
         shell: bash
-        run: echo "EXCLUDE=--exclude vix-gtk4" >> "$GITHUB_ENV"
+        run: echo "EXCLUDE=--exclude vix-gtk4 --exclude vix" >> "$GITHUB_ENV"
       - name: cargo fmt --check
         run: cargo fmt --manifest-path gui/Cargo.toml --all --check
       - name: cargo clippy (pedantic, -D warnings, all features)

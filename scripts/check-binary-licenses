@@ -11,12 +11,21 @@ declares in its own `license` field exactly the subset its dependency graph
 permits — no more (that would offer terms the binary cannot honor) and no
 less (that would withhold a choice for no reason).
 
-For every binary package — `vix-tui` (tui/) and each desktop GUI front end
-(gui/*) — this script walks the normal (linked) dependency graph across all
+For every binary package — `vix-tui` (tui/), each desktop GUI front end
+(gui/*) and the crates.io umbrella package `vix` (gui/vix, T883) — this script walks the normal (linked) dependency graph across all
 target platforms, skipping proc-macros and build-only dependencies (neither
 ends up in the binary), classifies each crate's license expression against
 the five, and fails when the declared `license` differs from the computed
 set, naming the crates that rule each license out.
+
+The umbrella's binaries are the other packages' programs, one feature each,
+so it is also checked for shape (`umbrella_problems`): `default = ["tui"]`,
+one feature and one binary per program, each binary named like its
+package's and requiring only its own feature, and a `license` equal to
+`vix-tui`'s (the default build's one binary, `vix`); each feature's binary
+then carries its package's license, which that package's own check covers.
+Last, the root workspace must not resolve any GUI package (`gui/` is a
+separate workspace so the root lock never pulls a GUI toolkit).
 
 Run from anywhere: `python3 scripts/check-binary-licenses`.
 """
@@ -169,6 +178,81 @@ def check(meta, name, problems):
         print(f"OK: {name}: {have}")
 
 
+# The umbrella package's feature for each program: `tui` for vix-tui (its
+# binary is `vix`), and the name after `vix-` for each GUI package.
+UMBRELLA = "vix"
+
+
+def feature_of(package):
+    return "tui" if package == "vix-tui" else package.removeprefix("vix-")
+
+
+def umbrella_problems(pkg, bins):
+    """What is wrong with the umbrella package `pkg` (a `cargo metadata`
+    package) given `bins`: program package name -> its binary's name. Every
+    program must have a feature that only enables its optional dependency and
+    one binary of the same name that requires only that feature."""
+    out = []
+    feats = pkg.get("features", {})
+    if feats.get("default") != ["tui"]:
+        out.append(f"default features are {feats.get('default')!r}, want ['tui']")
+    deps = {(d.get("rename") or d["name"]): d for d in pkg.get("dependencies", []) if d.get("kind") is None}
+    want = {feature_of(p): p for p in bins}
+    extra = sorted(set(feats) - set(want) - {"default"})
+    if extra:
+        out.append(f"features {extra} are not one of the programs {sorted(want)}")
+    bin_targets = [t for t in pkg["targets"] if "bin" in t["kind"]]
+    for feat, program in sorted(want.items()):
+        enables = feats.get(feat)
+        if enables is None:
+            out.append(f"no feature {feat!r} for {program}")
+            continue
+        keys = [e.removeprefix("dep:") for e in enables]
+        if len(keys) != 1 or not enables[0].startswith("dep:") or keys[0] not in deps:
+            out.append(f"feature {feat!r} enables {enables!r}, want only the optional dependency on {program}")
+        elif deps[keys[0]]["name"] != program or not deps[keys[0]].get("optional"):
+            out.append(f"feature {feat!r} enables {deps[keys[0]]['name']}, want an optional {program}")
+        mine = [t for t in bin_targets if t.get("required-features") == [feat]]
+        if [t["name"] for t in mine] != [bins[program]]:
+            out.append(f"feature {feat!r} should add exactly the binary {bins[program]!r}, has {[t['name'] for t in mine]!r}")
+    for t in bin_targets:
+        if t.get("required-features") not in [[f] for f in want]:
+            out.append(f"binary {t['name']!r} requires {t.get('required-features')!r}, want one program's feature")
+    return out
+
+
+def check_umbrella(gui_meta, root_meta, problems):
+    """The umbrella package's shape and license rule, and the root workspace
+    holding no GUI package."""
+    members = set(gui_meta["workspace_members"])
+    local = [p for p in gui_meta["packages"] if p["id"] in members]
+    gui_names = {p["name"] for p in local}
+    leaked = sorted(p["name"] for p in root_meta["packages"] if p["name"] in gui_names)
+    if leaked:
+        problems.append(f"the root workspace resolves GUI-workspace packages {leaked}; keep them in gui/ only")
+    pkg = next((p for p in local if p["name"] == UMBRELLA), None)
+    if pkg is None:
+        problems.append(f"gui/ has no {UMBRELLA!r} umbrella package")
+        return
+    tui = next(p for p in root_meta["packages"] if p["name"] == "vix-tui" and p["source"] is None)
+
+    def bin_of(p):
+        return next((t["name"] for t in p["targets"] if "bin" in t["kind"]), None)
+
+    bins = {"vix-tui": bin_of(tui)}
+    for p in local:
+        if p["name"] != UMBRELLA and bin_of(p):
+            bins[p["name"]] = bin_of(p)
+    for why in umbrella_problems(pkg, bins):
+        problems.append(f"{UMBRELLA}: {why}")
+    if pkg.get("license") != tui.get("license"):
+        problems.append(
+            f"{UMBRELLA}: declares {pkg.get('license')!r}, want vix-tui's {tui.get('license')!r} (its default binary is vix-tui's program)"
+        )
+    else:
+        print(f"OK: {UMBRELLA}: {len(bins)} programs, one feature and binary each")
+
+
 def self_test():
     """The expression rules on the shapes crates.io actually carries."""
     gpl2 = "GPL-2.0-only"
@@ -183,6 +267,25 @@ def self_test():
         "GPL-3.0-only OR LicenseRef-Slint-Royalty-free-2.0 OR LicenseRef-Slint-Software-3.0"
     ) == {"GPL-3.0-only"}
     assert permitted("MIT AND GPL-3.0-only") == {"GPL-3.0-only"}
+    # The umbrella package's shape.
+    def target(name, feat):
+        return {"name": name, "kind": ["bin"], "required-features": [feat]}
+
+    good = {
+        "features": {"default": ["tui"], "tui": ["dep:vix-tui"], "egui": ["dep:vix-egui"]},
+        "dependencies": [
+            {"name": "vix-tui", "rename": "vix-tui", "optional": True, "kind": None},
+            {"name": "vix-egui", "rename": None, "optional": True, "kind": None},
+        ],
+        "targets": [target("vix", "tui"), target("vix-egui", "egui")],
+    }
+    bins = {"vix-tui": "vix", "vix-egui": "vix-egui"}
+    assert umbrella_problems(good, bins) == []
+    assert umbrella_problems(good, {**bins, "vix-iced": "vix-iced"}) == ["no feature 'iced' for vix-iced"]
+    bad = {**good, "features": {**good["features"], "default": ["tui", "egui"]}}
+    assert len(umbrella_problems(bad, bins)) == 1
+    bad = {**good, "targets": [target("vix", "tui"), target("vix-egui", "tui")]}
+    assert len(umbrella_problems(bad, bins)) == 2
 
 
 def main():
@@ -197,6 +300,7 @@ def main():
         for p in meta["packages"]:
             if p["id"] in members and any("bin" in t["kind"] for t in p["targets"]):
                 check(meta, p["name"], problems)
+        check_umbrella(meta, root, problems)
     for p in problems:
         print(f"FAIL: {p}")
     sys.exit(1 if problems else 0)

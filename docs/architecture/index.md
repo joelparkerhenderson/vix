@@ -172,7 +172,8 @@ vix/
 ├── tui/                          # Main app shell (vix-tui package)
 │   ├── Cargo.toml
 │   ├── src/
-│   │   ├── main.rs               # Entry point
+│   │   ├── main.rs               # Binary: allocator + calls entry::run
+│   │   ├── entry.rs              # The vix command: terminal setup, event loop
 │   │   ├── app.rs                # App state and logic
 │   │   ├── app/*.rs              # Feature modules (git, lsp, org, etc.)
 │   │   ├── ui.rs                 # UI rendering
@@ -267,7 +268,8 @@ classDiagram
 
 | File | Purpose |
 |------|---------|
-| `tui/src/main.rs` | Entry point, terminal setup, event loop |
+| `tui/src/main.rs` | The binary: the MUSL allocator and a `main` calling `vix::entry::run` |
+| `tui/src/entry.rs` | The `vix` command (`entry::run`): terminal setup, event loop; also called by the crates.io umbrella crate `vix` |
 | `tui/src/app.rs` | Main App struct, key/mouse handling, action dispatch |
 | `tui/src/app/git.rs` | Git integration logic |
 | `tui/src/app/lsp_dap.rs` | LSP and DAP coordination |

@@ -31,6 +31,11 @@ the same conversation picker, input and approval UI as the TUI.
 
 All take the same command line as `vix` (`vix::cli::Cli`).
 
+The workspace also holds the crates.io umbrella package `vix` (`gui/vix`,
+T883): `cargo install vix` installs the terminal editor, and a feature per
+front end (`--features egui`, …) adds that front end's binary. Its own spec:
+[`gui/vix/spec/index.md`](../vix/spec/index.md).
+
 ## Layout
 
 `gui/` is one Cargo workspace (separate from the repo root, like `fuzz/`)
@@ -45,6 +50,15 @@ with one crate per front end:
 | `vix-slint` | The Slint front end: `.slint` markup compiled at startup by `slint-interpreter` (Slint's generated Rust contains `unsafe` code, which this workspace forbids), per-row repeaters of background, text and line elements whose models are diffed after each frame, a generated `MenuBar` (native on macOS and Windows), file dialog through `rfd`. Slint pinned `=1.18.1`; used under the GPL-3.0-only, so `vix-slint` itself is `GPL-3.0-only`. |
 | `vix-bui` | The BUI front end: one BUI `canvas` painted from the cell grid in a monospace font found through `fontique` and registered as BUI's default family, elements above it for bold, italic and per-character fallback (which BUI lacks), BUI's own window and input, native menus (macOS) through `muda`, file dialog through `rfd`. `blenderui` pinned `=0.4.0`, GPL-2.0-or-later, so `vix-bui` is `GPL-3.0-only`. Its own spec: [`gui/vix-bui/spec/index.md`](../vix-bui/spec/index.md). |
 | `vix-zgui` | The zgui front end: one zgui custom element that fits the grid to its CSS box and paints it on zgui's quad and glyph pipelines, text shaped through the window's own font system (`Shaper::shape_line`, ligatures off), zgui's window, listeners and timer, native menus (macOS) through zgui's own `with_menu`, file dialog through `rfd`. zgui pinned `=0.1.0` (Apache-2.0). Its own spec: [`gui/vix-zgui/spec/index.md`](../vix-zgui/spec/index.md). |
+
+| `vix` | The crates.io umbrella package (T883): no code of its own, one binary per front end (and `vix` for the terminal editor), each a one-line `main` over that package's library entry point, behind one feature each. Not in `default-members`. Its own spec: [`gui/vix/spec/index.md`](../vix/spec/index.md). |
+
+**Library and binary (T883).** Each front end's code is a library
+(`src/lib.rs`, its modules private) whose one public item is `pub fn run()`,
+the whole program, returning what `main` returned before; `src/main.rs` only
+keeps the Windows `windows_subsystem` attribute and calls it. The umbrella
+package's binary of the same name calls the same `run`, so both are one
+program, with the same name, window title, app id and `--version`.
 
 Each crate also carries its own copy of the parts that do not depend on
 the toolkit: a ratatui cell-grid `Backend` (`grid`), color resolution and
@@ -311,7 +325,9 @@ powershell -ExecutionPolicy Bypass -c "irm https://github.com/vixide/vix/release
   workspace), so `cargo install --locked vix-egui` and the like build it from
   source. Each `Cargo.toml` points `readme` at the repository `README.md`, whose
   "TUI & GUI capabilities" section compares them. Publish them after
-  `vix-tui`, `vix-input` and `vix-i18n`, at the same version. `vix-gtk4`,
+  `vix-tui`, `vix-input` and `vix-i18n`, at the same version, and the
+  umbrella package `vix` last, after all seven
+  ([`gui/vix/spec/index.md`](../vix/spec/index.md), "Publishing"). `vix-gtk4`,
   `vix-bui` and `vix-zgui` set `[package.metadata.dist] dist = false`,
   because `dist` would otherwise ship every publishable binary.
 - **Windows** release builds use the `windows` subsystem, so no console

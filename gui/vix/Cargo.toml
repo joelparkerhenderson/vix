@@ -1,0 +1,120 @@
+# The crates.io umbrella package `vix` (T883): `cargo install vix` installs
+# the terminal editor, and one feature per desktop GUI adds that front end's
+# binary. Every binary is a one-line `main` over the library entry point of
+# the package that owns it (`vix_tui::entry::run`, `vix_egui::run`, …), so
+# it is that package's program, byte for byte. A member of the GUI workspace,
+# never of the root one: the root lock and gate must not pull GUI toolkits.
+# See spec/index.md.
+[package]
+name = "vix"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+publish.workspace = true
+repository.workspace = true
+homepage.workspace = true
+description = "Vix IDE: the terminal editor and IDE (cargo install vix), with a feature for each of its seven desktop GUIs."
+# The license of the default build's one binary, `vix` (the `vix-tui`
+# program; T648, spec/license). A feature's binary carries its own package's
+# license: `vix-slint` and `vix-bui` are GPL-3.0-only (README.md says so).
+# `scripts/check-binary-licenses` checks both.
+license = "Apache-2.0 OR BSD-3-Clause OR MIT OR GPL-3.0-only"
+# Its own README, written for the crates.io page.
+readme = "README.md"
+keywords = ["editor", "ide", "tui", "terminal", "gui"]
+categories = ["text-editors", "command-line-utilities", "gui"]
+include = ["/src", "/spec", "/README.md", "/LICENSE"]
+# Every binary is listed below with the feature it needs.
+autobins = false
+
+# One feature per front end. `tui` is the default, so `cargo install vix`
+# installs only `vix`; `--features egui` adds `vix-egui`;
+# `--no-default-features --features iced` installs only `vix-iced`.
+[features]
+default = ["tui"]
+tui = ["dep:vix-tui"]
+gpui = ["dep:vix-gpui"]
+egui = ["dep:vix-egui"]
+iced = ["dep:vix-iced"]
+gtk4 = ["dep:vix-gtk4"]
+slint = ["dep:vix-slint"]
+bui = ["dep:vix-bui"]
+zgui = ["dep:vix-zgui"]
+
+# Each version is the workspace version: the umbrella needs the release whose
+# packages have the library entry points (vix-tui's `entry` module and each
+# GUI's `run`), first published after 3.0.0, so publish it last, after all
+# of them (spec/index.md, "Publishing").
+[dependencies]
+# Renamed: `vix-tui`'s library is named `vix`, this package's name; the
+# binaries reach it as `vix_tui`.
+vix-tui = { package = "vix-tui", path = "../../tui", version = "3.0.0", optional = true }
+vix-gpui = { path = "../vix-gpui", version = "3.0.0", optional = true }
+vix-egui = { path = "../vix-egui", version = "3.0.0", optional = true }
+vix-iced = { path = "../vix-iced", version = "3.0.0", optional = true }
+vix-gtk4 = { path = "../vix-gtk4", version = "3.0.0", optional = true }
+vix-slint = { path = "../vix-slint", version = "3.0.0", optional = true }
+vix-bui = { path = "../vix-bui", version = "3.0.0", optional = true }
+vix-zgui = { path = "../vix-zgui", version = "3.0.0", optional = true }
+
+# The static MUSL build of `vix` uses mimalloc, as `vix-tui`'s own binary
+# does (spec/main-rs-and-lib-rs-boilerplate).
+[target.'cfg(target_env = "musl")'.dependencies]
+mimalloc = "0.1"
+
+[[bin]]
+name = "vix"
+path = "src/bin/vix.rs"
+required-features = ["tui"]
+
+[[bin]]
+name = "vix-gpui"
+path = "src/bin/vix-gpui.rs"
+required-features = ["gpui"]
+
+[[bin]]
+name = "vix-egui"
+path = "src/bin/vix-egui.rs"
+required-features = ["egui"]
+
+[[bin]]
+name = "vix-iced"
+path = "src/bin/vix-iced.rs"
+required-features = ["iced"]
+
+[[bin]]
+name = "vix-gtk4"
+path = "src/bin/vix-gtk4.rs"
+required-features = ["gtk4"]
+
+[[bin]]
+name = "vix-slint"
+path = "src/bin/vix-slint.rs"
+required-features = ["slint"]
+
+[[bin]]
+name = "vix-bui"
+path = "src/bin/vix-bui.rs"
+required-features = ["bui"]
+
+[[bin]]
+name = "vix-zgui"
+path = "src/bin/vix-zgui.rs"
+required-features = ["zgui"]
+
+# docs.rs: the default features only (the terminal editor); the GUI toolkits
+# need system libraries its builders lack. There is no library to document;
+# the page shows README.md.
+[package.metadata.docs.rs]
+all-features = false
+no-default-features = false
+targets = ["x86_64-unknown-linux-gnu"]
+
+# `dist` must not ship it: the release archives, installers and packages are
+# built from `vix-tui` and each GUI package, under their own names.
+[package.metadata.dist]
+dist = false
+
+[lints]
+workspace = true

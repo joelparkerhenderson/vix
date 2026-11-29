@@ -9,7 +9,8 @@ Save is `Ctrl+S`. Find is `Ctrl+F`. Everything else is in a menu bar or the
 database workbench come built in, so Vix is useful the moment it opens.
 
 [![CI](https://github.com/vixide/vix/actions/workflows/ci.yml/badge.svg)](https://github.com/vixide/vix/actions/workflows/ci.yml)
-[![crates.io](https://img.shields.io/crates/v/vix-tui.svg)](https://crates.io/crates/vix-tui)
+[![crates.io](https://img.shields.io/crates/v/vix.svg)](https://crates.io/crates/vix)
+[![crates.io: vix-tui](https://img.shields.io/crates/v/vix-tui.svg?label=vix-tui)](https://crates.io/crates/vix-tui)
 [![License: Apache-2.0 / BSD-3-Clause / MIT / GPL / OGL-UK-3.0 / CC-BY-SA-4.0](https://img.shields.io/badge/license-Apache--2.0%20%7C%20BSD--3--Clause%20%7C%20MIT%20%7C%20GPL%20%7C%20OGL--UK--3.0%20%7C%20CC--BY--SA--4.0-blue.svg)](LICENSE.md)
 [![GitHub Discussions](https://img.shields.io/github/discussions/vixide/vix?style=social)](https://github.com/vixide/vix/discussions)
 
@@ -152,8 +153,15 @@ curl --proto '=https' --tlsv1.2 -LsSf https://github.com/vixide/vix/releases/lat
 npm install -g @vixide/vix
 
 # Any platform with a Rust toolchain (1.98+)
-cargo install vix-tui
+cargo install vix                   # or: cargo install vix-tui
+cargo install vix --features egui   # adds the vix-egui desktop GUI
 ```
+
+The crates.io crate [`vix`](https://crates.io/crates/vix) installs the
+terminal editor by default and has one feature per desktop GUI (`gpui`,
+`egui`, `iced`, `gtk4`, `slint`, `bui`, `zgui`); `vix-tui` builds the same
+`vix` command, so install one or the other (Cargo refuses the second without
+`--force`). See [`gui/vix/README.md`](gui/vix/README.md).
 
 On Linux, every release also has native packages (`.deb`, `.rpm`, Arch
 `.pkg.tar.zst`) of `vix-tui` and six of the desktop GUIs for x86_64 and
@@ -291,7 +299,9 @@ start with the [menus](docs/menus/index.md), the
 ## TUI & GUI capabilities
 
 Vix is one editor with eight front ends, every one on crates.io
-(`cargo install <name>`):
+(`cargo install <name>`), and all of them through the umbrella crate
+[**vix**](https://crates.io/crates/vix) (`cargo install vix` for the
+terminal editor, `--features egui` and so on for each GUI):
 
 - [**vix-tui**](https://crates.io/crates/vix-tui) is the terminal editor, the `vix` command, built on ratatui, and the App every other front end wraps. Try it first for the most complete and most tested Vix: it runs in any terminal on macOS, Windows and Linux, over SSH and inside tmux, and every release ships it on every channel.
 - [**vix-bui**](https://crates.io/crates/vix-bui) is Vix in a native window drawn by BUI, Blender's user-interface toolkit used as a library. Try it if you like Blender's dense, flat look or want to see an editor built on a toolkit made for 3D tools; it is GPL-3.0-only and needs CMake to build.
