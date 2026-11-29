@@ -247,10 +247,15 @@ window:
   (Win32) are what BUI calls "works"; macOS is "experimental". The source
   carries no platform conditionals, and CI builds all three on the weekly
   GUI run.
-- **Not released through dist:** no `dist` metadata, release archives or
-  Linux packages, like `vix-gtk4`. On macOS the release's Homebrew job builds
+- **Not released through dist:** no release archives or installers, like
+  `vix-gtk4` (`dist = false`). On macOS the release's Homebrew job builds
   it into `vix-bui.app` (Apple silicon) for the `vix-bui` cask
-  ([`spec/brew`](../../../spec/brew/casks.md)).
+  ([`spec/brew`](../../../spec/brew/casks.md)). On Linux the release has
+  `vix-bui` `.deb`, `.rpm` and Arch packages (T882), built by the
+  Linux-packages workflow on `ubuntu-22.04`/`ubuntu-22.04-arm`; they
+  depend on the C++ runtime and recommend libX11 and fontconfig, the
+  libraries BUI and fontique load at run time
+  ([`spec/linux-packages`](../../../spec/linux-packages/index.md)).
 
 ## Verified and unverified
 

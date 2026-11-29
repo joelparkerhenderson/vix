@@ -1,6 +1,7 @@
 #!/bin/sh
 # Tests for scripts/build-linux-packages (T670 follow-ups: the static musl
-# `.apk` and `.rpm`). Needs no nfpm and no Docker: a stub `nfpm` on a private
+# `.apk` and `.rpm`; T882: vix-bui and vix-zgui from the archives
+# `scripts/desktop-apps archives` builds). Needs no nfpm and no Docker: a stub `nfpm` on a private
 # PATH records the config it is given.
 #
 #     scripts/test-build-linux-packages
@@ -44,6 +45,9 @@ while [ \$# -gt 0 ]; do
 done
 n=\$(ls "$work/log" | wc -l | tr -d ' ')
 cp "\$cfg" "$work/log/\$n-\$fmt.yaml"
+# The packaged binary (the first src:), to compare with the archive's.
+mkdir -p "$work/bins"
+cp "\$(sed -n 's/^  - src: //p' "\$cfg" | head -n 1)" "$work/bins/\$n-\$fmt.bin"
 : >"\$target/pkg-\$n.\$fmt"
 STUB
 chmod +x "$work/bin/nfpm"
@@ -115,6 +119,59 @@ print(mod.desktop_entry("vix-egui", "vix-egui", "Vix editor desktop GUI on egui"
 check "Name is the package name" sh -c 'printf "%s\n" "$1" | grep -qx "Name=vix-egui"' sh "$entry"
 check "no old Vix (toolkit) name" sh -c '! printf "%s\n" "$1" | grep -q "Vix ("' sh "$entry"
 check "Exec runs the binary" sh -c 'printf "%s\n" "$1" | grep -qx "Exec=vix-egui %F"' sh "$entry"
+
+echo "== vix-bui and vix-zgui, from scripts/desktop-apps archives (T882)"
+rm -rf "$work/archives" "$work/src"
+# A stand-in cargo "builds" each package as a small file named after it.
+mkdir -p "$work/cargo" "$work/gui/target/release"
+cat >"$work/cargo/cargo" <<STUB
+#!/bin/sh
+while [ \$# -gt 0 ]; do [ "\$1" = -p ] && { printf 'elf of %s' "\$2" >"$work/gui/target/release/\$2"; exit 0; }; shift; done
+exit 1
+STUB
+chmod +x "$work/cargo/cargo"
+for b in vix-bui vix-zgui; do
+	mkdir -p "$work/gui/$b"
+	cp "gui/$b/LICENSE" "$work/gui/$b/LICENSE"
+done
+for arch in x86_64 aarch64; do
+	check "desktop-apps archives ($arch)" sh -c 'PATH="$1:$PATH" python3 scripts/desktop-apps archives 9.9.9 --arch "$2" --out "$3" --gui "$4" >/dev/null' sh "$work/cargo" "$arch" "$work/archives" "$work/gui"
+done
+license() { python3 -I -c 'import sys, tomllib; print(tomllib.load(open(sys.argv[1], "rb"))["package"]["license"])' "$1"; }
+for b in vix-bui vix-zgui; do
+	rm -rf "$work/bins"
+	check "$b builds" run "$b"
+	check "$b: deb, rpm and Arch for both architectures" test "$(count "$work"/log/*.yaml)" = 6
+	check "$b: no apk" test "$(count "$work"/log/*-apk.yaml)" = 0
+	for f in "$work"/bins/*.bin; do
+		check "$b: $(basename "$f") is the built binary byte for byte" sh -c '[ "$(cat "$1")" = "elf of $2" ]' sh "$f" "$b"
+	done
+	deb=$(cfg deb amd64)
+	rpm=$(cfg rpm arm64)
+	pac=$(cfg archlinux amd64)
+	check "$b: the binary goes to /usr/bin/$b" grep -q "dst: /usr/bin/$b$" "$deb"
+	check "$b: a desktop entry" grep -q "dst: /usr/share/applications/$b.desktop" "$deb"
+	check "$b: needs glibc 2.35" grep -q 'libc6 (>= 2.35)' "$deb"
+	check "$b: the aarch64 rpm needs glibc too" grep -q 'glibc >= 2.35' "$rpm"
+	check "$b: the Arch package needs glibc" grep -q 'glibc>=2.35' "$pac"
+	check "$b: no dependency listed twice in the Arch package" test -z "$(sed -n '/^depends:/,/^[a-z]/p' "$pac" | grep '^  - ' | sort | uniq -d)"
+done
+rm -rf "$work/bins"
+run vix-bui
+check "vix-bui: GPL-3.0-only, from its Cargo.toml" grep -q "license: \"$(license gui/vix-bui/Cargo.toml)\"" "$(cfg deb amd64)"
+check "...which is GPL-3.0-only" test "$(license gui/vix-bui/Cargo.toml)" = GPL-3.0-only
+check "vix-bui: needs the C++ runtime (deb)" grep -q '"libstdc++6"' "$(cfg deb amd64)"
+check "vix-bui: needs the C++ runtime (rpm)" grep -q '"libstdc++"' "$(cfg rpm amd64)"
+check "vix-bui: recommends libX11 and fontconfig (deb)" sh -c 'sed -n "/^recommends:/,\$p" "$1" | grep -q libx11-6 && sed -n "/^recommends:/,\$p" "$1" | grep -q libfontconfig1' sh "$(cfg deb amd64)"
+check "vix-bui: no Wayland or GPU recommends (X11 only, software drawing)" test -z "$(grep -E 'wayland|vulkan|libegl|libgl1' "$(cfg deb amd64)")"
+check "vix-bui: Arch depends on libx11" grep -q '"libx11"' "$(cfg archlinux amd64)"
+run vix-zgui
+ws_license=$(python3 -I -c 'import sys, tomllib; print(tomllib.load(open(sys.argv[1], "rb"))["workspace"]["package"]["license"])' gui/Cargo.toml)
+check "vix-zgui: the gui workspace's license (license.workspace = true)" grep -q "license: \"$ws_license\"" "$(cfg deb amd64)"
+check "vix-zgui: links fontconfig (deb depends)" sh -c 'sed -n "/^depends:/,/^recommends:/p" "$1" | grep -q libfontconfig1' sh "$(cfg deb amd64)"
+check "vix-zgui: links fontconfig (rpm depends)" sh -c 'sed -n "/^depends:/,/^recommends:/p" "$1" | grep -q "\"fontconfig\""' sh "$(cfg rpm amd64)"
+check "vix-zgui: recommends Wayland or X11 and Vulkan" sh -c 'grep -q "libwayland-client0 | libx11-6" "$1" && grep -q libvulkan1 "$1"' sh "$(cfg deb amd64)"
+check "vix-zgui: Arch depends on vulkan-icd-loader" grep -q '"vulkan-icd-loader"' "$(cfg archlinux amd64)"
 
 echo "== rpm signing (T669)"
 rm -rf "$work/archives" "$work/src"

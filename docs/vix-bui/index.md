@@ -8,9 +8,12 @@ interface toolkit packaged as a library. Like the other desktop front ends
 
 ## Run it
 
-`vix-bui` is built from source and is not part of the release downloads. It
-needs [CMake](https://cmake.org) and a C/C++ compiler (BUI's core is C), and
-on Linux the X11 headers (`libx11-dev`).
+`vix-bui` has no release archives or installers. On Linux, every release
+has `vix-bui` `.deb`, `.rpm` and Arch packages (x86_64 and aarch64; see
+[Getting Started](../getting-started/index.md)); it runs on X11, or through
+XWayland on a Wayland session. To build it from source you need
+[CMake](https://cmake.org) and a C/C++ compiler (BUI's core is C), and on
+Linux the X11 headers (`libx11-dev`).
 
 ```sh
 cargo run --manifest-path gui/Cargo.toml --release -p vix-bui

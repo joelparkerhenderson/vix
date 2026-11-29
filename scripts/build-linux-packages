@@ -10,7 +10,10 @@ Repackages the Linux binaries a release already built (dist's
 - `.apk` for Alpine (`apk add --allow-untrusted ./file.apk`), `vix-tui` only
 
 Nothing is recompiled: the packaged binary is byte-for-byte the one in the
-release archive. The GUI packages, and every `.deb`, Arch and aarch64
+release archive. `vix-bui` and `vix-zgui` have no release archives
+(`dist = false`): `scripts/desktop-apps archives` builds them into
+archives of the same shape (T882), which the linux-packages workflow puts
+beside the release's own. The GUI packages, and every `.deb`, Arch and aarch64
 package, are glibc builds and need glibc 2.35 or newer (Ubuntu 22.04+,
 Debian 12+, Fedora 36+, RHEL/Rocky 10). `vix-tui` also has a static musl
 build (`x86_64-unknown-linux-musl`, T670), which has no libc dependency; it
@@ -68,13 +71,18 @@ WINDOWING = {
 GPU_VULKAN = {"deb": ["libvulkan1"], "rpm": ["vulkan-loader"], "archlinux": ["vulkan-icd-loader"]}
 GPU_GL = {"deb": ["libegl1", "libgl1"], "rpm": ["mesa-libEGL", "mesa-libGL"], "archlinux": ["libglvnd"]}
 GLIBC = {"deb": ["libc6 (>= 2.35)", "libgcc-s1"], "rpm": ["glibc >= 2.35", "libgcc"], "archlinux": ["glibc>=2.35", "gcc-libs"]}
+# vix-bui (T882): BUI's X11 window host loads libX11 with dlopen (no Wayland
+# host, so a Wayland session needs XWayland), and fontique loads fontconfig
+# the same way (its `fontconfig-dlopen` feature). BUI draws in software:
+# vix-bui leaves its OpenGL renderer out.
+X11_ONLY = {"deb": ["libx11-6", "libfontconfig1"], "rpm": ["libX11", "fontconfig"], "archlinux": ["libx11", "fontconfig"]}
 
 
 def deps(fmt, *groups):
     """Concatenate the `fmt` entries of each dependency group."""
     out = []
     for group in groups:
-        out.extend(group.get(fmt, []))
+        out.extend(d for d in group.get(fmt, []) if d not in out)
     return out
 
 
@@ -133,6 +141,39 @@ PACKAGES = {
             "archlinux": ["fontconfig"],
         },
         "runtime": [WINDOWING, GPU_GL],
+    },
+    # T882: vix-bui and vix-zgui are not in dist's release archives
+    # (`dist = false`); the linux-packages workflow builds them with
+    # `scripts/desktop-apps archives` into archives of the same shape.
+    "vix-bui": {
+        "manifest": "gui/vix-bui/Cargo.toml",
+        "binary": "vix-bui",
+        "title": "BUI",
+        "summary": "Vix editor desktop GUI on BUI",
+        "gui": True,
+        # BUI's C kit carries Blender C++ sources (blenderui-sys links the
+        # C++ runtime); FreeType is vendored and built in.
+        "needs": {
+            "deb": ["libstdc++6"],
+            "rpm": ["libstdc++"],
+            "archlinux": ["gcc-libs"],
+        },
+        "runtime": [X11_ONLY],
+    },
+    "vix-zgui": {
+        "manifest": "gui/vix-zgui/Cargo.toml",
+        "binary": "vix-zgui",
+        "title": "zgui",
+        "summary": "Vix editor desktop GUI on zgui",
+        "gui": True,
+        # zgui's text stack (parley's fontique, without its dlopen feature)
+        # links fontconfig; winit, Wayland and wgpu load the rest at run time.
+        "needs": {
+            "deb": ["libfontconfig1"],
+            "rpm": ["fontconfig"],
+            "archlinux": ["fontconfig"],
+        },
+        "runtime": [WINDOWING, GPU_VULKAN],
     },
 }
 
@@ -265,7 +306,7 @@ def nfpm_config(name, spec, version, arch, stage, fmt, static=False, signing_key
     if spec["gui"]:
         lines += [f"  - src: {stage}/{name}.desktop", f"    dst: /usr/share/applications/{name}.desktop"]
     depends = deps(fmt, {} if static else GLIBC, spec["needs"])
-    recommends = deps(fmt, *spec["runtime"])
+    recommends = [r for r in deps(fmt, *spec["runtime"]) if r not in depends]
     if fmt == "rpm":
         # rpm has weak dependencies but no alternatives, so a `|` choice
         # becomes its first option.

@@ -848,6 +848,8 @@ readback
 libwayland
 Leptos
 libxkbcommon
+libstdc
+libfontconfig
 
 # BUI desktop GUI (gui/vix-bui)
 blenderui

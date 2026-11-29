@@ -127,7 +127,21 @@ block_has "release-minimal.yml: attach needs the gate" $gh/release-minimal.yml a
 block_has "release-minimal.yml: the gate calls the shared workflow" $gh/release-minimal.yml release-gate "uses: ./.github/workflows/release-gate.yml"
 block_has "container.yml: the image build needs the gate" $gh/container.yml build "needs: release-gate"
 block_has "container.yml: the gate calls the shared workflow" $gh/container.yml release-gate "uses: ./.github/workflows/release-gate.yml"
-block_has "linux-packages.yml: a manual upload needs the gate" $gh/linux-packages.yml linux-packages "needs: release-gate"
+block_has "linux-packages.yml: a manual upload needs the gate" $gh/linux-packages.yml linux-packages "needs: \[release-gate, gui-archives\]"
+block_has "linux-packages.yml: ...and refuses a failed one" $gh/linux-packages.yml linux-packages "needs.release-gate.result != 'failure'"
+block_has "linux-packages.yml: the vix-bui and vix-zgui builds need the gate (T882)" $gh/linux-packages.yml gui-archives "needs: release-gate"
+block_has "linux-packages.yml: ...build the tagged sources" $gh/linux-packages.yml gui-archives "ref: \${{ steps.tag.outputs.tag }}"
+block_has "linux-packages.yml: ...with the shared build (scripts/desktop-apps archives)" $gh/linux-packages.yml gui-archives "scripts/desktop-apps archives"
+block_has "linux-packages.yml: ...on the glibc 2.35 runners" $gh/linux-packages.yml gui-archives "runner: ubuntu-22.04-arm"
+block_has "linux-packages.yml: ...and only read" $gh/linux-packages.yml gui-archives "contents: read"
+for s in VIX_PACKAGES_GPG_KEY VIX_PACKAGES_TOKEN; do
+	block_lacks "linux-packages.yml: the GUI builds never see $s" $gh/linux-packages.yml gui-archives "$s"
+done
+block_has "linux-packages.yml: the packages include the built archives" $gh/linux-packages.yml linux-packages "pattern: linux-gui-archives-"
+block_has "linux-packages.yml: the last step requires the vix-bui and vix-zgui packages" $gh/linux-packages.yml linux-packages "vix-slint vix-bui vix-zgui"
+for w in gui.yml publish-homebrew.yml linux-packages.yml; do
+	if grep -q 'scripts/gui-build-deps' "$gh/$w"; then ok "$w installs the GUI build libraries with scripts/gui-build-deps"; else bad "$w installs the GUI build libraries with scripts/gui-build-deps"; fi
+done
 block_lacks "linux-packages.yml: the package build never sees the packages-repo token (T669)" $gh/linux-packages.yml linux-packages "VIX_PACKAGES_TOKEN"
 block_has "linux-packages.yml: the repositories come after the upload (T669)" $gh/linux-packages.yml package-repos "needs: linux-packages"
 block_has "linux-packages.yml: ...and only read the release" $gh/linux-packages.yml package-repos "contents: read"

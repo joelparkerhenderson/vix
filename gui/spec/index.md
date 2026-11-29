@@ -300,9 +300,13 @@ powershell -ExecutionPolicy Bypass -c "irm https://github.com/vixide/vix/release
   on macOS, `libgtk-4-dev` on Debian/Ubuntu).
 - **`vix-slint` is GPL-3.0-only**: Slint is used under the GPLv3, so its
   binaries carry that license rather than Vix's five-way choice.
-- **`vix-bui` is not released** either (build it from source; it needs CMake
-  and, on Linux, the X11 headers). Its binary would be GPL-3.0-only.
+- **`vix-bui` has no release archives** either (build it from source; it
+  needs CMake and, on Linux, the X11 headers). Its binary is GPL-3.0-only.
 - **`vix-zgui` has no release archives** either.
+- **Linux packages** (`.deb`, `.rpm`, Arch): every front end but
+  `vix-gtk4`, `vix-bui` and `vix-zgui` too (T882): the Linux-packages
+  workflow builds those two on the release's glibc 2.35 runners
+  ([`spec/linux-packages`](../../spec/linux-packages/index.md)).
 - **crates.io:** every front end is published (`publish = true` in this
   workspace), so `cargo install --locked vix-egui` and the like build it from
   source. Each `Cargo.toml` points `readme` at the repository `README.md`, whose

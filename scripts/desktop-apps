@@ -47,6 +47,14 @@ packaging/apps.json.
       archives (NAME-ARCH-unknown-linux-gnu.tar.xz) or built with cargo, as
       an AppImage. Failures go to DIR/failed.txt as for release.
 
+  scripts/desktop-apps archives VERSION --arch ARCH --out DIR [--gui DIR]
+      Linux, every app with "linux": "build" (vix-bui, vix-zgui): built with
+      cargo, as for appimages, and packed as dist's glibc archive would be,
+      DIR/NAME-ARCH-unknown-linux-gnu.tar.xz holding NAME-ARCH-unknown-linux-gnu/
+      with the binary, the app's LICENSE, README.md and CHANGELOG.md, for
+      scripts/build-linux-packages (T882). Run it on the architecture it
+      names. Failures go to DIR/failed.txt and make the exit status 1.
+
   scripts/desktop-apps casks VERSION --sums DIR --out DIR
       Render every app's cask from the .sha256 files in --sums: the macOS zip's
       sum is required, both AppImages' sums add the on_linux part.
@@ -485,6 +493,60 @@ def appimages(cfg, version, arch, archives, tools, out, gui, root=ROOT):
     return report(out, done, skipped, failed)
 
 
+def write_archive(name, version, arch, binary, out, gui, root=ROOT):
+    """Pack `binary` as dist's glibc archive of `name` would be; return its path.
+
+    The binary goes in byte for byte. Owners, groups and times are fixed, so
+    the archive depends only on its files (T882).
+    """
+    check_version(version)
+    check_arch(arch)
+    base = f"{name}-{arch}-unknown-linux-gnu"
+    files = [
+        (binary, name, 0o755),
+        (os.path.join(gui, name, "LICENSE"), "LICENSE", 0o644),
+        (os.path.join(root, "README.md"), "README.md", 0o644),
+        (os.path.join(root, "CHANGELOG.md"), "CHANGELOG.md", 0o644),
+    ]
+    os.makedirs(out, exist_ok=True)
+    path = os.path.join(out, f"{base}.tar.xz")
+
+    def entry(arcname, mode, size=0, kind=tarfile.REGTYPE):
+        info = tarfile.TarInfo(arcname)
+        info.type, info.mode, info.size = kind, mode, size
+        info.uid = info.gid = 0
+        info.uname = info.gname = "root"
+        info.mtime = 0
+        return info
+
+    with tarfile.open(path, "w:xz") as t:
+        t.addfile(entry(base, 0o755, kind=tarfile.DIRTYPE))
+        for src_path, arcname, mode in files:
+            with open(src_path, "rb") as f:
+                t.addfile(entry(f"{base}/{arcname}", mode, os.fstat(f.fileno()).st_size), f)
+    return path
+
+
+def build_archives(cfg, version, arch, out, gui, root=ROOT):
+    """Build every `"linux": "build"` app and write its dist-shaped archive."""
+    check_version(version)
+    check_arch(arch)
+    os.makedirs(out, exist_ok=True)
+    failed, skipped, done = [], [], []
+    for a in cfg["apps"]:
+        name = a["name"]
+        if a.get("linux") != "build":
+            skipped.append(f"{name}: not built here (linux: {a.get('linux')})")
+            continue
+        try:
+            write_archive(name, version, arch, built_binary(name, gui), out, gui, root)
+            done.append(name)
+        except (subprocess.CalledProcessError, OSError, tarfile.TarError) as e:
+            failed.append(f"{name} ({arch}): {e}")
+    report(out, done, skipped, failed)
+    return 1 if failed else 0
+
+
 def report(out, done, skipped, failed):
     with open(os.path.join(out, "failed.txt"), "w", encoding="utf-8") as f:
         f.write("".join(line + "\n" for line in failed))
@@ -755,6 +817,13 @@ def main(argv):
         if len(args) != 1:
             die("usage: appimages VERSION --arch ARCH --archives DIR --tools DIR --out DIR [--gui DIR]")
         return appimages(cfg, args[0], arch, archives, tools, out, gui, root)
+    if cmd == "archives":
+        arch = option(args, "--arch") or die("archives needs --arch ARCH")
+        out = option(args, "--out") or die("archives needs --out DIR")
+        gui = option(args, "--gui", os.path.join(root, "gui"))
+        if len(args) != 1:
+            die("usage: archives VERSION --arch ARCH --out DIR [--gui DIR]")
+        return build_archives(cfg, args[0], arch, out, gui, root)
     if cmd == "casks":
         sums = option(args, "--sums") or die("casks needs --sums DIR")
         out = option(args, "--out") or die("casks needs --out DIR")

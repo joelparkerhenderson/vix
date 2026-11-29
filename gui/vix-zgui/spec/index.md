@@ -225,9 +225,9 @@ in place of the screenshot, and a crash hook, which it does not install.
   the desktop's scheme only once a window is open, after the `App` and its
   theme must exist.
 - Window size and position are not remembered, as in every sibling.
-- No prebuilt binaries: `dist` does not build it (no `[package.metadata.dist]`).
-  crates.io compiles it from source; the Homebrew cask carries a build the
-  release's Homebrew job made.
+- No dist archives: `dist` does not build it (`dist = false`).
+  crates.io compiles it from source; the Homebrew cask and the Linux
+  packages carry builds the release's own jobs made.
 
 ## Distribution
 
@@ -244,6 +244,12 @@ in place of the screenshot, and a crash hook, which it does not install.
   the release removes it, because a formula of the same name would shadow
   the cask. `vix-zgui --version` still answers before loading settings or
   opening a window.
+- **Linux packages** (T882): the release's `.deb`, `.rpm` and Arch
+  packages of `vix-zgui`, x86_64 and aarch64, built by the Linux-packages
+  workflow on `ubuntu-22.04`/`ubuntu-22.04-arm` (glibc 2.35). They depend
+  on fontconfig, which zgui's text stack links, and recommend the windowing
+  and Vulkan libraries winit and wgpu load at run time
+  ([`spec/linux-packages`](../../../spec/linux-packages/index.md)).
 
 ## Tests
 
