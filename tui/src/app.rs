@@ -19,6 +19,7 @@ mod ai;
 #[cfg(not(feature = "ai"))]
 mod ai_off;
 mod code_lens;
+mod code_owners;
 mod command_palette;
 mod compare;
 mod completion;

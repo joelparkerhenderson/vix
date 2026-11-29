@@ -461,6 +461,7 @@ pub const COMMANDS: &[(&str, &str)] = &[
     ("cmd.git_log", "git.log"),
     ("cmd.git_log_subproject", "git.log_subproject"),
     ("cmd.git_grep_subproject", "git.grep_subproject"),
+    ("cmd.git_code_owners", "git.code_owners"),
     ("cmd.git_diff_head", "git.diff_head"),
     ("cmd.git_diff_index", "git.diff_index"),
     ("cmd.git_gutter_base", "git.gutter_base"),

@@ -1713,3 +1713,62 @@ fn diff_goto_walks_hunks_and_wraps() {
     assert_eq!(app.editor.cursor_1based().0, first);
     fs::remove_dir_all(&dir).ok();
 }
+
+/// T800i: a nested CODEOWNERS match. `.github/CODEOWNERS` wins over the root
+/// one, the last matching rule wins (the subproject's `src/` over its
+/// parent), a GitLab section adds its own owners, and the path is matched
+/// from the repository's top level even with the workspace opened below it.
+#[test]
+fn code_owners_name_the_nested_owner_of_the_active_file() {
+    use crate::app::info_panel::InfoSlot as _;
+    let dir = unique_dir("code-owners").canonicalize().unwrap();
+    init_git_repo(&dir, "Test");
+    let src = dir.join("services/p2/src");
+    fs::create_dir_all(&src).unwrap();
+    fs::create_dir_all(dir.join(".github")).unwrap();
+    fs::write(src.join("main.rs"), "fn main() {}\n").unwrap();
+    fs::write(dir.join("CODEOWNERS"), "* @root-file-loses\n").unwrap();
+    fs::write(
+        dir.join(".github/CODEOWNERS"),
+        "* @everyone\n/services/ @services\n/services/p2/src/ @p2-team @alice\n/services/p2/README.md @docs\n[Security]\n*.rs @security\n",
+    )
+    .unwrap();
+    commit_all(&dir, "seed");
+
+    for root in [dir.clone(), dir.join("services")] {
+        let mut app = app_at(&root);
+        app.refresh_git();
+        app.open_initial(&src.join("main.rs"));
+        app.run_action("git.code_owners");
+        assert!(
+            app.status.contains("services/p2/src/main.rs")
+                && app.status.contains("@p2-team @alice; [Security] @security")
+                && app.status.contains(".github/CODEOWNERS"),
+            "status: {}",
+            app.status
+        );
+        assert!(!app.status.contains("@services") && !app.status.contains("@root-file-loses"));
+
+        app.run_action("tools.file_info");
+        let label = t!("info.code_owners").to_string();
+        let row = app
+            .info
+            .file_info()
+            .and_then(|p| p.rows.iter().find(|r| r.label == label))
+            .map(|r| r.value.clone());
+        assert_eq!(
+            row.as_deref(),
+            Some("@p2-team @alice; [Security] @security")
+        );
+    }
+
+    // Without any CODEOWNERS file the panel has no such row and the
+    // action says so.
+    fs::remove_file(dir.join(".github/CODEOWNERS")).unwrap();
+    fs::remove_file(dir.join("CODEOWNERS")).unwrap();
+    let mut app = app_at(&dir);
+    app.open_initial(&src.join("main.rs"));
+    app.run_action("git.code_owners");
+    assert_eq!(app.status, t!("status.code_owners_no_file"));
+    fs::remove_dir_all(&dir).ok();
+}

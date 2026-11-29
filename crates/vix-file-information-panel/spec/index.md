@@ -98,11 +98,17 @@ saved file on disk are omitted for an unsaved buffer.
 | Size          | On-disk size (human-readable + exact bytes); saved files only |
 | Permissions   | Unix mode as `rwxr-xr-x` + octal; Unix + saved files only     |
 | Last modified | File mtime as `YYYY-MM-DD HH:MM:SS UTC`; saved files only     |
+| Code owners   | Who owns the file, from the repository's `CODEOWNERS` (T800i); only when there is one |
 
 Arrow keys (plus `PageUp`/`PageDown`/`Home`/`End`, and the mouse) move the
 highlight; `Enter` or a left click inserts the highlighted row's value into the
 editor; `Esc` closes. The crate (`Panel`) formats the rows from a `FileInfo` and
-tracks the selection. See
+tracks the selection. The *Code owners* row comes from `code_owners_row`, which
+the host appends after the others when the repository has a `CODEOWNERS` file:
+each owner group (a GitLab section, or the rules before any section) as its
+owners joined by spaces, a section as `[Name] @a @b`, groups joined with `; `,
+and a group with no owner (or a file no rule names) as *none*. Which file and
+how it matches are in [`vix-git`](../../vix-git/spec/index.md#code-owners-t800i). See
 [`file_information_panel`](../../vix-file-information-panel/spec/index.md).
 
 ## Outline

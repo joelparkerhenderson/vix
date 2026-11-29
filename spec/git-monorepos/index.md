@@ -253,7 +253,9 @@ the next run of the probe records them here.
 9. **Who owns the open file (T800i).** Nothing reads `CODEOWNERS`. It is a
    feature, not a defect: the owners of the active file (GitHub's
    `CODEOWNERS`, `.github/CODEOWNERS`, `docs/CODEOWNERS`; GitLab's sections),
-   last matching pattern wins.
+   last matching pattern wins. **Done:** **Git → Code Owners** and the
+   file-information panel's *Code owners* row
+   ([`vix-git` spec](../../crates/vix-git/spec/index.md#code-owners-t800i)).
 
 ## Checked and fine
 

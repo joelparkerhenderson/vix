@@ -123,7 +123,9 @@ impl App {
     /// similar).
     pub(super) fn open_file_info(&mut self) {
         let info = self.gather_file_info();
-        self.info.open_file_info(FileInfoPanel::open(&info));
+        let mut panel = FileInfoPanel::open(&info);
+        panel.rows.extend(self.code_owners_info_row());
+        self.info.open_file_info(panel);
     }
 
     /// Collect facts about the active file: counts from the buffer, and size /

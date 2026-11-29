@@ -34,6 +34,8 @@ are in the `vix-review` crate (see
 [its spec](../../vix-review/spec/index.md)).
 - **Stash and worktrees** (T634): [`parse_stash_list`]/
 [`parse_worktree_list`] and their runners; see the section below.
+- **Code owners** (T800i): [`CodeOwners`] parses a `CODEOWNERS` file and
+names the owners of a path; see the section below.
 - **Interactive rebase and cherry-pick** (T633): [`parse_todo`]/
 [`serialize_todo`]/[`check_todo`]/[`plan`] and the [`RebaseTodo`] overlay
 state (pure), with runners to start, continue and abort a rebase and to
@@ -405,6 +407,72 @@ Code: `crates/vix-git/src/scope.rs`, `tui/src/app/git.rs`
 unit tests in `scope.rs` and `tui/src/app/git/scope_tests.rs` (a two-subproject
 repository, a workspace opened at a subdirectory, a sparse checkout whose
 out-of-cone files never read as deleted).
+
+## Code owners (T800i)
+
+**Git → Code Owners** (`git.code_owners`, with a palette entry) says on the
+status line who owns the active file, and the **Tools → File Information**
+panel gains a *Code owners* row, both from the repository's `CODEOWNERS`
+file. The parser and matcher are pure ([`CodeOwners`]); the host reads the
+file through the workspace's authority, so it works on a remote workspace.
+
+- **Which file.** The first of [`CODEOWNERS_LOCATIONS`] that exists below
+  the repository's top level: `.github/CODEOWNERS`, `CODEOWNERS`,
+  `docs/CODEOWNERS` (GitHub's order, first found wins), then
+  `.gitlab/CODEOWNERS` (GitLab's extra location, tried last; T800i
+  decision). [`codeowners_location`] picks it; [`repo_toplevel`] is the
+  top level, and the active file's path is the workspace root's
+  [`workspace_prefix`] plus its root-relative path, so a workspace opened
+  below the top level matches the same rules. Without the `git` capability,
+  or outside a working tree, the workspace root stands for the top level. A
+  file over [`MAX_CODEOWNERS_BYTES`] (3 MiB, GitHub's limit), binary or
+  unreadable is not parsed; the action reports it.
+- **Lines.** Blank lines and `#` comments are skipped, and so is the rest of a
+  line from a token that starts with `#`. A line is a pattern and its
+  owners (`@user`, `@org/team`, an email address), whitespace-separated; a
+  backslash escapes a space or a `#` in a pattern. Skipped as unusable: a
+  `!` negation (neither forge supports one) and a pattern with no path in it
+  (`/`). A rule with no owners gives the files **no owner** (GitHub).
+- **Patterns** are gitignore-style, case-sensitive, matched against the
+  `/`-separated path from the top level: a leading `/` or a `/` in the
+  middle anchors the pattern there, otherwise it matches at any depth
+  (`apps/`, `*.js`, `logo.png`); a trailing `/` names a directory; a
+  pattern that matches a directory owns everything below it; `*` and `?`
+  stay inside one component, `**` is any number of whole components (none
+  included), and `**` inside a component is one `*`. The one exception,
+  documented by GitHub: a pattern whose last component is a bare `*` owns
+  only the files directly in its directory (`/docs/*` owns a file in `docs/`,
+  not one in a folder below it). Character classes (`[a-z]`) are not supported (GitHub does
+  not support them either): `[` at the start of a line begins a section, and
+  elsewhere it is a literal character. Matching runs a small automaton over
+  path components and linear wildcard matching inside one, so no pattern
+  makes it exponential.
+- **Last match wins.** For the rules before any section header, the last one
+  that matches gives the owners ([`CodeOwners::owners_of`]).
+- **GitLab sections.** `[Name]`, `^[Name]` (optional) and `[Name][2]`
+  (approvals) headers, with default owners after them, start a section
+  ([`OwnerSection`]); headers whose names differ only in case are one
+  section. Each section picks its own last match, so a file can have owners
+  from several sections; a section rule with no owners takes the section's
+  defaults. A header whose bracket does not close, or with an empty name, is
+  skipped. Each [`OwnerMatch`] carries the section, the winning pattern, its
+  owners and its line.
+- **Shown as** the owners of each group joined with `; `, a section as
+  `[Name] @a @b`, no owner as *none* (`code_owners_row` in
+  [`vix-file-information-panel`](../../vix-file-information-panel/spec/index.md)).
+  The status line adds the file and the rules' lines:
+  `services/p2/src/main.rs: @p2-team; [Security] @security (.github/CODEOWNERS,
+  line 3, 6)`. When no rule names the file it says so
+  (`status.code_owners_unowned`); without a `CODEOWNERS` file it lists where
+  it looked (`status.code_owners_no_file`) and the panel has no such row.
+
+Code: `crates/vix-git/src/codeowners.rs`, `tui/src/app/code_owners.rs`.
+Tests: the unit tests in `codeowners.rs`, the `codeowners` fuzz target
+(`fuzz/fuzz_targets/codeowners.rs`: total on any text and path; every rule
+and section on a real line; at most one match per group, each naming a rule),
+and `code_owners_name_the_nested_owner_of_the_active_file` in
+`tui/tests/integration/git.rs` (a nested match, `.github/` over the root
+file, a GitLab section, a workspace opened below the top level).
 
 ## Checked arithmetic
 
