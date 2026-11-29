@@ -7097,8 +7097,19 @@ impl App {
     /// depend on how much of the file index is built (T800c).
     fn nearest_subproject_for_active_file(&self) -> Option<crate::tasks::subproject::Subproject> {
         let path = self.editor.active_tab().and_then(|t| t.path.clone())?;
+        self.nearest_subproject_for(&path)
+    }
+
+    /// The nearest enclosing subproject for `path`, walked up through the
+    /// authority as [`Self::nearest_subproject_for_active_file`] does (T800c);
+    /// also used to watch an open file's subproject manifests for language
+    /// servers (T800g).
+    pub(super) fn nearest_subproject_for(
+        &self,
+        path: &Path,
+    ) -> Option<crate::tasks::subproject::Subproject> {
         let rel = self
-            .path_under_root(&path)?
+            .path_under_root(path)?
             .to_string_lossy()
             .replace('\\', "/");
         let candidates = crate::tasks::subproject::marker_paths_above(&rel);

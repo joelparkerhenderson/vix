@@ -23,6 +23,7 @@
 )]
 
 use crate::geo::{Geo, later};
+use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
@@ -39,6 +40,11 @@ const FILE_OP_WAIT: Duration = Duration::from_secs(3);
 
 /// How often the recursive watcher scan runs.
 const SCAN_EVERY: Duration = Duration::from_secs(3);
+
+/// How many subproject directories have their manifests stat'ed on each
+/// watched-files poll (T800g): the open files' subprojects first, then the
+/// file index's, in path order.
+pub(super) const SUBPROJECT_MANIFEST_DIRS_MAX: usize = 256;
 
 /// How many of the host's own announced file changes are remembered, to keep
 /// the next scan from reporting them a second time.
@@ -78,6 +84,21 @@ pub(crate) struct WatchState {
     snapshot: Option<WatchSnapshot>,
     /// File changes the host already told servers about itself.
     announced: Vec<(PathBuf, FileChangeType)>,
+    /// The directories below the workspace root that hold a watched manifest
+    /// in the file index (T800g); `None` until worked out from the current
+    /// index.
+    index_manifest_dirs: Option<Vec<PathBuf>>,
+    /// Each open file's nearest subproject directory, from the walk up to the
+    /// workspace root (T800g, T800c's lookup); looked up once per open file.
+    walked: HashMap<PathBuf, Option<PathBuf>>,
+}
+
+impl WatchState {
+    /// The file index was replaced: work its manifest directories out again
+    /// on the next poll (T800g).
+    pub(super) fn index_changed(&mut self) {
+        self.index_manifest_dirs = None;
+    }
 }
 
 impl App {
@@ -146,6 +167,59 @@ impl App {
         if kept.len() > ANNOUNCED_KEPT {
             kept.drain(..kept.len().minus(ANNOUNCED_KEPT));
         }
+    }
+
+    /// The subproject directories whose manifests (`names`) the watched-files
+    /// poll stats (T800g): each open file's nearest subproject, found by
+    /// walking up to the workspace root (T800c), then every directory below
+    /// the root that holds one of `names` in the file index; deduplicated and
+    /// at most [`SUBPROJECT_MANIFEST_DIRS_MAX`].
+    pub(super) fn subproject_manifest_dirs(&mut self, names: &[&str]) -> Vec<PathBuf> {
+        let open: Vec<PathBuf> = self
+            .editor
+            .tabs
+            .iter()
+            .filter_map(|t| t.path.clone())
+            .collect();
+        self.watch_scan.walked.retain(|p, _| open.contains(p));
+        let unseen: Vec<(PathBuf, Option<PathBuf>)> = open
+            .iter()
+            .filter(|p| !self.watch_scan.walked.contains_key(*p))
+            .map(|p| {
+                let dir = self
+                    .nearest_subproject_for(p)
+                    .map(|s| self.root.join(s.relative_root));
+                (p.clone(), dir)
+            })
+            .collect();
+        self.watch_scan.walked.extend(unseen);
+        let mut walked: Vec<PathBuf> = self.watch_scan.walked.values().flatten().cloned().collect();
+        walked.sort();
+        if self.watch_scan.index_manifest_dirs.is_none() {
+            let mut dirs: Vec<PathBuf> = self
+                .file_index
+                .iter()
+                .filter(|p| {
+                    p.file_name()
+                        .and_then(|n| n.to_str())
+                        .is_some_and(|n| names.contains(&n))
+                })
+                .filter_map(|p| p.parent().map(std::path::Path::to_path_buf))
+                .filter(|d| *d != self.root)
+                .collect();
+            dirs.sort();
+            dirs.dedup();
+            self.watch_scan.index_manifest_dirs = Some(dirs);
+        }
+        let indexed = self.watch_scan.index_manifest_dirs.iter().flatten();
+        let mut seen = HashSet::new();
+        walked
+            .iter()
+            .chain(indexed)
+            .filter(|d| **d != self.root && seen.insert((*d).clone()))
+            .take(SUBPROJECT_MANIFEST_DIRS_MAX)
+            .cloned()
+            .collect()
     }
 
     /// Forget the scan's baseline (no server watches files any more).
