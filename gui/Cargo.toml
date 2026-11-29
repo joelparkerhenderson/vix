@@ -13,7 +13,12 @@
 
 [workspace]
 resolver = "3"
-members = ["vix-gpui", "vix-egui", "vix-iced", "vix-gtk4", "vix-slint", "vix-bui", "vix-zgui"]
+# `vix` is the crates.io umbrella package (T883, vix/spec/index.md): its
+# binaries are the other members' programs, one feature each. Left out of
+# `default-members` so a plain `cargo build` here does not build each GUI
+# binary twice under one file name.
+members = ["vix-gpui", "vix-egui", "vix-iced", "vix-gtk4", "vix-slint", "vix-bui", "vix-zgui", "vix"]
+default-members = ["vix-gpui", "vix-egui", "vix-iced", "vix-gtk4", "vix-slint", "vix-bui", "vix-zgui"]
 
 [workspace.package]
 version = "3.0.0"

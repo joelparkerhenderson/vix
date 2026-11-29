@@ -5,6 +5,22 @@
 Pick whichever fits how you work. All of these ship the same binary; none
 requires a Rust toolchain except building from source.
 
+**Any platform with a Rust toolchain (1.98 or newer), via Cargo:**
+
+```sh
+cargo install vix                   # the vix command
+cargo install vix --features egui   # and the vix-egui desktop GUI
+```
+
+The crates.io crate `vix` (T883) builds the terminal editor by default and
+has one feature per desktop GUI: `gpui`, `egui`, `iced`, `gtk4`, `slint`,
+`bui` and `zgui` (`--no-default-features --features iced` installs only
+`vix-iced`). `cargo install vix-tui` still works and builds the same `vix`
+command; since both install `vix`, Cargo refuses the second without
+`--force`. Add `--locked` for the exact tested dependency versions. The
+features, their licenses and build needs are on
+[crates.io](https://crates.io/crates/vix) ([`gui/vix/README.md`](../../gui/vix/README.md)).
+
 **macOS or Linux, via Homebrew:**
 
 ```sh
@@ -69,7 +85,7 @@ app launcher and Open With list it as `vix-egui`. Every app but `vix-gtk4`
 has one (that one needs your distribution's GTK 4: `cargo install --locked
 vix-gtk4`).
 
-`vix-slint` is GPL-3.0-only. `vix-gtk4`, `vix-bui` (GPL-3.0-only) and `vix-zgui` have no release archives yet (`vix-bui` and `vix-zgui` do have Linux packages, below). Every GUI is on crates.io and compiles from source with `cargo install --locked <name>` (for example `cargo install --locked vix-egui`). See
+`vix-slint` is GPL-3.0-only. `vix-gtk4`, `vix-bui` (GPL-3.0-only) and `vix-zgui` have no release archives yet (`vix-bui` and `vix-zgui` do have Linux packages, below). Every GUI is on crates.io and compiles from source with `cargo install --locked <name>` (for example `cargo install --locked vix-egui`), or through the `vix` crate's features (`cargo install --locked vix --features egui`). See
 [`gui/spec/index.md`](../../gui/spec/index.md) (Distribution) for platforms
 and run-time libraries.
 
@@ -87,7 +103,7 @@ sudo pacman -U ./vix-tui-*-x86_64.pkg.tar.zst          # Arch
 
 They need glibc 2.35 or newer (Ubuntu 22.04+, Debian 12+, Fedora 36+,
 RHEL/Rocky 10). On older distributions, and on Alpine, use `cargo install
-vix-tui` for now.
+vix` for now.
 There is no apt or dnf repository yet, so updates mean installing the next
 release's package; [Linux package repositories](../linux-repositories/index.md)
 is the setup to use once one is published. See [`spec/linux-packages/index.md`](../../spec/linux-packages/index.md).

@@ -1,0 +1,29 @@
+Vix™ (Vix IDE™) — the `vix` crate (cargo install vix)
+
+Each binary this package builds is the program of another Vix package and is
+licensed as that package's binary is (spec/license/index.md, "Binary
+licenses", in the source repository):
+
+  vix         (feature tui, the default)  Apache-2.0 OR BSD-3-Clause OR MIT OR GPL-3.0-only
+  vix-egui    (feature egui)              Apache-2.0 OR BSD-3-Clause OR MIT OR GPL-3.0-only
+  vix-gpui    (feature gpui)              Apache-2.0 OR BSD-3-Clause OR MIT OR GPL-3.0-only
+  vix-iced    (feature iced)              Apache-2.0 OR BSD-3-Clause OR MIT OR GPL-3.0-only
+  vix-gtk4    (feature gtk4)              Apache-2.0 OR BSD-3-Clause OR MIT OR GPL-3.0-only
+  vix-slint   (feature slint)             GPL-3.0-only (Slint, used under its GPLv3 option)
+  vix-bui     (feature bui)               GPL-3.0-only (BUI, GPL-3.0-or-later)
+  vix-zgui    (feature zgui)              Apache-2.0 OR BSD-3-Clause OR MIT OR GPL-3.0-only
+
+"A OR B" means any one of them, at your option:
+
+  - Apache License, Version 2.0             (https://github.com/vixide/vix/blob/main/docs/licenses/apache.txt)
+  - BSD 3-Clause License                    (https://github.com/vixide/vix/blob/main/docs/licenses/bsd.txt)
+  - MIT License                             (https://github.com/vixide/vix/blob/main/docs/licenses/mit.txt)
+  - GNU General Public License, version 3   (https://github.com/vixide/vix/blob/main/docs/licenses/gpl-3.txt)
+
+The Vix source code is also offered under the GNU General Public License,
+version 2; these binaries are not, because each links third-party code
+licensed under the Apache License 2.0 only, which is incompatible with GPLv2.
+
+Vix™ and Vix IDE™ are trademarks.
+
+Copyright © 2026 Vix™ and Vix IDE™.

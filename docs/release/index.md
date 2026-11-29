@@ -37,7 +37,11 @@ GitHub Release is always the maintainer's decision** ([`AI_STATEMENT.md`](../../
    workflow then builds and tests the `.deb`, `.rpm` and Arch packages. A
    failed publish job can be re-run on its own once its cause is fixed.
 5. Publish the crates: `cargo publish` for every workspace crate, in
-   dependency order, after the checklist in `AI_STATEMENT.md` §1–§5.
+   dependency order, after the checklist in `AI_STATEMENT.md` §1–§5. Then,
+   from `gui/`, the seven GUI crates (`cargo publish -p vix-egui`, …), and
+   last the umbrella crate `vix` (`cargo publish -p vix`), which depends on
+   `vix-tui` and every GUI at this version
+   ([`gui/vix/spec`](../../gui/vix/spec/index.md), "Publishing").
    crates.io rate-limits new versions (about 30 crates at once, then about one
    a minute), so publishing all of them takes a couple of hours. The run is
    resumable: skip every crate already at the version and carry on.
