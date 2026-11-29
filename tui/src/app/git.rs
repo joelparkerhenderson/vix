@@ -193,6 +193,8 @@ impl App {
         self.git_gutter_cache_key = None;
         self.git_branch = snapshot.branch;
         self.git_status = snapshot.status;
+        // HEAD may have moved: blame again (T800e).
+        self.forget_inline_blame();
     }
 
     /// Recompute the editor diff gutter for the active tab: a colored bar on each
@@ -1554,10 +1556,7 @@ impl App {
         self.settings.subsystems.inline_blame = !self.settings.subsystems.inline_blame;
         let on = self.settings.subsystems.inline_blame;
         if !on {
-            self.blame_cache = None;
-            if let Some(t) = self.editor.active_tab_mut() {
-                t.editor.set_eol_note(None);
-            }
+            self.clear_inline_blame();
         }
         self.status = t!(if on {
             "status.inline_blame_on"
@@ -1565,61 +1564,6 @@ impl App {
             "status.inline_blame_off"
         })
         .to_string();
-    }
-
-    /// Refresh the inline blame for the cursor's line when enabled. Cheap: blames
-    /// only when the cursor moves to a different line (cached in `blame_cache`).
-    /// Called once per event-loop iteration.
-    pub fn refresh_inline_blame(&mut self) {
-        if !self.settings.subsystems.inline_blame {
-            if self.blame_cache.take().is_some()
-                && let Some(t) = self.editor.active_tab_mut()
-            {
-                t.editor.set_eol_note(None);
-            }
-            return;
-        }
-        let here = self
-            .editor
-            .active_tab()
-            .filter(|t| !t.is_image())
-            .and_then(|t| t.path.clone().map(|p| (p, t.editor.cursor_line())));
-        let Some((path, line0)) = here else {
-            if let Some(t) = self.editor.active_tab_mut() {
-                t.editor.set_eol_note(None);
-            }
-            return;
-        };
-        let line = line0.plus(1);
-        if self.blame_cache.as_ref() == Some(&(path.clone(), line)) {
-            return;
-        }
-        self.blame_cache = Some((path.clone(), line));
-        let unsaved = self.active_unsaved_text();
-        let note = match (path.parent(), path.file_name()) {
-            (Some(dir), Some(name)) => {
-                match crate::git::blame_line(dir, &name.to_string_lossy(), line, unsaved.as_deref())
-                {
-                    Some(b) if b.is_uncommitted() => t!("blame.uncommitted").to_string(),
-                    Some(b) => t!(
-                        "blame.inline",
-                        author = b.author,
-                        date = b.date,
-                        summary = b.summary
-                    )
-                    .to_string(),
-                    None => String::new(),
-                }
-            }
-            _ => String::new(),
-        };
-        if let Some(t) = self.editor.active_tab_mut() {
-            t.editor.set_eol_note(if note.is_empty() {
-                None
-            } else {
-                Some((line0, note))
-            });
-        }
     }
 
     /// Run a remote git command (push/pull/fetch) asynchronously, streaming its
@@ -1778,7 +1722,7 @@ enum DiffBase {
 impl App {
     /// The active buffer's text when it has unsaved edits, for blaming what the
     /// user sees rather than the copy on disk (T657).
-    fn active_unsaved_text(&self) -> Option<String> {
+    pub(super) fn active_unsaved_text(&self) -> Option<String> {
         self.editor
             .active_tab()
             .filter(|t| t.dirty && !t.is_image())

@@ -64,7 +64,7 @@ exact commands Vix runs; a `±` below 5 % is left out.
 | ---- | -------- | ---- | ------ |
 | `App::refresh_git` | `rev-parse --is-inside-work-tree`, `rev-parse --abbrev-ref HEAD`, `status --porcelain` (and `rev-parse --show-cdup --show-prefix` once per directory) | opening the Git panel, any git action, switching the workspace; before T800a also after **every save**, a rename and every finished terminal command | **UI** |
 | `App::start_git_refresh` (T830, T800a) | the same | startup; since T800a also after a save, a rename and a finished command (`App::request_git_refresh`, coalesced) | worker |
-| `App::refresh_inline_blame` | `blame --line-porcelain -L n,n` | every cursor move to another line, when `inline_blame` is on (off by default) | **UI** |
+| `App::refresh_inline_blame` (T800e) | `rev-parse --verify -q HEAD`, `blame --line-porcelain -L n,n` | when `inline_blame` is on (off by default): before T800e every cursor move to another line; since T800e once the cursor has rested 150 ms on a line not already cached | before T800e **UI**, now worker |
 | `git.file_history` | `log --follow -n 200 -- path` | on demand | UI |
 | `git.blame` | `blame --line-porcelain -L n,n` | on demand | UI |
 | File index (T845) | `ignore` walk, single-threaded, first 5,000 files at once, the rest in the background, capped at 150,000 | Quick Open, Search in Workspace, **Project → Subproject** | UI, then worker |
@@ -132,6 +132,22 @@ subproject manifests (`packages/p19`, `packages/p21`).
 
 These grow with history, not with the tree; a real monorepo has far more
 than 1,000 commits.
+
+**Held `j` with inline blame on (T800e).** `monorepo_probe --blame FILE 200`
+opens the fixture's hot file, `renamed.rs` in `services/p00`'s `src/m00/d0`
+(1,017 lines, one commit per line) under the Vi keymap with `inline_blame` on and presses
+`j` 200 times at a 30 ms key repeat, timing each key and the tick after it
+(what the next key waits for); two or three runs each:
+
+| | p50 | p90 | max |
+| - | --: | --: | --: |
+| before (blame on the UI thread, every line) | 113–116 ms | 127–157 ms | 234–298 ms |
+| after (worker, 150 ms rest) | < 0.1 ms | < 0.1 ms | 0.5 ms |
+
+Before, a key took longer than the key repeat, so the cursor fell behind the
+held key. After, no blame starts while the key is held; the note for the
+line the cursor stops on appears about 320 ms after the last key (150 ms
+rest, up to one 50 ms tick, about 110 ms of blame; 537 ms on a first run).
 
 ### Not measured
 
@@ -224,10 +240,13 @@ the next run of the probe records them here.
    the repository still runs a whole-repository status and lists the other
    subprojects' changes as `../` rows (T650, by design); scoping it with a
    `-- .` pathspec is the same 16× saving.
-5. **Inline blame blocks the UI on every line change (T800e).** 18–101 ms
-   per cursor move on 1,000 commits, more with longer history, and a network
-   round trip per line in a partial clone. Off by default, so ranked below
-   the save path.
+5. **Inline blame blocks the UI on every line change (T800e, fixed: it
+   runs on a worker after the cursor rests 150 ms, an answer for a line the
+   cursor has left is only cached, and answers are cached per file, `HEAD`,
+   buffer revision and line).** 18–101 ms per cursor move on 1,000 commits,
+   more with longer history, and a network round trip per line in a partial
+   clone. Off by default, so ranked below the save path. Held `j`, below:
+   about 115 ms per key before, under 0.1 ms after.
 6. **Partial clones (T800f).** Blame, File History (`--follow`) and
    **Open File at Revision** can fetch blobs on demand from the UI thread.
    Unmeasured; see above.

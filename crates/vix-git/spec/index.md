@@ -321,6 +321,49 @@ tests, benches and the probe. Without the `git` capability
 Implemented in `tui/src/app/git_refresh.rs` (`GitSnapshot`, the job, polling)
 and `tui/src/app/git.rs` (`GitSnapshot::take`, `App::apply_git_snapshot`).
 
+## Inline blame (T800e)
+
+With `inline_blame` on (**Git → Toggle Inline Blame**, off by default) the
+cursor's line shows its last commit, dimmed, after the line's text: author,
+date and summary, or *uncommitted* for a line with unsaved or uncommitted
+changes. Blaming one line (`git blame --line-porcelain -L n,n`, with
+`--contents -` for an unsaved buffer) costs 18–101 ms on the 1,000-commit
+fixture of [`spec/git-monorepos`](../../../spec/git-monorepos/index.md) and
+more with longer history, so it **never runs on the UI thread**
+(`tui/src/app/inline_blame.rs`):
+
+- `App::refresh_inline_blame` (from `App::tick`) only notes where the
+  cursor is: the file, the buffer's edit revision and the line. A move to
+  another line, or an edit, clears the note at once.
+- Once the cursor has **rested on one spot for 150 ms**, a worker thread runs
+  `git rev-parse --verify -q HEAD` and the blame. A held `j` (a key every
+  30–50 ms) therefore starts no blame at all; only the line it stops on is
+  blamed. While a blame is owed or running, `App::inline_blame_busy` is true
+  and the loop ticks every 50 ms, so the note appears 150–200 ms after the
+  rest plus the blame's own time.
+- **One blame runs at a time.** An answer for a spot the cursor has since
+  left is **not shown**, only cached; the spot the cursor is on now is
+  blamed after it.
+- Answers are **cached per (file, `HEAD` revision, buffer edit revision,
+  line)**, so returning to a line shows its note at once without running git.
+  The `HEAD` part is the commit the last answer ran against. The cache is
+  dropped when a git refresh lands (`App::apply_git_snapshot`: after a save,
+  a rename, a finished command, any git action, so a commit or a checkout
+  made in Vix or its terminal), when inline blame is turned off, and when it
+  passes 4,096 entries. A commit made in another program with no file of the
+  buffer changing shows the old note on lines already visited until the next
+  refresh, the same staleness as the change gutter's cached `HEAD` blobs.
+- Turning inline blame off clears the note and abandons a blame in flight
+  (its worker's answer is discarded).
+
+`App::wait_for_inline_blame` runs an owed blame without the rest and blocks
+until it is shown, for tests and probes. Measured with
+`monorepo_probe --blame FILE` (200 presses of `j` at a 30 ms key repeat
+on the fixture's 1,017-line `renamed.rs`, the key and the tick after it): a
+key took 113–116 ms p50 (p90 127–157 ms) before, and under 0.1 ms p50
+(max 0.5 ms) after; the note for the line it stopped on appears about
+320 ms after the last key (numbers in `spec/git-monorepos`).
+
 ## Path scopes (T800d)
 
 In a monorepo a whole-repository `git status`, `git grep` or `git log` pays
