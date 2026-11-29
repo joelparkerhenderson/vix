@@ -5,8 +5,9 @@
 //! buffer, reconnect, and no secret from the settings ever on `ssh`'s argv.
 //! No real host is contacted.
 //!
-//! The authority slot is process-wide, so this lives in its own test binary
-//! and runs as one `#[test]`.
+//! The authority slot is process-wide, so this is a module of the
+//! `authority` test binary (`tests/authority.rs`) and its one `#[test]` holds
+//! that binary's slot lock.
 #![cfg(all(unix, feature = "tasks"))]
 #![allow(
     clippy::unwrap_used,
@@ -14,8 +15,7 @@
     reason = "benches, examples and tests fail loudly on a broken fixture"
 )]
 
-#[path = "support/script.rs"]
-mod script;
+use crate::script;
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -67,6 +67,7 @@ fn edit(app: &mut App, text: &str) {
 
 #[test]
 fn open_remote_connects_saves_survives_a_lost_connection_and_reconnects() {
+    let _slot = crate::slot();
     let scratch = std::env::temp_dir().join(format!("vix-remote-ui-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&scratch);
     let proj = scratch.join("proj");

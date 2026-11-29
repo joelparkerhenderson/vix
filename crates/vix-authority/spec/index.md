@@ -241,7 +241,8 @@ The crate's `conformance` integration test runs `conformance::run` against
 `LocalAuthority` (a fresh temp directory) and `FakeAuthority`. The fake's own
 tests check path mapping, escape refusal (relative, `..` above `/`, a symlink
 out), call recording and the trash directory; `the_slot_*` checks the default.
-`tui/tests/authority_fake.rs` (its own test binary, because the slot is
+`tui/tests/authority_fake.rs` (a module of the `authority` test binary,
+`tui/tests/authority.rs`, whose tests share one lock because the slot is
 process-wide) installs a `FakeAuthority` and drives the App's explorer
 listing, open and save against `/proj`, a path that exists only inside it,
 and starts an IM review thread whose file lands in the fake's

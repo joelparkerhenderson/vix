@@ -1,9 +1,10 @@
 //! T710/T711: the App's explorer, open and save work against a
 //! [`FakeAuthority`] whose paths don't exist on this machine.
 //!
-//! The authority slot is process-wide, so this lives in its own test binary
-//! and runs as one `#[test]`: installing the fake here can't leak into any
-//! other test.
+//! The authority slot is process-wide, so this is a module of the
+//! `authority` test binary (`tests/authority.rs`) and its one `#[test]` holds
+//! that binary's slot lock: installing the fake here can't leak into any other
+//! test.
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -26,6 +27,7 @@ fn screen(app: &mut App) -> String {
 
 #[test]
 fn explorer_open_and_save_go_through_an_installed_fake_authority() {
+    let _slot = crate::slot();
     let scratch = std::env::temp_dir().join(format!("vix-authority-app-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&scratch);
     let fake = Arc::new(FakeAuthority::new(scratch.join("remote")).unwrap());

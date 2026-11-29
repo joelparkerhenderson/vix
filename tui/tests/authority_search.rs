@@ -8,8 +8,9 @@
 //! mapped) and an [`SshAuthority`] over a fake `ssh` named by explicit path;
 //! nothing contacts a real host.
 //!
-//! The authority slot is process-wide, so this is its own test binary and
-//! each authority is installed by one `#[test]` at a time (a mutex).
+//! The authority slot is process-wide, so this is a module of the
+//! `authority` test binary (`tests/authority.rs`) and each authority is
+//! installed by one `#[test]` at a time (that binary's shared mutex).
 #![cfg(all(unix, feature = "tasks"))]
 #![allow(
     clippy::unwrap_used,
@@ -17,8 +18,7 @@
     reason = "benches, examples and tests fail loudly on a broken fixture"
 )]
 
-#[path = "support/script.rs"]
-mod script;
+use crate::script;
 
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
@@ -32,7 +32,7 @@ use vix_authority::{Authority, FakeAuthority};
 use vix_input::{KeyCode, KeyEvent, KeyModifiers};
 
 /// Serializes the tests: each installs its own authority in the one slot.
-static SLOT: Mutex<()> = Mutex::new(());
+use crate::SLOT;
 
 fn scratch(tag: &str) -> PathBuf {
     let dir = std::env::temp_dir().join(format!("vix-t715-{tag}-{}", std::process::id()));

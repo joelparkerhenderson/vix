@@ -3,8 +3,9 @@
 //! explicit path, that runs the remote command locally the way `sshd` would.
 //! No real host is contacted.
 //!
-//! The authority slot is process-wide, so this lives in its own test binary
-//! and runs as one `#[test]`.
+//! The authority slot is process-wide, so this is a module of the
+//! `authority` test binary (`tests/authority.rs`) and its one `#[test]` holds
+//! that binary's slot lock.
 #![cfg(all(unix, feature = "tasks"))]
 #![allow(
     clippy::unwrap_used,
@@ -12,8 +13,7 @@
     reason = "benches, examples and tests fail loudly on a broken fixture"
 )]
 
-#[path = "support/script.rs"]
-mod script;
+use crate::script;
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -43,6 +43,7 @@ fn fake_ssh(dir: &Path) -> PathBuf {
 
 #[test]
 fn the_app_opens_edits_and_saves_through_an_ssh_authority() {
+    let _slot = crate::slot();
     let scratch =
         std::env::temp_dir().join(format!("vix-authority-ssh-app-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&scratch);

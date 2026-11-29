@@ -5,7 +5,8 @@
 //! locally, as `sshd` would). No real host is contacted.
 //!
 //! The authority slot is process-wide, so every test here holds [`LOCK`]
-//! while its authority is installed, and this file is its own test binary.
+//! while its authority is installed (the `authority` binary's shared slot
+//! lock), and this file is a module of that binary (`tests/authority.rs`).
 //! The mock servers are Python; without `python3` those parts are skipped.
 #![cfg(all(unix, feature = "tasks", feature = "lsp"))]
 #![allow(
@@ -14,12 +15,11 @@
     reason = "benches, examples and tests fail loudly on a broken fixture"
 )]
 
-#[path = "support/script.rs"]
-mod script;
+use crate::script;
 
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
 use serde_json::Value;
@@ -29,7 +29,7 @@ use vix_authority::ssh::SshOptions;
 use vix_authority::{FakeAuthority, LocalAuthority};
 use vix_input::{KeyCode, KeyEvent};
 
-static LOCK: Mutex<()> = Mutex::new(());
+use crate::SLOT as LOCK;
 
 fn lock() -> MutexGuard<'static, ()> {
     LOCK.lock().unwrap_or_else(PoisonError::into_inner)

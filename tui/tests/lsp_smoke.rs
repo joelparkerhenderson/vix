@@ -6,7 +6,7 @@
 //! request/response — with no external toolchain (skips if `python3` is absent).
 //!
 //! `rust_analyzer_publishes_diagnostics_for_a_broken_file` is ignored by default;
-//! run it with `cargo test --test lsp_smoke -- --ignored` when rust-analyzer is
+//! run it with `cargo test --test main lsp_smoke:: -- --ignored` when rust-analyzer is
 //! installed and on PATH.
 
 #![cfg(feature = "lsp")]

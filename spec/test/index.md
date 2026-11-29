@@ -33,7 +33,17 @@ inside the `vix` library's own test build (T674: `tui/src/lib.rs` includes it as
 `#[cfg(test)] mod integration`, with `extern crate self as vix` so its
 `vix::…` paths still resolve). That lets the tests read `App` state that is
 `pub(crate)` rather than public API. `tui/Cargo.toml` sets `autotests = false`
-and lists the other files in `tui/tests/` as their own test targets. It is
+and declares two more test targets. `tui/tests/main.rs` has the other files in
+`tui/tests/` as its modules (one link step and one process, not one per file;
+run one with `cargo test -p vix-tui --test main <module>::`). A new file there
+is a new `mod` line in `tui/tests/main.rs`, never a new `[[test]]` entry. The
+tests that install a fake authority (the slot is process-wide) are modules of
+a second binary, `tui/tests/authority.rs`, where each holds one shared lock
+(`crate::slot()`). A helper under `tui/tests/support/` that several modules
+use is declared once, at the binary root, and they `use crate::<helper>`. A test that re-executes its
+own binary in a sandbox names itself with `crate::test_path(module_path!(),
+"<name>")`, since `--exact` needs the module path, and checks that the child
+really ran it. The library's integration layer is
 split by area: `common.rs` holds the shared
 fixtures/helpers (`app_at`, `key`/`ctrl`, `type_str`, `buffer_with`, …), and
 each area gets its own file — `catalog.rs`, `db.rs`, `editing.rs`, `find.rs`,
@@ -82,7 +92,7 @@ assert_eq!(app.editor.active_tab().unwrap().text(), "ello");
   Vim, a test that only runs as another test's child process, and a known-flaky
   test in quarantine (`#[ignore = "flaky: T<n>, <reason>"]`, see "Flaky
   tests"). `tui/tests/code_lints.rs` fails on a bare `#[ignore]`. Run them by hand with
-  `cargo test -p vix-tui --lib -- --ignored` (and `--test lsp_smoke`,
+  `cargo test -p vix-tui --lib -- --ignored` (and `--test main lsp_smoke::`,
   `-p vix-spellcheck`).
 
 ## Snapshot testing
@@ -150,7 +160,7 @@ new scenario:
   of this; see above).
 
 After writing a new scenario, run the suite **twice** (a plain `cargo test
---test snapshots` after the `INSTA_UPDATE=always` pass) — a fixture keyed
+--test main snapshots::` after the `INSTA_UPDATE=always` pass) — a fixture keyed
 by the process id will produce a *different* golden file on the second run
 if anything process-id-dependent leaked into the screen, which a single
 run can't catch.
@@ -160,8 +170,8 @@ committed `.snap` file, and it must be run and reviewed like a diff, not
 regenerated and trusted blind.
 
 ```sh
-cargo test --test snapshots                          # fails on any mismatch
-INSTA_UPDATE=always cargo test --test snapshots       # writes the new .snap files
+cargo test --test main snapshots::                    # fails on any mismatch
+INSTA_UPDATE=always cargo test --test main snapshots:: # writes the new .snap files
 git diff tui/tests/snapshots/                             # read every line before committing
 ```
 
@@ -470,7 +480,7 @@ with `scripts/flaky-hunt`, fix it, or quarantine it.
 
 ```sh
 scripts/flaky-hunt -n 30 -l cpus -p vix-authority --test ssh_agent
-scripts/flaky-hunt -n 50 -l 8 -p vix-tui --test e2e_tmux -- esc
+scripts/flaky-hunt -n 50 -l 8 -p vix-tui --test main -- e2e_tmux::
 scripts/flaky-hunt -n 10 -c 'cargo build -p vix-tui --target-dir /tmp/load' -p vix-db
 ```
 

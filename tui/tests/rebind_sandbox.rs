@@ -106,10 +106,13 @@ fn rebind_and_reset_persist_in_the_sandbox_config() {
     for dir in [&home, &config] {
         std::fs::create_dir_all(dir).unwrap();
     }
-    let status = Command::new(std::env::current_exe().unwrap())
+    let output = Command::new(std::env::current_exe().unwrap())
         .args([
             "--exact",
-            "rebind_and_reset_persist_in_the_sandbox_config",
+            &crate::test_path(
+                module_path!(),
+                "rebind_and_reset_persist_in_the_sandbox_config",
+            ),
             "--nocapture",
         ])
         .current_dir(&home)
@@ -118,8 +121,17 @@ fn rebind_and_reset_persist_in_the_sandbox_config() {
         .env("XDG_CONFIG_HOME", &config)
         .env("XDG_DATA_HOME", home.join("data"))
         .env("APPDATA", &config)
-        .status()
+        .output()
         .unwrap();
     let _ = std::fs::remove_dir_all(&base);
-    assert!(status.success(), "the sandboxed rebind test failed");
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(
+        output.status.success(),
+        "the sandboxed rebind test failed:\n{stdout}\n{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert!(
+        stdout.contains("1 passed"),
+        "the sandboxed rebind test did not run:\n{stdout}"
+    );
 }

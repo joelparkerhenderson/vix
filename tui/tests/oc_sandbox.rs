@@ -237,7 +237,11 @@ fn oc_panel_against_a_fake_docker() {
         std::fs::set_permissions(&docker, std::fs::Permissions::from_mode(0o755)).unwrap();
     }
     let output = Command::new(std::env::current_exe().unwrap())
-        .args(["--exact", "oc_panel_against_a_fake_docker", "--nocapture"])
+        .args([
+            "--exact",
+            &crate::test_path(module_path!(), "oc_panel_against_a_fake_docker"),
+            "--nocapture",
+        ])
         .current_dir(&home)
         .env(SANDBOX_VAR, "1")
         .env("PATH", &bin)
@@ -253,6 +257,11 @@ fn oc_panel_against_a_fake_docker() {
         "the sandboxed OC test failed:\n{}\n{}",
         String::from_utf8_lossy(&output.stdout),
         String::from_utf8_lossy(&output.stderr)
+    );
+    assert!(
+        String::from_utf8_lossy(&output.stdout).contains("1 passed"),
+        "the sandboxed OC test did not run:\n{}",
+        String::from_utf8_lossy(&output.stdout)
     );
 }
 
@@ -329,7 +338,7 @@ fn oc_panel_against_a_failing_docker() {
     let output = Command::new(std::env::current_exe().unwrap())
         .args([
             "--exact",
-            "oc_panel_against_a_failing_docker",
+            &crate::test_path(module_path!(), "oc_panel_against_a_failing_docker"),
             "--nocapture",
         ])
         .current_dir(&home)
@@ -347,5 +356,10 @@ fn oc_panel_against_a_failing_docker() {
         "the sandboxed OC test failed:\n{}\n{}",
         String::from_utf8_lossy(&output.stdout),
         String::from_utf8_lossy(&output.stderr)
+    );
+    assert!(
+        String::from_utf8_lossy(&output.stdout).contains("1 passed"),
+        "the sandboxed OC test did not run:\n{}",
+        String::from_utf8_lossy(&output.stdout)
     );
 }

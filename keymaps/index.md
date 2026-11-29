@@ -37,4 +37,4 @@ example a saved web page instead of the raw file) fails the gate.
 
 To refresh, download the three raw URLs above again, update the version,
 commit, and date in this file, and run
-`cargo test -p vix-tui --test keymaps_reference`.
+`cargo test -p vix-tui --test main keymaps_reference::`.

@@ -3,8 +3,7 @@
 
 #![cfg(all(unix, feature = "tasks"))]
 
-#[path = "support/script.rs"]
-mod script;
+use crate::script;
 
 use std::path::PathBuf;
 

@@ -211,8 +211,9 @@ cargo test test_name -p vix-editor-core
 # Run doc tests (of the App shell; add -p <crate> for another)
 cargo test --doc
 
-# Run one integration test file of the App shell (tui/tests/<name>.rs)
-cargo test -p vix-tui --test snapshots
+# Run one integration test file of the App shell (tui/tests/<name>.rs, a
+# module of tests/main.rs, or of tests/authority.rs when it installs an authority)
+cargo test -p vix-tui --test main snapshots::
 
 # See a test's output even when it passes
 cargo test -p vix-textops -- --nocapture

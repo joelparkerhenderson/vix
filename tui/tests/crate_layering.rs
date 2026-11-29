@@ -22,8 +22,7 @@
     reason = "benches, examples and tests fail loudly on a broken fixture"
 )]
 
-#[path = "support/crate_graph.rs"]
-mod crate_graph;
+use crate::crate_graph;
 
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 

@@ -122,7 +122,7 @@ job_feature_combos() {
 	run cargo test -p vix-tui --features cowork --lib cowork
 	run cargo clippy -p vix-tui --features jupyter --all-targets -- -D warnings
 	run cargo test -p vix-tui --features jupyter --lib jupyter
-	run cargo test -p vix-tui --features jupyter --test jupyter
+	run cargo test -p vix-tui --features jupyter --test authority jupyter::
 	run cargo clippy -p vix-tui --features ai-agents --all-targets -- -D warnings
 	run cargo test -p vix-tui --features ai-agents --lib native_agents
 	run cargo clippy -p vix-tui --features matrix --all-targets -- -D warnings
