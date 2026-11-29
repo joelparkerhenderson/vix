@@ -9,9 +9,13 @@
 //! and how long until the background git refresh it asks for has landed
 //! (T800a), and the subproject scopes against their whole-tree
 //! counterparts (T800d): the Git changes panel and a no-hit search.
+//! With `--blame FILE` it instead holds `j` down in FILE with inline blame
+//! on (T800e) and times each key, then how long the note takes to appear
+//! once the key is released.
 //!
 //! Run with:
 //! `cargo run --profile bench --example monorepo_probe -p vix-tui -- DIR [samples] [FILE]`
+//! or `… -- --blame FILE [presses]`
 //!
 //! `DIR` is any checkout (the T800 numbers come from a generated
 //! 100,000-file, 40-subproject repository; `spec/git-monorepos` says how to
@@ -94,12 +98,65 @@ fn scoped(
     (changes, changes_sub, search_sub)
 }
 
+/// T800e: `j` held down in FILE (under the Vi keymap) with inline blame on,
+/// at a key repeat of one key every `REPEAT`: how long each key takes to
+/// return (`App::on_key` and the `App::tick` after it, what the next key
+/// waits for).
+fn held_j(file: &std::path::Path, presses: usize) -> Vec<Duration> {
+    const REPEAT: Duration = Duration::from_millis(30);
+    let root = file.parent().unwrap().to_path_buf();
+    let mut settings = Settings::default();
+    settings.keymap = "vi".to_string();
+    settings.subsystems.inline_blame = true;
+    settings.editor_behavior.local_history_keep = 0;
+    settings.editor_behavior.persistent_undo = false;
+    let mut app = App::new(root, settings);
+    app.open_initial(file);
+    app.refresh_git();
+    app.tick();
+    let j = KeyEvent::new(KeyCode::Char('j'), KeyModifiers::NONE);
+    let mut took = Vec::with_capacity(presses);
+    for _ in 0..presses {
+        let start = Instant::now();
+        app.on_key(j);
+        app.tick();
+        let spent = start.elapsed();
+        took.push(spent);
+        if let Some(rest) = REPEAT.checked_sub(spent) {
+            std::thread::sleep(rest);
+        }
+    }
+    let line = app.editor.active_tab().map(|t| t.editor.cursor_line());
+    println!("held j: {presses} presses, cursor on 0-based line {line:?}");
+    // Released: the event loop ticks every `poll_interval` until the blame of
+    // the line it stopped on is shown.
+    let start = Instant::now();
+    while app.inline_blame_busy() {
+        std::thread::sleep(app.poll_interval());
+        app.tick();
+    }
+    println!(
+        "  note shown {:.1} ms after the last key",
+        ms(start.elapsed())
+    );
+    took
+}
+
 fn main() {
     let mut args = std::env::args().skip(1);
-    let root = PathBuf::from(
-        args.next()
-            .expect("usage: monorepo_probe DIR [samples] [FILE]"),
-    );
+    let first = args
+        .next()
+        .expect("usage: monorepo_probe DIR [samples] [FILE] | --blame FILE [presses]");
+    if first == "--blame" {
+        let file = PathBuf::from(
+            args.next()
+                .expect("usage: monorepo_probe --blame FILE [presses]"),
+        );
+        let presses: usize = args.next().and_then(|a| a.parse().ok()).unwrap_or(200);
+        line("held j, key returns (UI thread)", held_j(&file, presses));
+        return;
+    }
+    let root = PathBuf::from(first);
     let samples: usize = args.next().and_then(|a| a.parse().ok()).unwrap_or(10);
     let file = args.next().map(PathBuf::from);
     println!("monorepo probe: {}", root.display());

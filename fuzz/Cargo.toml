@@ -33,6 +33,7 @@ vix-convert-tabular = { path = "../crates/vix-convert-tabular" }
 vix-edit-sql = { path = "../crates/vix-edit-sql" }
 vix-edit-value = { path = "../crates/vix-edit-value" }
 vix-find-panel = { path = "../crates/vix-find-panel" }
+vix-git = { path = "../crates/vix-git", default-features = false }
 vix-http-client = { path = "../crates/vix-http-client" }
 vix-im = { path = "../crates/vix-im" }
 vix-jupyter-core = { path = "../crates/vix-jupyter-core" }
@@ -158,6 +159,13 @@ bench = false
 [[bin]]
 name = "substitute"
 path = "fuzz_targets/substitute.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "codeowners"
+path = "fuzz_targets/codeowners.rs"
 test = false
 doc = false
 bench = false

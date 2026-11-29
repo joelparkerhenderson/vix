@@ -21,12 +21,14 @@ These channels are actively maintained and verified:
 
 **Install:**
 ```sh
-brew install vixide/homebrew-tap/vix-tui
+brew install vixide/tap/vix            # the vix command (formula; was vix-tui)
+brew install --cask vixide/tap/vix-egui # a desktop app (macOS; one cask per GUI)
 ```
 
 **Maintenance:**
-- Formula is in `vixide/homebrew-tap` repository
-- Updated automatically on new releases via GitHub Actions
+- The formula and the casks are in the `vixide/homebrew-tap` repository
+- Updated automatically on new releases by `.github/workflows/publish-homebrew.yml`
+- See [`spec/brew`](../../spec/brew/index.md)
 
 ---
 

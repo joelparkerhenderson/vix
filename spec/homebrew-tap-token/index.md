@@ -1,6 +1,6 @@
 # HOMEBREW_TAP_TOKEN
 
-⏺ HOMEBREW_TAP_TOKEN is a GitHub Personal Access Token (PAT) that the release workflow uses to push the formula into vixide/homebrew-tap (the built-in GITHUB_TOKEN
+⏺ HOMEBREW_TAP_TOKEN is a GitHub Personal Access Token (PAT) that the release workflow uses to push the formula and the casks into vixide/homebrew-tap (spec/brew) (the built-in GITHUB_TOKEN
   can't write to a different repo, which is why a separate token is needed). Two parts: create the token, then add it as a secret.
 
   1. Create the token

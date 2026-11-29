@@ -25,7 +25,7 @@ use std::path::{Path, PathBuf};
 use crate::app::picker_panels::list_panel_full_nav_key;
 use vix_input::{KeyCode, KeyEvent, MouseEvent};
 
-use super::git_refresh::GitSnapshot;
+use super::git_refresh::{GitSnapshot, SlowStatus};
 #[cfg(feature = "ai")]
 use super::{AiDest, AiReplace};
 use super::{
@@ -35,21 +35,47 @@ use crate::editor::Tab;
 
 impl GitSnapshot {
     /// Read the git state of `root`: three `git` runs (repo?, branch,
-    /// status) inside a working tree, one outside it.
-    pub(super) fn take(root: &Path) -> Self {
+    /// status) inside a working tree, one outside it. A status that takes
+    /// longer than `slow` adds one `git config` run, and one `git
+    /// rev-parse` when `core.fsmonitor` is unset (T800h).
+    pub(super) fn take(root: &Path, slow: std::time::Duration) -> Self {
         if crate::git::is_repo(root) {
+            let branch = crate::git::branch(root);
+            let started = std::time::Instant::now();
+            let status = crate::git::status(root);
+            let took = started.elapsed();
+            let slow_without_fsmonitor = if took > slow {
+                SlowStatus::check(root, took)
+            } else {
+                None
+            };
             Self {
                 repo: true,
-                branch: crate::git::branch(root),
-                status: crate::git::status(root),
+                branch,
+                status,
+                slow_without_fsmonitor,
             }
         } else {
             Self {
                 repo: false,
                 branch: None,
                 status: Vec::new(),
+                slow_without_fsmonitor: None,
             }
         }
+    }
+}
+
+impl SlowStatus {
+    /// A slow status in `root` that took `took`, when `core.fsmonitor` is
+    /// unset there (T800h). Any value counts as set, `false` included: the
+    /// user chose it. Only reads the configuration, never writes it.
+    fn check(root: &Path, took: std::time::Duration) -> Option<Self> {
+        if crate::git::run(root, &["config", "--get", "core.fsmonitor"]).is_ok() {
+            return None;
+        }
+        let repo = crate::git::run(root, &["rev-parse", "--show-toplevel"]).ok()?;
+        Some(Self { repo, took })
     }
 }
 
@@ -178,7 +204,7 @@ impl App {
     pub fn refresh_git(&mut self) {
         self.git_refresh_job = None;
         self.git_refresh_wanted = false;
-        let snapshot = GitSnapshot::take(&self.root);
+        let snapshot = GitSnapshot::take(&self.root, self.git_slow_status);
         self.apply_git_snapshot(snapshot);
     }
 
@@ -193,6 +219,22 @@ impl App {
         self.git_gutter_cache_key = None;
         self.git_branch = snapshot.branch;
         self.git_status = snapshot.status;
+        if let Some(slow) = snapshot.slow_without_fsmonitor {
+            self.hint_fsmonitor(slow);
+        }
+        // HEAD may have moved: blame again (T800e).
+        self.forget_inline_blame();
+    }
+
+    /// Suggest a file-system monitor after a slow status (T800h): one
+    /// Messages-dock hint per repository per session, naming the two
+    /// `git config` commands. Vix never runs them itself.
+    fn hint_fsmonitor(&mut self, slow: SlowStatus) {
+        let ms = slow.took.as_millis();
+        if self.git_fsmonitor_hinted.insert(slow.repo) {
+            self.messages
+                .advice(t!("msg.git_fsmonitor_hint", ms = ms).to_string());
+        }
     }
 
     /// Recompute the editor diff gutter for the active tab: a colored bar on each
@@ -1554,10 +1596,7 @@ impl App {
         self.settings.subsystems.inline_blame = !self.settings.subsystems.inline_blame;
         let on = self.settings.subsystems.inline_blame;
         if !on {
-            self.blame_cache = None;
-            if let Some(t) = self.editor.active_tab_mut() {
-                t.editor.set_eol_note(None);
-            }
+            self.clear_inline_blame();
         }
         self.status = t!(if on {
             "status.inline_blame_on"
@@ -1565,61 +1604,6 @@ impl App {
             "status.inline_blame_off"
         })
         .to_string();
-    }
-
-    /// Refresh the inline blame for the cursor's line when enabled. Cheap: blames
-    /// only when the cursor moves to a different line (cached in `blame_cache`).
-    /// Called once per event-loop iteration.
-    pub fn refresh_inline_blame(&mut self) {
-        if !self.settings.subsystems.inline_blame {
-            if self.blame_cache.take().is_some()
-                && let Some(t) = self.editor.active_tab_mut()
-            {
-                t.editor.set_eol_note(None);
-            }
-            return;
-        }
-        let here = self
-            .editor
-            .active_tab()
-            .filter(|t| !t.is_image())
-            .and_then(|t| t.path.clone().map(|p| (p, t.editor.cursor_line())));
-        let Some((path, line0)) = here else {
-            if let Some(t) = self.editor.active_tab_mut() {
-                t.editor.set_eol_note(None);
-            }
-            return;
-        };
-        let line = line0.plus(1);
-        if self.blame_cache.as_ref() == Some(&(path.clone(), line)) {
-            return;
-        }
-        self.blame_cache = Some((path.clone(), line));
-        let unsaved = self.active_unsaved_text();
-        let note = match (path.parent(), path.file_name()) {
-            (Some(dir), Some(name)) => {
-                match crate::git::blame_line(dir, &name.to_string_lossy(), line, unsaved.as_deref())
-                {
-                    Some(b) if b.is_uncommitted() => t!("blame.uncommitted").to_string(),
-                    Some(b) => t!(
-                        "blame.inline",
-                        author = b.author,
-                        date = b.date,
-                        summary = b.summary
-                    )
-                    .to_string(),
-                    None => String::new(),
-                }
-            }
-            _ => String::new(),
-        };
-        if let Some(t) = self.editor.active_tab_mut() {
-            t.editor.set_eol_note(if note.is_empty() {
-                None
-            } else {
-                Some((line0, note))
-            });
-        }
     }
 
     /// Run a remote git command (push/pull/fetch) asynchronously, streaming its
@@ -1778,7 +1762,7 @@ enum DiffBase {
 impl App {
     /// The active buffer's text when it has unsaved edits, for blaming what the
     /// user sees rather than the copy on disk (T657).
-    fn active_unsaved_text(&self) -> Option<String> {
+    pub(super) fn active_unsaved_text(&self) -> Option<String> {
         self.editor
             .active_tab()
             .filter(|t| t.dirty && !t.is_image())

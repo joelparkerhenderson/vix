@@ -1,0 +1,430 @@
+#!/usr/bin/env python3
+"""Build Vix's macOS .app bundles and render their Homebrew casks (spec/brew).
+
+One script and one template each for all seven desktop apps; the list of apps
+is packaging/macos/apps.json.
+
+  scripts/macos-app check [--root DIR]
+      Offline consistency check: every gui/ front end has an apps.json entry,
+      the Info.plist and the cask render and parse for each, the icon exists,
+      and the dist config names the terminal formula "vix" and gives no GUI a
+      Homebrew formula (a formula would shadow the cask of the same name).
+
+  scripts/macos-app plist NAME VERSION
+  scripts/macos-app cask NAME VERSION SHA256
+      Print one app's rendered Info.plist or cask.
+
+  scripts/macos-app bundle NAME VERSION --out DIR BINARY [BINARY]
+      Assemble DIR/NAME.app from one binary, or a universal binary from two
+      (lipo), ad-hoc sign it where codesign exists, and write
+      DIR/NAME-TARGET.app.zip with its NAME-TARGET.app.zip.sha256.
+
+  scripts/macos-app release VERSION --archives DIR --out DIR [--gui DIR]
+      Every app: from dist's macOS archives in --archives (source "dist") or
+      built with cargo from the gui/ workspace (source "build"), bundled,
+      zipped and given a cask in DIR/Casks. An app that fails is listed in
+      DIR/failed.txt and the rest go on.
+
+  scripts/macos-app tap TAPDIR --formulas DIR --casks DIR
+      Update a checkout of the Homebrew tap: copy the formulas, write the
+      casks, remove every formula a cask or a rename replaces, and record the
+      renames in formula_renames.json. Commits and pushes nothing.
+"""
+import hashlib
+import json
+import os
+import plistlib
+import re
+import shutil
+import subprocess
+import sys
+import tarfile
+import zipfile
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+APPS = ("packaging", "macos", "apps.json")
+PLIST = ("packaging", "macos", "Info.plist.in")
+ICON = ("packaging", "macos", "vix.icns")
+CASK = ("packaging", "homebrew", "cask.rb.in")
+# Formulas the tap renamed: old name -> new name (spec/brew/formula.md).
+RENAMES = {"vix-tui": "vix"}
+TERMINAL_FORMULA = "vix"
+ARCH_TARGET = {"universal": "universal-apple-darwin", "aarch64": "aarch64-apple-darwin"}
+DIST_TARGETS = ("aarch64-apple-darwin", "x86_64-apple-darwin")
+HEX = re.compile(r"^[0-9a-f]{64}$")
+VERSION = re.compile(r"^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$")
+PLIST_KEYS = ("CFBundleName", "CFBundleDisplayName", "CFBundleIdentifier",
+              "CFBundleExecutable", "CFBundleIconFile", "CFBundlePackageType",
+              "CFBundleShortVersionString", "CFBundleVersion",
+              "LSMinimumSystemVersion", "CFBundleDocumentTypes")
+
+
+def die(msg):
+    print(f"macos-app: {msg}", file=sys.stderr)
+    sys.exit(2)
+
+
+def read(root, parts):
+    with open(os.path.join(root, *parts), encoding="utf-8") as f:
+        return f.read()
+
+
+def config(root=ROOT):
+    return json.loads(read(root, APPS))
+
+
+def app(cfg, name):
+    for a in cfg["apps"]:
+        if a["name"] == name:
+            return a
+    die(f"unknown app {name!r} (not in packaging/macos/apps.json)")
+    return None
+
+
+def identifier(cfg, a):
+    return f'{cfg["identifier_prefix"]}.{a["name"]}'
+
+
+def target(a):
+    return ARCH_TARGET[a["arch"]]
+
+
+def xml_escape(s):
+    return s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+
+
+def fill(template, values):
+    out = template
+    for k, v in values.items():
+        out = out.replace(f"@{k}@", v)
+    left = re.findall(r"@[A-Z_]+@", out)
+    if left:
+        die(f"unfilled template field(s): {', '.join(sorted(set(left)))}")
+    return out
+
+
+def check_version(version):
+    if not VERSION.match(version):
+        die(f"not a release version: {version!r}")
+
+
+def render_plist(cfg, name, version, root=ROOT):
+    check_version(version)
+    a = app(cfg, name)
+    values = {"NAME": a["name"], "IDENTIFIER": identifier(cfg, a), "VERSION": version,
+              "MINIMUM_MACOS": cfg["minimum_macos"], "TOOLKIT": a["toolkit"]}
+    return fill(read(root, PLIST), {k: xml_escape(v) for k, v in values.items()})
+
+
+def depends(a):
+    lines = ['  depends_on macos: ">= :big_sur"']
+    if a["arch"] == "aarch64":
+        lines.append("  depends_on arch: :arm64")
+    for f in a.get("depends_on_formula", []):
+        lines.append(f'  depends_on formula: "{f}"')
+    return "\n".join(lines) + "\n"
+
+
+def render_cask(cfg, name, version, sha, root=ROOT):
+    check_version(version)
+    if not HEX.match(sha):
+        die(f"not a SHA-256: {sha!r}")
+    a = app(cfg, name)
+    return fill(read(root, CASK), {"NAME": a["name"], "VERSION": version, "SHA256": sha,
+                                   "TARGET": target(a), "TOOLKIT": a["toolkit"],
+                                   "IDENTIFIER": identifier(cfg, a), "DEPENDS": depends(a)})
+
+
+def sha256(path):
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        for chunk in iter(lambda: f.read(1 << 20), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def zip_app(app_dir, zip_path):
+    """Zip NAME.app keeping modes and symlinks: ditto where it exists (macOS)."""
+    if os.path.exists(zip_path):
+        os.remove(zip_path)
+    if shutil.which("ditto"):
+        subprocess.run(["ditto", "-c", "-k", "--sequesterRsrc", "--keepParent", app_dir, zip_path], check=True)
+        return
+    base = os.path.dirname(app_dir)
+    with zipfile.ZipFile(zip_path, "w", zipfile.ZIP_DEFLATED) as z:
+        for dirpath, dirnames, filenames in os.walk(app_dir):
+            dirnames.sort()
+            for n in sorted(filenames):
+                p = os.path.join(dirpath, n)
+                info = zipfile.ZipInfo.from_file(p, os.path.relpath(p, base))
+                info.external_attr = (os.stat(p).st_mode & 0xFFFF) << 16
+                with open(p, "rb") as f:
+                    z.writestr(info, f.read(), zipfile.ZIP_DEFLATED)
+
+
+def bundle(cfg, name, version, out, binaries, root=ROOT):
+    """Assemble out/NAME.app and its zip; return the zip's path."""
+    a = app(cfg, name)
+    want = 2 if a["arch"] == "universal" else 1
+    if len(binaries) != want:
+        die(f"{name} is {a['arch']}: give {want} binaries, got {len(binaries)}")
+    for b in binaries:
+        if not os.path.isfile(b):
+            die(f"no such binary: {b}")
+    app_dir = os.path.join(out, f"{name}.app")
+    if os.path.exists(app_dir):
+        shutil.rmtree(app_dir)
+    macos = os.path.join(app_dir, "Contents", "MacOS")
+    resources = os.path.join(app_dir, "Contents", "Resources")
+    os.makedirs(macos)
+    os.makedirs(resources)
+    exe = os.path.join(macos, name)
+    if want == 2:
+        if not shutil.which("lipo"):
+            die("a universal bundle needs lipo (macOS)")
+        subprocess.run(["lipo", "-create", "-output", exe, *binaries], check=True)
+    else:
+        shutil.copyfile(binaries[0], exe)
+    os.chmod(exe, 0o755)
+    with open(os.path.join(app_dir, "Contents", "Info.plist"), "w", encoding="utf-8") as f:
+        f.write(render_plist(cfg, name, version, root))
+    with open(os.path.join(app_dir, "Contents", "PkgInfo"), "w", encoding="ascii") as f:
+        f.write("APPL????")
+    shutil.copyfile(os.path.join(root, *ICON), os.path.join(resources, "vix.icns"))
+    if shutil.which("codesign"):
+        # Ad hoc: no Developer ID exists (spec/brew/casks.md, "Signing").
+        subprocess.run(["codesign", "--force", "--sign", "-", "--timestamp=none", app_dir], check=True)
+    zip_path = os.path.join(out, f"{name}-{target(a)}.app.zip")
+    zip_app(app_dir, zip_path)
+    with open(zip_path + ".sha256", "w", encoding="ascii") as f:
+        f.write(f"{sha256(zip_path)} *{os.path.basename(zip_path)}\n")
+    return zip_path
+
+
+def extract_binary(archive, name, work):
+    """dist's archive NAME-TARGET.tar.xz holds NAME-TARGET/NAME."""
+    base = os.path.basename(archive)[: -len(".tar.xz")]
+    member = f"{base}/{name}"
+    with tarfile.open(archive, "r:xz") as t:
+        info = t.getmember(member)
+        if not info.isfile():
+            die(f"{archive}: {member} is not a regular file")
+        src = t.extractfile(info)
+        dest = os.path.join(work, f"{base}-{name}")
+        with open(dest, "wb") as f:
+            shutil.copyfileobj(src, f)
+    os.chmod(dest, 0o755)
+    return dest
+
+
+def built_binary(name, gui):
+    subprocess.run(["cargo", "build", "--release", "--locked", "--manifest-path",
+                    os.path.join(gui, "Cargo.toml"), "-p", name], check=True)
+    return os.path.join(gui, "target", "release", name)
+
+
+def release(cfg, version, archives, out, gui, root=ROOT):
+    check_version(version)
+    os.makedirs(os.path.join(out, "Casks"), exist_ok=True)
+    work = os.path.join(out, "work")
+    os.makedirs(work, exist_ok=True)
+    failed, skipped, done = [], [], []
+    for a in cfg["apps"]:
+        name = a["name"]
+        try:
+            if a["source"] == "dist":
+                paths = [os.path.join(archives, f"{name}-{t}.tar.xz") for t in DIST_TARGETS]
+                if not all(os.path.isfile(p) for p in paths):
+                    skipped.append(f"{name}: the release has no macOS archives for it")
+                    continue
+                binaries = [extract_binary(p, name, work) for p in paths]
+            else:
+                binaries = [built_binary(name, gui)]
+            zip_path = bundle(cfg, name, version, out, binaries, root)
+            with open(os.path.join(out, "Casks", f"{name}.rb"), "w", encoding="utf-8") as f:
+                f.write(render_cask(cfg, name, version, sha256(zip_path), root))
+            done.append(name)
+        except (subprocess.CalledProcessError, OSError, KeyError, tarfile.TarError) as e:
+            failed.append(f"{name}: {e}")
+    shutil.rmtree(work, ignore_errors=True)
+    with open(os.path.join(out, "failed.txt"), "w", encoding="utf-8") as f:
+        f.write("".join(line + "\n" for line in failed))
+    for n in done:
+        print(f"ok    {n}")
+    for s in skipped:
+        print(f"skip  {s}")
+    for s in failed:
+        print(f"FAIL  {s}")
+    return 0
+
+
+def tap(cfg, tap_dir, formulas, casks):
+    if not os.path.isdir(tap_dir):
+        die(f"not a directory: {tap_dir}")
+    gui_names = {a["name"] for a in cfg["apps"]}
+    fdir = os.path.join(tap_dir, "Formula")
+    cdir = os.path.join(tap_dir, "Casks")
+    os.makedirs(fdir, exist_ok=True)
+    os.makedirs(cdir, exist_ok=True)
+    changes = []
+    for n in sorted(os.listdir(formulas)) if formulas else []:
+        if not n.endswith(".rb"):
+            continue
+        stem = n[:-3]
+        if stem in gui_names or stem in RENAMES:
+            changes.append(f"skip formula {n} (a cask or a rename replaces it)")
+            continue
+        shutil.copyfile(os.path.join(formulas, n), os.path.join(fdir, n))
+        changes.append(f"formula {n}")
+    cask_names = []
+    for n in sorted(os.listdir(casks)) if casks else []:
+        if n.endswith(".rb") and n[:-3] in gui_names:
+            shutil.copyfile(os.path.join(casks, n), os.path.join(cdir, n))
+            cask_names.append(n[:-3])
+            changes.append(f"cask {n}")
+    # A formula with a cask's name would shadow it: "brew install NAME"
+    # prefers the formula. Remove each one a cask now replaces, and every
+    # renamed formula's old file.
+    for stem in sorted(set(cask_names) | set(RENAMES)):
+        p = os.path.join(fdir, f"{stem}.rb")
+        if os.path.exists(p):
+            os.remove(p)
+            changes.append(f"remove Formula/{stem}.rb")
+    path = os.path.join(tap_dir, "formula_renames.json")
+    renames = {}
+    if os.path.exists(path):
+        with open(path, encoding="utf-8") as f:
+            renames = json.load(f)
+    if any(renames.get(k) != v for k, v in RENAMES.items()):
+        renames.update(RENAMES)
+        with open(path, "w", encoding="utf-8") as f:
+            json.dump(renames, f, indent=2, sort_keys=True)
+            f.write("\n")
+        changes.append("formula_renames.json")
+    for c in changes:
+        print(c)
+    return 0
+
+
+def check(root):
+    errors = []
+    err = errors.append
+    try:
+        cfg = config(root)
+    except (OSError, ValueError) as e:
+        print(f"FAIL: packaging/macos/apps.json: {e}")
+        return 1
+    names = [a["name"] for a in cfg["apps"]]
+    gui_dir = os.path.join(root, "gui")
+    on_disk = sorted(d for d in os.listdir(gui_dir)
+                     if d.startswith("vix-") and os.path.isfile(os.path.join(gui_dir, d, "Cargo.toml")))
+    if sorted(names) != on_disk:
+        err(f"apps.json lists {sorted(names)}, gui/ has {on_disk}")
+    if len(set(names)) != len(names):
+        err("apps.json names an app twice")
+    if not os.path.isfile(os.path.join(root, *ICON)):
+        err("packaging/macos/vix.icns is missing")
+    m = re.search(r'^\[workspace\.package\][^\[]*?^version\s*=\s*"([^"]+)"', read(root, ("gui", "Cargo.toml")), re.M | re.S)
+    version = m.group(1) if m else "0.0.0"
+    idents = set()
+    for a in cfg["apps"]:
+        n = a["name"]
+        if a.get("source") not in ("dist", "build") or a.get("arch") not in ARCH_TARGET:
+            err(f"{n}: source must be dist or build, arch universal or aarch64")
+            continue
+        try:
+            p = plistlib.loads(render_plist(cfg, n, version, root).encode("utf-8"))
+        except Exception as e:  # noqa: BLE001 - any parse failure is a finding
+            err(f"{n}: Info.plist does not parse: {e}")
+            continue
+        for k in PLIST_KEYS:
+            if k not in p:
+                err(f"{n}: Info.plist has no {k}")
+        if p.get("CFBundleName") != n or p.get("CFBundleDisplayName") != n or p.get("CFBundleExecutable") != n:
+            err(f"{n}: CFBundleName, CFBundleDisplayName and CFBundleExecutable must all be {n!r}")
+        idents.add(p.get("CFBundleIdentifier"))
+        cask = render_cask(cfg, n, version, "0" * 64, root)
+        for needle in (f'cask "{n}" do', f'app "{n}.app"', f"{n}-{target(a)}.app.zip", "caveats"):
+            if needle not in cask:
+                err(f"{n}: cask lacks {needle!r}")
+        cargo = read(root, ("gui", n, "Cargo.toml"))
+        dist_block = cargo.split("[package.metadata.dist]", 1)[1].split("\n[", 1)[0] if "[package.metadata.dist]" in cargo else ""
+        if "homebrew" in dist_block or re.search(r"^formula\s*=", dist_block, re.M):
+            err(f"gui/{n}/Cargo.toml: a Homebrew formula named {n} would shadow its cask")
+        dist_on = re.search(r"^dist\s*=\s*true", dist_block, re.M) is not None
+        if (a["source"] == "dist") != dist_on:
+            err(f"{n}: apps.json source {a['source']!r} disagrees with dist = {str(dist_on).lower()}")
+    if len(idents) != len(names):
+        err("two apps share a CFBundleIdentifier")
+    tui = read(root, ("tui", "Cargo.toml"))
+    if not re.search(rf'^formula\s*=\s*"{TERMINAL_FORMULA}"\s*$', tui, re.M):
+        err(f'tui/Cargo.toml: [package.metadata.dist] formula must be "{TERMINAL_FORMULA}"')
+    dist = read(root, ("dist-workspace.toml",))
+    jobs = re.search(r"^publish-jobs\s*=\s*\[([^\]]*)\]", dist, re.M)
+    jobs = re.findall(r'"([^"]+)"', jobs.group(1)) if jobs else []
+    if "./publish-homebrew" not in jobs or "homebrew" in jobs:
+        err('dist-workspace.toml: publish-jobs must run "./publish-homebrew" instead of dist\'s "homebrew"')
+    if not os.path.isfile(os.path.join(root, ".github", "workflows", "publish-homebrew.yml")):
+        err(".github/workflows/publish-homebrew.yml is missing")
+    if errors:
+        print(f"FAIL: {len(errors)} macOS app / Homebrew problem(s)")
+        for e in errors:
+            print("  " + e)
+        return 1
+    print(f"OK: {len(names)} macOS app bundles and casks render (version {version}); terminal formula is {TERMINAL_FORMULA!r}")
+    return 0
+
+
+def option(args, flag, default=None):
+    if flag in args:
+        i = args.index(flag)
+        if i + 1 >= len(args):
+            die(f"{flag} needs a value")
+        value = args[i + 1]
+        del args[i:i + 2]
+        return value
+    return default
+
+
+def main(argv):
+    if not argv or argv[0] in ("-h", "--help"):
+        print(__doc__)
+        return 0 if argv else 2
+    cmd, args = argv[0], list(argv[1:])
+    root = option(args, "--root", ROOT)
+    if cmd == "check":
+        return check(root)
+    cfg = config(root)
+    if cmd == "plist" and len(args) == 2:
+        sys.stdout.write(render_plist(cfg, args[0], args[1], root))
+        return 0
+    if cmd == "cask" and len(args) == 3:
+        sys.stdout.write(render_cask(cfg, args[0], args[1], args[2], root))
+        return 0
+    if cmd == "bundle":
+        out = option(args, "--out") or die("bundle needs --out DIR")
+        if len(args) < 3:
+            die("usage: bundle NAME VERSION --out DIR BINARY [BINARY]")
+        check_version(args[1])
+        os.makedirs(out, exist_ok=True)
+        print(bundle(cfg, args[0], args[1], out, args[2:], root))
+        return 0
+    if cmd == "release":
+        archives = option(args, "--archives") or die("release needs --archives DIR")
+        out = option(args, "--out") or die("release needs --out DIR")
+        gui = option(args, "--gui", os.path.join(root, "gui"))
+        if len(args) != 1:
+            die("usage: release VERSION --archives DIR --out DIR [--gui DIR]")
+        return release(cfg, args[0], archives, out, gui, root)
+    if cmd == "tap":
+        formulas = option(args, "--formulas")
+        casks = option(args, "--casks")
+        if len(args) != 1:
+            die("usage: tap TAPDIR --formulas DIR --casks DIR")
+        return tap(cfg, args[0], formulas, casks)
+    die(f"unknown command or wrong arguments: {' '.join(argv)}")
+    return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

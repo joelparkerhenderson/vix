@@ -13,8 +13,8 @@ In scope:
   including the versions published to crates.io.
 - The desktop GUIs in `gui/`.
 - The release artifacts this repository builds: the GitHub Release archives,
-  the shell and PowerShell installers, the Homebrew formula, the npm package,
-  and the `.deb`, `.rpm` and Arch packages.
+  the shell and PowerShell installers, the Homebrew formula and casks (with
+  the macOS app bundles they install), the npm package, and the `.deb`, `.rpm` and Arch packages.
 - This repository's CI and release workflows (`.github/workflows/`,
   `.gitlab-ci.yml`, `.forgejo/`), where a flaw could tamper with what is
   built or published.

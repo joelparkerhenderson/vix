@@ -283,18 +283,18 @@ fn inline_blame_follows_the_cursor_and_turns_off_cleanly() {
     app.settings.subsystems.inline_blame = false;
     app.run_git_action("git.blame_inline");
     assert!(app.settings.subsystems.inline_blame);
-    app.refresh_inline_blame();
-    assert!(app.blame_cache.is_some());
+    app.wait_for_inline_blame();
+    assert!(app.inline_blame.spot().is_some());
     // A second refresh at the same spot is a no-op (cached).
-    app.refresh_inline_blame();
+    app.wait_for_inline_blame();
     // An uncommitted file has no blame, so no note.
     std::fs::write(d.join("new.txt"), "x\n").unwrap();
     app.open_initial(&d.join("new.txt"));
-    app.refresh_inline_blame();
+    app.wait_for_inline_blame();
     // Turning it off clears the cache and the note.
     app.run_git_action("git.blame_inline");
     assert!(!app.settings.subsystems.inline_blame);
-    assert!(app.blame_cache.is_none());
+    assert!(app.inline_blame.spot().is_none());
     app.refresh_inline_blame();
 }
 
@@ -473,13 +473,19 @@ fn the_panel_selection_moves_up_and_the_branch_chooser_rejects_stale_picks() {
 fn closing_a_blame_note_clears_it_and_a_missing_file_has_no_blame() {
     let (d, mut app) = app_with("g-blame2", &[("a.txt", "one\n")]);
     app.settings.subsystems.inline_blame = true;
-    app.refresh_inline_blame();
-    assert_eq!(app.blame_cache, Some((d.join("a.txt"), 1)));
+    app.wait_for_inline_blame();
+    assert_eq!(
+        app.inline_blame.spot().map(|s| (s.path.clone(), s.line)),
+        Some((d.join("a.txt"), 1))
+    );
     // Moving to an untracked buffer is looked at too (and has no blame).
     std::fs::write(d.join("loose.txt"), "x\n").unwrap();
     app.open_initial(&d.join("loose.txt"));
-    app.refresh_inline_blame();
-    assert_eq!(app.blame_cache, Some((d.join("loose.txt"), 1)));
+    app.wait_for_inline_blame();
+    assert_eq!(
+        app.inline_blame.spot().map(|s| (s.path.clone(), s.line)),
+        Some((d.join("loose.txt"), 1))
+    );
     // With no tab, the cache note is cleared without a panic.
     app.editor.tabs.clear();
     app.refresh_inline_blame();

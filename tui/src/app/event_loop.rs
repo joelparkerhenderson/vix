@@ -201,6 +201,7 @@ impl App {
             || self.large_file_busy()
             || self.file_index_busy()
             || self.git_refresh_busy()
+            || self.inline_blame_busy()
             || self.workspace_search_busy()
         {
             Duration::from_millis(50)

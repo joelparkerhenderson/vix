@@ -151,6 +151,50 @@ pub fn rows(info: &FileInfo) -> Vec<Row> {
     rows
 }
 
+/// The **Code owners** row (T800i): who owns the file, from the repository's
+/// `CODEOWNERS` file. Each group is a GitLab section name (`None` for rules
+/// before any `[Section]` header) and its owners; the groups are joined with
+/// `; `, a section shown as `[Name] @a @b`, and a group with no owners (or no
+/// group at all) as the translated "none". The host appends the row to
+/// [`Panel::rows`] when the repository has a `CODEOWNERS` file.
+///
+/// # Examples
+/// ```
+/// let owners = ["@a".to_string(), "@b".to_string()];
+/// let row = vix_file_information_panel::code_owners_row(&[(None, &owners[..])]);
+/// assert_eq!(row.value, "@a @b");
+/// let row = vix_file_information_panel::code_owners_row(&[(Some("Docs"), &owners[..1])]);
+/// assert_eq!(row.value, "[Docs] @a");
+/// ```
+#[must_use]
+pub fn code_owners_row(groups: &[(Option<&str>, &[String])]) -> Row {
+    Row::new(&t!("info.code_owners"), code_owners_value(groups))
+}
+
+/// The value of [`code_owners_row`]: the groups' owners as one line.
+#[must_use]
+pub fn code_owners_value(groups: &[(Option<&str>, &[String])]) -> String {
+    let none = || t!("info.code_owners_none").to_string();
+    if groups.is_empty() {
+        return none();
+    }
+    groups
+        .iter()
+        .map(|(section, owners)| {
+            let who = if owners.is_empty() {
+                none()
+            } else {
+                owners.join(" ")
+            };
+            match section {
+                Some(name) => format!("[{name}] {who}"),
+                None => who,
+            }
+        })
+        .collect::<Vec<_>>()
+        .join("; ")
+}
+
 /// Format a byte count as a human-readable size (`16.0 KiB`), using the
 /// active locale's decimal-separator convention (T567).
 ///
@@ -380,6 +424,23 @@ mod tests {
         assert!(r.iter().any(|x| x.label == name && x.value == unsaved));
         assert!(!r.iter().any(|x| x.label == size));
         assert!(!r.iter().any(|x| x.label == permissions));
+    }
+
+    #[test]
+    fn code_owners_value_joins_groups() {
+        let none = t!("info.code_owners_none").to_string();
+        let a = ["@a".to_string()];
+        let empty: [String; 0] = [];
+        assert_eq!(code_owners_value(&[]), none);
+        assert_eq!(code_owners_value(&[(None, &empty[..])]), none);
+        assert_eq!(
+            code_owners_value(&[(None, &a[..]), (Some("Docs"), &empty[..])]),
+            format!("@a; [Docs] {none}")
+        );
+        assert_eq!(
+            code_owners_row(&[(None, &a[..])]).label,
+            t!("info.code_owners").to_string()
+        );
     }
 
     #[test]

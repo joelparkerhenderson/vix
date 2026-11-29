@@ -255,9 +255,10 @@ Releases are produced by [`dist`](https://opensource.axo.dev/cargo-dist/)
 (config in `dist-workspace.toml`): pushing a version tag builds the seven
 target triples (`aarch64`/`x86_64-apple-darwin`, `aarch64`/`x86_64-unknown-linux-gnu`,
 `x86_64-unknown-linux-musl`, `aarch64`/`x86_64-pc-windows-msvc`), the shell/PowerShell/npm/Homebrew/MSI installers, and the
-GitHub Release, then pushes the formula to `vixide/homebrew-tap` — that last
-step is why the `HOMEBREW_TAP_TOKEN` secret exists (see
-`spec/homebrew-tap-token`) — and publishes `@vixide/vix` to npm. npm uses
+GitHub Release, then runs the Homebrew job — the `vix` formula, the seven
+macOS app bundles and their casks, pushed to `vixide/homebrew-tap` with the
+`HOMEBREW_TAP_TOKEN` secret (see `spec/homebrew-tap-token`); everything about
+it is in [`spec/brew`](../brew/index.md) — and publishes `@vixide/vix` to npm. npm uses
 trusted publishing (OIDC): dist's built-in npm job can only use a token, so
 `publish-jobs` runs the custom `.github/workflows/publish-npm.yml` instead,
 with `id-token: write` given to the caller through

@@ -1106,38 +1106,41 @@ pub(crate) fn render(app: &mut App) -> String {
 fn inline_blame_toggles_and_follows_the_cursor() {
     let (_d, mut app) = app_with("inline-blame", &[("a.txt", "one\ntwo\n")]);
     app.refresh_inline_blame(); // off: nothing happens
-    assert!(app.blame_cache.is_none());
+    assert!(app.inline_blame.spot().is_none());
 
     app.run_git_action("git.blame_inline");
     assert_eq!(app.status, t!("status.inline_blame_on").to_string());
-    app.refresh_inline_blame();
-    assert_eq!(app.blame_cache.as_ref().map(|c| c.1), Some(1));
+    app.wait_for_inline_blame();
+    assert_eq!(app.inline_blame.spot().map(|s| s.line), Some(1));
     assert!(render(&mut app).contains("seed"), "committed note drawn");
-    app.refresh_inline_blame(); // cached: same line
+    app.wait_for_inline_blame(); // cached: same line
     goto_line(&mut app, 1);
-    app.refresh_inline_blame();
-    assert_eq!(app.blame_cache.as_ref().map(|c| c.1), Some(2));
+    app.wait_for_inline_blame();
+    assert_eq!(app.inline_blame.spot().map(|s| s.line), Some(2));
 
     set_text(&mut app, "one\ntwo\nthree\n");
     goto_line(&mut app, 2);
-    app.refresh_inline_blame();
+    app.wait_for_inline_blame();
     assert!(render(&mut app).contains(&t!("blame.uncommitted").to_string()));
 
     // Turning it off clears the annotation at once.
     app.run_git_action("git.blame_inline");
     assert_eq!(app.status, t!("status.inline_blame_off").to_string());
-    assert!(app.blame_cache.is_none());
+    assert!(app.inline_blame.spot().is_none());
     assert!(!render(&mut app).contains(&t!("blame.uncommitted").to_string()));
 
     // A path-less buffer has nothing to blame.
     app.run_git_action("git.blame_inline");
     app.editor.new_tab_with_content("scratch\n");
     app.refresh_inline_blame();
-    // Turning it off with a cache held drops the cache and the note.
-    app.blame_cache = Some((PathBuf::from("x"), 1));
+    assert!(!app.inline_blame_busy());
+    // Turning it off with a spot held drops it and the note.
+    app.editor.active = 0;
+    app.wait_for_inline_blame();
+    assert!(app.inline_blame.spot().is_some());
     app.settings.subsystems.inline_blame = false;
     app.refresh_inline_blame();
-    assert!(app.blame_cache.is_none());
+    assert!(app.inline_blame.spot().is_none());
 }
 
 #[test]

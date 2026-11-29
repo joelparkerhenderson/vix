@@ -47,12 +47,18 @@ tap = "vixide/homebrew-tap"
 # one, so a failed gate stops the release and every publish job after it. A
 # failed plan job would only skip the builds, and `host` accepts skipped builds.
 local-artifacts-jobs = ["./release-gate"]
-publish-jobs = ["homebrew", "./publish-npm", "./linux-packages"]
+# Homebrew (T879, spec/brew): ./publish-homebrew replaces dist's built-in
+# "homebrew" job. It pushes the `vix` formula dist generates, and also builds
+# the seven desktop apps' macOS .app bundles, uploads them to the release and
+# pushes their casks, in one commit series to vixide/homebrew-tap.
+publish-jobs = ["./publish-homebrew", "./publish-npm", "./linux-packages"]
 # The Linux-packages job (spec/linux-packages) uploads to the release, so it
 # needs contents: write; a called workflow can't raise its caller's. The npm
 # job (./publish-npm, replacing dist's token-only built-in) publishes with
 # npm trusted publishing, so it needs id-token: write (spec/ci).
-github-custom-job-permissions = { "linux-packages" = { contents = "write" }, "publish-npm" = { contents = "read", id-token = "write" } }
+# The Homebrew job uploads the .app zips to the release, so it needs contents:
+# write too (its tap push uses the HOMEBREW_TAP_TOKEN secret, as dist's did).
+github-custom-job-permissions = { "linux-packages" = { contents = "write" }, "publish-homebrew" = { contents = "write" }, "publish-npm" = { contents = "read", id-token = "write" } }
 # A namespace to use when publishing this package to the npm registry
 npm-scope = "@vixide"
 # Generate a CycloneDX SBOM (bom.xml) alongside the release artifacts, via

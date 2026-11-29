@@ -10504,7 +10504,7 @@ every task does; none is started.
   `:Git`). When the workspace root is a subdirectory of the repository, offer
   the same scope for its status (`-- .`). Menu leaves, palette entries and
   i18n in every locale.
-- [ ] **T800e — Inline blame off the UI thread.**
+- [x] **T800e — Inline blame off the UI thread.** (Done: `tui/src/app/inline_blame.rs` blames on a worker once the cursor rests 150 ms, one at a time; an answer for a line the cursor left is cached, not shown; cache per (file, `HEAD`, buffer revision, line), dropped when a git refresh lands; held `j` on the fixture 113–116 ms → under 0.1 ms p50 per key, note about 320 ms after release (`monorepo_probe --blame`); 5 tests in `inline_blame_tests.rs` with an injected runner.)
   T800 finding 5: with `inline_blame` on, every move to another line runs
   `git blame` on the UI thread, 18–101 ms on the fixture's 1,000 commits and
   more with real history. Run it on a worker after the cursor rests (about
@@ -10518,21 +10518,21 @@ every task does; none is started.
   (`uploadpack.allowFilter`) with `GIT_TRACE2_PERF` counting the fetches,
   add the numbers to `spec/git-monorepos`, then move whichever run fetches to
   a worker with a "fetching…" status, or say why none needs to.
-- [ ] **T800g — Language servers: watch subproject manifests.**
+- [x] **T800g — Language servers: watch subproject manifests.** (Done: the watched-files poll stats the eight manifest names in each open file's subproject (walked up once per open file, T800c) and each directory the file index holds one in, at most 256, filtered by the registered watchers and stat'ed in one authority batch; a lost connection reports nothing; test `subproject_manifests_reach_a_server_watching_every_cargo_toml` with the `**/Cargo.toml` mock server and a filler directory that exhausts the recursive scan.)
   T800 finding 7: `workspace/didChangeWatchedFiles` covers the
   workspace-root `Cargo.toml`, `package.json`, `go.mod` and the rest but not
   the same files in subprojects. Forward a change to any subproject manifest
   the walk knows (T800c's lookup, or the index), matched against the
   server's registered watchers as today. Test with a server stub that
   registers `**/Cargo.toml`.
-- [ ] **T800h — Hint when a large repository has no file-system monitor.**
+- [x] **T800h — Hint when a large repository has no file-system monitor.** (Done, `feat/t800h-fsmonitor-hint`: `GitSnapshot::take` times the status and, over 200 ms with `core.fsmonitor` unset, posts one advice message per repository top level; any explicit value, `false` included, counts as set; never writes config.)
   T800 finding 8: Vix already honors `core.fsmonitor` and
   `core.untrackedCache` (it runs the user's `git`), which take the fixture's
   status from 359 ms to 38 ms, but never says so. When a status takes longer
   than a threshold (say 200 ms) and `core.fsmonitor` is unset, post one
   Messages-dock hint per repository naming `git config core.fsmonitor true`
   and `core.untrackedCache true`; never change the configuration itself.
-- [ ] **T800i — CODEOWNERS: say who owns the open file.**
+- [x] **T800i — CODEOWNERS: say who owns the open file.** (Done, branch `feat/t800i-codeowners`: pure `vix_git::CodeOwners` with unit tests and a `codeowners` fuzz target, **Git → Code Owners** with a palette entry, a *Code owners* row in File Information, nested-match integration test; `.gitlab/CODEOWNERS` tried last, `[a-z]` classes unsupported as on GitHub.)
   T800 finding 9: read `CODEOWNERS` (`.github/`, root, `docs/`; first found
   wins, as GitHub does), match the active file with gitignore-style patterns,
   last match wins, and show the owners in the file-information panel and a
@@ -11174,6 +11174,7 @@ Fix boundaries of everyday edits before adding Vi features.
 - [x] **T877 — Integrate the user's waiting-prompt manager (4af79f67, `agent-queue-manager`).** (Done: reviewed on top of T874. **Ctrl+L** opens a list of the waiting follow-ups and pauses delivery; moves and removals save atomically and restore the order on a failed write, positions are bounds-checked, an approval request takes precedence and the list returns after it, paste is ignored while it is open; strings in all 15 locales. Fixed in review: the move keys were only **Ctrl+↑/↓**, which macOS keeps for Mission Control and App Exposé, so in a terminal on a Mac they never reached Vix; **Alt+↑/↓** (Option) now move too, the key hint says so in every locale, and the picker test presses both. Spec `spec/ai-agents/follow-ups.md` "Managing waiting prompts", guide `docs/ai-agents` "Queue follow-ups".) Review, reorder, withdraw or delete waiting follow-ups before they are delivered.
 - [x] **T873 — Stable line counts on the quality-metrics page.** (Done: `tui/tests/support/quality_metrics.rs` rounds the summary's line totals to the nearest 1,000 and the per-crate *src*/*tests* columns to the nearest 100, halves up (`round_to`, checked; `rounded_lines` shows `<500`/`<50` for a non-zero count rounding to 0); the intro and the per-crate heading say so; test, crate, key and allowlist counts stay exact. Tests: `round_to_rounds_halves_up_and_never_overflows`, `rounded_lines_hide_small_edits` in `tui/tests/quality_metrics.rs`; rule in `spec/test` § Quality metrics.) T833's page printed exact line counts, so nearly every source edit changed it and a rebased branch failed the generated-reference step, costing several full gate reruns. Round the line counts; keep the other counts exact.
 - [x] **T878 — Ignore the gate's parallel doc target.** (Done: `scripts/check` runs `cargo doc` in `$CARGO_TARGET_DIR.par-doc`, which is `./target.par-doc` when the gate builds in the worktree's own `./target`; `.gitignore` had only `target/`, so git saw about 116,000 untracked files: the gate's final `changed_crates` loop walked them for 20 minutes and `git add -A` would have committed them. `.gitignore` now lists `target.par-doc/`.) Build output must never show as untracked.
+- [x] **T879 — Homebrew: `brew install vix` and a cask per desktop app.** (Done, branch `feat/brew-vix-and-egui-cask`: the formula is `vix` (was `vix-tui`; `formula_renames.json` in the tap), and all seven GUIs are macOS `.app` bundles named after their package, published as casks by the new `publish-homebrew.yml` job, which replaces dist's Homebrew job; GUI formulas dropped. Open With lists the apps but does not yet pass the file in; no Developer ID, so not notarized; the job has not run on a real release yet.) Maintainer request: `brew install vix` installs the command line; `brew install vix-egui` (and every other GUI) shows its own name in the macOS app chooser. Spec: [`spec/brew`](spec/brew/index.md).
 - [x] **T875 — Fold the `vix-tui` integration tests into two binaries (redo of `chore/fold-tui-tests`).** (Done: the maintainer's 177617d5, based on 3.0.0, re-applied by hand on current `main`, whose `tui/tests/` had gained five files and many changes since. 21 files are modules of `tui/tests/main.rs`, the 8 that install an authority (`jupyter` under its feature) modules of `tui/tests/authority.rs`, whose `SLOT`/`slot()` replace the per-file mutexes and now also guard the five one-test files; `tui/Cargo.toml` has two `[[test]]` entries instead of 29; `support/script.rs` and `support/crate_graph.rs` are declared at each root and `use crate::…`d; `vix_i18n::surface!()` moved to `main.rs`'s root (the `t!` expansion needs it there); the 24 snapshots renamed `main__snapshots__*`. Found while redoing it: the three sandbox tests (`action_sweep`, `oc_sandbox`, `rebind_sandbox`) re-execute their binary with `--exact <name>`, which matches nothing once the name has a module path, so the child ran zero tests and passed; they now use `crate::test_path(module_path!(), …)` and fail when the child ran nothing. `cargo test -p vix-tui --tests -- --list`: 2,554 names before and after, identical modulo module path (plus the 21 `jupyter` tests with that feature). Docs, `scripts/check`, `scripts/ci`, `scripts/flaky-hunt`, `spec/test`, `spec/ci`, the authority spec and `agents/conventions.md` name the new targets.) Redo the user's branch on current `main` so every current test still runs exactly once.
 
 ## Ideas backlog (unscoped)

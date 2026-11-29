@@ -1081,7 +1081,10 @@ impl App {
     /// changed on disk (T623, `workspace/didChangeWatchedFiles`). `changed`
     /// holds open files whose mtime moved; manifests are stat'ed here whether
     /// or not they are open, so a server notices an edit to `Cargo.toml` or
-    /// `package.json` made outside Vix. Does nothing unless a server registered
+    /// `package.json` made outside Vix. The same manifests in subprojects are
+    /// stat'ed too when a registered watcher covers them (T800g): the open
+    /// files' nearest subprojects (walked up, T800c) and the directories the
+    /// file index holds a manifest in. Does nothing unless a server registered
     /// watchers.
     pub(super) fn forward_watched_files(&mut self, changed: Vec<PathBuf>) {
         // Project manifest/lock files stat'ed on every watched-files poll, whether or not they
@@ -1104,9 +1107,32 @@ impl App {
             .into_iter()
             .map(|p| (p, crate::lsp_core::file_ops::FileChangeType::Changed))
             .collect();
-        for name in MANIFESTS {
-            let path = self.root.join(name);
-            let now = std::fs::metadata(&path).and_then(|m| m.modified()).ok();
+        // The workspace root's manifests, then the same names in every
+        // subproject the walk or the file index knows, where a watcher covers
+        // them (T800g).
+        let mut paths: Vec<PathBuf> = MANIFESTS.iter().map(|n| self.root.join(n)).collect();
+        for dir in self.subproject_manifest_dirs(&MANIFESTS) {
+            paths.extend(
+                MANIFESTS
+                    .iter()
+                    .map(|n| dir.join(n))
+                    .filter(|p| self.lsp.watch_covers(p)),
+            );
+        }
+        let refs: Vec<&std::path::Path> = paths.iter().map(PathBuf::as_path).collect();
+        let stats = crate::authority::current().metadata_batch(&refs);
+        // A lost connection is no deletion.
+        let lost = stats.iter().any(|s| {
+            s.as_ref()
+                .is_err_and(|e| e.kind() == std::io::ErrorKind::NotConnected)
+        });
+        let stats = if lost { Vec::new() } else { stats };
+        let kept: std::collections::HashSet<&PathBuf> = paths.iter().collect();
+        if !lost {
+            self.manifest_mtimes.retain(|p, _| kept.contains(p));
+        }
+        for (path, stat) in paths.iter().zip(stats) {
+            let now = stat.ok().and_then(|s| s.modified);
             // The first sighting only records the state.
             let Some(previous) = self.manifest_mtimes.insert(path.clone(), now) else {
                 continue;
@@ -1117,8 +1143,8 @@ impl App {
                 (Some(a), Some(b)) if a != b => crate::lsp_core::file_ops::FileChangeType::Changed,
                 _ => continue,
             };
-            if !events.iter().any(|(p, _)| *p == path) {
-                events.push((path, kind));
+            if !events.iter().any(|(p, _)| p == path) {
+                events.push((path.clone(), kind));
             }
         }
         // Registered glob watchers see files nobody has open, too (bounded scan).

@@ -280,15 +280,15 @@ same version tag as the terminal app, by `dist` (the repo-root `dist-workspace.t
 `cargo:gui`; `[package.metadata.dist]` in each front end's `Cargo.toml`):
 
 ```sh
-brew install vixide/homebrew-tap/vix-gpui     # or vix-egui, vix-iced, vix-slint; vix-tui for the terminal app
+brew install --cask vixide/tap/vix-gpui       # macOS app; or vix-egui, vix-iced, vix-slint, vix-gtk4, vix-bui, vix-zgui
 curl --proto '=https' --tlsv1.2 -LsSf https://github.com/vixide/vix/releases/latest/download/vix-gpui-installer.sh | sh
 powershell -ExecutionPolicy Bypass -c "irm https://github.com/vixide/vix/releases/latest/download/vix-gpui-installer.ps1 | iex"
 ```
 
 - **Artifacts** per front end: `.tar.xz` archives for macOS (Apple silicon
   and Intel) and Linux glibc (x86_64 and aarch64), a `.zip` and an `.msi`
-  for Windows, shell and PowerShell installers, a Homebrew formula pushed to
-  `vixide/homebrew-tap`, and a CycloneDX SBOM. No musl build (a GUI links
+  for Windows, shell and PowerShell installers, and a CycloneDX SBOM. No
+  Homebrew formula (T879): a formula would shadow the cask of the same name. No musl build (a GUI links
   the system's windowing, GPU and font libraries) and no npm package.
 - **Linux** release builds install the same system libraries as CI
   (`[package.metadata.dist.dependencies.apt]`); at run time the usual
@@ -302,9 +302,7 @@ powershell -ExecutionPolicy Bypass -c "irm https://github.com/vixide/vix/release
   binaries carry that license rather than Vix's five-way choice.
 - **`vix-bui` is not released** either (build it from source; it needs CMake
   and, on Linux, the X11 headers). Its binary would be GPL-3.0-only.
-- **`vix-zgui` has no release binaries** either. The Homebrew tap's
-  hand-written `vix-zgui` formula compiles its crates.io crate
-  (`brew install vixide/tap/vix-zgui`).
+- **`vix-zgui` has no release archives** either.
 - **crates.io:** every front end is published (`publish = true` in this
   workspace), so `cargo install --locked vix-egui` and the like build it from
   source. Each `Cargo.toml` points `readme` at the repository `README.md`, whose
@@ -315,8 +313,16 @@ powershell -ExecutionPolicy Bypass -c "irm https://github.com/vixide/vix/release
 - **Windows** release builds use the `windows` subsystem, so no console
   window opens beside the GUI (which also means `--help` prints nothing
   there); debug builds keep the console.
-- **macOS** ships a plain executable, not an `.app` bundle; it opens its
-  window when run from a terminal, Spotlight does not list it.
+- **macOS app bundles and Homebrew casks** (T879): every front end, all
+  seven, also ships as `<name>.app` (shown as `vix-egui`, `vix-gpui`, … in
+  Finder, Launchpad, Spotlight and Open With) in a `<name>.app.zip` on the
+  release, installed by the Homebrew cask `<name>`. The four dist front ends
+  are universal; `vix-gtk4` (with Homebrew's `gtk4`), `vix-bui` and
+  `vix-zgui` are built by the Homebrew job for Apple silicon only. Bundles
+  are ad-hoc signed, not notarized. Everything about them, including that
+  Open With does not yet pass the file in, is in
+  [`spec/brew/casks.md`](../../spec/brew/casks.md). The archives' plain
+  executables are unchanged.
 - **Version.** `gui/Cargo.toml`'s `workspace.package.version` must equal the
   root's: one tag releases every app, and dist refuses a tag that does
   not match every app's version.

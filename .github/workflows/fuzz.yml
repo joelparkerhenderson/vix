@@ -41,6 +41,7 @@ jobs:
       matrix:
         target:
           - agent_frame
+          - codeowners
           - conflict
           - edit_value
           - http_request

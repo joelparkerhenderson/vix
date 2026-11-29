@@ -19,6 +19,7 @@ mod ai;
 #[cfg(not(feature = "ai"))]
 mod ai_off;
 mod code_lens;
+mod code_owners;
 mod command_palette;
 mod compare;
 mod completion;
@@ -86,6 +87,8 @@ mod im_net;
 mod im_off;
 pub(crate) mod im_threads;
 mod info_panels;
+#[cfg(feature = "git")]
+mod inline_blame;
 mod inline_diagnostics;
 mod insert_tools;
 #[cfg(feature = "jj")]
@@ -2500,10 +2503,10 @@ pub struct App {
     /// position against the target buffer instead of trusting the row's
     /// column, which is only the raw protocol column plus one.
     lsp_row_origins: Vec<Option<lsp_dap::LspRowOrigin>>,
-    /// Inline-blame cache: the `(path, 1-based line)` last blamed, so the blame is
-    /// recomputed only when the cursor moves to a different line.
+    /// Inline blame (T800e): where the cursor rests, the blame running on a
+    /// worker, and the notes already found.
     #[cfg(feature = "git")]
-    blame_cache: Option<(PathBuf, usize)>,
+    inline_blame: inline_blame::InlineBlame,
     /// What the status line last showed for the cursor's diagnostic (T614), so
     /// it updates only when the cursor's line or its diagnostic changes.
     diag_status: inline_diagnostics::DiagStatus,
@@ -2776,6 +2779,20 @@ pub struct App {
     /// (T800a): the next [`App::tick`] starts it once none is in flight, so
     /// a burst of requests (Save All, a rebase's commands) costs one run.
     git_refresh_wanted: bool,
+    /// How long a whole-repository `git status` may take before the
+    /// file-system monitor hint is posted (T800h); only tests change it.
+    #[cfg_attr(
+        not(feature = "git"),
+        allow(dead_code, reason = "only the git capability runs git status")
+    )]
+    git_slow_status: std::time::Duration,
+    /// The repositories (by `git rev-parse --show-toplevel`) already given
+    /// the file-system monitor hint this session (T800h).
+    #[cfg_attr(
+        not(feature = "git"),
+        allow(dead_code, reason = "only the git capability runs git status")
+    )]
+    git_fsmonitor_hinted: std::collections::HashSet<String>,
     /// The file sizes past which opening warns or goes to the Large File
     /// Viewer (T830); only tests change them.
     open_thresholds: crate::large_file::Thresholds,
@@ -3180,7 +3197,7 @@ impl App {
             lsp_synced: std::collections::HashMap::new(),
             lsp_row_origins: Vec::new(),
             #[cfg(feature = "git")]
-            blame_cache: None,
+            inline_blame: inline_blame::InlineBlame::default(),
             diag_status: None,
             dap: crate::dap::Dap::new(),
             breakpoints: std::collections::HashMap::new(),
@@ -3288,6 +3305,8 @@ impl App {
             workspace_search_timing: None,
             git_refresh_job: None,
             git_refresh_wanted: false,
+            git_slow_status: git_refresh::SLOW_GIT_STATUS,
+            git_fsmonitor_hinted: std::collections::HashSet::new(),
             open_thresholds: crate::large_file::Thresholds::default(),
             palette_origin: None,
             palette_file_scope: None,
@@ -7097,8 +7116,19 @@ impl App {
     /// depend on how much of the file index is built (T800c).
     fn nearest_subproject_for_active_file(&self) -> Option<crate::tasks::subproject::Subproject> {
         let path = self.editor.active_tab().and_then(|t| t.path.clone())?;
+        self.nearest_subproject_for(&path)
+    }
+
+    /// The nearest enclosing subproject for `path`, walked up through the
+    /// authority as [`Self::nearest_subproject_for_active_file`] does (T800c);
+    /// also used to watch an open file's subproject manifests for language
+    /// servers (T800g).
+    pub(super) fn nearest_subproject_for(
+        &self,
+        path: &Path,
+    ) -> Option<crate::tasks::subproject::Subproject> {
         let rel = self
-            .path_under_root(&path)?
+            .path_under_root(path)?
             .to_string_lossy()
             .replace('\\', "/");
         let candidates = crate::tasks::subproject::marker_paths_above(&rel);

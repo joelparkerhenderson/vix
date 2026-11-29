@@ -34,6 +34,8 @@ are in the `vix-review` crate (see
 [its spec](../../vix-review/spec/index.md)).
 - **Stash and worktrees** (T634): [`parse_stash_list`]/
 [`parse_worktree_list`] and their runners; see the section below.
+- **Code owners** (T800i): [`CodeOwners`] parses a `CODEOWNERS` file and
+names the owners of a path; see the section below.
 - **Interactive rebase and cherry-pick** (T633): [`parse_todo`]/
 [`serialize_todo`]/[`check_todo`]/[`plan`] and the [`RebaseTodo`] overlay
 state (pure), with runners to start, continue and abort a rebase and to
@@ -321,6 +323,82 @@ tests, benches and the probe. Without the `git` capability
 Implemented in `tui/src/app/git_refresh.rs` (`GitSnapshot`, the job, polling)
 and `tui/src/app/git.rs` (`GitSnapshot::take`, `App::apply_git_snapshot`).
 
+### The file-system monitor hint (T800h)
+
+Vix runs the user's `git`, so `core.fsmonitor` and `core.untrackedCache`
+already speed up its status when they are set (on the
+[T800 fixture](../../../spec/git-monorepos/index.md) 359 ms → 38 ms), but
+Vix never sets them: they change the user's configuration and start a daemon.
+Instead, when the whole-repository `git status` of a snapshot (background or
+synchronous, `GitSnapshot::take`) takes longer than **200 ms**
+(`SLOW_GIT_STATUS`) and `git config --get core.fsmonitor` finds no value,
+the Messages dock gets one *advice* message (`msg.git_fsmonitor_hint`)
+saying how long it took and naming `git config core.fsmonitor true` and
+`git config core.untrackedCache true`.
+
+- **Once per repository per session.** The key is the repository's
+  `git rev-parse --show-toplevel`, so a second workspace in the same
+  repository is not hinted again and another repository is. The set is not
+  persisted: a new session hints again while the setting is still off.
+- **Any value counts as set**, `false` and a hook path included: an explicit
+  setting is the user's choice and is never second-guessed.
+- **Only reads.** The check is one `git config --get` (and one `rev-parse`
+  when it finds nothing) on the thread that ran the status, and only after a
+  slow one; a fast status costs nothing extra. The configuration is never
+  written.
+- Scoped statuses (T800d, the Git panel's filter) are not timed: they are
+  the fast path already.
+
+The threshold is an App field (`git_slow_status`) so tests force the slow
+path. Tests in `tui/src/app/git_refresh.rs`:
+`a_slow_status_without_fsmonitor_hints_once_per_repository` (one hint after
+repeated synchronous and background refreshes, another for a second
+repository, the configuration unchanged),
+`a_slow_status_with_fsmonitor_set_posts_no_hint` and
+`a_fast_status_posts_no_hint`.
+## Inline blame (T800e)
+
+With `inline_blame` on (**Git → Toggle Inline Blame**, off by default) the
+cursor's line shows its last commit, dimmed, after the line's text: author,
+date and summary, or *uncommitted* for a line with unsaved or uncommitted
+changes. Blaming one line (`git blame --line-porcelain -L n,n`, with
+`--contents -` for an unsaved buffer) costs 18–101 ms on the 1,000-commit
+fixture of [`spec/git-monorepos`](../../../spec/git-monorepos/index.md) and
+more with longer history, so it **never runs on the UI thread**
+(`tui/src/app/inline_blame.rs`):
+
+- `App::refresh_inline_blame` (from `App::tick`) only notes where the
+  cursor is: the file, the buffer's edit revision and the line. A move to
+  another line, or an edit, clears the note at once.
+- Once the cursor has **rested on one spot for 150 ms**, a worker thread runs
+  `git rev-parse --verify -q HEAD` and the blame. A held `j` (a key every
+  30–50 ms) therefore starts no blame at all; only the line it stops on is
+  blamed. While a blame is owed or running, `App::inline_blame_busy` is true
+  and the loop ticks every 50 ms, so the note appears 150–200 ms after the
+  rest plus the blame's own time.
+- **One blame runs at a time.** An answer for a spot the cursor has since
+  left is **not shown**, only cached; the spot the cursor is on now is
+  blamed after it.
+- Answers are **cached per (file, `HEAD` revision, buffer edit revision,
+  line)**, so returning to a line shows its note at once without running git.
+  The `HEAD` part is the commit the last answer ran against. The cache is
+  dropped when a git refresh lands (`App::apply_git_snapshot`: after a save,
+  a rename, a finished command, any git action, so a commit or a checkout
+  made in Vix or its terminal), when inline blame is turned off, and when it
+  passes 4,096 entries. A commit made in another program with no file of the
+  buffer changing shows the old note on lines already visited until the next
+  refresh, the same staleness as the change gutter's cached `HEAD` blobs.
+- Turning inline blame off clears the note and abandons a blame in flight
+  (its worker's answer is discarded).
+
+`App::wait_for_inline_blame` runs an owed blame without the rest and blocks
+until it is shown, for tests and probes. Measured with
+`monorepo_probe --blame FILE` (200 presses of `j` at a 30 ms key repeat
+on the fixture's 1,017-line `renamed.rs`, the key and the tick after it): a
+key took 113–116 ms p50 (p90 127–157 ms) before, and under 0.1 ms p50
+(max 0.5 ms) after; the note for the line it stopped on appears about
+320 ms after the last key (numbers in `spec/git-monorepos`).
+
 ## Path scopes (T800d)
 
 In a monorepo a whole-repository `git status`, `git grep` or `git log` pays
@@ -371,6 +449,72 @@ Code: `crates/vix-git/src/scope.rs`, `tui/src/app/git.rs`
 unit tests in `scope.rs` and `tui/src/app/git/scope_tests.rs` (a two-subproject
 repository, a workspace opened at a subdirectory, a sparse checkout whose
 out-of-cone files never read as deleted).
+
+## Code owners (T800i)
+
+**Git → Code Owners** (`git.code_owners`, with a palette entry) says on the
+status line who owns the active file, and the **Tools → File Information**
+panel gains a *Code owners* row, both from the repository's `CODEOWNERS`
+file. The parser and matcher are pure ([`CodeOwners`]); the host reads the
+file through the workspace's authority, so it works on a remote workspace.
+
+- **Which file.** The first of [`CODEOWNERS_LOCATIONS`] that exists below
+  the repository's top level: `.github/CODEOWNERS`, `CODEOWNERS`,
+  `docs/CODEOWNERS` (GitHub's order, first found wins), then
+  `.gitlab/CODEOWNERS` (GitLab's extra location, tried last; T800i
+  decision). [`codeowners_location`] picks it; [`repo_toplevel`] is the
+  top level, and the active file's path is the workspace root's
+  [`workspace_prefix`] plus its root-relative path, so a workspace opened
+  below the top level matches the same rules. Without the `git` capability,
+  or outside a working tree, the workspace root stands for the top level. A
+  file over [`MAX_CODEOWNERS_BYTES`] (3 MiB, GitHub's limit), binary or
+  unreadable is not parsed; the action reports it.
+- **Lines.** Blank lines and `#` comments are skipped, and so is the rest of a
+  line from a token that starts with `#`. A line is a pattern and its
+  owners (`@user`, `@org/team`, an email address), whitespace-separated; a
+  backslash escapes a space or a `#` in a pattern. Skipped as unusable: a
+  `!` negation (neither forge supports one) and a pattern with no path in it
+  (`/`). A rule with no owners gives the files **no owner** (GitHub).
+- **Patterns** are gitignore-style, case-sensitive, matched against the
+  `/`-separated path from the top level: a leading `/` or a `/` in the
+  middle anchors the pattern there, otherwise it matches at any depth
+  (`apps/`, `*.js`, `logo.png`); a trailing `/` names a directory; a
+  pattern that matches a directory owns everything below it; `*` and `?`
+  stay inside one component, `**` is any number of whole components (none
+  included), and `**` inside a component is one `*`. The one exception,
+  documented by GitHub: a pattern whose last component is a bare `*` owns
+  only the files directly in its directory (`/docs/*` owns a file in `docs/`,
+  not one in a folder below it). Character classes (`[a-z]`) are not supported (GitHub does
+  not support them either): `[` at the start of a line begins a section, and
+  elsewhere it is a literal character. Matching runs a small automaton over
+  path components and linear wildcard matching inside one, so no pattern
+  makes it exponential.
+- **Last match wins.** For the rules before any section header, the last one
+  that matches gives the owners ([`CodeOwners::owners_of`]).
+- **GitLab sections.** `[Name]`, `^[Name]` (optional) and `[Name][2]`
+  (approvals) headers, with default owners after them, start a section
+  ([`OwnerSection`]); headers whose names differ only in case are one
+  section. Each section picks its own last match, so a file can have owners
+  from several sections; a section rule with no owners takes the section's
+  defaults. A header whose bracket does not close, or with an empty name, is
+  skipped. Each [`OwnerMatch`] carries the section, the winning pattern, its
+  owners and its line.
+- **Shown as** the owners of each group joined with `; `, a section as
+  `[Name] @a @b`, no owner as *none* (`code_owners_row` in
+  [`vix-file-information-panel`](../../vix-file-information-panel/spec/index.md)).
+  The status line adds the file and the rules' lines:
+  `services/p2/src/main.rs: @p2-team; [Security] @security (.github/CODEOWNERS,
+  line 3, 6)`. When no rule names the file it says so
+  (`status.code_owners_unowned`); without a `CODEOWNERS` file it lists where
+  it looked (`status.code_owners_no_file`) and the panel has no such row.
+
+Code: `crates/vix-git/src/codeowners.rs`, `tui/src/app/code_owners.rs`.
+Tests: the unit tests in `codeowners.rs`, the `codeowners` fuzz target
+(`fuzz/fuzz_targets/codeowners.rs`: total on any text and path; every rule
+and section on a real line; at most one match per group, each naming a rule),
+and `code_owners_name_the_nested_owner_of_the_active_file` in
+`tui/tests/integration/git.rs` (a nested match, `.github/` over the root
+file, a GitLab section, a workspace opened below the top level).
 
 ## Checked arithmetic
 
