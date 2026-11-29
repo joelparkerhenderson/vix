@@ -439,17 +439,18 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           key: coverage
-      - uses: taiki-e/install-action@cargo-tarpaulin
+      - uses: taiki-e/install-action@cargo-llvm-cov
       - name: measure coverage
-        # Settings live in tarpaulin.toml (also used by `make coverage`).
-        run: cargo tarpaulin --config tarpaulin.toml
+        # Flags live in bin/test-coverage (also used by `make coverage`).
+        run: bin/test-coverage
       - uses: actions/upload-artifact@v7
         with:
           name: cobertura
           path: |
-            target/tarpaulin/cobertura.xml
-            target/tarpaulin/lcov.info
-            target/tarpaulin/tarpaulin-report.html
+            target/llvm-cov/cobertura.xml
+            target/llvm-cov/lcov.info
+            target/llvm-cov/summary.json
+            target/llvm-cov/html
 
   # The toolchain floor promised by `rust-version` in Cargo.toml. A `check` is
   # enough: if the crate graph compiles on the floor, the claim holds.

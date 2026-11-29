@@ -8,7 +8,7 @@
 //! key handlers run too. Nothing is asserted beyond "no panic, no hang": the point is that
 //! every overlay, panel and prompt an action opens is drawn and handled at
 //! least once under test, so a panic in a rarely used one is caught here and
-//! its code is measured by coverage (`tarpaulin.toml`).
+//! its code is measured by coverage (`bin/test-coverage`).
 //!
 //! A second sweep, [`keymap_sweep`], feeds every keymap its chords (`C-x`
 //! and `C-c` with each letter, the Space leader, plain letters in normal

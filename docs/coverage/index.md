@@ -10,7 +10,7 @@ Run whatever coverage tool your project uses, and have it write an **LCOV**
 (`.info`) or **Cobertura XML** report:
 
 ```sh
-cargo tarpaulin --out Lcov           # lcov.info (or: cargo llvm-cov --lcov --output-path coverage.info)
+cargo llvm-cov --lcov --output-path lcov.info   # lcov.info
 pytest --cov --cov-report=xml           # coverage.xml, Cobertura format
 go test -coverprofile=coverage.out && gocov convert coverage.out | gocov-xml > coverage.xml
 ```
@@ -18,12 +18,12 @@ go test -coverprofile=coverage.out && gocov convert coverage.out | gocov-xml > c
 ## Vix on itself
 
 The GitHub CI `coverage` job (advisory — it never blocks a merge) runs
-`cargo tarpaulin --config tarpaulin.toml` and uploads `cobertura.xml`,
-`lcov.info` and the HTML report as the `cobertura` workflow artifact.
+`bin/test-coverage` (`cargo llvm-cov`) and uploads `cobertura.xml`,
+`lcov.info`, `summary.json` and the HTML report as the `cobertura` workflow artifact.
 Download `cobertura.xml` into the repo root and use **Tools → Load Coverage
 File…** to see Vix's own coverage in Vix's gutter. Locally: `make coverage`
-(the same command; reports land in `target/tarpaulin/`). It needs
-`cargo install cargo-tarpaulin` and `rustup component add llvm-tools-preview`.
+(the same command; reports land in `target/llvm-cov/`). It needs
+`cargo install cargo-llvm-cov` and `rustup component add llvm-tools-preview`.
 
 ## Using it
 

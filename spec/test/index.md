@@ -433,7 +433,7 @@ list: `PRINT_ALLOWED` (files and print macros) and `SINK_ALLOWED` in
 `code_lints.rs`, `allow` lines in `scripts/secret-patterns`, equivalent
 mutants in `.cargo/mutants.toml` and ignored advisories in `deny.toml`.
 Public items lacking examples are not counted: telling an item's docs apart
-needs a parse of every item, not a text scan. Line coverage (`cargo tarpaulin`,
+needs a parse of every item, not a text scan. Line coverage (`cargo llvm-cov`,
 `bin/test-coverage`), mutation score (`mutants.yml`) and flakiness
 (`scripts/flaky-hunt`) need a build or many runs and stay where they are
 measured; the page ends with pointers to them. `tui/tests/quality_metrics.rs`
