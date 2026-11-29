@@ -23,8 +23,9 @@ shown, these keys do nothing and the queue line is hidden.
 ## Managing waiting prompts
 
 **Ctrl+L** opens a list of the waiting prompts in delivery order and pauses
-delivery. Use the arrows or page keys to select a prompt. **Ctrl+Up** and
-**Ctrl+Down** move it one place, **Delete** removes it, and **Enter**
+delivery. Use the arrows or page keys to select a prompt. **Alt+Up** and
+**Alt+Down** (or **Ctrl+Up** and **Ctrl+Down**, which macOS keeps for
+Mission Control and App Exposé) move it one place, **Delete** removes it, and **Enter**
 withdraws it into an empty composer. Recall keeps the full original text.
 A draft already in the composer prevents recall. **Esc** closes the list.
 After leaving the list, use **Ctrl+P** to resume any remaining prompts.

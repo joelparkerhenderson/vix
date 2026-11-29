@@ -77,9 +77,11 @@ into the composer. Edit and submit it again, or discard it. After a stop,
 failure, or restart, review the waiting queue and press **Ctrl+P** to continue.
 
 If priorities change, press **Ctrl+L** to pause delivery and see the queue.
-Select a prompt with the arrows. **Ctrl+↑** or **Ctrl+↓** moves it earlier
-or later. **Delete** removes it. **Enter** recalls it into an empty composer,
-including any additional lines. **Esc** returns to the conversation. Press
+Select a prompt with the arrows. **Alt+↑** or **Alt+↓** (**Option** on a
+Mac) moves it earlier or later; **Ctrl+↑** and **Ctrl+↓** work too where the
+system leaves them free (macOS uses them for Mission Control). **Delete**
+removes it. **Enter** recalls it into an empty composer, including any
+additional lines. **Esc** returns to the conversation. Press
 **Ctrl+P** when you want the remaining prompts to run.
 
 ## Hand a plan or review to another agent

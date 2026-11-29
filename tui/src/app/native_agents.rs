@@ -981,9 +981,8 @@ mod tests {
         app.on_paste("never typed");
         app.on_key(code(KeyCode::Down));
         app.on_key(code(KeyCode::Down));
-        let earlier = KeyEvent::new(KeyCode::Up, KeyModifiers::CONTROL);
-        app.on_key(earlier);
-        app.on_key(earlier);
+        app.on_key(KeyEvent::new(KeyCode::Up, KeyModifiers::CONTROL));
+        app.on_key(KeyEvent::new(KeyCode::Up, KeyModifiers::ALT));
         wait(
             &mut app,
             "approval during queue review",

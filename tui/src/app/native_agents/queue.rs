@@ -2,6 +2,7 @@
 use super::{App, KeyCode, KeyEvent, NativePanel, sanitize};
 use std::io;
 use vix_choice_list::Panel;
+use vix_input::KeyModifiers;
 
 impl NativePanel {
     fn waiting_rows(&self) -> Vec<String> {
@@ -41,7 +42,11 @@ impl NativePanel {
                 self.queue_list = None;
                 Ok(())
             }
-            KeyCode::Up | KeyCode::Down if App::ctrl(&key) => {
+            // Alt (Option) first: macOS takes Ctrl+Up/Down for Mission Control
+            // and App Exposé, so in a terminal those never reach Vix.
+            KeyCode::Up | KeyCode::Down
+                if App::ctrl(&key) || key.modifiers.contains(KeyModifiers::ALT) =>
+            {
                 let to = if key.code == KeyCode::Up {
                     selected.saturating_sub(1)
                 } else {
