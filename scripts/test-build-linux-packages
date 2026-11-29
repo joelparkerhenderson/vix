@@ -107,7 +107,7 @@ check "GUI gets no apk" test "$(count "$work"/log/*-apk.yaml)" = 0
 check "GUI rpm needs glibc" grep -q 'glibc >= 2.35' "$(cfg rpm amd64)"
 
 echo "== the desktop entry names the app by its package (T881)"
-entry=$(python3 -I -c 'import importlib.machinery as m, importlib.util as u, sys
+entry=$(python3 -I -B -c 'import importlib.machinery as m, importlib.util as u, sys
 loader = m.SourceFileLoader("blp", sys.argv[1])
 mod = u.module_from_spec(u.spec_from_loader("blp", loader))
 loader.exec_module(mod)

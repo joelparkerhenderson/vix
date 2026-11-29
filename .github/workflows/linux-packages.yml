@@ -188,8 +188,14 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.VIX_PACKAGES_TOKEN }}
         run: |
-          # An empty or new repository has nothing to keep yet.
+          # An empty or new repository has nothing to keep yet. Any other
+          # failed clone stops here: the force-push below would otherwise
+          # drop every older version.
           if ! gh repo clone "$PACKAGES_REPO" published -- --depth 1; then
+            if gh api "repos/$PACKAGES_REPO/commits?per_page=1" >/dev/null 2>&1; then
+              echo "::error::$PACKAGES_REPO has commits but could not be cloned; not publishing."
+              exit 1
+            fi
             rm -rf published
             mkdir published
           fi
