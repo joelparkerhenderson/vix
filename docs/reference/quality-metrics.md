@@ -272,9 +272,8 @@ file of the crate, property tests included.
 Metrics that need a build, a long run or a particular machine are kept
 where they are measured:
 
-- **Line coverage**: `cargo tarpaulin --config tarpaulin.toml` (LLVM
-  engine; `cargo llvm-cov` works too), locally through `bin/test-coverage`
-  and in CI's coverage job; see [`spec/ci`](../../spec/ci/index.md).
+- **Line coverage**: `cargo llvm-cov` (flags in `bin/test-coverage`,
+  which `make coverage` runs), and in CI's coverage job; see [`spec/ci`](../../spec/ci/index.md).
 - **Mutation score**: `.github/workflows/mutants.yml` runs `cargo mutants`
   weekly and uploads `mutants.out/`; see [`spec/test`](../../spec/test/index.md#mutation-testing).
 - **Flakiness**: `scripts/flaky-hunt` reruns a test under load; see

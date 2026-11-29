@@ -118,21 +118,21 @@ test-benchmarks:
 	bin/test-benchmarks
 
 ##
-# make test-coverage: Measure test coverage via bin/test-coverage (tarpaulin).
+# make test-coverage: Measure test coverage via bin/test-coverage (cargo-llvm-cov).
 ##
 .PHONY: test-coverage
 test-coverage:
 	bin/test-coverage
 
 ##
-# make coverage: Measure test coverage with cargo-tarpaulin, configured by
-# tarpaulin.toml. Reports go to target/tarpaulin/ (cobertura.xml for Vix's
-# own coverage gutter, lcov.info, tarpaulin-report.html). Needs
-# `cargo install cargo-tarpaulin` and the llvm-tools-preview component.
+# make coverage: Measure test coverage with cargo-llvm-cov, configured in
+# bin/test-coverage. Reports go to target/llvm-cov/ (cobertura.xml for Vix's
+# own coverage gutter, lcov.info, html/, summary.json). Needs
+# `cargo install cargo-llvm-cov` and the llvm-tools-preview component.
 ##
 .PHONY: coverage
 coverage:
-	cargo tarpaulin --config tarpaulin.toml
+	bin/test-coverage
 
 ##
 # make check-env: Print some of this project's important tools, their
