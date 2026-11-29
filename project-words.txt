@@ -977,3 +977,14 @@ codesign
 xattr
 notarytool
 plutil
+
+# Linux package repositories (T669)
+clearsigned
+ftparchive
+GNUPGHOME
+gpgcheck
+gpgkey
+gpgv
+nojekyll
+repomd
+zstd

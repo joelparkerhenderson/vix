@@ -8411,7 +8411,7 @@ widgets, and a markup-hiding Markdown "compose" mode.
     Rocky 8 and 9 (the static `.rpm`), each running `vix --version`. The
     `.apk` is still unsigned (`--allow-untrusted`); signing is a separate
     follow-up, not part of this task.
-- [ ] **T669 — apt and dnf/yum repositories.** Today a user downloads a
+- [ ] **T669 — apt and dnf/yum repositories.** (Built: `scripts/build-package-repos` (signed apt + dnf tree, `--keep` 5 versions), signed `.rpm`s via nfpm in `scripts/build-linux-packages`, `scripts/test-build-package-repos` check step, `package-repos` job in `linux-packages.yml`, `docs/linux-repositories`; needs the maintainer's GPG key, VIX_PACKAGES_TOKEN and the vixide/packages repo.) Today a user downloads a
   package file, so there is no `apt install vix-tui` from a configured
   source and no updates through `apt upgrade`/`dnf upgrade`.
   - **Repositories.** Publish a signed APT repository (`dists/`, `pool/`,

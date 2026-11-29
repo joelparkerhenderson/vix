@@ -10,6 +10,13 @@
 # The packages are the release's own Linux binaries, repackaged by
 # scripts/build-linux-packages with nfpm (no rebuild), install-tested in a
 # container per distribution, then uploaded to the release.
+#
+# T669: when the secret VIX_PACKAGES_GPG_KEY is set, the .rpm files are signed
+# with it and the package-repos job then rebuilds the signed apt and dnf
+# repositories (scripts/build-package-repos) and pushes them to the GitHub
+# repository named by the Actions variable VIX_PACKAGES_REPO (served by
+# GitHub Pages), with the token secret VIX_PACKAGES_TOKEN. Without the key
+# that job prints a notice and does nothing.
 
 name: Linux packages
 
@@ -45,6 +52,8 @@ jobs:
     # After a passing gate, or with it skipped (called from release.yml).
     if: ${{ !failure() && !cancelled() }}
     runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.tag.outputs.tag }}
     env:
       GH_TOKEN: ${{ github.token }}
       PLAN: ${{ inputs.plan }}
@@ -80,9 +89,12 @@ jobs:
             sh scripts/check-static-binary $bins
           fi
       # nfpm runs from its pinned container image (NFPM_IMAGE in the script).
+      # With VIX_PACKAGES_GPG_KEY set, the .rpm files are signed (T669).
       - name: Build the packages
         env:
           VERSION: ${{ steps.tag.outputs.version }}
+          VIX_PACKAGES_GPG_KEY: ${{ secrets.VIX_PACKAGES_GPG_KEY }}
+          VIX_PACKAGES_GPG_PASSPHRASE: ${{ secrets.VIX_PACKAGES_GPG_PASSPHRASE }}
         run: python3 scripts/build-linux-packages --version "$VERSION" --archives archives --out packages
       - name: Install-test on Debian, Ubuntu, Fedora and Arch
         run: |
@@ -119,3 +131,88 @@ jobs:
         env:
           TAG: ${{ steps.tag.outputs.tag }}
         run: gh release upload "$TAG" --repo "$GITHUB_REPOSITORY" --clobber packages/*
+
+  # T669: the signed apt and dnf repositories (spec/linux-packages, "Package
+  # repositories"). Rebuilt from the packages just uploaded plus the ones
+  # already published (the newest VIX_PACKAGES_KEEP versions of each package,
+  # default 5), then pushed as a single commit to VIX_PACKAGES_REPO.
+  package-repos:
+    needs: linux-packages
+    if: ${{ !failure() && !cancelled() && needs.linux-packages.result == 'success' }}
+    runs-on: ubuntu-latest
+    # Only this job writes to the packages repository; two releases at once
+    # would race for it.
+    concurrency:
+      group: vix-package-repos
+      cancel-in-progress: false
+    # The release is only read; the packages repository is written with
+    # VIX_PACKAGES_TOKEN, not with this workflow's token.
+    permissions:
+      contents: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TAG: ${{ needs.linux-packages.outputs.tag }}
+      HAS_KEY: ${{ secrets.VIX_PACKAGES_GPG_KEY != '' }}
+      HAS_TOKEN: ${{ secrets.VIX_PACKAGES_TOKEN != '' }}
+      PACKAGES_REPO: ${{ vars.VIX_PACKAGES_REPO }}
+      BASE_URL: ${{ vars.VIX_PACKAGES_URL || 'https://vixide.github.io/packages/' }}
+      KEEP: ${{ vars.VIX_PACKAGES_KEEP || '5' }}
+    steps:
+      - name: Is a signing key configured?
+        id: enabled
+        run: |
+          if [ "$HAS_KEY" != true ]; then
+            echo "::notice::VIX_PACKAGES_GPG_KEY is not set, so the apt and dnf repositories are not built (spec/linux-packages, \"Package repositories\")."
+            echo "run=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if [ "$HAS_TOKEN" != true ] || [ -z "$PACKAGES_REPO" ]; then
+            echo "::error::VIX_PACKAGES_GPG_KEY is set, but the secret VIX_PACKAGES_TOKEN or the variable VIX_PACKAGES_REPO is not."
+            exit 1
+          fi
+          echo "run=true" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@v7
+        if: steps.enabled.outputs.run == 'true'
+        with:
+          persist-credentials: false
+      - name: Install createrepo_c and gpg
+        if: steps.enabled.outputs.run == 'true'
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq createrepo-c gnupg >/dev/null
+      - name: Download the release's .deb and .rpm packages
+        if: steps.enabled.outputs.run == 'true'
+        run: gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --dir packages --pattern '*.deb' --pattern '*.rpm'
+      - name: Fetch the published repositories
+        if: steps.enabled.outputs.run == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.VIX_PACKAGES_TOKEN }}
+        run: |
+          # An empty or new repository has nothing to keep yet.
+          if ! gh repo clone "$PACKAGES_REPO" published -- --depth 1; then
+            rm -rf published
+            mkdir published
+          fi
+      - name: Build the repositories
+        if: steps.enabled.outputs.run == 'true'
+        env:
+          VIX_PACKAGES_GPG_KEY: ${{ secrets.VIX_PACKAGES_GPG_KEY }}
+          VIX_PACKAGES_GPG_PASSPHRASE: ${{ secrets.VIX_PACKAGES_GPG_PASSPHRASE }}
+        run: |
+          python3 scripts/build-package-repos --packages packages --out site \
+            --keep published --keep-versions "$KEEP" --base-url "$BASE_URL"
+      - name: Publish
+        if: steps.enabled.outputs.run == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.VIX_PACKAGES_TOKEN }}
+        run: |
+          # One commit with no history: old package files would otherwise
+          # stay in the repository's history for good. Pages serves main.
+          cd site
+          git init -q -b main
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -q -m "Vix packages for $TAG"
+          gh auth setup-git
+          git push --force "https://github.com/$PACKAGES_REPO.git" main

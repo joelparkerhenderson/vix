@@ -24,6 +24,12 @@ Usage:
 
 nfpm is taken from PATH when installed, otherwise run from the pinned
 `goreleaser/nfpm` container image with docker (or podman).
+
+When VIX_PACKAGES_GPG_KEY holds an armored private key (passphrase in
+VIX_PACKAGES_GPG_PASSPHRASE), every `.rpm` is signed with it (nfpm
+`rpm.signature`, T669), so the dnf repository of scripts/build-package-repos
+can set `gpgcheck=1`. The key is written to a private file under the output
+directory only while nfpm runs. The other formats stay unsigned.
 """
 
 import argparse
@@ -220,11 +226,12 @@ def desktop_entry(name, binary, summary):
     )
 
 
-def nfpm_config(name, spec, version, arch, stage, fmt, static=False):
+def nfpm_config(name, spec, version, arch, stage, fmt, static=False, signing_key=None):
     """The nfpm YAML for one package, architecture and format.
 
     `static` marks the musl build: it links no libc, so it declares no glibc
-    dependency.
+    dependency. `signing_key` is the path of an armored private key that
+    signs an `.rpm` (T669).
     """
     binary = spec["binary"]
     lines = [
@@ -276,6 +283,9 @@ def nfpm_config(name, spec, version, arch, stage, fmt, static=False):
     if recommends:
         lines.append("recommends:")
         lines += [f'  - "{r}"' for r in recommends]
+    if fmt == "rpm" and signing_key:
+        # nfpm reads the passphrase from NFPM_RPM_PASSPHRASE.
+        lines += ["rpm:", "  signature:", f"    key_file: {signing_key}"]
     return "\n".join(lines) + "\n"
 
 
@@ -286,7 +296,10 @@ def nfpm_command():
     engine = shutil.which("docker") or shutil.which("podman")
     if not engine:
         sys.exit("needs nfpm, or docker/podman to run " + NFPM_IMAGE)
-    return lambda work, args: [engine, "run", "--rm", "-v", f"{work}:{work}", "-w", work, NFPM_IMAGE, *args]
+    # `-e NFPM_RPM_PASSPHRASE` passes the signing passphrase through when set.
+    return lambda work, args: [
+        engine, "run", "--rm", "-e", "NFPM_RPM_PASSPHRASE", "-v", f"{work}:{work}", "-w", work, NFPM_IMAGE, *args
+    ]
 
 
 def stage_archive(archive, stage, name, spec):
@@ -336,6 +349,29 @@ def main():
     out = os.path.abspath(args.out)
     os.makedirs(out, exist_ok=True)
     run = nfpm_command()
+    signing_key = None
+    env = dict(os.environ)
+    key = os.environ.get("VIX_PACKAGES_GPG_KEY", "")
+    if key.strip():
+        # Under `out` so a container sees it through the one mount.
+        signing_key = os.path.join(out, ".rpm-signing-key.asc")
+        with open(os.open(signing_key, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w") as f:
+            f.write(key)
+        env["NFPM_RPM_PASSPHRASE"] = os.environ.get("VIX_PACKAGES_GPG_PASSPHRASE", "")
+    try:
+        made = build_all(args, out, run, signing_key, env)
+    finally:
+        if signing_key:
+            os.remove(signing_key)
+    if made == 0:
+        sys.exit(f"no Linux archives for {', '.join(args.packages)} in {args.archives}")
+    for entry in sorted(os.listdir(out)):
+        print(entry)
+    return 0
+
+
+def build_all(args, out, run, signing_key, env):
+    """Build every package and format; the number of packages made."""
     made = 0
     for name in args.packages:
         spec = dict(PACKAGES[name], license=license_of(PACKAGES[name]["manifest"]))
@@ -349,18 +385,16 @@ def main():
             for fmt in formats:
                 config = os.path.join(work, f"nfpm-{fmt}.yaml")
                 with open(config, "w") as f:
-                    f.write(nfpm_config(name, spec, args.version, arch, stage, fmt, target == MUSL_TARGET))
+                    f.write(
+                        nfpm_config(name, spec, args.version, arch, stage, fmt, target == MUSL_TARGET, signing_key)
+                    )
                 cmd = run(out, ["package", "--config", config, "--packager", fmt, "--target", out])
-                result = subprocess.run(cmd, capture_output=True, text=True, check=False)
+                result = subprocess.run(cmd, capture_output=True, text=True, check=False, env=env)
                 if result.returncode != 0:
                     sys.exit(f"nfpm failed for {name} {arch} {fmt}:\n{result.stdout}{result.stderr}")
                 made += 1
             shutil.rmtree(work)
-    if made == 0:
-        sys.exit(f"no Linux archives for {', '.join(args.packages)} in {args.archives}")
-    for entry in sorted(os.listdir(out)):
-        print(entry)
-    return 0
+    return made
 
 
 if __name__ == "__main__":

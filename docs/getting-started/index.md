@@ -88,7 +88,8 @@ They need glibc 2.35 or newer (Ubuntu 22.04+, Debian 12+, Fedora 36+,
 RHEL/Rocky 10). On older distributions, and on Alpine, use `cargo install
 vix-tui` for now.
 There is no apt or dnf repository yet, so updates mean installing the next
-release's package. See [`spec/linux-packages/index.md`](../../spec/linux-packages/index.md).
+release's package; [Linux package repositories](../linux-repositories/index.md)
+is the setup to use once one is published. See [`spec/linux-packages/index.md`](../../spec/linux-packages/index.md).
 
 **Direct download:** prebuilt archives (`.tar.xz` for macOS/Linux, `.msi`/
 `.zip` for Windows) are attached to every

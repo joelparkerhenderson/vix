@@ -1,0 +1,576 @@
+#!/usr/bin/env python3
+"""apt and dnf repositories for the Vix Linux packages (T669).
+
+See spec/linux-packages/index.md, "Package repositories". Given the
+\`.deb\` and \`.rpm\` files a release uploads (scripts/build-linux-packages),
+writes a static tree that any web host can serve:
+
+    <out>/
+      apt/dists/stable/Release, InRelease, Release.gpg
+      apt/dists/stable/main/binary-{amd64,arm64}/Packages, Packages.gz
+      apt/pool/main/v/<package>/<file>.deb
+      rpm/packages/<file>.rpm
+      rpm/repodata/repomd.xml (+ repomd.xml.asc) and the rest of createrepo_c's output
+      vix-archive-keyring.gpg   the public key, binary (apt Signed-By)
+      vix.asc                   the public key, armored (dnf gpgkey)
+      vix.sources               deb822 source for /etc/apt/sources.list.d/
+      vix.repo                  repository file for /etc/yum.repos.d/
+      .nojekyll                 GitHub Pages: serve every file as is
+
+The APT metadata is written here, in Python, from each package's own
+\`control\` file (no apt-ftparchive or dpkg-scanpackages). The RPM metadata
+comes from createrepo_c: from PATH, or else run in the pinned
+CREATEREPO_IMAGE through podman or docker (VIX_CONTAINER_CLI picks the
+command; podman is preferred when both are installed).
+
+Signing uses gpg with the key in VIX_PACKAGES_GPG_KEY (an armored private
+key) and VIX_PACKAGES_GPG_PASSPHRASE, imported into a throwaway GNUPGHOME
+that is deleted afterwards; your own keyring is never used. Without a key,
+\`--unsigned\` must be given explicitly (for tests). The \`.rpm\` files
+themselves are signed when they are built (nfpm \`rpm.signature\` in
+scripts/build-linux-packages, from the same environment variables), not here.
+
+\`--keep DIR\` merges the packages of an existing tree (the currently
+published one), so older versions stay installable; only the newest
+\`--keep-versions\` (default 5) versions of each package and architecture
+are kept, per format. A new file with the same name as a kept one wins.
+
+Usage:
+    VIX_PACKAGES_GPG_KEY="$(cat key.asc)" python3 scripts/build-package-repos \\
+        --packages DIR_WITH_DEB_AND_RPM --out OUT_DIR [--keep PUBLISHED_DIR] \\
+        [--base-url https://vixide.github.io/packages/]
+"""
+
+import argparse
+import email.utils
+import functools
+import gzip
+import hashlib
+import io
+import lzma
+import os
+import shutil
+import subprocess
+import sys
+import tarfile
+import tempfile
+import time
+
+# createrepo_c when it is not on PATH: installed into this pinned image at
+# run time. Keep in step with the install tests in linux-packages.yml.
+CREATEREPO_IMAGE = "docker.io/library/fedora:41"
+
+DEFAULT_BASE_URL = "https://vixide.github.io/packages/"
+DEFAULT_KEEP_VERSIONS = 5
+SUITE = "stable"
+COMPONENT = "main"
+APT_ARCHES = ("amd64", "arm64")
+KEYRING = "vix-archive-keyring.gpg"
+# Where the user setup (docs/linux-repositories) puts the keyring.
+KEYRING_INSTALLED = "/etc/apt/keyrings/" + KEYRING
+DIGITS = "0123456789"
+
+
+def fail(message):
+    """Stop with a message on stderr."""
+    sys.exit(f"build-package-repos: {message}")
+
+
+# --- .deb control data ------------------------------------------------------
+
+
+def ar_members(path):
+    """(name, data) for each member of the ar archive at \`path\`."""
+    with open(path, "rb") as f:
+        if f.read(8) != b"!<arch>\n":
+            fail(f"{path}: not a .deb (no ar header)")
+        while True:
+            header = f.read(60)
+            if len(header) < 60:
+                return
+            name = header[:16].decode("ascii", "replace").strip().rstrip("/")
+            try:
+                size = int(header[48:58].decode("ascii").strip())
+            except ValueError:
+                fail(f"{path}: bad ar member header")
+            data = f.read(size)
+            if size % 2:
+                f.read(1)
+            yield name, data
+
+
+def unzstd(data):
+    """Zstandard-decompressed \`data\`, or None when neither Python nor a zstd command can."""
+    try:
+        from compression import zstd  # Python 3.14+
+
+        return zstd.decompress(data)
+    except ImportError:
+        pass
+    if shutil.which("zstd"):
+        result = subprocess.run(["zstd", "-dc"], input=data, capture_output=True, check=False)
+        if result.returncode == 0:
+            return result.stdout
+    return None
+
+
+def control_text_stdlib(path):
+    """The \`control\` file of a .deb read with the standard library, or None."""
+    for name, data in ar_members(path):
+        if not name.startswith("control.tar"):
+            continue
+        if name == "control.tar":
+            raw = data
+        elif name.endswith(".gz"):
+            raw = gzip.decompress(data)
+        elif name.endswith(".xz"):
+            raw = lzma.decompress(data)
+        elif name.endswith(".zst"):
+            raw = unzstd(data)
+        else:
+            raw = None
+        if raw is None:
+            return None
+        with tarfile.open(fileobj=io.BytesIO(raw)) as tar:
+            for member in tar.getmembers():
+                if member.isfile() and os.path.normpath(member.name) == "control":
+                    handle = tar.extractfile(member)
+                    if handle is not None:
+                        return handle.read().decode("utf-8")
+        fail(f"{path}: control archive has no control file")
+    fail(f"{path}: no control archive")
+    return None
+
+
+def control_text(path):
+    """The \`control\` file of a .deb: standard library first, then dpkg-deb."""
+    text = control_text_stdlib(path)
+    if text is not None:
+        return text
+    if shutil.which("dpkg-deb"):
+        result = subprocess.run(["dpkg-deb", "--field", path], capture_output=True, text=True, check=False)
+        if result.returncode == 0:
+            return result.stdout
+    fail(f"{path}: cannot read its control archive (needs Python 3.14, zstd or dpkg-deb)")
+    return None
+
+
+def parse_control(text):
+    """The fields of a control file as an ordered list of (name, value).
+
+    A continuation line (starting with a space or tab) stays part of its
+    field's value, newline included, as Packages needs it.
+    """
+    fields = []
+    for line in text.splitlines():
+        if not line.strip():
+            continue
+        if line[0] in " \t":
+            if not fields:
+                fail("control file starts with a continuation line")
+            name, value = fields[-1]
+            fields[-1] = (name, value + "\n" + line)
+        else:
+            name, _, value = line.partition(":")
+            fields.append((name.strip(), value.strip()))
+    return fields
+
+
+# --- Version order (dpkg's algorithm, also used for rpm version-release) ---
+
+
+def _order(c):
+    if c == "~":
+        return -1
+    if c in DIGITS:
+        return 0
+    if c.isascii() and c.isalpha():
+        return ord(c)
+    return ord(c) + 256
+
+
+def _verrevcmp(a, b):
+    i = j = 0
+    while i < len(a) or j < len(b):
+        while (i < len(a) and a[i] not in DIGITS) or (j < len(b) and b[j] not in DIGITS):
+            ac = _order(a[i]) if i < len(a) else 0
+            bc = _order(b[j]) if j < len(b) else 0
+            if ac != bc:
+                return ac - bc
+            i += 1
+            j += 1
+        while i < len(a) and a[i] == "0":
+            i += 1
+        while j < len(b) and b[j] == "0":
+            j += 1
+        first_diff = 0
+        while i < len(a) and a[i] in DIGITS and j < len(b) and b[j] in DIGITS:
+            if not first_diff:
+                first_diff = ord(a[i]) - ord(b[j])
+            i += 1
+            j += 1
+        if i < len(a) and a[i] in DIGITS:
+            return 1
+        if j < len(b) and b[j] in DIGITS:
+            return -1
+        if first_diff:
+            return first_diff
+    return 0
+
+
+def _split_debian(version):
+    epoch, _, rest = version.partition(":") if ":" in version else ("0", "", version)
+    upstream, _, revision = rest.rpartition("-") if "-" in rest else (rest, "", "0")
+    try:
+        epoch_number = int(epoch or "0")
+    except ValueError:
+        epoch_number = 0
+    return epoch_number, upstream, revision
+
+
+def compare_versions(a, b):
+    """dpkg's ordering of two Debian versions ([epoch:]upstream[-revision])."""
+    ea, ua, ra = _split_debian(a)
+    eb, ub, rb = _split_debian(b)
+    if ea != eb:
+        return -1 if ea < eb else 1
+    return _verrevcmp(ua, ub) or _verrevcmp(ra, rb)
+
+
+# --- Package sets -----------------------------------------------------------
+
+
+def deb_entry(path):
+    """A dict describing one .deb: control fields, name, version, arch."""
+    fields = parse_control(control_text(path))
+    values = dict(fields)
+    for required in ("Package", "Version", "Architecture"):
+        if required not in values:
+            fail(f"{path}: control has no {required} field")
+    return {
+        "path": path,
+        "file": os.path.basename(path),
+        "fields": fields,
+        "name": values["Package"],
+        "version": values["Version"],
+        "arch": values["Architecture"],
+    }
+
+
+def rpm_entry(path):
+    """A dict for one .rpm, from nfpm's \`name-version-release.arch.rpm\` file name."""
+    file = os.path.basename(path)
+    stem, _, arch = file[: -len(".rpm")].rpartition(".")
+    parts = stem.rsplit("-", 2)
+    if len(parts) != 3 or not arch:
+        fail(f"{path}: not a name-version-release.arch.rpm file name")
+    name, version, release = parts
+    return {"path": path, "file": file, "name": name, "version": f"{version}-{release}", "arch": arch}
+
+
+def files_under(directory, suffix):
+    """Every file under \`directory\` ending in \`suffix\`, sorted."""
+    found = []
+    if directory and os.path.isdir(directory):
+        for here, _, names in os.walk(directory):
+            found += [os.path.join(here, n) for n in names if n.endswith(suffix)]
+    return sorted(found)
+
+
+def merge(new, kept):
+    """New and kept files by file name; a new file replaces a kept one."""
+    by_name = {os.path.basename(p): p for p in kept}
+    by_name.update({os.path.basename(p): p for p in new})
+    return [by_name[n] for n in sorted(by_name)]
+
+
+def newest(entries, keep):
+    """Only the newest \`keep\` versions of each (name, arch)."""
+    groups = {}
+    for entry in entries:
+        groups.setdefault((entry["name"], entry["arch"]), []).append(entry)
+    out = []
+    by_version = functools.cmp_to_key(lambda x, y: compare_versions(x["version"], y["version"]))
+    for key in sorted(groups):
+        ordered = sorted(groups[key], key=by_version, reverse=True)
+        versions = []
+        for entry in ordered:
+            if entry["version"] not in versions:
+                versions.append(entry["version"])
+            if versions.index(entry["version"]) < keep:
+                out.append(entry)
+    return sorted(out, key=lambda e: e["file"])
+
+
+# --- Signing ----------------------------------------------------------------
+
+
+class Signer:
+    """gpg with one imported key in a throwaway home directory."""
+
+    def __init__(self, key, passphrase):
+        if not shutil.which("gpg"):
+            fail("signing needs gpg on PATH")
+        self.home = tempfile.mkdtemp(prefix="vix-gpg-")
+        os.chmod(self.home, 0o700)
+        self.passfile = os.path.join(self.home, "passphrase")
+        with open(os.open(self.passfile, os.O_WRONLY | os.O_CREAT, 0o600), "w") as f:
+            f.write(passphrase)
+        self.gpg("--import", data=key.encode("utf-8"))
+        listing = self.gpg("--with-colons", "--list-secret-keys").decode("utf-8")
+        fingerprints = []
+        secret = False
+        for line in listing.splitlines():
+            kind = line.split(":")[0]
+            if kind == "sec":
+                secret = True
+            elif kind == "fpr" and secret:
+                fingerprints.append(line.split(":")[9])
+                secret = False
+        if len(fingerprints) != 1:
+            self.close()
+            fail(f"VIX_PACKAGES_GPG_KEY must hold exactly one secret key (found {len(fingerprints)})")
+        self.fingerprint = fingerprints[0]
+
+    def gpg(self, *args, data=None):
+        """Run gpg on the throwaway home; its stdout."""
+        cmd = [
+            "gpg",
+            "--homedir",
+            self.home,
+            "--batch",
+            "--yes",
+            "--no-tty",
+            "--pinentry-mode",
+            "loopback",
+            "--passphrase-file",
+            self.passfile,
+            *args,
+        ]
+        env = dict(os.environ, GNUPGHOME=self.home)
+        result = subprocess.run(cmd, input=data, capture_output=True, env=env, check=False)
+        if result.returncode != 0:
+            fail(f"gpg {' '.join(args[:2])} failed:\n{result.stderr.decode('utf-8', 'replace')}")
+        return result.stdout
+
+    def sign(self, path, out, clear=False):
+        """A detached armored signature of \`path\`, or with \`clear\` a clearsigned copy."""
+        mode = "--clearsign" if clear else "--detach-sign"
+        self.gpg("--local-user", self.fingerprint, "--digest-algo", "SHA512", "--armor", mode, "--output", out, path)
+
+    def export(self, out, armor=False):
+        """The public key, binary or armored."""
+        with open(out, "wb") as f:
+            f.write(self.gpg(*(["--armor"] if armor else []), "--export", self.fingerprint))
+
+    def close(self):
+        """Stop the agent and delete the throwaway home."""
+        if shutil.which("gpgconf"):
+            subprocess.run(["gpgconf", "--homedir", self.home, "--kill", "all"], capture_output=True, check=False)
+        shutil.rmtree(self.home, ignore_errors=True)
+
+
+# --- APT --------------------------------------------------------------------
+
+
+def pool_dir(name):
+    """Debian's pool prefix: \`libfoo\` → \`libf\`, otherwise the first letter."""
+    return name[:4] if name.startswith("lib") and len(name) > 3 else name[:1]
+
+
+def digests(path):
+    """(md5, sha1, sha256, size) of a file."""
+    md5, sha1, sha256 = hashlib.md5(usedforsecurity=False), hashlib.sha1(usedforsecurity=False), hashlib.sha256()
+    size = 0
+    with open(path, "rb") as f:
+        for chunk in iter(lambda: f.read(1 << 20), b""):
+            md5.update(chunk)
+            sha1.update(chunk)
+            sha256.update(chunk)
+            size += len(chunk)
+    return md5.hexdigest(), sha1.hexdigest(), sha256.hexdigest(), size
+
+
+def build_apt(debs, out, signer, date):
+    """The APT tree under \`out\`/apt; returns the number of packages."""
+    apt = os.path.join(out, "apt")
+    dist = os.path.join(apt, "dists", SUITE)
+    stanzas = {arch: [] for arch in APT_ARCHES}
+    for entry in debs:
+        rel = f"pool/{COMPONENT}/{pool_dir(entry['name'])}/{entry['name']}/{entry['file']}"
+        dst = os.path.join(apt, rel)
+        os.makedirs(os.path.dirname(dst), exist_ok=True)
+        shutil.copyfile(entry["path"], dst)
+        md5, sha1, sha256, size = digests(dst)
+        skip = {"Filename", "Size", "MD5sum", "SHA1", "SHA256"}
+        lines = [f"{k}: {v}" for k, v in entry["fields"] if k not in skip]
+        lines += [f"Filename: {rel}", f"Size: {size}", f"MD5sum: {md5}", f"SHA1: {sha1}", f"SHA256: {sha256}"]
+        arches = APT_ARCHES if entry["arch"] == "all" else (entry["arch"],)
+        for arch in arches:
+            if arch not in stanzas:
+                fail(f"{entry['file']}: architecture {arch} is not one of {', '.join(APT_ARCHES)}")
+            stanzas[arch].append("\n".join(lines) + "\n")
+    indexes = []
+    for arch in APT_ARCHES:
+        rel = f"{COMPONENT}/binary-{arch}/Packages"
+        path = os.path.join(dist, rel)
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        body = "\n".join(stanzas[arch]).encode("utf-8")
+        with open(path, "wb") as f:
+            f.write(body)
+        with open(path + ".gz", "wb") as raw, gzip.GzipFile(fileobj=raw, mode="wb", mtime=0) as gz:
+            gz.write(body)
+        indexes += [rel, rel + ".gz"]
+    release = [
+        "Origin: Vix",
+        "Label: Vix",
+        f"Suite: {SUITE}",
+        f"Codename: {SUITE}",
+        f"Date: {date}",
+        f"Architectures: {' '.join(APT_ARCHES)}",
+        f"Components: {COMPONENT}",
+        "Description: Vix, a keyboard-friendly text editor",
+    ]
+    sums = {rel: digests(os.path.join(dist, rel)) for rel in indexes}
+    release.append("MD5Sum:")
+    release += [f" {sums[rel][0]} {sums[rel][3]:>10} {rel}" for rel in indexes]
+    release.append("SHA256:")
+    release += [f" {sums[rel][2]} {sums[rel][3]:>10} {rel}" for rel in indexes]
+    release_path = os.path.join(dist, "Release")
+    with open(release_path, "w", encoding="utf-8") as f:
+        f.write("\n".join(release) + "\n")
+    if signer:
+        signer.sign(release_path, os.path.join(dist, "InRelease"), clear=True)
+        signer.sign(release_path, os.path.join(dist, "Release.gpg"))
+    return len(debs)
+
+
+# --- RPM --------------------------------------------------------------------
+
+
+def container_cli():
+    """podman or docker for the createrepo_c fallback (VIX_CONTAINER_CLI first)."""
+    chosen = os.environ.get("VIX_CONTAINER_CLI")
+    if chosen:
+        return chosen
+    return shutil.which("podman") or shutil.which("docker")
+
+
+def createrepo(rpmdir):
+    """Run createrepo_c on \`rpmdir\`: from PATH, or in CREATEREPO_IMAGE."""
+    if shutil.which("createrepo_c"):
+        cmd = ["createrepo_c", "--quiet", rpmdir]
+    else:
+        cli = container_cli()
+        if not cli:
+            fail(f"the rpm repository needs createrepo_c, or podman/docker to run {CREATEREPO_IMAGE}")
+        script = "dnf install -y -q createrepo_c >/dev/null && createrepo_c --quiet /repo"
+        cmd = [cli, "run", "--rm", "-v", f"{rpmdir}:/repo:z", CREATEREPO_IMAGE, "sh", "-ec", script]
+    result = subprocess.run(cmd, capture_output=True, text=True, check=False)
+    if result.returncode != 0:
+        fail(f"createrepo_c failed:\n{result.stdout}{result.stderr}")
+
+
+def build_rpm(rpms, out, signer):
+    """The RPM tree under \`out\`/rpm; returns the number of packages."""
+    if not rpms:
+        return 0
+    rpmdir = os.path.join(out, "rpm")
+    packages = os.path.join(rpmdir, "packages")
+    os.makedirs(packages)
+    for entry in rpms:
+        shutil.copyfile(entry["path"], os.path.join(packages, entry["file"]))
+    createrepo(rpmdir)
+    repomd = os.path.join(rpmdir, "repodata", "repomd.xml")
+    if not os.path.exists(repomd):
+        fail("createrepo_c wrote no repodata/repomd.xml")
+    if signer:
+        signer.sign(repomd, repomd + ".asc")
+    return len(rpms)
+
+
+# --- Client files -----------------------------------------------------------
+
+
+def client_files(out, base):
+    """vix.sources (apt, deb822) and vix.repo (dnf)."""
+    with open(os.path.join(out, "vix.sources"), "w", encoding="utf-8") as f:
+        f.write(
+            "Types: deb\n"
+            f"URIs: {base}apt\n"
+            f"Suites: {SUITE}\n"
+            f"Components: {COMPONENT}\n"
+            f"Architectures: {' '.join(APT_ARCHES)}\n"
+            f"Signed-By: {KEYRING_INSTALLED}\n"
+        )
+    with open(os.path.join(out, "vix.repo"), "w", encoding="utf-8") as f:
+        f.write(
+            "[vix]\n"
+            "name=Vix\n"
+            f"baseurl={base}rpm/\n"
+            "enabled=1\n"
+            "gpgcheck=1\n"
+            "repo_gpgcheck=1\n"
+            f"gpgkey={base}vix.asc\n"
+        )
+    open(os.path.join(out, ".nojekyll"), "w").close()
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("--packages", required=True, help="directory with the new .deb and .rpm files")
+    parser.add_argument("--out", required=True, help="directory for the repository tree (new or empty)")
+    parser.add_argument("--keep", help="an existing repository tree whose packages to merge")
+    parser.add_argument(
+        "--keep-versions",
+        type=int,
+        default=DEFAULT_KEEP_VERSIONS,
+        help=f"newest versions kept per package and architecture (default {DEFAULT_KEEP_VERSIONS})",
+    )
+    parser.add_argument("--base-url", default=DEFAULT_BASE_URL, help="where the tree is served")
+    parser.add_argument("--unsigned", action="store_true", help="write no signatures (tests only)")
+    args = parser.parse_args()
+
+    if args.keep_versions < 1:
+        fail("--keep-versions must be at least 1")
+    out = os.path.abspath(args.out)
+    if os.path.exists(out) and os.listdir(out):
+        fail(f"{out} is not empty")
+    keep = os.path.abspath(args.keep) if args.keep else None
+    if keep and os.path.commonpath([keep, out]) in (keep, out):
+        fail("--keep and --out must be separate directories")
+    key = os.environ.get("VIX_PACKAGES_GPG_KEY", "")
+    if not args.unsigned and not key.strip():
+        fail("set VIX_PACKAGES_GPG_KEY (an armored private key) to sign, or pass --unsigned")
+    base = args.base_url if args.base_url.endswith("/") else args.base_url + "/"
+    epoch = os.environ.get("SOURCE_DATE_EPOCH")
+    date = email.utils.formatdate(float(epoch) if epoch else time.time(), usegmt=True)
+
+    kept_apt = os.path.join(keep, "apt", "pool") if keep else None
+    kept_rpm = os.path.join(keep, "rpm", "packages") if keep else None
+    debs = merge(files_under(args.packages, ".deb"), files_under(kept_apt, ".deb"))
+    rpms = merge(files_under(args.packages, ".rpm"), files_under(kept_rpm, ".rpm"))
+    if not debs and not rpms:
+        fail(f"no .deb or .rpm files in {args.packages}")
+    debs = newest([deb_entry(p) for p in debs], args.keep_versions)
+    rpms = newest([rpm_entry(p) for p in rpms], args.keep_versions)
+
+    os.makedirs(out, exist_ok=True)
+    signer = None if args.unsigned else Signer(key, os.environ.get("VIX_PACKAGES_GPG_PASSPHRASE", ""))
+    try:
+        n_deb = build_apt(debs, out, signer, date)
+        n_rpm = build_rpm(rpms, out, signer)
+        if signer:
+            signer.export(os.path.join(out, KEYRING))
+            signer.export(os.path.join(out, "vix.asc"), armor=True)
+        client_files(out, base)
+    finally:
+        if signer:
+            signer.close()
+    state = "unsigned" if args.unsigned else f"signed by {signer.fingerprint}"
+    print(f"apt: {n_deb} packages; rpm: {n_rpm} packages; {state}; {out}")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

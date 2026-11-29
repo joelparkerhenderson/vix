@@ -658,6 +658,10 @@ if in_tier push; then
 	sh "$(dirname "$0")/test-build-linux-packages"
 	step_end
 
+	step_begin "scripts/test-build-package-repos (T669)" test-build-package-repos
+	sh "$(dirname "$0")/test-build-package-repos"
+	step_end
+
 	step_begin "scripts/test-release-local (T766)" test-release-local
 	sh "$(dirname "$0")/test-release-local"
 	step_end
