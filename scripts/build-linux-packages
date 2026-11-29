@@ -201,12 +201,17 @@ def jobs(name, archives):
     return out
 
 
-def desktop_entry(binary, title, summary):
-    """A freedesktop .desktop file so the GUI shows up in app launchers."""
+def desktop_entry(name, binary, summary):
+    """A freedesktop .desktop file so the GUI shows up in app launchers.
+
+    The launcher names the app by its package name (`vix-egui`), as the
+    Homebrew casks do (spec/brew/casks.md); the toolkit is in the comment.
+    """
     return (
         "[Desktop Entry]\n"
         "Type=Application\n"
-        f"Name=Vix ({title})\n"
+        f"Name={name}\n"
+        "GenericName=Text Editor\n"
         f"Comment={summary}\n"
         f"Exec={binary} %F\n"
         "Terminal=false\n"
@@ -317,7 +322,7 @@ def stage_archive(archive, stage, name, spec):
                 shutil.copyfileobj(src, dst)
     if spec["gui"]:
         with open(os.path.join(stage, f"{name}.desktop"), "w") as f:
-            f.write(desktop_entry(spec["binary"], spec["title"], spec["summary"]))
+            f.write(desktop_entry(name, spec["binary"], spec["summary"]))
 
 
 def main():
