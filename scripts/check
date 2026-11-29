@@ -608,6 +608,8 @@ fi
 if in_tier full; then
 	step_begin "packaging templates (T742)" packaging
 	python3 "$(dirname "$0")/packaging" check
+	# T879 (spec/brew): the seven macOS app bundles, their casks, the formula name.
+	python3 "$(dirname "$0")/macos-app" check
 	step_end
 fi
 
@@ -661,6 +663,10 @@ if in_tier push; then
 
 	step_begin "scripts/test-verify-release (T870)" test-verify-release
 	sh "$(dirname "$0")/test-verify-release"
+	step_end
+
+	step_begin "scripts/test-macos-app (T879)" test-macos-app
+	sh "$(dirname "$0")/test-macos-app"
 	step_end
 
 	step_begin "scripts/test-clean-room (T764)" test-clean-room

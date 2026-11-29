@@ -31,8 +31,8 @@ database workbench come built in, so Vix is useful the moment it opens.
 ## Try it in 30 seconds
 
 ```sh
-brew install vixide/homebrew-tap/vix-tui   # or: npm install -g @vixide/vix
-vix                                        # open the current directory
+brew install vixide/tap/vix   # or: npm install -g @vixide/vix
+vix                           # open the current directory
 ```
 
 Press `Ctrl+P` to find a file, `F1` to see every shortcut, and `Ctrl+Q` to
@@ -142,8 +142,8 @@ editor? See the pages for
 The command is `vix` however you install it.
 
 ```sh
-# macOS or Linux, Homebrew
-brew install vixide/homebrew-tap/vix-tui
+# macOS or Linux, Homebrew (the formula was vix-tui up to 3.0.0)
+brew install vixide/tap/vix
 
 # macOS or Linux, installer script
 curl --proto '=https' --tlsv1.2 -LsSf https://github.com/vixide/vix/releases/latest/download/vix-tui-installer.sh | sh
@@ -305,12 +305,13 @@ Vix is one editor with eight front ends, every one on crates.io
 
 The same editor — every panel, overlay and dock — also runs in a native window
 on macOS, Windows and Linux. Four front ends ship with each release,
-installed like `vix-tui` under their own names (for example
-`brew install vixide/homebrew-tap/vix-gpui`): `vix-gpui` (GPUI), `vix-egui`
+installed like `vix-tui` under their own names: `vix-gpui` (GPUI), `vix-egui`
 (egui), `vix-iced` (iced) and `vix-slint` (Slint, GPL-3.0-only). Three more,
 `vix-gtk4` (GTK 4), `vix-bui` (BUI, Blender's UI library; GPL-3.0-only, needs
-CMake) and `vix-zgui` ([zgui](https://github.com/zortax/zgui); also
-`brew install vixide/tap/vix-zgui`), build from source with `cargo install`. They are **experimental**, built side
+CMake) and `vix-zgui` ([zgui](https://github.com/zortax/zgui)), build from
+source with `cargo install`. On macOS all seven are also apps, installed as
+Homebrew casks of the same name (`brew install --cask vixide/tap/vix-egui`, from
+the release after 3.0.0; see [`spec/brew`](spec/brew/index.md)). They are **experimental**, built side
 by side so the toolkits can be compared; see
 [`gui/spec/index.md`](gui/spec/index.md).
 

@@ -33,10 +33,11 @@ name = "vix"
 path = "src/main.rs"
 
 # Release names: the npm package is still `vix` (dist, T643); the Homebrew
-# formula is `vix-tui` (`brew install vixide/tap/vix-tui`), beside `vix-gpui`
-# and `vix-egui` (T645). The command it installs is still `vix`.
+# formula is `vix` (`brew install vixide/tap/vix`), the command it installs
+# (T879, spec/brew/formula.md). Up to 3.0.0 it was `vix-tui`; the tap's
+# formula_renames.json maps that name to `vix`, so old installs upgrade.
 [package.metadata.dist]
-formula = "vix-tui"
+formula = "vix"
 npm-package = "vix"
 # The man page (T307), generated from the real `Cli` definition by
 # `cargo run --example generate_man` and committed at man/vix.1 -- CI

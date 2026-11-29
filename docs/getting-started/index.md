@@ -8,8 +8,13 @@ requires a Rust toolchain except building from source.
 **macOS or Linux, via Homebrew:**
 
 ```sh
-brew install vixide/homebrew-tap/vix-tui
+brew tap vixide/tap
+brew install vix          # or, without the tap step: brew install vixide/tap/vix
 ```
+
+Up to 3.0.0 the formula was `vix-tui`; that name still resolves to `vix`, and
+`brew upgrade` moves an existing install over (see
+[`spec/brew`](../../spec/brew/index.md)).
 
 **macOS or Linux, via the installer script** (downloads the right prebuilt
 archive for your platform and puts `vix` on your `PATH`):
@@ -30,8 +35,8 @@ powershell -ExecutionPolicy Bypass -c "irm https://github.com/vixide/vix/release
 npm install -g @vixide/vix
 ```
 
-The terminal app's package is `vix-tui` (Homebrew formula, installers,
-release archives); the command it installs is still `vix`. The npm package
+The terminal app's package is `vix-tui` (installers, release archives); the
+command it installs, and its Homebrew formula, is `vix`. The npm package
 keeps its name, `@vixide/vix`.
 
 **Desktop GUIs:** `vix-gpui`, `vix-egui`, `vix-iced` and `vix-slint` ship
@@ -39,11 +44,25 @@ from the same release, each installed the same way under its own name, for
 example:
 
 ```sh
-brew install vixide/homebrew-tap/vix-gpui
 curl --proto '=https' --tlsv1.2 -LsSf https://github.com/vixide/vix/releases/latest/download/vix-gpui-installer.sh | sh
 ```
 
-`vix-slint` is GPL-3.0-only. `vix-gtk4`, `vix-bui` (GPL-3.0-only) and `vix-zgui` have no release binaries yet. Every GUI is on crates.io and compiles from source with `cargo install --locked <name>` (for example `cargo install --locked vix-egui`), and `vix-zgui` also has `brew install vixide/tap/vix-zgui`. See
+**Desktop apps on macOS, via Homebrew:** each of the seven front ends is a
+macOS app, listed under its own name in Launchpad, Spotlight and Open With,
+installed as a cask of that name:
+
+```sh
+brew tap vixide/tap
+brew install vix-egui     # or: brew install --cask vixide/tap/vix-egui
+```
+
+The same goes for `vix-gpui`, `vix-iced`, `vix-slint`, `vix-gtk4` (pulls in
+Homebrew's GTK 4), `vix-bui` and `vix-zgui`; the last three are Apple silicon
+only. The apps are not notarized, so macOS asks before the first start; the
+cask prints how to allow it. If you installed a GUI as a Homebrew formula
+before, `brew uninstall` it first.
+
+`vix-slint` is GPL-3.0-only. `vix-gtk4`, `vix-bui` (GPL-3.0-only) and `vix-zgui` have no release archives yet. Every GUI is on crates.io and compiles from source with `cargo install --locked <name>` (for example `cargo install --locked vix-egui`). See
 [`gui/spec/index.md`](../../gui/spec/index.md) (Distribution) for platforms
 and run-time libraries.
 

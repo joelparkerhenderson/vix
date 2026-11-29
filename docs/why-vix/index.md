@@ -140,7 +140,7 @@ JetBrains IDEs and Sublime Text were not measured.
 ## Try it
 
 ```sh
-brew install vixide/homebrew-tap/vix-tui    # or: cargo install vix-tui
+brew install vixide/tap/vix    # or: cargo install vix-tui
 vix .
 ```
 

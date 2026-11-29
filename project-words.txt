@@ -960,3 +960,13 @@ DCMAKE
 cpack
 subdirs
 Exposé
+APPL
+lipo
+daringfireball
+rsvg
+iconutil
+livecheck
+codesign
+xattr
+notarytool
+plutil

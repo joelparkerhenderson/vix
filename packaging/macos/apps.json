@@ -1,0 +1,58 @@
+{
+  "//": "The Vix desktop apps the release bundles as macOS .app bundles and publishes as Homebrew casks. Read by scripts/macos-app; see spec/brew/casks.md.",
+  "identifier_prefix": "io.github.vixide",
+  "minimum_macos": "11.0",
+  "apps": [
+    {
+      "name": "vix-egui",
+      "toolkit": "egui",
+      "source": "dist",
+      "arch": "universal",
+      "depends_on_formula": []
+    },
+    {
+      "name": "vix-gpui",
+      "toolkit": "GPUI",
+      "source": "dist",
+      "arch": "universal",
+      "depends_on_formula": []
+    },
+    {
+      "name": "vix-iced",
+      "toolkit": "iced",
+      "source": "dist",
+      "arch": "universal",
+      "depends_on_formula": []
+    },
+    {
+      "name": "vix-slint",
+      "toolkit": "Slint",
+      "source": "dist",
+      "arch": "universal",
+      "depends_on_formula": []
+    },
+    {
+      "name": "vix-gtk4",
+      "toolkit": "GTK 4",
+      "source": "build",
+      "arch": "aarch64",
+      "depends_on_formula": [
+        "gtk4"
+      ]
+    },
+    {
+      "name": "vix-bui",
+      "toolkit": "BUI",
+      "source": "build",
+      "arch": "aarch64",
+      "depends_on_formula": []
+    },
+    {
+      "name": "vix-zgui",
+      "toolkit": "zgui",
+      "source": "build",
+      "arch": "aarch64",
+      "depends_on_formula": []
+    }
+  ]
+}

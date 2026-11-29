@@ -247,8 +247,10 @@ window:
   (Win32) are what BUI calls "works"; macOS is "experimental". The source
   carries no platform conditionals, and CI builds all three on the weekly
   GUI run.
-- **Not released:** no `dist` metadata, Homebrew formula or Linux packages,
-  like `vix-gtk4`.
+- **Not released through dist:** no `dist` metadata, release archives or
+  Linux packages, like `vix-gtk4`. On macOS the release's Homebrew job builds
+  it into `vix-bui.app` (Apple silicon) for the `vix-bui` cask
+  ([`spec/brew`](../../../spec/brew/casks.md)).
 
 ## Verified and unverified
 
