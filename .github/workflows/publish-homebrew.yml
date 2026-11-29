@@ -1,18 +1,25 @@
-# Publish the release to the Homebrew tap vixide/homebrew-tap (T879) — see
-# spec/brew/index.md.
+# Publish the release to the Homebrew tap vixide/homebrew-tap (T879, T880) —
+# see spec/brew/index.md.
 #
 # dist runs this as a custom publish job (`publish-jobs` in
 # dist-workspace.toml) once the GitHub Release exists, passing its plan. It
 # replaces dist's built-in Homebrew job, which could only push formulas:
 #
 #   1. the `vix` formula dist generated (spec/brew/formula.md), unchanged;
-#   2. a macOS .app bundle per desktop app (spec/brew/casks.md): vix-egui,
-#      vix-gpui, vix-iced and vix-slint from the release's own macOS archives
-#      (universal, no rebuild), vix-gtk4, vix-bui and vix-zgui built here
-#      (Apple silicon only); each zipped and uploaded to the release;
-#   3. a cask per app, rendered from packaging/homebrew/cask.rb.in;
-#   4. the tap's housekeeping: Formula/vix-tui.rb and every GUI formula a cask
-#      replaces are removed, formula_renames.json maps vix-tui to vix.
+#   2. macos-apps: a macOS .app bundle per desktop app (spec/brew/casks.md):
+#      vix-egui, vix-gpui, vix-iced and vix-slint from the release's own macOS
+#      archives (universal, no rebuild), vix-gtk4, vix-bui and vix-zgui built
+#      here (Apple silicon only); each zipped and uploaded to the release;
+#   3. linux-appimages: a Linux AppImage per desktop app and architecture
+#      (x86_64, aarch64), from the release's glibc archives (vix-egui,
+#      vix-gpui, vix-iced, vix-slint) or built here (vix-bui, vix-zgui), with
+#      pinned, checksum-verified appimagetool, runtime and linuxdeploy; vix-gtk4
+#      has none (spec/brew/casks.md, "Linux"); each uploaded to the release;
+#   4. publish-homebrew: a cask per app, rendered from
+#      packaging/homebrew/cask.rb.in with the checksums of both jobs (on_macos
+#      and on_linux parts), and the tap's housekeeping: Formula/vix-tui.rb and
+#      every GUI formula a cask replaces are removed, formula_renames.json maps
+#      vix-tui to vix. Only this job sees HOMEBREW_TAP_TOKEN.
 #
 # It can also be run by hand for an existing release tag (Actions → Publish
 # Homebrew → Run workflow), behind the same release gate as linux-packages.yml.
@@ -51,7 +58,7 @@ jobs:
       tag: ${{ inputs.tag }}
     secrets: inherit
 
-  publish-homebrew:
+  macos-apps:
     needs: release-gate
     # After a passing gate, or with it skipped (called from release.yml).
     if: ${{ !failure() && !cancelled() }}
@@ -75,21 +82,21 @@ jobs:
         with:
           ref: ${{ steps.tag.outputs.tag }}
           persist-credentials: false
-      - name: Download the formulas and the macOS GUI archives
+      - name: Download the macOS GUI archives
         env:
           TAG: ${{ steps.tag.outputs.tag }}
         run: |
           gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --dir release \
-            --pattern '*.rb' --pattern 'vix-*-apple-darwin.tar.xz'
+            --pattern 'vix-*-apple-darwin.tar.xz'
           ls -l release
       # vix-gtk4 links Homebrew's GTK 4 (its cask depends on the gtk4 formula);
       # vix-bui's C kit builds with CMake.
       - name: Build-time libraries
         run: brew install gtk4 cmake pkgconf
-      - name: Build the app bundles and render the casks
+      - name: Build the app bundles
         env:
           TAG: ${{ steps.tag.outputs.tag }}
-        run: scripts/macos-app release "$TAG" --archives release --out apps
+        run: scripts/desktop-apps release "$TAG" --archives release --out apps
       - name: Upload the app bundles to the release
         env:
           TAG: ${{ steps.tag.outputs.tag }}
@@ -97,6 +104,133 @@ jobs:
           set -- apps/*.app.zip
           [ -e "$1" ] || { echo "no app bundles were built"; exit 0; }
           gh release upload "$TAG" --repo "$GITHUB_REPOSITORY" --clobber apps/*.app.zip apps/*.app.zip.sha256
+      - name: Keep the checksums for the casks
+        run: |
+          mkdir -p sums
+          cp apps/*.sha256 sums/ 2>/dev/null || true
+          cp apps/failed.txt sums/failed-macos.txt
+      - uses: actions/upload-artifact@v7
+        with:
+          name: homebrew-sums-macos
+          path: sums/
+          if-no-files-found: error
+
+  linux-appimages:
+    needs: release-gate
+    if: ${{ !failure() && !cancelled() }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # The runners dist builds the GUIs' glibc archives on (T645), so
+          # vix-bui and vix-zgui need the same glibc (2.35) as the others.
+          - arch: x86_64
+            runner: ubuntu-22.04
+          - arch: aarch64
+            runner: ubuntu-22.04-arm
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 120
+    env:
+      GH_TOKEN: ${{ github.token }}
+      PLAN: ${{ inputs.plan }}
+      DISPATCH_TAG: ${{ inputs.tag }}
+      ARCH: ${{ matrix.arch }}
+    steps:
+      - name: Resolve the release tag
+        id: tag
+        run: |
+          if [ -n "$PLAN" ]; then
+            tag=$(printf '%s' "$PLAN" | jq -r '.announcement_tag')
+          else
+            tag=$DISPATCH_TAG
+          fi
+          printf 'tag=%s\n' "$tag" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ steps.tag.outputs.tag }}
+          persist-credentials: false
+      - name: Download the Linux GUI archives
+        env:
+          TAG: ${{ steps.tag.outputs.tag }}
+        run: |
+          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --dir release \
+            --pattern "vix-*-$ARCH-unknown-linux-gnu.tar.xz"
+          ls -l release
+      # The same set as gui.yml: vix-bui's C kit needs CMake and the X11
+      # headers, the winit/wgpu front ends the windowing libraries.
+      - name: Build-time libraries
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libasound2-dev libfontconfig-dev libfreetype-dev libwayland-dev \
+            libx11-xcb-dev libxkbcommon-x11-dev libxcursor-dev libxrandr-dev \
+            libxi-dev libvulkan-dev libssl-dev libzstd-dev \
+            libgl1-mesa-dev libegl-dev libx11-dev cmake file
+      - uses: dtolnay/rust-toolchain@stable
+      # appimagetool, the type 2 runtime and linuxdeploy at the versions
+      # packaging/apps.json pins, refused unless their SHA-256 matches.
+      - name: Fetch the pinned AppImage tools
+        run: scripts/desktop-apps tools --arch "$ARCH" --out tools
+      - name: Build the AppImages
+        env:
+          TAG: ${{ steps.tag.outputs.tag }}
+        run: scripts/desktop-apps appimages "$TAG" --arch "$ARCH" --archives release --tools tools --out appimages
+      - name: Upload the AppImages to the release
+        env:
+          TAG: ${{ steps.tag.outputs.tag }}
+        run: |
+          set -- appimages/*.AppImage
+          [ -e "$1" ] || { echo "no AppImages were built"; exit 0; }
+          gh release upload "$TAG" --repo "$GITHUB_REPOSITORY" --clobber appimages/*.AppImage appimages/*.AppImage.sha256
+      - name: Keep the checksums for the casks
+        run: |
+          mkdir -p sums
+          cp appimages/*.sha256 sums/ 2>/dev/null || true
+          cp appimages/failed.txt "sums/failed-linux-$ARCH.txt"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: homebrew-sums-linux-${{ matrix.arch }}
+          path: sums/
+          if-no-files-found: error
+
+  publish-homebrew:
+    needs: [macos-apps, linux-appimages]
+    # The macOS bundles are required; a failed Linux job leaves the casks
+    # macOS only and fails the run at the end, after the tap is updated.
+    if: ${{ !cancelled() && needs.macos-apps.result == 'success' }}
+    runs-on: macos-latest
+    timeout-minutes: 30
+    env:
+      GH_TOKEN: ${{ github.token }}
+      PLAN: ${{ inputs.plan }}
+      DISPATCH_TAG: ${{ inputs.tag }}
+    steps:
+      - name: Resolve the release tag
+        id: tag
+        run: |
+          if [ -n "$PLAN" ]; then
+            tag=$(printf '%s' "$PLAN" | jq -r '.announcement_tag')
+          else
+            tag=$DISPATCH_TAG
+          fi
+          printf 'tag=%s\n' "$tag" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ steps.tag.outputs.tag }}
+          persist-credentials: false
+      - name: Download the formulas
+        env:
+          TAG: ${{ steps.tag.outputs.tag }}
+        run: gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --dir release --pattern '*.rb'
+      - uses: actions/download-artifact@v7
+        with:
+          pattern: homebrew-sums-*
+          path: sums
+          merge-multiple: true
+      - name: Render the casks
+        env:
+          TAG: ${{ steps.tag.outputs.tag }}
+        run: scripts/desktop-apps casks "$TAG" --sums sums --out casks
       - uses: actions/checkout@v7
         with:
           repository: "vixide/homebrew-tap"
@@ -107,7 +241,7 @@ jobs:
         env:
           TAG: ${{ steps.tag.outputs.tag }}
         run: |
-          scripts/macos-app tap tap --formulas release --casks apps/Casks
+          scripts/desktop-apps tap tap --formulas release --casks casks
           cd tap
           # As dist's job did: fix layout, never rewrite the text we wrote.
           brew style --except-cops FormulaAudit/Homepage,FormulaAudit/Desc,FormulaAuditStrict --fix Formula Casks || true
@@ -121,8 +255,17 @@ jobs:
             git pull --rebase
           done
           exit 1
-      # Every app that failed to build is reported, after the others were
-      # published.
+      # Every app that failed to build, and a Linux job that did not finish,
+      # is reported after the rest were published.
       - name: Every app was bundled
+        env:
+          LINUX_RESULT: ${{ needs.linux-appimages.result }}
         run: |
-          if [ -s apps/failed.txt ]; then cat apps/failed.txt; exit 1; fi
+          status=0
+          for f in sums/failed-*.txt; do
+            if [ -s "$f" ]; then cat "$f"; status=1; fi
+          done
+          for a in x86_64 aarch64; do
+            [ -f "sums/failed-linux-$a.txt" ] || { echo "the $a AppImage job did not finish ($LINUX_RESULT)"; status=1; }
+          done
+          exit $status

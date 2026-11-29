@@ -62,6 +62,13 @@ only. The apps are not notarized, so macOS asks before the first start; the
 cask prints how to allow it. If you installed a GUI as a Homebrew formula
 before, `brew uninstall` it first.
 
+**Desktop apps on Linux, via Homebrew:** the same `brew install vix-egui`
+on Homebrew on Linux (x86_64 or aarch64, glibc 2.35 or newer) installs
+`~/Applications/vix-egui.AppImage` and a desktop entry, so your desktop's
+app launcher and Open With list it as `vix-egui`. Every app but `vix-gtk4`
+has one (that one needs your distribution's GTK 4: `cargo install --locked
+vix-gtk4`).
+
 `vix-slint` is GPL-3.0-only. `vix-gtk4`, `vix-bui` (GPL-3.0-only) and `vix-zgui` have no release archives yet. Every GUI is on crates.io and compiles from source with `cargo install --locked <name>` (for example `cargo install --locked vix-egui`). See
 [`gui/spec/index.md`](../../gui/spec/index.md) (Distribution) for platforms
 and run-time libraries.

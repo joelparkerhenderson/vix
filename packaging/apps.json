@@ -1,0 +1,124 @@
+{
+  "//": "The Vix desktop apps: each is a macOS .app bundle and, where \"linux\" is not \"none\", a Linux AppImage, and both are published as one Homebrew cask of the app's name. Read by scripts/desktop-apps; see spec/brew/casks.md.",
+  "identifier_prefix": "io.github.vixide",
+  "minimum_macos": "11.0",
+  "linux_arches": [
+    "x86_64",
+    "aarch64"
+  ],
+  "linux_categories": "Development;TextEditor;",
+  "linux_mime_types": [
+    "text/plain",
+    "text/markdown",
+    "text/x-csrc",
+    "text/x-chdr",
+    "text/x-c++src",
+    "text/x-c++hdr",
+    "text/rust",
+    "text/x-python",
+    "text/x-python3",
+    "text/x-go",
+    "text/x-java",
+    "text/javascript",
+    "application/javascript",
+    "application/x-shellscript",
+    "application/json",
+    "application/xml",
+    "text/xml",
+    "application/yaml",
+    "application/toml",
+    "text/csv",
+    "text/tab-separated-values",
+    "text/css",
+    "text/x-makefile",
+    "text/x-cmake"
+  ],
+  "linux_tools_//": "Pinned AppImage tools, downloaded by `scripts/desktop-apps tools` and refused unless their SHA-256 matches (spec/brew/casks.md, \"The AppImage\"). {arch} is x86_64 or aarch64.",
+  "linux_tools": {
+    "appimagetool": {
+      "version": "1.9.1",
+      "url": "https://github.com/AppImage/appimagetool/releases/download/1.9.1/appimagetool-{arch}.AppImage",
+      "sha256": {
+        "x86_64": "ed4ce84f0d9caff66f50bcca6ff6f35aae54ce8135408b3fa33abfc3cb384eb0",
+        "aarch64": "f0837e7448a0c1e4e650a93bb3e85802546e60654ef287576f46c71c126a9158"
+      }
+    },
+    "runtime": {
+      "version": "20251108",
+      "url": "https://github.com/AppImage/type2-runtime/releases/download/20251108/runtime-{arch}",
+      "sha256": {
+        "x86_64": "2fca8b443c92510f1483a883f60061ad09b46b978b2631c807cd873a47ec260d",
+        "aarch64": "00cbdfcf917cc6c0ff6d3347d59e0ca1f7f45a6df1a428a0d6d8a78664d87444"
+      }
+    },
+    "linuxdeploy": {
+      "version": "1-alpha-20251107-1",
+      "url": "https://github.com/linuxdeploy/linuxdeploy/releases/download/1-alpha-20251107-1/linuxdeploy-{arch}.AppImage",
+      "sha256": {
+        "x86_64": "c20cd71e3a4e3b80c3483cef793cda3f4e990aca14014d23c544ca3ce1270b4d",
+        "aarch64": "620095110d693282b8ebeb244a95b5e911cf8f65f76c88b4b47d16ae6346fcff"
+      }
+    }
+  },
+  "apps": [
+    {
+      "name": "vix-egui",
+      "toolkit": "egui",
+      "source": "dist",
+      "arch": "universal",
+      "depends_on_formula": [],
+      "linux": "dist"
+    },
+    {
+      "name": "vix-gpui",
+      "toolkit": "GPUI",
+      "source": "dist",
+      "arch": "universal",
+      "depends_on_formula": [],
+      "linux": "dist"
+    },
+    {
+      "name": "vix-iced",
+      "toolkit": "iced",
+      "source": "dist",
+      "arch": "universal",
+      "depends_on_formula": [],
+      "linux": "dist"
+    },
+    {
+      "name": "vix-slint",
+      "toolkit": "Slint",
+      "source": "dist",
+      "arch": "universal",
+      "depends_on_formula": [],
+      "linux": "dist"
+    },
+    {
+      "name": "vix-gtk4",
+      "toolkit": "GTK 4",
+      "source": "build",
+      "arch": "aarch64",
+      "depends_on_formula": [
+        "gtk4"
+      ],
+      "linux": "none",
+      "linux_omitted": "GTK 4 would have to be bundled into the AppImage (linuxdeploy's gtk plugin), which is not reliable for GTK 4; install with cargo install --locked vix-gtk4 against the system GTK 4"
+    },
+    {
+      "name": "vix-bui",
+      "toolkit": "BUI",
+      "source": "build",
+      "arch": "aarch64",
+      "depends_on_formula": [],
+      "linux": "build"
+    },
+    {
+      "name": "vix-zgui",
+      "toolkit": "zgui",
+      "source": "build",
+      "arch": "aarch64",
+      "depends_on_formula": [],
+      "linux": "build"
+    }
+  ]
+}

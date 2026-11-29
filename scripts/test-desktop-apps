@@ -1,0 +1,403 @@
+#!/bin/sh
+# shellcheck disable=SC2015 # "test && ok || bad": ok and bad always succeed
+# Tests for scripts/desktop-apps (T879, T880; spec/brew).
+#
+#     scripts/test-desktop-apps
+#
+# Offline, in one private temporary directory (removed on exit): renders every
+# app's Info.plist, .desktop entry and cask (macOS only, and macOS plus Linux)
+# and checks the names macOS, the Linux desktop and Homebrew show, builds a
+# bundle from a stand-in binary (a universal one from two thinned slices where
+# lipo exists), checks its zip and checksum file, builds an AppImage with
+# stand-in appimagetool and linuxdeploy, checks the pinned-tool download
+# refuses a wrong sum (file:// URLs), runs the macOS and Linux release steps on
+# fake dist archives, renders the casks from checksum files, and updates a fake
+# tap checkout (formula copied, GUI formulas and the old vix-tui formula
+# removed, formula_renames.json written). plutil, lipo, codesign, ruby,
+# desktop-file-validate and brew are used when present; without them the
+# Python parsers and file checks still run. No network, no build.
+set -u
+
+src=$(cd "$(dirname "$0")" && pwd)
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+export HOME="$work/home"
+mkdir -p "$HOME"
+ma() { python3 "$src/desktop-apps" "$@"; }
+
+fails=0
+checks=0
+ok() {
+	checks=$((checks + 1))
+	echo "  ok   $1"
+}
+bad() {
+	checks=$((checks + 1))
+	fails=$((fails + 1))
+	echo "  FAIL $1"
+}
+has() { # NAME FILE PATTERN
+	if grep -q -- "$3" "$2"; then ok "$1"; else bad "$1 (no '$3' in $2)"; fi
+}
+hasnt() { # NAME FILE PATTERN
+	if grep -q -- "$3" "$2"; then bad "$1 ('$3' in $2)"; else ok "$1"; fi
+}
+# plist_get FILE KEY: one top-level string value.
+plist_get() {
+	python3 -c 'import plistlib,sys; print(plistlib.load(open(sys.argv[1],"rb")).get(sys.argv[2],""))' "$1" "$2"
+}
+
+apps=$(python3 -c 'import json,sys; print(" ".join(a["name"] for a in json.load(open(sys.argv[1]))["apps"]))' "$src/../packaging/apps.json")
+[ "$(echo "$apps" | wc -w | tr -d ' ')" = 7 ] && ok "apps.json lists seven desktop apps" || bad "apps.json lists seven desktop apps ($apps)"
+
+if ma check >"$work/out" 2>&1; then ok "desktop-apps check passes on the repository"; else
+	bad "desktop-apps check passes on the repository"
+	sed 's/^/       /' "$work/out"
+fi
+
+sha=$(printf '%064d' 0 | tr 0 a)
+for app in $apps; do
+	ma plist "$app" 9.8.7 >"$work/$app.plist" || bad "$app: plist renders"
+	if command -v plutil >/dev/null 2>&1; then
+		if plutil -lint "$work/$app.plist" >/dev/null; then ok "$app: plutil -lint"; else bad "$app: plutil -lint"; fi
+	fi
+	for key in CFBundleName CFBundleDisplayName CFBundleExecutable; do
+		v=$(plist_get "$work/$app.plist" $key)
+		[ "$v" = "$app" ] && ok "$app: $key is $app" || bad "$app: $key is '$v', not $app"
+	done
+	v=$(plist_get "$work/$app.plist" CFBundleIdentifier)
+	[ "$v" = "io.github.vixide.$app" ] && ok "$app: CFBundleIdentifier" || bad "$app: CFBundleIdentifier is '$v'"
+	[ "$(plist_get "$work/$app.plist" CFBundleShortVersionString)" = 9.8.7 ] && ok "$app: version" || bad "$app: version"
+	has "$app: Open With lists it for text" "$work/$app.plist" "<string>public.text</string>"
+	has "$app: ...and for source code" "$work/$app.plist" "<string>public.source-code</string>"
+	ma cask "$app" 9.8.7 "$sha" >"$work/$app.rb" || bad "$app: cask renders"
+	has "$app: cask is named $app" "$work/$app.rb" "^cask \"$app\" do"
+	has "$app: cask installs $app.app" "$work/$app.rb" "^    app \"$app.app\""
+	has "$app: cask carries the sum" "$work/$app.rb" "sha256 \"$sha\""
+	has "$app: cask says it is unsigned" "$work/$app.rb" "not signed with an Apple Developer ID"
+	hasnt "$app: no unfilled field" "$work/$app.rb" "@[A-Z_]*@"
+	if command -v ruby >/dev/null 2>&1; then
+		if ruby -c "$work/$app.rb" >/dev/null 2>&1; then ok "$app: cask is valid Ruby"; else bad "$app: cask is valid Ruby"; fi
+	fi
+done
+has "vix-gtk4 depends on Homebrew's GTK 4" "$work/vix-gtk4.rb" 'depends_on formula: "gtk4"'
+has "vix-gtk4 is Apple silicon only" "$work/vix-gtk4.rb" "depends_on arch: :arm64"
+has "a macOS-only cask needs macOS at the top level" "$work/vix-gtk4.rb" "^  depends_on macos: :big_sur"
+hasnt "...and has no Linux part" "$work/vix-gtk4.rb" "on_linux"
+hasnt "vix-egui is universal" "$work/vix-egui.rb" "depends_on arch"
+has "vix-egui downloads the universal zip" "$work/vix-egui.rb" "vix-egui-universal-apple-darwin.app.zip"
+
+# Refusals: a bad version, a bad sum, an unknown app.
+if ma cask vix-egui v1 "$sha" >/dev/null 2>&1; then bad "a version with a v is refused"; else ok "a version with a v is refused"; fi
+if ma cask vix-egui 1.0.0 abc >/dev/null 2>&1; then bad "a short sum is refused"; else ok "a short sum is refused"; fi
+if ma plist vix-nope 1.0.0 >/dev/null 2>&1; then bad "an unknown app is refused"; else ok "an unknown app is refused"; fi
+
+# Linux (T880): the .desktop entry each AppImage carries, and the cask with
+# both systems' parts.
+linux_apps=$(python3 -c 'import json,sys; print(" ".join(a["name"] for a in json.load(open(sys.argv[1]))["apps"] if a["linux"] != "none"))' "$src/../packaging/apps.json")
+[ "$(echo "$linux_apps" | wc -w | tr -d ' ')" = 6 ] && ok "six apps have a Linux AppImage" || bad "six apps have a Linux AppImage ($linux_apps)"
+case " $linux_apps " in *" vix-gtk4 "*) bad "vix-gtk4 has no AppImage (spec/brew/casks.md)" ;; *) ok "vix-gtk4 has no AppImage (spec/brew/casks.md)" ;; esac
+lx=$(printf '%064d' 0 | tr 0 b)
+la=$(printf '%064d' 0 | tr 0 c)
+if command -v desktop-file-validate >/dev/null 2>&1; then dfv=1; else
+	dfv=0
+	echo "  note desktop-file-validate is not installed: the .desktop entries get the Python checks only"
+fi
+desktop_get() { # FILE KEY
+	python3 -c 'import sys
+g = None
+for l in open(sys.argv[1]):
+    l = l.rstrip("\n")
+    if l.startswith("["): g = l
+    elif g == "[Desktop Entry]" and l.startswith(sys.argv[2] + "="): print(l.split("=", 1)[1]); break' "$1" "$2"
+}
+for app in $linux_apps; do
+	d="$work/$app.desktop"
+	ma desktop "$app" >"$d" || bad "$app: .desktop entry renders"
+	[ "$(head -n 1 "$d")" = "[Desktop Entry]" ] && ok "$app: .desktop starts with [Desktop Entry]" || bad "$app: .desktop starts with [Desktop Entry]"
+	for kv in "Name=$app" "Icon=$app" "Exec=$app %F" "Type=Application" "Terminal=false" "Categories=Development;TextEditor;"; do
+		v=$(desktop_get "$d" "${kv%%=*}")
+		[ "$v" = "${kv#*=}" ] && ok "$app: $kv" || bad "$app: ${kv%%=*} is '$v', not '${kv#*=}'"
+	done
+	mime=$(desktop_get "$d" MimeType)
+	case "$mime" in "text/plain;"*";") ok "$app: MimeType lists text/plain first, ;-terminated" ;; *) bad "$app: MimeType is '$mime'" ;; esac
+	for m in text/markdown text/rust text/x-python application/json application/x-shellscript; do
+		case ";$mime" in *";$m;"*) ok "$app: MimeType has $m" ;; *) bad "$app: MimeType lacks $m" ;; esac
+	done
+	hasnt "$app: .desktop has no unfilled field" "$d" "@[A-Z_]*@"
+	if [ $dfv = 1 ]; then
+		if desktop-file-validate "$d" >"$work/out" 2>&1; then ok "$app: desktop-file-validate"; else
+			bad "$app: desktop-file-validate"
+			sed 's/^/       /' "$work/out"
+		fi
+	fi
+	ma cask "$app" 9.8.7 "$sha" "$lx" "$la" >"$work/$app-linux.rb" || bad "$app: macOS and Linux cask renders"
+	c="$work/$app-linux.rb"
+	has "$app: one cask for both systems" "$c" "^cask \"$app\" do"
+	has "$app: the Linux part installs the AppImage as $app.AppImage" "$c" "^    app_image \"$app-#{arch}.AppImage\", target: \"$app.AppImage\""
+	has "$app: ...inside on_linux" "$c" "^  on_linux do"
+	has "$app: the macOS part keeps the .app" "$c" "^    app \"$app.app\""
+	has "$app: macOS is required only on macOS" "$c" "^    depends_on macos: :big_sur"
+	hasnt "$app: ...not at the top level" "$c" "^  depends_on macos"
+	has "$app: the x86_64 Linux sum" "$c" "x86_64_linux: \"$lx\""
+	has "$app: the aarch64 Linux sum" "$c" "arm64_linux:  \"$la\""
+	has "$app: the URL picks the asset per system" "$c" "download/#{version}/$app-#{asset}\""
+	has "$app: AppImages are named NAME-ARCH" "$c" 'linux: "#{arch}.AppImage"'
+	hasnt "$app: no unfilled field" "$c" "@[A-Z_]*@"
+	if command -v ruby >/dev/null 2>&1; then
+		if ruby -c "$c" >/dev/null 2>&1; then ok "$app: macOS and Linux cask is valid Ruby"; else bad "$app: macOS and Linux cask is valid Ruby"; fi
+	fi
+done
+has "a universal macOS app gives both Mac architectures the zip's sum" "$work/vix-egui-linux.rb" "intel:        \"$sha\""
+hasnt "an Apple-silicon app has no Intel Mac sum" "$work/vix-zgui-linux.rb" "^         intel:"
+has "...and needs arm64 on macOS only" "$work/vix-zgui-linux.rb" "^    depends_on arch: :arm64"
+if ma cask vix-gtk4 9.8.7 "$sha" "$lx" "$la" >/dev/null 2>&1; then bad "a Linux part for vix-gtk4 is refused"; else ok "a Linux part for vix-gtk4 is refused"; fi
+if ma desktop vix-gtk4 >/dev/null 2>&1; then bad "no .desktop entry for vix-gtk4"; else ok "no .desktop entry for vix-gtk4"; fi
+if ma cask vix-egui 9.8.7 "$sha" "$lx" abc >/dev/null 2>&1; then bad "a short Linux sum is refused"; else ok "a short Linux sum is refused"; fi
+
+# Homebrew itself, where it is installed: load the rendered casks as each
+# system and architecture would, without installing anything.
+if command -v brew >/dev/null 2>&1; then
+	cat >"$work/sim.rb" <<'R'
+ARGV.each do |p|
+  [[:linux, :intel], [:linux, :arm], [:macos, :arm], [:macos, :intel]].each do |os, arch|
+    Homebrew::SimulateSystem.with(os: os, arch: arch) do
+      c = Cask::CaskLoader.from_path(p)
+      kinds = c.artifacts.map { |a| a.class.name.split("::").last }.join(",")
+      puts "#{c.token} #{os}/#{arch} #{c.url} #{c.sha256} #{kinds}"
+    end
+  end
+end
+R
+	# A cask file must be named after its token.
+	mkdir -p "$work/sim"
+	cp "$work/vix-egui-linux.rb" "$work/sim/vix-egui.rb"
+	cp "$work/vix-zgui-linux.rb" "$work/sim/vix-zgui.rb"
+	if HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_ANALYTICS=1 HOMEBREW_NO_INSTALL_FROM_API=1 HOMEBREW_NO_ENV_HINTS=1 \
+		brew ruby "$work/sim.rb" "$work/sim/vix-egui.rb" "$work/sim/vix-zgui.rb" >"$work/sim.out" 2>&1; then
+		has "brew: x86_64 Linux gets the x86_64 AppImage" "$work/sim.out" "^vix-egui linux/intel .*/vix-egui-x86_64.AppImage $lx AppImage$"
+		has "brew: aarch64 Linux gets the aarch64 AppImage" "$work/sim.out" "^vix-egui linux/arm .*/vix-egui-aarch64.AppImage $la AppImage$"
+		has "brew: an Intel Mac gets the universal zip" "$work/sim.out" "^vix-egui macos/intel .*/vix-egui-universal-apple-darwin.app.zip $sha App,Binary,Zap$"
+		has "brew: an Apple-silicon-only app on Linux still installs" "$work/sim.out" "^vix-zgui linux/intel .*/vix-zgui-x86_64.AppImage $lx AppImage$"
+		hasnt "brew: no deprecation warning" "$work/sim.out" "deprecated"
+	else
+		bad "brew loads the macOS and Linux casks"
+		sed 's/^/       /' "$work/sim.out"
+	fi
+else
+	echo "  note brew is not installed: the casks get the text and Ruby syntax checks only"
+fi
+
+# A stand-in binary: a shell script on any host; on macOS, two thinned slices
+# of /usr/bin/true for a real universal binary.
+mkdir -p "$work/bin" "$work/out1"
+printf '#!/bin/sh\necho stand-in\n' >"$work/bin/vix-zgui"
+if ma bundle vix-zgui 9.8.7 --out "$work/out1" "$work/bin/vix-zgui" >"$work/out" 2>&1; then ok "bundle builds a one-architecture app"; else
+	bad "bundle builds a one-architecture app"
+	sed 's/^/       /' "$work/out"
+fi
+app="$work/out1/vix-zgui.app"
+[ -x "$app/Contents/MacOS/vix-zgui" ] && ok "the executable is Contents/MacOS/vix-zgui" || bad "the executable is Contents/MacOS/vix-zgui"
+[ -s "$app/Contents/Resources/vix.icns" ] && ok "the icon is bundled" || bad "the icon is bundled"
+[ "$(plist_get "$app/Contents/Info.plist" CFBundleDisplayName)" = vix-zgui ] && ok "the bundle's display name is vix-zgui" || bad "the bundle's display name"
+zip="$work/out1/vix-zgui-aarch64-apple-darwin.app.zip"
+if [ -s "$zip" ] && [ -s "$zip.sha256" ]; then ok "the zip and its .sha256 are written"; else bad "the zip and its .sha256 are written"; fi
+if python3 - "$zip" <<'P'; then ok "the .sha256 names the zip and matches it"; else bad "the .sha256 names the zip and matches it"; fi
+import hashlib, sys
+z = sys.argv[1]
+line = open(z + ".sha256").read().split()
+sys.exit(0 if line[1] == "*" + z.rsplit("/", 1)[1] and line[0] == hashlib.sha256(open(z, "rb").read()).hexdigest() else 1)
+P
+python3 - "$zip" <<'P' && ok "the zip holds vix-zgui.app with an executable binary" || bad "the zip holds vix-zgui.app with an executable binary"
+import sys, zipfile
+z = zipfile.ZipFile(sys.argv[1])
+names = z.namelist()
+exe = "vix-zgui.app/Contents/MacOS/vix-zgui"
+assert exe in names and "vix-zgui.app/Contents/Info.plist" in names, names
+assert (z.getinfo(exe).external_attr >> 16) & 0o111, oct(z.getinfo(exe).external_attr >> 16)
+P
+mkdir -p "$work/verify"
+cp "$zip" "$zip.sha256" "$work/verify/"
+if sh "$src/verify-release" "$work/verify" >"$work/out" 2>&1; then ok "scripts/verify-release accepts the zip and its .sha256"; else
+	bad "scripts/verify-release accepts the zip and its .sha256"
+	sed 's/^/       /' "$work/out"
+fi
+if ma bundle vix-egui 9.8.7 --out "$work/out1" "$work/bin/vix-zgui" >/dev/null 2>&1; then bad "a universal app with one binary is refused"; else ok "a universal app with one binary is refused"; fi
+
+if command -v lipo >/dev/null 2>&1 && [ -f /usr/bin/true ]; then
+	lipo -thin arm64e /usr/bin/true -output "$work/bin/a" 2>/dev/null || lipo -thin arm64 /usr/bin/true -output "$work/bin/a"
+	lipo -thin x86_64 /usr/bin/true -output "$work/bin/x"
+	if ma bundle vix-egui 9.8.7 --out "$work/out1" "$work/bin/a" "$work/bin/x" >/dev/null 2>&1; then
+		archs=$(lipo -archs "$work/out1/vix-egui.app/Contents/MacOS/vix-egui")
+		case "$archs" in *x86_64*arm64* | *arm64*x86_64*) ok "a universal app holds both architectures ($archs)" ;; *) bad "a universal app holds both architectures ($archs)" ;; esac
+		if command -v codesign >/dev/null 2>&1; then
+			if codesign --verify "$work/out1/vix-egui.app" 2>/dev/null; then ok "the bundle is ad-hoc signed"; else bad "the bundle is ad-hoc signed"; fi
+		fi
+	else bad "bundle builds a universal app"; fi
+fi
+
+# The release step on fake dist archives (vix-egui only; the other dist apps
+# are skipped as absent). The cargo-built apps are given a stand-in cargo.
+mkdir -p "$work/rel" "$work/fakecargo" "$work/gui/target/release"
+# A universal bundle needs lipo, so without it (Linux) there are no fake
+# archives and vix-egui is skipped like the others.
+if [ -f "$work/bin/a" ]; then
+	for t in aarch64-apple-darwin x86_64-apple-darwin; do
+		mkdir -p "$work/stage/vix-egui-$t"
+		if [ $t = aarch64-apple-darwin ]; then slice=a; else slice=x; fi
+		cp "$work/bin/$slice" "$work/stage/vix-egui-$t/vix-egui"
+		(cd "$work/stage" && tar -cJf "$work/rel/vix-egui-$t.tar.xz" "vix-egui-$t")
+	done
+fi
+cat >"$work/fakecargo/cargo" <<E
+#!/bin/sh
+# Stand-in: "build" the package named after -p by copying the stand-in binary.
+while [ \$# -gt 0 ]; do [ "\$1" = -p ] && { cp "$work/bin/vix-zgui" "$work/gui/target/release/\$2"; exit 0; }; shift; done
+exit 1
+E
+chmod +x "$work/fakecargo/cargo"
+PATH="$work/fakecargo:$PATH" ma release 9.8.7 --archives "$work/rel" --out "$work/apps" --gui "$work/gui" >"$work/out" 2>&1
+if [ -f "$work/bin/a" ]; then
+	has "release bundles vix-egui from dist's archives" "$work/out" "ok    vix-egui"
+	[ -s "$work/apps/Casks/vix-egui.rb" ] && ok "release writes the vix-egui cask" || bad "release writes the vix-egui cask"
+	sum=$(cut -c1-64 "$work/apps/vix-egui-universal-apple-darwin.app.zip.sha256")
+	has "the cask carries the zip's real sum" "$work/apps/Casks/vix-egui.rb" "sha256 \"$sum\""
+fi
+has "release skips an app with no archives" "$work/out" "skip  vix-gpui"
+for b in vix-gtk4 vix-bui vix-zgui; do
+	has "release builds $b with cargo" "$work/out" "ok    $b"
+done
+[ ! -s "$work/apps/failed.txt" ] && ok "release reports no failure" || bad "release reports no failure: $(cat "$work/apps/failed.txt")"
+
+# The AppImage (T880): stand-in appimagetool and linuxdeploy. The stand-in
+# appimagetool copies the AppDir it is given next to the image, so its layout
+# can be checked; the image file itself is a placeholder.
+tools="$work/tools"
+mkdir -p "$tools" "$work/img"
+printf 'runtime' >"$tools/runtime"
+cat >"$tools/appimagetool" <<'E'
+#!/bin/sh
+[ "$1" = --no-appstream ] && [ "$2" = --runtime-file ] && [ -f "$3" ] || { echo "bad arguments: $*"; exit 2; }
+[ -n "$ARCH" ] || { echo "no ARCH"; exit 2; }
+cp -R "$4" "$5.d"
+echo "fake AppImage of $4 ($ARCH)" >"$5"
+E
+cat >"$tools/linuxdeploy" <<E
+#!/bin/sh
+echo "\$@" >"$work/linuxdeploy.args"
+# As linuxdeploy does: a library beside the binary.
+mkdir -p "\$2/usr/lib"
+echo lib >"\$2/usr/lib/libstandin.so.1"
+E
+chmod +x "$tools/appimagetool" "$tools/linuxdeploy"
+printf '#!/bin/sh\necho stand-in "$@"\n' >"$work/bin/vix-egui-linux"
+if ma appimage vix-egui 9.8.7 --arch x86_64 --tools "$tools" --out "$work/img" "$work/bin/vix-egui-linux" >"$work/out" 2>&1; then ok "appimage builds vix-egui-x86_64.AppImage"; else
+	bad "appimage builds vix-egui-x86_64.AppImage"
+	sed 's/^/       /' "$work/out"
+fi
+img="$work/img/vix-egui-x86_64.AppImage"
+d="$img.d"
+[ -x "$img" ] && ok "the AppImage is executable" || bad "the AppImage is executable"
+[ -s "$img.sha256" ] && ok "the AppImage has a .sha256" || bad "the AppImage has a .sha256"
+has "appimagetool was given the arch" "$img" "(x86_64)"
+for f in AppRun vix-egui.desktop vix-egui.png .DirIcon usr/bin/vix-egui usr/share/applications/vix-egui.desktop usr/share/icons/hicolor/256x256/apps/vix-egui.png usr/lib/libstandin.so.1; do
+	[ -e "$d/$f" ] && ok "the AppDir has $f" || bad "the AppDir has $f"
+done
+[ -x "$d/AppRun" ] && [ -x "$d/usr/bin/vix-egui" ] && ok "AppRun and the binary are executable" || bad "AppRun and the binary are executable"
+[ "$("$d/AppRun" a.txt 'b c.rs')" = "stand-in a.txt b c.rs" ] && ok "AppRun runs usr/bin/vix-egui with the file arguments" || bad "AppRun runs usr/bin/vix-egui with the file arguments"
+[ "$(desktop_get "$d/vix-egui.desktop" Name)" = vix-egui ] && ok "the embedded entry is named vix-egui" || bad "the embedded entry is named vix-egui"
+cmp -s "$d/vix-egui.png" "$src/../packaging/linux/vix.png" && ok "the icon is packaging/linux/vix.png" || bad "the icon is packaging/linux/vix.png"
+[ ! -e "$work/img/vix-egui.AppDir" ] && ok "the AppDir is removed afterwards" || bad "the AppDir is removed afterwards"
+has "linuxdeploy deploys the binary's libraries" "$work/linuxdeploy.args" "--executable $work/img/vix-egui.AppDir/usr/bin/vix-egui"
+has "...with the entry and the icon" "$work/linuxdeploy.args" "--desktop-file .*vix-egui.desktop --icon-file .*vix-egui.png"
+mkdir -p "$work/verify2"
+cp "$img" "$img.sha256" "$work/verify2/"
+if sh "$src/verify-release" "$work/verify2" >"$work/out" 2>&1; then ok "scripts/verify-release accepts the AppImage and its .sha256"; else
+	bad "scripts/verify-release accepts the AppImage and its .sha256"
+	sed 's/^/       /' "$work/out"
+fi
+if ma appimage vix-gtk4 9.8.7 --arch x86_64 --tools "$tools" --out "$work/img" "$work/bin/vix-egui-linux" >/dev/null 2>&1; then bad "no AppImage for vix-gtk4"; else ok "no AppImage for vix-gtk4"; fi
+if ma appimage vix-egui 9.8.7 --arch armhf --tools "$tools" --out "$work/img" "$work/bin/vix-egui-linux" >/dev/null 2>&1; then bad "an unknown architecture is refused"; else ok "an unknown architecture is refused"; fi
+mkdir -p "$work/notools"
+if ma appimage vix-egui 9.8.7 --arch x86_64 --tools "$work/notools" --out "$work/img" "$work/bin/vix-egui-linux" >/dev/null 2>&1; then bad "an AppImage needs appimagetool and the runtime"; else ok "an AppImage needs appimagetool and the runtime"; fi
+
+# The pinned tools: downloaded from file:// stand-ins, kept only when the sum
+# matches packaging/apps.json.
+fake="$work/fakeroot"
+mkdir -p "$fake/packaging" "$work/dl"
+for t in appimagetool runtime linuxdeploy; do printf '%s for x86_64' "$t" >"$work/dl/$t-x86_64"; done
+python3 - "$src/../packaging/apps.json" "$fake/packaging/apps.json" "$work/dl" <<'P'
+import hashlib, json, sys
+cfg = json.load(open(sys.argv[1]))
+for t, spec in cfg["linux_tools"].items():
+    spec["url"] = "file://" + sys.argv[3] + "/" + t + "-{arch}"
+    spec["sha256"]["x86_64"] = hashlib.sha256(open(sys.argv[3] + "/" + t + "-x86_64", "rb").read()).hexdigest()
+json.dump(cfg, open(sys.argv[2], "w"))
+P
+if ma tools --root "$fake" --arch x86_64 --out "$work/gottools" >"$work/out" 2>&1; then ok "tools downloads the pinned tools"; else
+	bad "tools downloads the pinned tools"
+	sed 's/^/       /' "$work/out"
+fi
+[ -x "$work/gottools/appimagetool" ] && [ -x "$work/gottools/runtime" ] && [ -x "$work/gottools/linuxdeploy" ] && ok "...executable, under their own names" || bad "...executable, under their own names"
+printf 'tampered' >"$work/dl/linuxdeploy-x86_64"
+if ma tools --root "$fake" --arch x86_64 --out "$work/badtools" >"$work/out" 2>&1; then bad "a tool with a wrong sum is refused"; else ok "a tool with a wrong sum is refused"; fi
+has "...and says which" "$work/out" "linuxdeploy .*SHA-256"
+[ ! -e "$work/badtools/linuxdeploy" ] && [ ! -e "$work/badtools/linuxdeploy.part" ] && ok "...and is not kept" || bad "...and is not kept"
+grep -q '"url": "https://github.com/AppImage/appimagetool/releases/download/1.9.1/' "$src/../packaging/apps.json" && ok "appimagetool is pinned to a release, not continuous" || bad "appimagetool is pinned to a release, not continuous"
+hasnt "no tool comes from a continuous build" "$src/../packaging/apps.json" "/continuous/"
+
+# The Linux release step: dist's glibc archive for vix-egui, the stand-in cargo
+# for vix-bui and vix-zgui, nothing for vix-gtk4.
+mkdir -p "$work/lrel" "$work/stage/vix-egui-x86_64-unknown-linux-gnu"
+cp "$work/bin/vix-egui-linux" "$work/stage/vix-egui-x86_64-unknown-linux-gnu/vix-egui"
+(cd "$work/stage" && tar -cJf "$work/lrel/vix-egui-x86_64-unknown-linux-gnu.tar.xz" vix-egui-x86_64-unknown-linux-gnu)
+PATH="$work/fakecargo:$PATH" ma appimages 9.8.7 --arch x86_64 --archives "$work/lrel" --tools "$tools" --out "$work/limg" --gui "$work/gui" >"$work/out" 2>&1
+for b in vix-egui vix-bui vix-zgui; do
+	has "appimages builds $b" "$work/out" "ok    $b"
+	[ -s "$work/limg/$b-x86_64.AppImage.sha256" ] && ok "...with $b-x86_64.AppImage.sha256" || bad "...with $b-x86_64.AppImage.sha256"
+done
+has "appimages skips an app with no Linux archive" "$work/out" "skip  vix-gpui"
+has "appimages leaves out vix-gtk4" "$work/out" "skip  vix-gtk4: no Linux AppImage"
+[ ! -s "$work/limg/failed.txt" ] && ok "appimages reports no failure" || bad "appimages reports no failure: $(cat "$work/limg/failed.txt")"
+
+# The casks from both jobs' checksum files: vix-egui has the macOS zip and both
+# AppImages, vix-zgui the zip and one AppImage (macOS only, with a warning),
+# vix-gtk4 the zip alone, vix-gpui nothing.
+sums="$work/sums"
+mkdir -p "$sums"
+for f in vix-egui-universal-apple-darwin.app.zip vix-egui-x86_64.AppImage vix-egui-aarch64.AppImage vix-zgui-aarch64-apple-darwin.app.zip vix-zgui-x86_64.AppImage vix-gtk4-aarch64-apple-darwin.app.zip; do
+	echo "$(printf '%s' "$f" | python3 -c 'import hashlib,sys; print(hashlib.sha256(sys.stdin.buffer.read()).hexdigest())') *$f" >"$sums/$f.sha256"
+done
+ma casks 9.8.7 --sums "$sums" --out "$work/casks" >"$work/out" 2>&1 || bad "casks runs"
+has "casks: vix-egui for macOS and Linux" "$work/out" "ok    vix-egui (macOS and Linux)"
+has "casks: vix-zgui macOS only" "$work/out" "ok    vix-zgui (macOS)"
+has "...with a warning naming the missing AppImage" "$work/out" "warn  vix-zgui: no AppImage sums for aarch64"
+has "casks: no vix-gpui without its zip" "$work/out" "warn  vix-gpui: no macOS zip sum"
+has "the vix-egui cask has the x86_64 AppImage's sum" "$work/casks/vix-egui.rb" "x86_64_linux: \"$(cut -c1-64 "$sums/vix-egui-x86_64.AppImage.sha256")\""
+has "...and the aarch64 one" "$work/casks/vix-egui.rb" "arm64_linux:  \"$(cut -c1-64 "$sums/vix-egui-aarch64.AppImage.sha256")\""
+hasnt "the vix-zgui cask has no Linux part" "$work/casks/vix-zgui.rb" "on_linux"
+[ ! -e "$work/casks/vix-gpui.rb" ] && ok "no vix-gpui cask" || bad "no vix-gpui cask"
+
+# The tap: a checkout with the old names, updated in place.
+tap="$work/tap"
+mkdir -p "$tap/Formula" "$work/formulas"
+for f in vix-tui vix-egui vix-gpui vix-zgui; do echo "class X < Formula; end" >"$tap/Formula/$f.rb"; done
+echo "class Vix < Formula; end" >"$work/formulas/vix.rb"
+echo '{"some-old": "some-new"}' >"$tap/formula_renames.json"
+ma tap "$tap" --formulas "$work/formulas" --casks "$work/apps/Casks" >"$work/out" 2>&1 || bad "tap update runs"
+[ -f "$tap/Formula/vix.rb" ] && ok "the tap gets Formula/vix.rb" || bad "the tap gets Formula/vix.rb"
+[ ! -e "$tap/Formula/vix-tui.rb" ] && ok "the old vix-tui formula is removed" || bad "the old vix-tui formula is removed"
+[ ! -e "$tap/Formula/vix-zgui.rb" ] && ok "a formula a cask replaces is removed" || bad "a formula a cask replaces is removed"
+[ -f "$tap/Casks/vix-zgui.rb" ] && ok "the tap gets Casks/vix-zgui.rb" || bad "the tap gets Casks/vix-zgui.rb"
+[ -f "$tap/Formula/vix-gpui.rb" ] && ok "a GUI formula with no cask this release stays" || bad "a GUI formula with no cask this release stays"
+python3 - "$tap/formula_renames.json" <<'P' && ok "formula_renames.json maps vix-tui to vix and keeps the rest" || bad "formula_renames.json maps vix-tui to vix and keeps the rest"
+import json, sys
+r = json.load(open(sys.argv[1]))
+assert r == {"some-old": "some-new", "vix-tui": "vix"}, r
+P
+
+if [ "$fails" -ne 0 ]; then
+	echo "FAIL: scripts/test-desktop-apps: $fails of $checks checks failed"
+	exit 1
+fi
+echo "OK: scripts/test-desktop-apps: $checks checks passed"
