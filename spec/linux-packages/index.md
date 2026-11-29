@@ -73,21 +73,107 @@ installers (T668), so Linux users can install with their own package manager:
      dependencies, `vix --version` runs, and every GUI's `ldd` has no
      "not found". The static `.apk` is tested on `alpine:3` and the
      `vix-tui` `.rpm` also on Rocky 8 and 9;
-  4. uploads the packages and `linux-packages.sha256` to the release.
+  4. uploads the packages and `linux-packages.sha256` to the release;
+  5. rebuilds and publishes the apt and dnf repositories, once a signing key
+     is configured (see "Package repositories").
 - **Manual run.** The same workflow can be run by hand (`workflow_dispatch`
   with a tag) to add packages to an existing release.
 - **Locally.** `python3 scripts/build-linux-packages --version <v>
   --archives <dir> --out <dir>` uses nfpm from `PATH`, or otherwise the
   pinned `goreleaser/nfpm` image through docker or podman.
 
+## Package repositories
+
+A signed APT repository and a signed RPM repository (T669), so
+`apt install vix-tui` and `dnf install vix-tui` work from a configured
+source and updates arrive through `apt upgrade` and `dnf upgrade`. The
+build and the CI job exist; they switch on once the maintainer adds a signing
+key and a host (see "Switching it on"). Until then nothing is published.
+
+- **Builder.** `python3 scripts/build-package-repos --packages <dir> --out
+  <dir> [--keep <published tree>] [--keep-versions 5] [--base-url <url>]`
+  writes a static tree from the release's `.deb` and `.rpm` files:
+  - `apt/`: `dists/stable/main/binary-{amd64,arm64}/Packages` and
+    `Packages.gz`, `dists/stable/Release` (`MD5Sum` and `SHA256` of every
+    index), `InRelease` (clearsigned) and `Release.gpg` (detached), and the
+    packages in `pool/main/v/<package>/`. The `Packages` entries are
+    written by the script from each package's own `control` file, read with
+    the Python standard library (`control.tar.gz`, `.xz`, or `.zst`
+    through Python 3.14, a `zstd` command or else `dpkg-deb`); no
+    `apt-ftparchive` is needed.
+  - `rpm/`: the packages in `rpm/packages/` and `rpm/repodata/` from
+    `createrepo_c`, with `repomd.xml.asc` (detached signature). The
+    script runs `createrepo_c` from `PATH`, or else in the pinned
+    `fedora:41` image through podman or docker (podman first;
+    `VIX_CONTAINER_CLI` picks the command).
+  - `vix-archive-keyring.gpg` (the public key, binary, for `Signed-By`),
+    `vix.asc` (armored, for dnf's `gpgkey`), `vix.sources` (a deb822
+    source with `Signed-By: /etc/apt/keyrings/vix-archive-keyring.gpg`),
+    `vix.repo` (`gpgcheck=1`, `repo_gpgcheck=1`), and `.nojekyll` so
+    GitHub Pages serves every file as it is.
+- **One suite.** `stable`, component `main`, for amd64 and arm64; the
+  `.rpm` repository holds x86_64 and aarch64 together and dnf picks the
+  architecture. The musl `vix-tui` `.rpm` is in it, so it also serves
+  RHEL/Rocky 8 and 9.
+- **Older versions.** `--keep` merges the packages of the published tree, so
+  a user can still install or downgrade to a recent version. Only the newest
+  `--keep-versions` (default 5) versions of each package and architecture
+  stay, per format, ordered as dpkg orders versions. A new file with the same
+  name as a kept one replaces it.
+- **Signing.** gpg, with the armored private key in `VIX_PACKAGES_GPG_KEY`
+  and its passphrase in `VIX_PACKAGES_GPG_PASSPHRASE`, imported into a
+  throwaway `GNUPGHOME` that is deleted afterwards; the script never uses
+  the caller's own keyring. Without a key it refuses to run unless given
+  `--unsigned` (for tests). The `.rpm` packages are signed when they are
+  built: with the same variables set, `scripts/build-linux-packages` adds
+  nfpm's `rpm.signature`, so the `.rpm` files attached to the release are
+  signed too. The `.deb` files stay unsigned, as usual for APT, where the
+  signed `Release` covers them by hash.
+- **CI.** The `package-repos` job of `linux-packages.yml` runs after the
+  upload. Without the secret `VIX_PACKAGES_GPG_KEY` it prints a notice and
+  does nothing. With it, it installs `createrepo-c` and `gnupg`, downloads
+  the release's `.deb` and `.rpm` files, clones the current tree of the
+  repository named by the Actions variable `VIX_PACKAGES_REPO` (for
+  `--keep`), builds, and pushes the tree to that repository's `main` as a
+  single commit (`--force`, so old package files don't stay in its history),
+  with the token secret `VIX_PACKAGES_TOKEN`. The job's own token only reads
+  (`contents: read`); the signing secrets are given only to the two steps
+  that sign. A key without the token or the variable fails the job. Optional
+  variables: `VIX_PACKAGES_URL` (default `https://vixide.github.io/packages/`)
+  and `VIX_PACKAGES_KEEP` (default 5). GitHub Pages serves at most 1 GB, so
+  lower `VIX_PACKAGES_KEEP` if the tree grows past it.
+- **Tests.** `scripts/test-build-package-repos` (its own `scripts/check`
+  step, id `test-build-package-repos`, and a release check) builds tiny real
+  `.deb` files (one with `dpkg-deb` when installed, one in pure Python),
+  checks every `Packages` field and `Release` hash, the pool layout,
+  `--keep` and `--keep-versions`, and with a throwaway gpg key that
+  `InRelease`, `Release.gpg` and `repomd.xml.asc` verify with `gpgv`
+  against the published keyring (a stub `createrepo_c` stands in for the
+  real one). The signature checks are skipped with a message when gpg or
+  gpgv is missing; the APT checks always run.
+- **Users.** [`docs/linux-repositories/index.md`](../../docs/linux-repositories/index.md)
+  shows the apt and dnf setup.
+
+### Switching it on
+
+The maintainer, once:
+
+1. makes a signing key (for example `gpg --quick-gen-key "Vix packages
+   <…>" ed25519 sign 3y`) and stores `gpg --armor --export-secret-keys` as
+   the Actions secret `VIX_PACKAGES_GPG_KEY` and its passphrase as
+   `VIX_PACKAGES_GPG_PASSPHRASE`;
+2. creates the repository `vixide/packages`, turns on GitHub Pages for its
+   `main` branch, and sets the Actions variable `VIX_PACKAGES_REPO` to
+   `vixide/packages`;
+3. stores a token that may push to it (a fine-grained token with *Contents:
+   write* on that repository only) as `VIX_PACKAGES_TOKEN`;
+4. runs **Actions → Linux packages → Run workflow** for the latest release.
+
 ## Not yet
 
-- **Package repositories.** There is no apt or yum *repository* yet, so
-  `apt install vix-tui` without a file name doesn't work and updates don't
-  arrive through `apt upgrade`/`dnf upgrade`. A repository needs a GPG
-  signing key and hosting (tracked as T669 in `tasks.md`).
 - **Distribution archives.** Getting Vix into Debian, Fedora, Alpine or the
   AUR proper is a packaging and maintenance commitment per distribution, not
   a build step.
-- **Signatures.** The `.deb` and `.rpm` packages are unsigned. Use the
+- **Signatures.** Until the signing key exists (see "Package
+  repositories"), the `.deb` and `.rpm` packages are unsigned. Use the
   release's `linux-packages.sha256` to verify downloads.

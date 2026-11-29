@@ -6,6 +6,7 @@
 
 - [Why Vix?](why-vix/index.md)
 - [Getting Started](getting-started/index.md)
+- [Linux Package Repositories](linux-repositories/index.md)
 - [Command Line](cli/index.md)
 - [Configuration](configuration/index.md)
 - [Settings](settings/index.md)

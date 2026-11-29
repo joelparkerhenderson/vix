@@ -1,0 +1,248 @@
+#!/bin/sh
+# Tests for scripts/build-package-repos (T669): the apt and dnf repository
+# trees. No network: tiny real .deb packages (dpkg-deb when installed, and
+# always one built in pure Python), stub .rpm files with a stub createrepo_c
+# on a private PATH, and a throwaway gpg key in a temporary GNUPGHOME. The
+# APT checks always run; signature checks are skipped with a message when gpg
+# or gpgv is missing.
+#
+#     scripts/test-build-package-repos
+set -u
+root=$(cd "$(dirname "$0")/.." && pwd)
+work=$(mktemp -d)
+cleanup() {
+	if command -v gpgconf >/dev/null 2>&1 && [ -d "$work/gnupg" ]; then
+		gpgconf --homedir "$work/gnupg" --kill all >/dev/null 2>&1
+	fi
+	rm -rf "$work"
+}
+trap cleanup EXIT
+# Anything that reached for "your" keyring would find this, and the test
+# checks it is never created.
+export GNUPGHOME="$work/user-gnupg"
+unset VIX_PACKAGES_GPG_KEY VIX_PACKAGES_GPG_PASSPHRASE
+export SOURCE_DATE_EPOCH=1700000000
+fails=0
+ok() { echo "  ok   $1"; }
+bad() {
+	fails=$((fails + 1))
+	echo "  FAIL $1"
+	[ -f "$work/o" ] && sed 's/^/       /' "$work/o"
+}
+check() { # name, command...
+	name=$1
+	shift
+	if "$@"; then ok "$name"; else bad "$name"; fi
+}
+fails_with() { # name, command... (must exit non-zero)
+	name=$1
+	shift
+	if "$@" >"$work/o" 2>&1; then bad "$name (unexpectedly passed)"; else ok "$name"; fi
+}
+cd "$root" || exit 1
+
+# A .deb in pure Python: ar(debian-binary, control.tar.gz, data.tar.gz).
+cat >"$work/mkdeb.py" <<'PY'
+import io, sys, tarfile, time
+name, version, arch, out = sys.argv[1:5]
+def tar_gz(files):
+    raw = io.BytesIO()
+    with tarfile.open(fileobj=raw, mode="w:gz") as tar:
+        for path, data in files:
+            info = tarfile.TarInfo(path)
+            info.size = len(data)
+            info.mtime = 0
+            tar.addfile(info, io.BytesIO(data))
+    return raw.getvalue()
+control = (
+    f"Package: {name}\nVersion: {version}-1\nArchitecture: {arch}\n"
+    "Maintainer: Test <test@example.invalid>\nSection: editors\nPriority: optional\n"
+    "Description: test package\n a second description line\n"
+).encode()
+members = [
+    ("debian-binary", b"2.0\n"),
+    ("control.tar.gz", tar_gz([("./control", control)])),
+    ("data.tar.gz", tar_gz([("./usr/bin/vix", b"bin")])),
+]
+with open(out, "wb") as f:
+    f.write(b"!<arch>\n")
+    for member, data in members:
+        f.write(f"{member:<16}{0:<12}{0:<6}{0:<6}{'100644':<8}{len(data):<10}".encode() + b"\x60\n")
+        f.write(data)
+        if len(data) % 2:
+            f.write(b"\n")
+PY
+mkdeb_py() { # name version arch dir
+	python3 "$work/mkdeb.py" "$1" "$2" "$3" "$4/$1_$2-1_$3.deb"
+}
+mkdeb_dpkg() { # name version arch dir
+	d="$work/deb-src/$1-$2-$3"
+	mkdir -p "$d/DEBIAN" "$d/usr/bin"
+	printf 'bin' >"$d/usr/bin/vix"
+	printf 'Package: %s\nVersion: %s\nArchitecture: %s\nMaintainer: Test <test@example.invalid>\nDescription: test package\n a second description line\n' \
+		"$1" "$2-1" "$3" >"$d/DEBIAN/control"
+	dpkg-deb --root-owner-group --build "$d" "$4/$1_$2-1_$3.deb" >/dev/null 2>&1
+}
+mkrpm() { # name version arch dir: an empty stand-in (createrepo_c is stubbed)
+	: >"$4/$1-$2-1.$3.rpm"
+}
+
+# Stub createrepo_c: repodata/repomd.xml listing the packages it saw.
+mkdir -p "$work/bin"
+cat >"$work/bin/createrepo_c" <<'STUB'
+#!/bin/sh
+for a; do dir=$a; done
+mkdir -p "$dir/repodata"
+{ echo '<repomd>'; ls "$dir/packages"; echo '</repomd>'; } >"$dir/repodata/repomd.xml"
+STUB
+chmod +x "$work/bin/createrepo_c"
+export PATH="$work/bin:$PATH"
+
+# Checks an apt tree: Release hashes and sizes, Packages entries and files.
+# Prints "<arch> <package> <version>" per entry for the caller to compare.
+cat >"$work/verify.py" <<'PY'
+import gzip, hashlib, os, sys
+apt = sys.argv[1]
+dist = os.path.join(apt, "dists", "stable")
+release = open(os.path.join(dist, "Release"), encoding="utf-8").read()
+fields = {}
+section = None
+listed = {"MD5Sum": {}, "SHA256": {}}
+for line in release.splitlines():
+    if line.startswith(" ") and section in listed:
+        digest, size, rel = line.split()
+        listed[section][rel] = (digest, int(size))
+    else:
+        key, _, value = line.partition(":")
+        section = key
+        fields[key] = value.strip()
+for need in ("Suite", "Codename", "Date", "Architectures", "Components"):
+    assert need in fields, f"Release has no {need}"
+assert fields["Suite"] == "stable" and fields["Components"] == "main", fields
+for arch in ("amd64", "arm64"):
+    for rel in (f"main/binary-{arch}/Packages", f"main/binary-{arch}/Packages.gz"):
+        data = open(os.path.join(dist, rel), "rb").read()
+        assert listed["SHA256"][rel] == (hashlib.sha256(data).hexdigest(), len(data)), f"SHA256 of {rel}"
+        assert listed["MD5Sum"][rel] == (hashlib.md5(data).hexdigest(), len(data)), f"MD5Sum of {rel}"
+    text = open(os.path.join(dist, f"main/binary-{arch}/Packages"), encoding="utf-8").read()
+    assert gzip.decompress(open(os.path.join(dist, f"main/binary-{arch}/Packages.gz"), "rb").read()).decode() == text
+    for stanza in filter(None, text.split("\n\n")):
+        entry = {}
+        last = None
+        for line in stanza.splitlines():
+            if line.startswith(" "):
+                entry[last] += "\n" + line
+                continue
+            last, _, value = line.partition(": ")
+            entry[last] = value
+        for need in ("Package", "Version", "Architecture", "Maintainer", "Filename", "Size", "MD5sum", "SHA1", "SHA256"):
+            assert need in entry, f"Packages entry has no {need}: {entry}"
+        assert entry["Architecture"] == arch, entry
+        assert entry["Description"] == "test package\n a second description line", entry["Description"]
+        assert entry["Filename"].startswith(f"pool/main/v/{entry['Package']}/"), entry["Filename"]
+        data = open(os.path.join(apt, entry["Filename"]), "rb").read()
+        assert int(entry["Size"]) == len(data), "Size"
+        assert entry["SHA256"] == hashlib.sha256(data).hexdigest(), "SHA256"
+        assert entry["MD5sum"] == hashlib.md5(data).hexdigest(), "MD5sum"
+        print(arch, entry["Package"], entry["Version"])
+PY
+verify() { # apt-dir -> sorted entries in $work/entries
+	python3 "$work/verify.py" "$1" 2>"$work/o" | sort >"$work/entries"
+}
+build() { # packages-dir out-dir [args...]
+	p=$1
+	o=$2
+	shift 2
+	rm -rf "$o"
+	python3 scripts/build-package-repos --packages "$p" --out "$o" --base-url https://example.invalid/packages "$@" >"$work/o" 2>&1
+}
+
+echo "== unsigned APT repository (always runs)"
+mkdir -p "$work/p1"
+mkdeb_py vix-tui 1.0.0 amd64 "$work/p1"
+if command -v dpkg-deb >/dev/null 2>&1 && mkdeb_dpkg vix-tui 1.0.0 arm64 "$work/p1"; then
+	ok "built an arm64 .deb with dpkg-deb"
+else
+	echo "  skip dpkg-deb not installed: the arm64 .deb is built in Python"
+	mkdeb_py vix-tui 1.0.0 arm64 "$work/p1"
+fi
+mkdeb_py vix-egui 1.0.0 amd64 "$work/p1"
+fails_with "refuses to run unsigned without --unsigned" python3 scripts/build-package-repos \
+	--packages "$work/p1" --out "$work/r0"
+check "...and says which variable to set" grep -q VIX_PACKAGES_GPG_KEY "$work/o"
+check "builds with --unsigned" build "$work/p1" "$work/r1" --unsigned
+check "Release hashes and Packages entries are right" verify "$work/r1/apt"
+printf '%s\n' "amd64 vix-egui 1.0.0-1" "amd64 vix-tui 1.0.0-1" "arm64 vix-tui 1.0.0-1" >"$work/want"
+check "every package is in its architecture's index" cmp -s "$work/entries" "$work/want"
+check "pool layout" test -f "$work/r1/apt/pool/main/v/vix-tui/vix-tui_1.0.0-1_amd64.deb"
+check "no signatures when unsigned" test ! -e "$work/r1/apt/dists/stable/InRelease" -a ! -e "$work/r1/apt/dists/stable/Release.gpg"
+check "no rpm tree without .rpm files" test ! -e "$work/r1/rpm"
+check "deb822 source with Signed-By" grep -q '^Signed-By: /etc/apt/keyrings/vix-archive-keyring.gpg$' "$work/r1/vix.sources"
+check "...and the base URL" grep -q '^URIs: https://example.invalid/packages/apt$' "$work/r1/vix.sources"
+check "dnf repo file" grep -q '^baseurl=https://example.invalid/packages/rpm/$' "$work/r1/vix.repo"
+check "...checks package and metadata signatures" grep -q '^repo_gpgcheck=1$' "$work/r1/vix.repo"
+check "Release date honors SOURCE_DATE_EPOCH" grep -q '^Date: Tue, 14 Nov 2023 22:13:20 GMT$' "$work/r1/apt/dists/stable/Release"
+mkdir -p "$work/r-nonempty"
+: >"$work/r-nonempty/x"
+fails_with "refuses a non-empty --out" python3 scripts/build-package-repos \
+	--packages "$work/p1" --out "$work/r-nonempty" --unsigned
+
+echo "== --keep merges older versions, newest first"
+for v in 1.0.9 1.0.10; do
+	mkdir -p "$work/p-$v"
+	mkdeb_py vix-tui "$v" amd64 "$work/p-$v"
+	mkrpm vix-tui "$v" x86_64 "$work/p-$v"
+done
+mkrpm vix-tui 1.0.0 x86_64 "$work/p1"
+check "builds the first tree" build "$work/p1" "$work/k1" --unsigned
+check "...with the rpm tree" test -f "$work/k1/rpm/packages/vix-tui-1.0.0-1.x86_64.rpm" -a -f "$work/k1/rpm/repodata/repomd.xml"
+check "keeps 1.0.0 when adding 1.0.9" build "$work/p-1.0.9" "$work/k2" --unsigned --keep "$work/k1"
+verify "$work/k2/apt"
+check "...both versions listed" test "$(grep -c '^amd64 vix-tui' "$work/entries")" = 2
+check "...other packages kept" grep -q '^amd64 vix-egui 1.0.0-1$' "$work/entries"
+check "--keep-versions 2 drops the oldest (1.0.10 > 1.0.9 > 1.0.0)" build "$work/p-1.0.10" "$work/k3" --unsigned --keep "$work/k2" --keep-versions 2
+verify "$work/k3/apt"
+printf '%s\n' "amd64 vix-egui 1.0.0-1" "amd64 vix-tui 1.0.10-1" "amd64 vix-tui 1.0.9-1" "arm64 vix-tui 1.0.0-1" >"$work/want"
+check "...index has the newest two" cmp -s "$work/entries" "$work/want"
+check "...pool no longer has 1.0.0 amd64" test ! -e "$work/k3/apt/pool/main/v/vix-tui/vix-tui_1.0.0-1_amd64.deb"
+# shellcheck disable=SC2012 # plain package file names
+check "...rpm keeps the newest two" test "$(ls "$work/k3/rpm/packages" | tr '\n' ' ')" = "vix-tui-1.0.10-1.x86_64.rpm vix-tui-1.0.9-1.x86_64.rpm "
+fails_with "--keep inside --out is refused" python3 scripts/build-package-repos \
+	--packages "$work/p1" --out "$work/k3/nested" --keep "$work/k3" --unsigned
+
+echo "== signed repositories"
+if ! command -v gpg >/dev/null 2>&1 || ! command -v gpgv >/dev/null 2>&1; then
+	echo "  skip gpg or gpgv not installed: signatures not tested"
+else
+	mkdir -m 700 "$work/gnupg"
+	g() { gpg --homedir "$work/gnupg" --batch --no-tty --pinentry-mode loopback --passphrase 'test pass' "$@"; }
+	if g --quick-gen-key 'Vix Test <test@example.invalid>' ed25519 sign never >"$work/o" 2>&1; then
+		ok "made a throwaway key"
+		VIX_PACKAGES_GPG_KEY=$(g --armor --export-secret-keys)
+		export VIX_PACKAGES_GPG_KEY
+		export VIX_PACKAGES_GPG_PASSPHRASE='test pass'
+		check "builds signed (deb + rpm)" build "$work/p1" "$work/s1"
+		dist="$work/s1/apt/dists/stable"
+		v() { gpgv --homedir "$work/gpgv" --keyring "$work/s1/vix-archive-keyring.gpg" "$@" >"$work/o" 2>&1; }
+		mkdir -m 700 "$work/gpgv"
+		check "InRelease verifies with gpgv against the keyring" v "$dist/InRelease"
+		check "Release.gpg verifies Release" v "$dist/Release.gpg" "$dist/Release"
+		check "repomd.xml.asc verifies repomd.xml" v "$work/s1/rpm/repodata/repomd.xml.asc" "$work/s1/rpm/repodata/repomd.xml"
+		check "InRelease carries the Release text" grep -q '^SHA256:$' "$dist/InRelease"
+		cp "$dist/Release" "$work/tampered"
+		echo "Extra: 1" >>"$work/tampered"
+		fails_with "a changed Release does not verify" gpgv --homedir "$work/gpgv" \
+			--keyring "$work/s1/vix-archive-keyring.gpg" "$dist/Release.gpg" "$work/tampered"
+		check "vix.asc is the armored public key" grep -q 'BEGIN PGP PUBLIC KEY BLOCK' "$work/s1/vix.asc"
+		check "...and the keyring is binary" test -z "$(grep -l 'BEGIN PGP' "$work/s1/vix-archive-keyring.gpg")"
+		check "no private key in the tree" test -z "$(grep -rl 'PRIVATE KEY' "$work/s1")"
+		VIX_PACKAGES_GPG_PASSPHRASE=wrong
+		fails_with "a wrong passphrase fails" build "$work/p1" "$work/s2"
+		unset VIX_PACKAGES_GPG_KEY VIX_PACKAGES_GPG_PASSPHRASE
+	else
+		echo "  skip this gpg cannot make an ed25519 key: signatures not tested"
+	fi
+fi
+check "never created or used the user's GNUPGHOME" test ! -e "$GNUPGHOME"
+
+if [ "$fails" -eq 0 ]; then echo "test-build-package-repos: all passed"; else echo "test-build-package-repos: $fails failed"; exit 1; fi
