@@ -1,5 +1,8 @@
 # Build artifacts (root and every workspace member)
 target/
+# scripts/check's parallel `cargo doc` target (CARGO_TARGET_DIR + .par-doc),
+# inside the worktree when the gate builds in ./target (T878)
+target.par-doc/
 **/*.rs.bk
 *.pdb
 
