@@ -35,11 +35,18 @@
 // below so callers use `vix_git::<name>` regardless of which file defines it.
 // The `process`-gated runners are re-exported only when that feature is on,
 // leaving the pure parsers usable without spawning `git`.
+mod codeowners;
 mod rebase;
 mod scope;
 mod stash;
 mod worktree;
 
+#[cfg(feature = "process")]
+pub use codeowners::repo_toplevel;
+pub use codeowners::{
+    CODEOWNERS_LOCATIONS, CodeOwners, MAX_CODEOWNERS_BYTES, OwnerMatch, OwnerRule, OwnerSection,
+    codeowners_location,
+};
 pub use rebase::{
     RebaseAction, RebasePlan, RebaseTodo, TodoCommit, TodoItem, TodoProblem, check_todo,
     parse_todo, plan, serialize_todo,

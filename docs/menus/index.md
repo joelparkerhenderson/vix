@@ -255,6 +255,7 @@ Jujutsu (`jj`) — a Git-compatible VCS. Mirrors the Git menu's purpose using
 | Grep…          | Prompt for a regex and `git grep` the repository         |
 | In Subproject ▸ | Submenu: Status / Changes… / Log / Grep…, each limited to the active file's nearest subproject (`-- <dir>`, T800d) |
 | In Workspace Folder ▸ | Submenu: Status / Changes…, limited to the workspace folder (`-- .`) when it is below the repository's top level |
+| Code Owners    | Say who owns the active file, from the repository's `CODEOWNERS` (`.github/`, the top level, `docs/`; GitLab sections too, T800i) |
 | Branch ▸       | Submenu of branch commands (below)                       |
 | Stash / Stash Pop | Stash the working tree / restore the latest stash     |
 | Stash List…    | Choose a stash to show, apply, pop, or drop              |

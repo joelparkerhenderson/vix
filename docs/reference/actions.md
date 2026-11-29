@@ -248,6 +248,7 @@ A handful of ids are dynamically suffixed (`view.theme:Dark`, `script:my_script`
 | `git.changes_workspace` | Changes… | Menu |
 | `git.cherry_pick` | Cherry-Pick… | Menu |
 | `git.clone` | Clone… | Menu |
+| `git.code_owners` | Code Owners | Menu |
 | `git.conflict_both` | Keep Both | Menu |
 | `git.conflict_list` | List Conflicts… | Menu |
 | `git.conflict_next` | Next Conflict | Menu |
@@ -1027,4 +1028,4 @@ A handful of ids are dynamically suffixed (`view.theme:Dark`, `script:my_script`
 | `workspace.open` | Open Workspace from File… | Menu |
 | `workspace.save` | Save Workspace into File… | Menu |
 
-**1020 actions.**
+**1021 actions.**

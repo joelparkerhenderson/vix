@@ -1829,6 +1829,8 @@ const GIT: &[Item] = &[
     Item::sub("menu.item.git.in_workspace_folder", GIT_WORKSPACE_FOLDER),
     Item::leaf("menu.item.git.blame", "git.blame", ""),
     Item::leaf("menu.item.git.blame_inline", "git.blame_inline", ""),
+    // T800i: who owns the active file, from CODEOWNERS.
+    Item::leaf("menu.item.git.code_owners", "git.code_owners", ""),
     SEP,
     Item::leaf("menu.item.git.diff_head", "git.diff_head", ""),
     Item::leaf("menu.item.git.diff_index", "git.diff_index", ""),

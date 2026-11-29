@@ -51,6 +51,7 @@ impl App {
             "tools.html_chars" => self.open_html_panel(),
             "tools.system_info" => self.open_system_info(),
             "tools.file_info" => self.open_file_info(),
+            "git.code_owners" => self.show_code_owners(),
             "tools.text_info" => self.open_text_info(),
             "tools.markdown_preview" => self.open_markdown_preview(),
             "tools.snippets" => self.open_snippets(),

@@ -10533,7 +10533,7 @@ every task does; none is started.
   than a threshold (say 200 ms) and `core.fsmonitor` is unset, post one
   Messages-dock hint per repository naming `git config core.fsmonitor true`
   and `core.untrackedCache true`; never change the configuration itself.
-- [ ] **T800i — CODEOWNERS: say who owns the open file.**
+- [x] **T800i — CODEOWNERS: say who owns the open file.** (Done, branch `feat/t800i-codeowners`: pure `vix_git::CodeOwners` with unit tests and a `codeowners` fuzz target, **Git → Code Owners** with a palette entry, a *Code owners* row in File Information, nested-match integration test; `.gitlab/CODEOWNERS` tried last, `[a-z]` classes unsupported as on GitHub.)
   T800 finding 9: read `CODEOWNERS` (`.github/`, root, `docs/`; first found
   wins, as GitHub does), match the active file with gitignore-style patterns,
   last match wins, and show the owners in the file-information panel and a
