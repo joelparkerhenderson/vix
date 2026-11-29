@@ -29,7 +29,10 @@ installers (T668), so Linux users can install with their own package manager:
     `/usr/share/doc/<package>/copyright`)
   - README and CHANGELOG in `/usr/share/doc/<package>/`
   - `vix(1)` in `/usr/share/man/man1/` (`vix-tui`)
-  - a `.desktop` launcher in `/usr/share/applications/` (each GUI)
+  - a `.desktop` launcher in `/usr/share/applications/` (each GUI), named
+    by the package (`Name=vix-egui`, as the Homebrew casks name the app; see
+    [`spec/brew/casks.md`](../brew/casks.md)), with `GenericName=Text Editor`
+    and the toolkit in `Comment`
 - **License field:** each package declares its binary's own license, read
   from its `Cargo.toml` (see [`spec/license/index.md`](../license/index.md),
   "Binary licenses"), so `vix-slint` is GPL-3.0-only.

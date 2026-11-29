@@ -104,4 +104,14 @@ check "builds" run vix-egui
 check "GUI gets no apk" test "$(count "$work"/log/*-apk.yaml)" = 0
 check "GUI rpm needs glibc" grep -q 'glibc >= 2.35' "$(cfg rpm amd64)"
 
+echo "== the desktop entry names the app by its package (T881)"
+entry=$(python3 -I -c 'import importlib.machinery as m, importlib.util as u, sys
+loader = m.SourceFileLoader("blp", sys.argv[1])
+mod = u.module_from_spec(u.spec_from_loader("blp", loader))
+loader.exec_module(mod)
+print(mod.desktop_entry("vix-egui", "vix-egui", "Vix editor desktop GUI on egui"), end="")' "$root/scripts/build-linux-packages")
+check "Name is the package name" sh -c 'printf "%s\n" "$1" | grep -qx "Name=vix-egui"' sh "$entry"
+check "no old Vix (toolkit) name" sh -c '! printf "%s\n" "$1" | grep -q "Vix ("' sh "$entry"
+check "Exec runs the binary" sh -c 'printf "%s\n" "$1" | grep -qx "Exec=vix-egui %F"' sh "$entry"
+
 if [ "$fails" -eq 0 ]; then echo "test-build-linux-packages: all passed"; else echo "test-build-linux-packages: $fails failed"; exit 1; fi
