@@ -2776,6 +2776,20 @@ pub struct App {
     /// (T800a): the next [`App::tick`] starts it once none is in flight, so
     /// a burst of requests (Save All, a rebase's commands) costs one run.
     git_refresh_wanted: bool,
+    /// How long a whole-repository `git status` may take before the
+    /// file-system monitor hint is posted (T800h); only tests change it.
+    #[cfg_attr(
+        not(feature = "git"),
+        allow(dead_code, reason = "only the git capability runs git status")
+    )]
+    git_slow_status: std::time::Duration,
+    /// The repositories (by `git rev-parse --show-toplevel`) already given
+    /// the file-system monitor hint this session (T800h).
+    #[cfg_attr(
+        not(feature = "git"),
+        allow(dead_code, reason = "only the git capability runs git status")
+    )]
+    git_fsmonitor_hinted: std::collections::HashSet<String>,
     /// The file sizes past which opening warns or goes to the Large File
     /// Viewer (T830); only tests change them.
     open_thresholds: crate::large_file::Thresholds,
@@ -3288,6 +3302,8 @@ impl App {
             workspace_search_timing: None,
             git_refresh_job: None,
             git_refresh_wanted: false,
+            git_slow_status: git_refresh::SLOW_GIT_STATUS,
+            git_fsmonitor_hinted: std::collections::HashSet::new(),
             open_thresholds: crate::large_file::Thresholds::default(),
             palette_origin: None,
             palette_file_scope: None,
