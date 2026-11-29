@@ -46,7 +46,30 @@ pub(crate) struct GitSnapshot {
     pub(crate) branch: Option<String>,
     /// The changed files, as `git status --porcelain` reports them.
     pub(crate) status: Vec<crate::git::FileStatus>,
+    /// Set when that status took longer than the slow-status threshold and
+    /// `core.fsmonitor` is unset (T800h): [`App::apply_git_snapshot`]
+    /// then posts the file-system monitor hint, once per repository.
+    pub(crate) slow_without_fsmonitor: Option<SlowStatus>,
 }
+
+/// A whole-repository `git status` that was slow in a repository without a
+/// file-system monitor (T800h).
+#[cfg_attr(
+    not(feature = "git"),
+    allow(dead_code, reason = "only the git capability takes snapshots")
+)]
+pub(crate) struct SlowStatus {
+    /// The repository's top level as `git rev-parse --show-toplevel` prints
+    /// it: the key of the once-per-repository hint.
+    pub(crate) repo: String,
+    /// How long the status took.
+    pub(crate) took: std::time::Duration,
+}
+
+/// How long a whole-repository `git status` may take before Vix suggests a
+/// file-system monitor (T800h). The 100,000-file fixture of
+/// `spec/git-monorepos` takes 359 ms without one and 38 ms with one.
+pub(crate) const SLOW_GIT_STATUS: std::time::Duration = std::time::Duration::from_millis(200);
 
 /// A background git refresh in flight.
 pub(crate) struct GitRefreshJob {
@@ -67,11 +90,12 @@ impl App {
         {
             let root = self.root.clone();
             let worker_root = root.clone();
+            let slow = self.git_slow_status;
             let (tx, rx) = mpsc::channel();
             std::thread::spawn(move || {
                 // The App may have dropped the job (a newer refresh): nobody
                 // is waiting for this one then.
-                let _ = tx.send(GitSnapshot::take(&worker_root));
+                let _ = tx.send(GitSnapshot::take(&worker_root, slow));
             });
             self.git_refresh_job = Some(GitRefreshJob { rx, root });
         }
@@ -183,6 +207,83 @@ mod tests {
             std::thread::sleep(std::time::Duration::from_millis(2));
             app.tick();
         }
+    }
+
+    /// How many file-system monitor hints the Messages dock holds (T800h).
+    fn fsmonitor_hints(app: &App) -> usize {
+        app.messages
+            .items
+            .iter()
+            .filter(|m| m.text.contains("core.fsmonitor true"))
+            .count()
+    }
+
+    /// Whether `core.fsmonitor` is already set for `d` by the user's own
+    /// global or system git configuration, which the hint test can't undo.
+    fn fsmonitor_preset(d: &std::path::Path) -> bool {
+        crate::git::run(d, &["config", "--get", "core.fsmonitor"]).is_ok()
+    }
+
+    #[test]
+    fn a_slow_status_without_fsmonitor_hints_once_per_repository() {
+        let d = repo("fsm-hint", &[("a.txt", "one\n")]);
+        if fsmonitor_preset(&d) {
+            eprintln!("skipped: core.fsmonitor is set outside the test repository");
+            return;
+        }
+        let mut app = App::new(d.clone(), Settings::default());
+        // Every status counts as slow.
+        app.git_slow_status = std::time::Duration::ZERO;
+        app.refresh_git();
+        assert_eq!(fsmonitor_hints(&app), 1, "one hint after a slow status");
+        let hint = app.messages.items.last().unwrap();
+        assert!(matches!(hint.level, vix_right_dock::Level::Advice));
+        assert!(hint.text.contains("core.untrackedCache true"));
+        // Again, synchronously and in the background: still one.
+        app.refresh_git();
+        app.start_git_refresh();
+        wait(&mut app);
+        assert_eq!(fsmonitor_hints(&app), 1, "once per repository");
+        // The hint never changes the configuration.
+        assert!(!fsmonitor_preset(&d));
+        assert!(crate::git::run(&d, &["config", "--get", "core.untrackedCache"]).is_err());
+        // Another repository gets its own hint.
+        let other = repo("fsm-hint-other", &[("b.txt", "two\n")]);
+        app.root.clone_from(&other);
+        app.refresh_git();
+        assert_eq!(
+            fsmonitor_hints(&app),
+            2,
+            "a second repository, a second hint"
+        );
+        let _ = std::fs::remove_dir_all(&d);
+        let _ = std::fs::remove_dir_all(&other);
+    }
+
+    #[test]
+    fn a_slow_status_with_fsmonitor_set_posts_no_hint() {
+        let d = repo("fsm-set", &[("a.txt", "one\n")]);
+        // Any value is the user's choice, `false` included (and it starts
+        // no daemon in the test).
+        git(&d, &["config", "core.fsmonitor", "false"]);
+        let mut app = App::new(d.clone(), Settings::default());
+        app.git_slow_status = std::time::Duration::ZERO;
+        app.refresh_git();
+        app.start_git_refresh();
+        wait(&mut app);
+        assert_eq!(fsmonitor_hints(&app), 0);
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn a_fast_status_posts_no_hint() {
+        let d = repo("fsm-fast", &[("a.txt", "one\n")]);
+        let mut app = App::new(d.clone(), Settings::default());
+        app.git_slow_status = std::time::Duration::MAX;
+        app.refresh_git();
+        assert_eq!(fsmonitor_hints(&app), 0);
+        assert_eq!(app.git_slow_status, std::time::Duration::MAX);
+        let _ = std::fs::remove_dir_all(&d);
     }
 
     #[test]
@@ -307,6 +408,7 @@ mod tests {
             repo: true,
             branch: Some("main".into()),
             status: Vec::new(),
+            slow_without_fsmonitor: None,
         })
         .unwrap();
         app.poll_git_refresh();

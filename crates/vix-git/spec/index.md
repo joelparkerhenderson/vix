@@ -321,6 +321,40 @@ tests, benches and the probe. Without the `git` capability
 Implemented in `tui/src/app/git_refresh.rs` (`GitSnapshot`, the job, polling)
 and `tui/src/app/git.rs` (`GitSnapshot::take`, `App::apply_git_snapshot`).
 
+### The file-system monitor hint (T800h)
+
+Vix runs the user's `git`, so `core.fsmonitor` and `core.untrackedCache`
+already speed up its status when they are set (on the
+[T800 fixture](../../../spec/git-monorepos/index.md) 359 ms → 38 ms), but
+Vix never sets them: they change the user's configuration and start a daemon.
+Instead, when the whole-repository `git status` of a snapshot (background or
+synchronous, `GitSnapshot::take`) takes longer than **200 ms**
+(`SLOW_GIT_STATUS`) and `git config --get core.fsmonitor` finds no value,
+the Messages dock gets one *advice* message (`msg.git_fsmonitor_hint`)
+saying how long it took and naming `git config core.fsmonitor true` and
+`git config core.untrackedCache true`.
+
+- **Once per repository per session.** The key is the repository's
+  `git rev-parse --show-toplevel`, so a second workspace in the same
+  repository is not hinted again and another repository is. The set is not
+  persisted: a new session hints again while the setting is still off.
+- **Any value counts as set**, `false` and a hook path included: an explicit
+  setting is the user's choice and is never second-guessed.
+- **Only reads.** The check is one `git config --get` (and one `rev-parse`
+  when it finds nothing) on the thread that ran the status, and only after a
+  slow one; a fast status costs nothing extra. The configuration is never
+  written.
+- Scoped statuses (T800d, the Git panel's filter) are not timed: they are
+  the fast path already.
+
+The threshold is an App field (`git_slow_status`) so tests force the slow
+path. Tests in `tui/src/app/git_refresh.rs`:
+`a_slow_status_without_fsmonitor_hints_once_per_repository` (one hint after
+repeated synchronous and background refreshes, another for a second
+repository, the configuration unchanged),
+`a_slow_status_with_fsmonitor_set_posts_no_hint` and
+`a_fast_status_posts_no_hint`.
+
 ## Path scopes (T800d)
 
 In a monorepo a whole-repository `git status`, `git grep` or `git log` pays

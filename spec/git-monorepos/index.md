@@ -241,7 +241,10 @@ the next run of the probe records them here.
    `core.fsmonitor` and `feature.manyFiles` when they are set; with them the
    status above drops from 359 ms to 38 ms. Vix should not set them itself
    (they change the user's configuration and start a daemon), but can say
-   once when a status takes long and they are off.
+   once when a status takes long and they are off. *Done (T800h):* a
+   whole-repository status over 200 ms with `core.fsmonitor` unset posts
+   one Messages-dock hint per repository naming both `git config` commands
+   ([`vix-git` spec](../../crates/vix-git/spec/index.md#the-file-system-monitor-hint-t800h)).
 9. **Who owns the open file (T800i).** Nothing reads `CODEOWNERS`. It is a
    feature, not a defect: the owners of the active file (GitHub's
    `CODEOWNERS`, `.github/CODEOWNERS`, `docs/CODEOWNERS`; GitLab's sections),

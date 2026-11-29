@@ -10526,7 +10526,7 @@ every task does; none is started.
   the walk knows (T800c's lookup, or the index), matched against the
   server's registered watchers as today. Test with a server stub that
   registers `**/Cargo.toml`.
-- [ ] **T800h — Hint when a large repository has no file-system monitor.**
+- [x] **T800h — Hint when a large repository has no file-system monitor.** (Done, `feat/t800h-fsmonitor-hint`: `GitSnapshot::take` times the status and, over 200 ms with `core.fsmonitor` unset, posts one advice message per repository top level; any explicit value, `false` included, counts as set; never writes config.)
   T800 finding 8: Vix already honors `core.fsmonitor` and
   `core.untrackedCache` (it runs the user's `git`), which take the fixture's
   status from 359 ms to 38 ms, but never says so. When a status takes longer

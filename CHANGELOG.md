@@ -6,6 +6,7 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+- Monorepos: when a whole-repository `git status` takes longer than 200 ms and `core.fsmonitor` is unset, the Messages dock says so once per repository and names `git config core.fsmonitor true` and `git config core.untrackedCache true` (on the 100,000-file fixture of [`spec/git-monorepos`](spec/git-monorepos/index.md) they take status from 359 ms to 38 ms) (T800h). Vix only reads the setting and never changes your git configuration; an explicit `core.fsmonitor false` is respected. [`vix-git` spec](crates/vix-git/spec/index.md#the-file-system-monitor-hint-t800h).
 - Contributors: a hung Docker daemon no longer stalls `scripts/check` (T876). `scripts/test-check-linux`, meant to need no container engine, still asked the real `docker` for its memory and CPUs in its dry-run cases and waited 45 minutes on a hung Docker Desktop; it now uses a stand-in and finishes in about 2 seconds.
 - In a native agent conversation, **Ctrl+L** opens the waiting follow-up prompts and pauses their delivery (T877). **Alt+↑**/**Alt+↓** (or **Ctrl+↑**/**Ctrl+↓**, which macOS keeps for Mission Control) move the selected prompt, **Delete** removes it and **Enter** recalls it whole into an empty composer; **Ctrl+P** resumes. The new order is saved at once and kept across a restart. [Agent guide](docs/ai-agents/index.md#queue-follow-ups)
 
