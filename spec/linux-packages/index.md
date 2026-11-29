@@ -15,14 +15,33 @@ installers (T668), so Linux users can install with their own package manager:
 
 ## What is packaged
 
-- **Packages:** `vix-tui` (the `vix` command) and the four released desktop
-  GUIs, `vix-gpui`, `vix-egui`, `vix-iced` and `vix-slint`. `vix-gtk4` is
-  not released, so it has no package.
+- **Packages:** `vix-tui` (the `vix` command) and six desktop GUIs:
+  `vix-gpui`, `vix-egui`, `vix-iced` and `vix-slint`, which dist releases,
+  and `vix-bui` and `vix-zgui` (T882), which it does not (`dist = false`).
+  `vix-gtk4` has no package: it links the system GTK 4, which differs too
+  much between distributions to build once for all of them
+  (`cargo install --locked vix-gtk4`).
 - **Architectures:** x86_64 (`amd64`) and aarch64 (`arm64`).
 - **No rebuild.** `scripts/build-linux-packages` repackages the binaries in
   the release's own `<package>-<target>.tar.xz` archives with
   [nfpm](https://nfpm.goreleaser.com/), so a package's binary is
   byte-for-byte the one in the archive.
+- **vix-bui and vix-zgui (T882).** They have no release archives, so the
+  workflow builds them itself, before packaging (see "Pipeline"):
+  `scripts/desktop-apps archives <version> --arch <arch> --out <dir>` builds
+  every app whose `packaging/apps.json` entry says `"linux": "build"` with
+  the same `cargo build --release --locked` the AppImage job uses
+  ([`spec/brew/casks.md`](../brew/casks.md#linux)), and packs each as dist
+  would: `<package>-<arch>-unknown-linux-gnu.tar.xz` holding
+  `<package>-<arch>-unknown-linux-gnu/` with the binary, the app's own
+  `LICENSE`, `README.md` and `CHANGELOG.md` (owners and times fixed, so
+  the archive depends only on its files). `scripts/build-linux-packages`
+  then treats them as release archives, so these packages too carry
+  byte-for-byte the binary that was built. The archives are workflow
+  artifacts, not release assets: a release still has no `vix-bui` or
+  `vix-zgui` archive or installer. The build-time libraries come from
+  `scripts/gui-build-deps`, the one list `gui.yml` and the AppImage job
+  use too.
 - **Files:**
   - the binary in `/usr/bin`
   - the license in `/usr/share/licenses/<package>/` (and, for `.deb`,
@@ -35,7 +54,9 @@ installers (T668), so Linux users can install with their own package manager:
     and the toolkit in `Comment`
 - **License field:** each package declares its binary's own license, read
   from its `Cargo.toml` (see [`spec/license/index.md`](../license/index.md),
-  "Binary licenses"), so `vix-slint` is GPL-3.0-only.
+  "Binary licenses"), so `vix-slint` and `vix-bui` are GPL-3.0-only and
+  `vix-zgui` has the `gui/` workspace's license (`license.workspace =
+  true`).
 
 ## Which build, and what it needs
 
@@ -55,10 +76,21 @@ installers (T668), so Linux users can install with their own package manager:
   linked libraries:
   - `vix-gpui`: xkbcommon, xkbcommon-x11, xcb
   - `vix-slint`: fontconfig
+  - `vix-bui`: the C++ runtime (`libstdc++6`, `libstdc++`; Arch's
+    `gcc-libs`, already there for glibc), since BUI's C kit carries Blender
+    C++ sources. Its FreeType is vendored and linked in.
+  - `vix-zgui`: fontconfig (zgui's text stack uses fontique without its
+    `fontconfig-dlopen` feature, so it links `libfontconfig.so.1`)
 - **Run-time libraries.** The GUIs load the windowing and GPU libraries with
   `dlopen`, so these never appear as linked libraries: xkbcommon, Wayland or
-  X11 with Xcursor/Xrandr/Xi, and Vulkan (`vix-gpui`, `vix-iced`) or
-  EGL/GL (`vix-egui`, `vix-slint`).
+  X11 with Xcursor/Xrandr/Xi, and Vulkan (`vix-gpui`, `vix-iced`,
+  `vix-zgui`) or EGL/GL (`vix-egui`, `vix-slint`).
+  - `vix-bui` loads only libX11 (BUI's X11 window host) and fontconfig
+    (fontique's `fontconfig-dlopen`). BUI has no Wayland host, so on a
+    Wayland session it runs through XWayland, and it draws in software:
+    `vix-bui` builds BUI without its OpenGL renderer (no `gpu` feature).
+  - A dependency is listed once: a run-time library that is also linked
+    is a dependency, not also a recommendation.
   - `.deb` and `.rpm` list them as *recommends*.
   - Arch lists them as dependencies, because pacman has no recommends.
 
@@ -67,17 +99,30 @@ installers (T668), so Linux users can install with their own package manager:
 - **Release.** `.github/workflows/linux-packages.yml` is a dist custom
   publish job (`publish-jobs = ["./publish-homebrew", "./publish-npm", "./linux-packages"]` in
   `dist-workspace.toml`), so it runs after the GitHub Release is created. It:
-  1. downloads the release's Linux archives;
-  2. builds the packages;
-  3. install-tests them on Debian 12, Ubuntu 22.04, Fedora 41 and Arch. Each test checks that the package manager resolves the
-     dependencies, `vix --version` runs, and every GUI's `ldd` has no
-     "not found". The static `.apk` is tested on `alpine:3` and the
-     `vix-tui` `.rpm` also on Rocky 8 and 9;
-  4. uploads the packages and `linux-packages.sha256` to the release;
-  5. rebuilds and publishes the apt and dnf repositories, once a signing key
+  1. builds `vix-bui` and `vix-zgui` in the `gui-archives` job, a matrix
+     over x86_64 on `ubuntu-22.04` and aarch64 on `ubuntu-22.04-arm` (the
+     runners dist builds the other GUIs on, so the same glibc 2.35), from
+     the tagged sources, and hands the archives to the next job as workflow
+     artifacts. It needs the release gate on a manual run, as the packaging
+     job does, and sees no secrets (`contents: read`);
+  2. downloads the release's Linux archives and adds those two;
+  3. builds the packages;
+  4. install-tests them on Debian 12, Ubuntu 22.04, Fedora 41 and Arch. Each test checks that the package manager resolves the
+     dependencies, `vix --version` runs, and every GUI package built is
+     installed and its `ldd` has no "not found". The static `.apk` is
+     tested on `alpine:3` and the `vix-tui` `.rpm` also on Rocky 8 and 9;
+  5. uploads the packages and `linux-packages.sha256` to the release;
+  6. fails the run if any of the seven packages has no `.deb` for either
+     architecture, or `gui-archives` failed. This comes after the upload,
+     so a failed `vix-bui` or `vix-zgui` build leaves only that package
+     out of the release (the same choice as the AppImage job);
+  7. rebuilds and publishes the apt and dnf repositories, once a signing key
      is configured (see "Package repositories").
 - **Manual run.** The same workflow can be run by hand (`workflow_dispatch`
-  with a tag) to add packages to an existing release.
+  with a tag) to add packages to an existing release. `gui-archives`
+  builds the tag's own sources, so for a tag older than T882 (without
+  `scripts/desktop-apps archives`) that job fails and only the other five
+  packages are uploaded.
 - **Locally.** `python3 scripts/build-linux-packages --version <v>
   --archives <dir> --out <dir>` uses nfpm from `PATH`, or otherwise the
   pinned `goreleaser/nfpm` image through docker or podman.

@@ -56,20 +56,11 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: gui
-      # Windowing (X11 + Wayland), xkbcommon keymaps, fontconfig/freetype fonts,
-      # Vulkan (wgpu), ALSA -- for GPUI and the winit-based front ends; GTK 4
-      # for vix-gtk4; OpenGL/EGL for vix-slint's femtovg renderer; the X11
-      # headers and CMake for vix-bui's C kit (BUI loads libX11 at run time).
+      # The GUIs' build-time libraries, one list for every GUI workflow
+      # (scripts/gui-build-deps), plus GTK 4 for vix-gtk4.
       - name: Linux system libraries
         if: runner.os == 'Linux'
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends \
-            libasound2-dev libfontconfig-dev libfreetype-dev libwayland-dev \
-            libx11-xcb-dev libxkbcommon-x11-dev libxcursor-dev libxrandr-dev \
-            libxi-dev libvulkan-dev libssl-dev libzstd-dev \
-            libgtk-4-dev libgl1-mesa-dev libegl-dev \
-            libx11-dev cmake
+        run: sh scripts/gui-build-deps --gtk4
       # vix-gtk4 links the system GTK 4: Homebrew's on macOS. Windows runners
       # have no GTK, so vix-gtk4 is left out there (EXCLUDE below).
       - name: macOS GTK 4

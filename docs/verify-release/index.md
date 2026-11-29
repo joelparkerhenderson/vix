@@ -119,6 +119,8 @@ route below also gives the plain command, for a machine without the script.
 ## Linux packages
 
 - **Files:** `.deb`, `.rpm`, `.apk` and `.pkg.tar.zst` of `vix-tui` and the GUIs
+  (`vix-bui` and `vix-zgui` built by the same workflow, the rest from the
+  release's archives)
   ([`spec/linux-packages`](../../spec/linux-packages/index.md)). They carry no
   package signature: the `.apk` needs `--allow-untrusted`, and there is no apt or
   dnf repository key.

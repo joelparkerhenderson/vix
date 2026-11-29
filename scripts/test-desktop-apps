@@ -360,6 +360,38 @@ has "appimages skips an app with no Linux archive" "$work/out" "skip  vix-gpui"
 has "appimages leaves out vix-gtk4" "$work/out" "skip  vix-gtk4: no Linux AppImage"
 [ ! -s "$work/limg/failed.txt" ] && ok "appimages reports no failure" || bad "appimages reports no failure: $(cat "$work/limg/failed.txt")"
 
+# The Linux package archives (T882): vix-bui and vix-zgui built with the
+# stand-in cargo and packed as dist's glibc archives are.
+for b in vix-bui vix-zgui; do
+	mkdir -p "$work/gui/$b"
+	printf 'license of %s\n' "$b" >"$work/gui/$b/LICENSE"
+done
+if PATH="$work/fakecargo:$PATH" ma archives 9.8.7 --arch aarch64 --out "$work/larc" --gui "$work/gui" >"$work/out" 2>&1; then ok "archives builds the Linux package archives"; else
+	bad "archives builds the Linux package archives"
+	sed 's/^/       /' "$work/out"
+fi
+for b in vix-bui vix-zgui; do
+	has "archives builds $b" "$work/out" "ok    $b"
+	a="$work/larc/$b-aarch64-unknown-linux-gnu.tar.xz"
+	[ -s "$a" ] && ok "...as $b-aarch64-unknown-linux-gnu.tar.xz" || bad "...as $b-aarch64-unknown-linux-gnu.tar.xz"
+	t=$b-aarch64-unknown-linux-gnu
+	[ "$(tar -tJf "$a" 2>/dev/null | sort | tr '\n' ' ')" = "$t/ $t/CHANGELOG.md $t/LICENSE $t/README.md $t/$b " ] && ok "...holding $t/ with the binary, LICENSE, README and CHANGELOG" || bad "...holding $t/ with the binary, LICENSE, README and CHANGELOG: $(tar -tJf "$a" | tr '\n' ' ')"
+	mkdir -p "$work/larcx"
+	tar -xJf "$a" -C "$work/larcx"
+	cmp -s "$work/larcx/$t/$b" "$work/bin/vix-zgui" && ok "...the binary byte for byte" || bad "...the binary byte for byte"
+	cmp -s "$work/larcx/$t/LICENSE" "$work/gui/$b/LICENSE" && ok "...the app's own LICENSE" || bad "...the app's own LICENSE"
+	[ -x "$work/larcx/$t/$b" ] && ok "...executable" || bad "...executable"
+done
+for b in vix-egui vix-gtk4; do has "archives leaves out $b" "$work/out" "skip  $b"; done
+cp "$work/larc/vix-bui-aarch64-unknown-linux-gnu.tar.xz" "$work/first.tar.xz"
+PATH="$work/fakecargo:$PATH" ma archives 9.8.7 --arch aarch64 --out "$work/larc" --gui "$work/gui" >/dev/null 2>&1
+cmp -s "$work/larc/vix-bui-aarch64-unknown-linux-gnu.tar.xz" "$work/first.tar.xz" && ok "the archive is the same when built again" || bad "the archive is the same when built again"
+if PATH="$work/fakecargo:$PATH" ma archives 9.8.7 --arch armhf --out "$work/larc" --gui "$work/gui" >/dev/null 2>&1; then bad "archives refuses an unknown architecture"; else ok "archives refuses an unknown architecture"; fi
+rm "$work/gui/vix-zgui/LICENSE"
+if PATH="$work/fakecargo:$PATH" ma archives 9.8.7 --arch aarch64 --out "$work/larc2" --gui "$work/gui" >"$work/out" 2>&1; then bad "a failed archive is a failed run"; else ok "a failed archive is a failed run"; fi
+has "...listed in failed.txt" "$work/larc2/failed.txt" "vix-zgui (aarch64)"
+has "...after the others were built" "$work/out" "ok    vix-bui"
+
 # The casks from both jobs' checksum files: vix-egui has the macOS zip and both
 # AppImages, vix-zgui the zip and one AppImage (macOS only, with a warning),
 # vix-gtk4 the zip alone, vix-gpui nothing.

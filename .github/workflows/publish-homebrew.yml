@@ -156,16 +156,11 @@ jobs:
           gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --dir release \
             --pattern "vix-*-$ARCH-unknown-linux-gnu.tar.xz"
           ls -l release
-      # The same set as gui.yml: vix-bui's C kit needs CMake and the X11
-      # headers, the winit/wgpu front ends the windowing libraries.
+      # The same set as gui.yml and linux-packages.yml (scripts/gui-build-deps):
+      # vix-bui's C kit needs CMake and the X11 headers, the winit/wgpu front
+      # ends the windowing libraries.
       - name: Build-time libraries
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends \
-            libasound2-dev libfontconfig-dev libfreetype-dev libwayland-dev \
-            libx11-xcb-dev libxkbcommon-x11-dev libxcursor-dev libxrandr-dev \
-            libxi-dev libvulkan-dev libssl-dev libzstd-dev \
-            libgl1-mesa-dev libegl-dev libx11-dev cmake file
+        run: sh scripts/gui-build-deps
       - uses: dtolnay/rust-toolchain@stable
       # appimagetool, the type 2 runtime and linuxdeploy at the versions
       # packaging/apps.json pins, refused unless their SHA-256 matches.

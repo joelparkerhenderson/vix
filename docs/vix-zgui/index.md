@@ -9,8 +9,10 @@ be compared side by side.
 
 ## Run it
 
-`vix-zgui` is not part of the release downloads. It builds from source in
-any of three ways:
+`vix-zgui` has no release archives or installers. On Linux, every release
+has `vix-zgui` `.deb`, `.rpm` and Arch packages (x86_64 and aarch64; see
+[Getting Started](../getting-started/index.md)). It also builds from source
+in any of three ways:
 
 ```sh
 brew install vixide/tap/vix-zgui     # Homebrew: compiles the crates.io crate

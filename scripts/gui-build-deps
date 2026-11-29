@@ -1,0 +1,30 @@
+#!/bin/sh
+# Installs the Ubuntu packages the desktop GUIs build against (T882), so every
+# workflow that builds a GUI on Linux uses one list: gui.yml, the AppImage job
+# of publish-homebrew.yml and the vix-bui/vix-zgui archive job of
+# linux-packages.yml.
+#
+#     scripts/gui-build-deps [--gtk4]
+#
+# Windowing (X11 + Wayland), xkbcommon keymaps, fontconfig/freetype fonts,
+# Vulkan (wgpu), ALSA -- for GPUI and the winit-based front ends; OpenGL/EGL
+# for vix-slint's femtovg renderer; the X11 headers and CMake for vix-bui's C
+# kit (BUI loads libX11 at run time); `file` for linuxdeploy. --gtk4 adds GTK 4
+# for vix-gtk4. Runs apt-get with sudo; meant for CI runners.
+set -eu
+gtk=
+case ${1:-} in
+--gtk4) gtk=libgtk-4-dev ;;
+"") ;;
+*)
+	echo "usage: scripts/gui-build-deps [--gtk4]" >&2
+	exit 2
+	;;
+esac
+sudo apt-get update
+# shellcheck disable=SC2086 # $gtk is empty or one package name
+sudo apt-get install -y --no-install-recommends \
+	libasound2-dev libfontconfig-dev libfreetype-dev libwayland-dev \
+	libx11-xcb-dev libxkbcommon-x11-dev libxcursor-dev libxrandr-dev \
+	libxi-dev libvulkan-dev libssl-dev libzstd-dev \
+	libgl1-mesa-dev libegl-dev libx11-dev cmake file $gtk

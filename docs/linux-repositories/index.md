@@ -10,7 +10,7 @@
 With the repository configured, your package manager installs Vix by name and
 `apt upgrade` or `dnf upgrade` brings each new release. It carries
 `vix-tui` (the `vix` command) and the desktop apps `vix-egui`, `vix-gpui`,
-`vix-iced` and `vix-slint`, for x86_64 and aarch64, and keeps the five
+`vix-iced`, `vix-slint`, `vix-bui` and `vix-zgui`, for x86_64 and aarch64, and keeps the five
 newest versions of each.
 
 ## Debian and Ubuntu (apt)
@@ -25,7 +25,7 @@ curl -fsSL https://vixide.github.io/packages/vix-archive-keyring.gpg \
 curl -fsSL https://vixide.github.io/packages/vix.sources \
   | sudo tee /etc/apt/sources.list.d/vix.sources >/dev/null
 sudo apt update
-sudo apt install vix-tui        # or vix-egui, vix-gpui, vix-iced, vix-slint
+sudo apt install vix-tui        # or vix-egui, vix-gpui, vix-iced, vix-slint, vix-bui, vix-zgui
 ```
 
 `vix.sources` is a deb822 source file. To write it yourself instead:
@@ -48,7 +48,7 @@ key the first time.
 
 ```sh
 sudo curl -fsSLo /etc/yum.repos.d/vix.repo https://vixide.github.io/packages/vix.repo
-sudo dnf install vix-tui        # or vix-egui, vix-gpui, vix-iced, vix-slint
+sudo dnf install vix-tui        # or vix-egui, vix-gpui, vix-iced, vix-slint, vix-bui, vix-zgui
 ```
 
 `vix.repo` contains:

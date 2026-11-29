@@ -11,6 +11,14 @@
 # scripts/build-linux-packages with nfpm (no rebuild), install-tested in a
 # container per distribution, then uploaded to the release.
 #
+# T882: vix-bui and vix-zgui have no release archives (dist = false), so the
+# gui-archives job builds them first, per architecture on the runners dist
+# builds the other GUIs on (glibc 2.35), with `scripts/desktop-apps archives`
+# (the build the AppImage job of publish-homebrew.yml uses), into archives of
+# dist's shape; the packaging job repackages those unchanged too. A failed
+# build leaves that package out, the rest are still uploaded, and the run
+# fails at the end.
+#
 # T669: when the secret VIX_PACKAGES_GPG_KEY is set, the .rpm files are signed
 # with it and the package-repos job then rebuilds the signed apt and dnf
 # repositories (scripts/build-package-repos) and pushes them to the GitHub
@@ -47,10 +55,64 @@ jobs:
       tag: ${{ inputs.tag }}
     secrets: inherit
 
-  linux-packages:
+  gui-archives:
     needs: release-gate
     # After a passing gate, or with it skipped (called from release.yml).
     if: ${{ !failure() && !cancelled() }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # The runners dist builds the GUIs' glibc archives on (T645), so
+          # these need the same glibc (2.35) as the other packages.
+          - arch: x86_64
+            runner: ubuntu-22.04
+          - arch: aarch64
+            runner: ubuntu-22.04-arm
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 120
+    # Builds only; the archives go to the next job as workflow artifacts.
+    permissions:
+      contents: read
+    env:
+      PLAN: ${{ inputs.plan }}
+      DISPATCH_TAG: ${{ inputs.tag }}
+      ARCH: ${{ matrix.arch }}
+    steps:
+      - name: Resolve the release tag
+        id: tag
+        run: |
+          if [ -n "$PLAN" ]; then
+            tag=$(printf '%s' "$PLAN" | jq -r '.announcement_tag')
+          else
+            tag="$DISPATCH_TAG"
+          fi
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "version=${tag#v}" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ steps.tag.outputs.tag }}
+          persist-credentials: false
+      - name: Build-time libraries
+        run: sh scripts/gui-build-deps
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Build vix-bui and vix-zgui
+        env:
+          VERSION: ${{ steps.tag.outputs.version }}
+        run: scripts/desktop-apps archives "$VERSION" --arch "$ARCH" --out built
+      # Whatever was built, even if the other app failed.
+      - uses: actions/upload-artifact@v7
+        if: ${{ !cancelled() }}
+        with:
+          name: linux-gui-archives-${{ matrix.arch }}
+          path: built/*.tar.xz
+          if-no-files-found: warn
+
+  linux-packages:
+    needs: [release-gate, gui-archives]
+    # After a passing gate, or with it skipped (called from release.yml); also
+    # after a failed gui-archives, whose missing packages fail the last step.
+    if: ${{ !cancelled() && needs.release-gate.result != 'failure' }}
     runs-on: ubuntu-latest
     outputs:
       tag: ${{ steps.tag.outputs.tag }}
@@ -76,6 +138,15 @@ jobs:
         env:
           TAG: ${{ steps.tag.outputs.tag }}
         run: gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --dir archives --pattern '*-linux-*.tar.xz'
+      # T882: the vix-bui and vix-zgui archives from gui-archives. None when
+      # that job failed on both architectures; the last step reports it.
+      - name: Add the vix-bui and vix-zgui archives
+        uses: actions/download-artifact@v7
+        continue-on-error: true
+        with:
+          pattern: linux-gui-archives-*
+          path: archives
+          merge-multiple: true
       - name: Verify the musl build is static (T670)
         run: |
           mkdir musl-check
@@ -98,11 +169,17 @@ jobs:
         run: python3 scripts/build-linux-packages --version "$VERSION" --archives archives --out packages
       - name: Install-test on Debian, Ubuntu, Fedora and Arch
         run: |
-          # Each GUI's shared libraries all resolve (a missing package
-          # dependency shows as "not found"). Single-quoted on purpose: $b
-          # expands in the container's shell, not here.
-          # shellcheck disable=SC2016
-          gui_ok='for b in vix-gpui vix-egui vix-iced vix-slint; do if ldd /usr/bin/$b | grep "not found"; then exit 1; fi; done'
+          # Every GUI package built is installed, and its binary's shared
+          # libraries all resolve (a missing package dependency shows as "not
+          # found"). \$b expands in the container's shell, not here.
+          guis=
+          for f in packages/vix-*_amd64.deb; do
+            n=${f#packages/}
+            n=${n%%_*}
+            [ "$n" = vix-tui ] || guis="$guis $n"
+          done
+          echo "GUIs to check:$guis"
+          gui_ok="for b in$guis; do test -x /usr/bin/\$b; if ldd /usr/bin/\$b | grep 'not found'; then exit 1; fi; done"
           docker run --rm -v "$PWD/packages:/p:ro" debian:12 sh -ec \
             "apt-get update -qq; apt-get install -y -qq /p/*_amd64.deb >/dev/null; vix --version; $gui_ok"
           docker run --rm -v "$PWD/packages:/p:ro" ubuntu:22.04 sh -ec \
@@ -131,6 +208,19 @@ jobs:
         env:
           TAG: ${{ steps.tag.outputs.tag }}
         run: gh release upload "$TAG" --repo "$GITHUB_REPOSITORY" --clobber packages/*
+      # After the upload, so one failed GUI build does not hold back the rest.
+      - name: Every package was built
+        env:
+          ARCHIVES_RESULT: ${{ needs.gui-archives.result }}
+        run: |
+          status=0
+          for p in vix-tui vix-gpui vix-egui vix-iced vix-slint vix-bui vix-zgui; do
+            for a in amd64 arm64; do
+              ls packages/"${p}"_*_"$a".deb >/dev/null 2>&1 || { echo "::error::no $p .deb for $a"; status=1; }
+            done
+          done
+          [ "$ARCHIVES_RESULT" = success ] || { echo "::error::gui-archives: $ARCHIVES_RESULT"; status=1; }
+          exit $status
 
   # T669: the signed apt and dnf repositories (spec/linux-packages, "Package
   # repositories"). Rebuilt from the packages just uploaded plus the ones

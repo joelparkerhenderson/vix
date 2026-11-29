@@ -69,13 +69,14 @@ app launcher and Open With list it as `vix-egui`. Every app but `vix-gtk4`
 has one (that one needs your distribution's GTK 4: `cargo install --locked
 vix-gtk4`).
 
-`vix-slint` is GPL-3.0-only. `vix-gtk4`, `vix-bui` (GPL-3.0-only) and `vix-zgui` have no release archives yet. Every GUI is on crates.io and compiles from source with `cargo install --locked <name>` (for example `cargo install --locked vix-egui`). See
+`vix-slint` is GPL-3.0-only. `vix-gtk4`, `vix-bui` (GPL-3.0-only) and `vix-zgui` have no release archives yet (`vix-bui` and `vix-zgui` do have Linux packages, below). Every GUI is on crates.io and compiles from source with `cargo install --locked <name>` (for example `cargo install --locked vix-egui`). See
 [`gui/spec/index.md`](../../gui/spec/index.md) (Distribution) for platforms
 and run-time libraries.
 
 **Linux packages** (`.deb`, `.rpm`, Arch `.pkg.tar.zst`): every
-release carries native packages of `vix-tui` and the desktop GUIs for x86_64
-and aarch64. Download the one for your distribution from the
+release carries native packages of `vix-tui` and the desktop GUIs
+(`vix-gpui`, `vix-egui`, `vix-iced`, `vix-slint`, `vix-bui` and
+`vix-zgui`; not `vix-gtk4`) for x86_64 and aarch64. Download the one for your distribution from the
 [latest release](https://github.com/vixide/vix/releases/latest), then:
 
 ```sh
