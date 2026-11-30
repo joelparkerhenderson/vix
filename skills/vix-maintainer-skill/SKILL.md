@@ -225,6 +225,21 @@ build) actually goes green:
 `gh run watch <id> --repo vixide/vixide.github.io --exit-status`, then spot
 check the live URL(s) with `curl -s -o /dev/null -w '%{http_code}'`.
 
+## Releasing (current version 3.1.0)
+
+The workspace version lives in the root `Cargo.toml`; a release needs a
+`## [X.Y.Z]` section in `CHANGELOG.md`. The seven desktop GUIs are a separate
+workspace under `gui/` (own `Cargo.lock`; bump it too), and the crates.io
+crate `vix` (`gui/vix`) is published last, after `vix-tui` and every GUI.
+Local release path: `scripts/attest` (release-qualifying record for the
+tree), then `scripts/release-local VERSION [--dry-run|--publish|--tag]`
+(spec `spec/local-ci`); `scripts/verify-release` checks a published one.
+Release workflows are in `.github/workflows/` (`release.yml`,
+`linux-packages.yml`, `publish-homebrew.yml`, `publish-npm.yml`, ...).
+Publishing crates is pre-authorized per `AI_STATEMENT.md`; cutting a tag or
+GitHub Release is not. `plan.md` and `tasks.md` at the root hold the
+roadmap (T-numbered tasks); `cargo-deny` config is `deny.toml`.
+
 ## Governance
 
 Read `AI_STATEMENT.md` before doing anything outward-facing or hard to

@@ -6,7 +6,11 @@ description: Help someone use the Vix™ IDE editor day-to-day — keybindings, 
 # vix-skill — using the Vix™ editor
 
 Vix is a keyboard-friendly terminal text editor (a "Simple Terminal Rust IDE")
-built on `ratatui`. This skill is a cheat sheet for helping someone *use* it —
+built on `ratatui` (current release: 3.1.0). Install the `vix` command with
+`cargo install vix` (or `cargo install vix-tui`, which builds the same
+command); `cargo install vix --features egui` (also `gpui`, `iced`, `gtk4`,
+`slint`, `bui`, `zgui`) adds a desktop GUI. Release archives, Homebrew,
+npm and Linux packages are also published. This skill is a cheat sheet for helping someone *use* it —
 not for changing its source. If the question is about modifying Vix's own
 code, defer to `vix-maintainer-skill` instead.
 
@@ -21,7 +25,7 @@ most.
 
 Left to right: **Vix · File · Edit · View · Go · Run · AI · DB · JJ · Git ·
 IM · Org · Project · OC · Tools · Help**. Open the bar with `F10`, or jump straight to a
-menu with its Alt mnemonic (`Alt+F` File, `Alt+E` Edit, `Alt+I` View, `Alt+N`
+menu with its Alt mnemonic (`Alt+V` Vix, `Alt+F` File, `Alt+E` Edit, `Alt+I` View, `Alt+N`
 Go, `Alt+R` Run, `Alt+A` AI, `Alt+D` DB, `Alt+G` Git, `Alt+O` Org, `Alt+T`
 Tools, `Alt+H` Help — **JJ**, **IM**, **Project** and **OC** have no mnemonic
 of their own, since those letters are already taken; reach them via `F10`
