@@ -165,6 +165,10 @@ if [ -z "$check_report" ]; then
 	own_report=$(mktemp "${TMPDIR:-/tmp}/vix-check-report.XXXXXX")
 	check_report=$own_report
 fi
+# Only this gate writes the report: the self-test scripts it runs start stub
+# and nested gates of their own, which would otherwise append their lines
+# (stub tools, "skipped" fast-tier steps) to this run's report.
+unset VIX_CHECK_REPORT
 # record ID STATUS [DETAIL]: one line of the report (a tab or newline in DETAIL
 # becomes a space).
 record() {

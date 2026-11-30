@@ -332,7 +332,9 @@ forge `release-verify` job ([`spec/ci`](../ci/index.md), "Release evidence").
 
 **Check report (T866).** `scripts/check` writes one line per check,
 `<id><TAB><run|skipped|delegated><TAB><detail>`, to `$VIX_CHECK_REPORT` when it
-is set (else to a temporary file of its own). `scripts/attest` sets it, refuses
+is set (else to a temporary file of its own), and clears the variable before
+any step runs, so the stub and nested gates its self-test scripts start never
+append to it. `scripts/attest` sets it, refuses
 to sign an empty or malformed report, and copies it into the record as the
 `check=` lines. A check is `skipped` when a tool is missing or too old
 (`cargo-hack` for `each-feature`, `cargo-semver-checks` 0.51 or newer for
