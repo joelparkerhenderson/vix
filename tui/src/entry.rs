@@ -36,13 +36,23 @@ use crate::ui;
 /// dark). The reply arrives as a burst of key events, which are consumed here;
 /// a terminal that does not answer costs at most [`BACKGROUND_QUERY_TIMEOUT`].
 fn detect_terminal_background() -> Option<crate::theme_model::background::Background> {
+    background_from(
+        query_background_colour(),
+        std::env::var("COLORFGBG").ok().as_deref(),
+    )
+}
+
+/// Classify the terminal background from the OSC 11 reply's colour, falling
+/// back to a `COLORFGBG` value; `None` when neither says. Pure: the probing
+/// is [`detect_terminal_background`]'s.
+fn background_from(
+    reply: Option<(u8, u8, u8)>,
+    colorfgbg: Option<&str>,
+) -> Option<crate::theme_model::background::Background> {
     use crate::theme_model::background as bg;
-    let from_terminal = query_background_colour().map(bg::classify);
-    from_terminal.or_else(|| {
-        std::env::var("COLORFGBG")
-            .ok()
-            .and_then(|v| bg::from_colorfgbg(&v))
-    })
+    reply
+        .map(bg::classify)
+        .or_else(|| colorfgbg.and_then(bg::from_colorfgbg))
 }
 
 /// How long to wait for a terminal's answer to the OSC 11 query.
@@ -322,11 +332,17 @@ pub fn run() -> io::Result<()> {
 /// the queries costs at most a quarter second, once.
 #[cfg(feature = "image")]
 fn probe_terminal_graphics() -> Option<ratatui_image::picker::Picker> {
-    let query = ratatui_image::picker::cap_parser::QueryStdioOptions {
+    ratatui_image::picker::Picker::from_query_stdio_with_options(graphics_query_options()).ok()
+}
+
+/// The options [`probe_terminal_graphics`] queries the terminal with: the
+/// library's defaults with a 250 ms timeout.
+#[cfg(feature = "image")]
+fn graphics_query_options() -> ratatui_image::picker::cap_parser::QueryStdioOptions {
+    ratatui_image::picker::cap_parser::QueryStdioOptions {
         timeout: Duration::from_millis(250),
         ..Default::default()
-    };
-    ratatui_image::picker::Picker::from_query_stdio_with_options(query).ok()
+    }
 }
 
 /// Draw one frame inside a synchronized update (DEC mode 2026): the terminal
@@ -438,8 +454,6 @@ fn handle_event(app: &mut App, event: Event) {
     }
 }
 
-/// Suspend the process to the shell (`Ctrl+Z` style): tear down the terminal,
-/// raise `SIGTSTP`, then re-initialize when resumed with `fg`. A no-op off Unix.
 /// Enable the extra terminal modes Vix uses beyond `ratatui::init()`
 /// (mouse capture, bracketed paste, focus reporting, macOS kitty keyboard
 /// disambiguation, and any-motion hover tracking).
@@ -476,6 +490,8 @@ fn disable_extra_terminal_modes() {
     let _ = io::stdout().flush();
 }
 
+/// Suspend the process to the shell (`Ctrl+Z` style): tear down the terminal,
+/// raise `SIGTSTP`, then re-initialize when resumed with `fg`. A no-op off Unix.
 fn suspend(terminal: &mut ratatui::DefaultTerminal) {
     #[cfg(unix)]
     {
@@ -788,7 +804,8 @@ mod tests {
     }
 
     #[test]
-    fn importing_bundle_with_command_fields_reports_preserved_note_and_probes_work_without_tty() {
+    fn importing_bundle_with_command_fields_reports_preserved_note_and_startup_helpers_work() {
+        use crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
         assert!(vix_fileops::user_dirs::is_isolated());
         let dir = temp("import-preserved");
         let bundle = dir.join("bundle.json");
@@ -800,19 +817,32 @@ mod tests {
         let c = cli(&["--import-settings", bundle.to_str().unwrap()]);
         assert!(handle_settings_bundle_flags(&c, &Settings::default()));
 
-        // Terminal background detection and graphics probing return cleanly without a TTY.
-        let _ = detect_terminal_background();
-        #[cfg(feature = "image")]
+        // Background classification and the graphics query options, without
+        // touching the real terminal (the probes themselves are not called).
         {
-            let _ = probe_terminal_graphics();
+            use crate::theme_model::background as bg;
+            let white = (255, 255, 255);
+            assert_eq!(
+                background_from(Some(white), Some("15;0")),
+                Some(bg::classify(white)),
+                "the terminal's own answer wins"
+            );
+            assert!(bg::from_colorfgbg("15;0").is_some());
+            assert_eq!(
+                background_from(None, Some("15;0")),
+                bg::from_colorfgbg("15;0"),
+                "COLORFGBG is the fallback"
+            );
+            assert_eq!(background_from(None, None), None);
         }
+        #[cfg(feature = "image")]
+        assert_eq!(graphics_query_options().timeout, Duration::from_millis(250));
         // `run_early_modes` handles `--version` and `--version --json`.
         assert!(run_early_modes(&cli(&["--version"])));
         assert!(run_early_modes(&cli(&["--version", "--json"])));
         assert!(!run_early_modes(&cli(&[])));
 
         // OSC 11 reply parser covers Release skip, chars, ST (`\`), BEL (`Ctrl+G`), and other keys.
-        use crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
         let mut reply = String::new();
         let mut rel = KeyEvent::new(KeyCode::Char('x'), KeyModifiers::NONE);
         rel.kind = KeyEventKind::Release;

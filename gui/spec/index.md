@@ -179,7 +179,7 @@ too.
 
 An external audit (PQ-10) found every GUI experimental, GUI CI advisory,
 `vix-zgui` without a pixel check, and no GUI installing the crash-report
-hook. Supporting a GUI for production means naming its targets and owner and
+hook (every GUI installs it now; see "Crash diagnostics"). Supporting a GUI for production means naming its targets and owner and
 keeping evidence for the user paths below. This is done for one front end;
 the other six are unchanged and stay independent implementations (no code
 was shared to qualify this one).
@@ -240,9 +240,11 @@ right after loading settings, before any window opens: the synthetic crash
 the subprocess test and the CI job use. A Windows release build has no
 console, so the stderr line is not seen there; the next-start notice is.
 
-The other GUIs install no crash hook yet, and `vix-zgui` keeps no automated
-pixel check (its spec says why); qualifying any of them means the same
-evidence as above.
+The other six GUIs install the same hook too (each `run` calls its
+`startup::install_crash_reporting`, `install_hook_for("<name>")`, right after
+re-reading the login shell's `PATH`), but only `vix-egui` has the end-to-end
+crash test above, and `vix-zgui` keeps no automated pixel check (its spec says
+why); qualifying any of them means the same evidence as above.
 
 ## Errors (T610)
 

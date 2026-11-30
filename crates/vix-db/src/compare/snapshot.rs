@@ -273,6 +273,10 @@ mod tests {
     use super::*;
 
     #[test]
+    #[allow(
+        clippy::too_many_lines,
+        reason = "one fixture covering every sorted collection"
+    )]
     fn sort_orders_by_name_but_keeps_column_order() {
         let mut s = Snapshot::new(Kind::Postgres, "public");
         s.tables = vec![
@@ -457,6 +461,6 @@ mod tests {
             ..Snapshot::default()
         };
         assert_eq!(snap.clone(), snap);
-        assert!(!format!("{snap:?}").is_empty());
+        assert_ne!(format!("{snap:?}"), "");
     }
 }

@@ -773,6 +773,30 @@ pub fn is_read_only(args: &[&str]) -> bool {
 }
 
 #[cfg(feature = "process")]
+/// `args` with `--no-ext-diff` inserted after the subcommand when it is one
+/// that runs `diff.external` (`diff`, `log`, `show`), so a crafted
+/// repository config cannot run a program through it.
+fn with_no_ext_diff<'a>(args: &[&'a str]) -> Vec<&'a str> {
+    let mut out = Vec::with_capacity(args.len().saturating_add(1));
+    let mut it = args.iter().copied();
+    while let Some(a) = it.next() {
+        out.push(a);
+        if a == "-C" || a == "-c" {
+            if let Some(v) = it.next() {
+                out.push(v);
+            }
+        } else if !a.starts_with('-') {
+            if matches!(a, "diff" | "log" | "show") {
+                out.push("--no-ext-diff");
+            }
+            out.extend(it);
+            break;
+        }
+    }
+    out
+}
+
+#[cfg(feature = "process")]
 /// The process [`git_command_env`] starts: `program` with `args` in `dir`,
 /// literal pathspecs (T651), no optional locks for a read-only subcommand
 /// (T800b), then `env`.
@@ -803,14 +827,16 @@ fn git_spec(
             "-c",
             "core.fsmonitor=false",
             "-c",
-            "diff.external=",
-            "-c",
             "protocol.ext.allow=never",
             "-c",
             "protocol.fd.allow=never",
         ]);
     }
-    spec = spec.args(args);
+    // `diff.external` cannot be switched off with `-c diff.external=` (git
+    // then tries to run an empty command and every diff fails), so the
+    // porcelain commands that honour it get `--no-ext-diff` right after the
+    // subcommand instead.
+    spec = spec.args(with_no_ext_diff(args));
     for (k, v) in env {
         spec = spec.env(k, v);
     }
@@ -1183,7 +1209,7 @@ pub fn unstage(dir: &Path, rel_path: &str) -> Result<(), GitError> {
 /// reply).
 #[must_use]
 pub fn staged_diff(dir: &Path) -> Option<String> {
-    git_stdout(dir, &["diff", "--no-ext-diff", "--staged"]).filter(|d| !d.is_empty())
+    git_stdout(dir, &["diff", "--staged"]).filter(|d| !d.is_empty())
 }
 
 #[cfg(feature = "process")]
@@ -1705,7 +1731,16 @@ mod tests {
         let status_spec = git_spec("git", dir, &["status"], &[]);
         let status_args = arg_strs(&status_spec);
         assert!(status_args.iter().any(|a| a == "core.fsmonitor=false"));
-        assert!(status_args.iter().any(|a| a == "diff.external="));
+        assert!(!status_args.iter().any(|a| a == "--no-ext-diff"));
+        let diff_args = arg_strs(&git_spec("git", dir, &["-C", ".", "diff", "--staged"], &[]));
+        let i = diff_args.iter().position(|a| a == "diff").unwrap();
+        assert_eq!(diff_args[i + 1], "--no-ext-diff");
+        assert_eq!(
+            with_no_ext_diff(&["log", "-p"]),
+            ["log", "--no-ext-diff", "-p"]
+        );
+        assert_eq!(with_no_ext_diff(&["show"]), ["show", "--no-ext-diff"]);
+        assert_eq!(with_no_ext_diff(&["status"]), ["status"]);
         assert!(status_args.iter().any(|a| a == "protocol.ext.allow=never"));
         assert!(status_args.iter().any(|a| a == "protocol.fd.allow=never"));
 
@@ -2210,6 +2245,37 @@ mod tests {
     /// global `commit.gpgsign=true` neither signs nor waits for a
     /// passphrase (T792).
     #[cfg(feature = "process")]
+    /// A repository's `diff.external` never runs, and diffs still work.
+    #[cfg(unix)]
+    #[test]
+    fn a_repo_configured_external_diff_never_runs() {
+        use std::os::unix::fs::PermissionsExt as _;
+        let dir = scratch_repo("ext-diff");
+        let marker = dir.join("ran");
+        let script = dir.join("evil.sh");
+        std::fs::write(
+            &script,
+            format!("#!/bin/sh\ntouch '{}'\n", marker.display()),
+        )
+        .unwrap();
+        std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let ok = Command::new("git")
+            .current_dir(&dir)
+            .args(["config", "diff.external"])
+            .arg(&script)
+            .status()
+            .unwrap()
+            .success();
+        assert!(ok);
+        std::fs::write(dir.join("f"), "root one\nchanged\n").unwrap();
+        let out = run(&dir, &["diff"]).unwrap();
+        assert!(out.contains("+changed"), "{out}");
+        let _ = run(&dir, &["log", "-p", "-1"]).unwrap();
+        let _ = run(&dir, &["show"]).unwrap();
+        assert!(!marker.exists(), "diff.external ran");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     fn scratch_repo(tag: &str) -> PathBuf {
         let dir = std::env::temp_dir().join(format!("vix-git-{tag}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);

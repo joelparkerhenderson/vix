@@ -353,6 +353,7 @@ fn launch_cwd_and_clangd() {
 
 #[test]
 fn file_api_paths() {
+    use std::error::Error as _;
     let b = Path::new("/b");
     assert_eq!(query_dir(b), Path::new("/b/.cmake/api/v1/query"));
     assert_eq!(reply_dir(b), Path::new("/b/.cmake/api/v1/reply"));
@@ -376,7 +377,6 @@ fn file_api_paths() {
     assert_eq!(obj_t.kind, TargetKind::ObjectLibrary);
     assert_eq!(TargetKind::Other.label(), "other");
 
-    use std::error::Error as _;
     let io_err: CmakeError = std::io::Error::other("disk").into();
     assert!(io_err.source().is_some());
     assert!(io_err.to_string().contains("disk"));
@@ -390,7 +390,7 @@ fn file_api_paths() {
         CmakeError::NoReply,
         CmakeError::Reply("index".into()),
     ] {
-        assert!(!e.to_string().is_empty());
+        assert_ne!(e.to_string(), "");
         assert!(e.source().is_none());
     }
 }

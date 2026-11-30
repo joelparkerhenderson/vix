@@ -835,9 +835,11 @@ mod tests {
         assert_eq!(strip_line_suffix("a/b.rs"), "a/b.rs");
         assert_eq!(strip_line_suffix("c:x"), "c:x");
         let p = panel(Vec::new());
-        let home = std::env::var_os("HOME").unwrap();
-        assert_eq!(p.resolve("~/n.org"), PathBuf::from(&home).join("n.org"));
-        assert_eq!(p.resolve("~"), PathBuf::from(home));
+        // HOME may be unset (a bare Windows environment): then `~` is not expanded.
+        if let Some(home) = std::env::var_os("HOME") {
+            assert_eq!(p.resolve("~/n.org"), PathBuf::from(&home).join("n.org"));
+            assert_eq!(p.resolve("~"), PathBuf::from(home));
+        }
         assert_eq!(p.resolve("rel"), p.root.join("rel"));
     }
 

@@ -243,14 +243,14 @@ fn set_with(
     text: &str,
     system: bool,
     provider: Provider,
-    env: &Environment,
+    env: Environment,
     write_system: impl FnOnce(&str) -> Result<()>,
 ) -> Result<()> {
     if !system {
         set_memory(text);
         return Ok(());
     }
-    if select_backend(provider, env) == Backend::Osc52 {
+    if select_backend(provider, &env) == Backend::Osc52 {
         return set_osc52(text, env.tmux);
     }
     match write_system(text) {
@@ -265,13 +265,13 @@ fn set_with(
 fn get_with(
     system: bool,
     provider: Provider,
-    env: &Environment,
+    env: Environment,
     read_system: impl FnOnce() -> Result<String>,
 ) -> Result<String> {
     if !system {
         return get_memory();
     }
-    if select_backend(provider, env) == Backend::Osc52 {
+    if select_backend(provider, &env) == Backend::Osc52 {
         return get_memory();
     }
     match read_system() {
@@ -291,7 +291,7 @@ fn get_with(
 pub fn set(text: &str) -> Result<()> {
     let _guard = lock(&CLIPBOARD_LOCK);
     let (provider, env) = configured();
-    set_with(text, is_system(), provider, &env, |s| {
+    set_with(text, is_system(), provider, env, |s| {
         arboard::Clipboard::new()
             .and_then(|mut c| c.set_text(s.to_string()))
             // T542 (Run H): keep the real `arboard::Error` as the source instead
@@ -314,7 +314,7 @@ pub fn set(text: &str) -> Result<()> {
 pub fn get() -> Result<String> {
     let _guard = lock(&CLIPBOARD_LOCK);
     let (provider, env) = configured();
-    get_with(is_system(), provider, &env, || {
+    get_with(is_system(), provider, env, || {
         arboard::Clipboard::new()
             .and_then(|mut c| c.get_text())
             // See the matching comment in `set` (T542, Run H).
@@ -453,52 +453,50 @@ mod tests {
             reads.set(reads.get() + 1);
             Ok("sys-read".into())
         };
-        set_with("via-osc52", true, Provider::Osc52, &local, write_sys).unwrap();
+        set_with("via-osc52", true, Provider::Osc52, local, write_sys).unwrap();
         assert_eq!(writes.get(), 0);
         assert_eq!(
-            get_with(true, Provider::Osc52, &local, read_sys).unwrap(),
+            get_with(true, Provider::Osc52, local, read_sys).unwrap(),
             "via-osc52"
         );
         assert_eq!(reads.get(), 0);
         // Auto over SSH also selects OSC 52.
-        set_with("via-ssh", true, Provider::Auto, &ssh, write_sys).unwrap();
+        set_with("via-ssh", true, Provider::Auto, ssh, write_sys).unwrap();
         assert_eq!(writes.get(), 0);
         assert_eq!(
-            get_with(true, Provider::Auto, &ssh, read_sys).unwrap(),
+            get_with(true, Provider::Auto, ssh, read_sys).unwrap(),
             "via-ssh"
         );
         assert_eq!(reads.get(), 0);
         // System succeeds when writer/reader succeed.
-        set_with("sys-ok", true, Provider::System, &local, write_sys).unwrap();
+        set_with("sys-ok", true, Provider::System, local, write_sys).unwrap();
         assert_eq!(writes.get(), 1);
         assert_eq!(
-            get_with(true, Provider::System, &local, read_sys).unwrap(),
+            get_with(true, Provider::System, local, read_sys).unwrap(),
             "sys-read"
         );
         assert_eq!(reads.get(), 1);
         // System provider propagates errors without fallback.
-        let err = set_with("fail", true, Provider::System, &local, |_| {
+        let err = set_with("fail", true, Provider::System, local, |_| {
             Err(anyhow!("no display"))
         })
         .unwrap_err();
         assert!(err.to_string().contains("no display"));
-        let err = get_with(true, Provider::System, &local, || {
-            Err(anyhow!("no display"))
-        })
-        .unwrap_err();
+        let err =
+            get_with(true, Provider::System, local, || Err(anyhow!("no display"))).unwrap_err();
         assert!(err.to_string().contains("no display"));
         // Auto falls back to OSC 52 / memory when system errors.
-        set_with("auto-fallback", true, Provider::Auto, &local, |_| {
+        set_with("auto-fallback", true, Provider::Auto, local, |_| {
             Err(anyhow!("unavailable"))
         })
         .unwrap();
         assert_eq!(
-            get_with(true, Provider::Auto, &local, || Err(anyhow!("unavailable"))).unwrap(),
+            get_with(true, Provider::Auto, local, || Err(anyhow!("unavailable"))).unwrap(),
             "auto-fallback"
         );
         // Auto read with empty memory propagates the original system error.
         MEMORY.with_borrow_mut(|m| *m = None);
-        let err = get_with(true, Provider::Auto, &local, || {
+        let err = get_with(true, Provider::Auto, local, || {
             Err(anyhow!("clipboard missing"))
         })
         .unwrap_err();

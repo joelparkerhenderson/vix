@@ -595,6 +595,10 @@ mod tests {
     }
 
     #[test]
+    #[allow(
+        clippy::too_many_lines,
+        reason = "one coverage sweep over a single App"
+    )]
     fn cmake_actions_presets_reply_lifecycle_and_errors() {
         let dir = temp("cmake-full");
         let mut app = app_at(&dir);
@@ -603,9 +607,9 @@ mod tests {
         assert!(!app.run_cmake_action("project.cmake.unknown"));
         assert!(app.run_cmake_action("project.cmake.configure"));
         assert_eq!(app.status, t!("status.cmake_not_project").to_string());
-        assert!(app.cmake_clangd_args().is_empty());
+        assert_eq!(app.cmake_clangd_args(), [] as [std::string::String; 0]);
         app.refresh_cmake_segment();
-        assert!(app.cmake_status_segment().is_empty());
+        assert_eq!(app.cmake_status_segment(), "");
 
         // Turn into a CMake project with malformed presets first to hit the error branch.
         std::fs::write(
@@ -615,7 +619,7 @@ mod tests {
         .unwrap();
         std::fs::write(dir.join("CMakePresets.json"), "{ not json").unwrap();
         let (_, presets, _) = app.cmake_state();
-        assert!(presets.is_empty());
+        assert_eq!(presets, [] as [vix_tasks::cmake::ConfigurePreset; 0]);
         assert!(!app.messages.items.is_empty());
 
         // Valid presets + segment variants (None/None, None/Some, Some/None, Some/Some).
@@ -625,12 +629,12 @@ mod tests {
         )
         .unwrap();
         app.refresh_cmake_segment();
-        assert!(!app.cmake_status_segment().is_empty());
-        assert!(!app.cmake_clangd_args().is_empty());
+        assert_ne!(app.cmake_status_segment(), "");
+        assert_ne!(app.cmake_clangd_args(), [] as [std::string::String; 0]);
 
         // Pick build type & preset via cmake_chosen.
         app.cmake_chosen(CmakePick::BuildType, Some("Debug".to_string()));
-        assert!(!app.cmake_status_segment().is_empty());
+        assert_ne!(app.cmake_status_segment(), "");
         app.cmake_chosen(CmakePick::Preset, Some("dev".to_string()));
         app.cmake_chosen(CmakePick::BuildTarget, Some("app".to_string()));
         app.cmake_chosen(CmakePick::LaunchTarget, None);

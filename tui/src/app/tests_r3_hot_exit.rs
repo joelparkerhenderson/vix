@@ -412,7 +412,7 @@ fn restore_interrupted_save_handles_unreadable_and_non_utf8_records() {
         copy: dir.join("does-not-exist.recovery"),
     };
     app.restore_interrupted_save(&missing);
-    assert!(!app.status.is_empty());
+    assert_ne!(app.status, "");
 
     // Valid legacy recovery record with a relative (unestablished) path and
     // non-UTF-8 bytes -> triggers `status.interrupted_save_not_text`.

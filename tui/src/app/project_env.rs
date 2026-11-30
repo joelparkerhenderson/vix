@@ -100,9 +100,9 @@ mod tests {
     #[test]
     fn project_env_status_text_covers_every_outcome() {
         let s = vix_project_env::Source::Venv;
-        assert!(!App::project_env_status_text(None, Some(s), "", "").is_empty());
+        assert_ne!(App::project_env_status_text(None, Some(s), "", ""), "");
         assert!(App::project_env_status_text(Some(s), None, ".venv", "direnv").contains("direnv"));
         assert!(App::project_env_status_text(Some(s), None, ".venv", "").contains(".venv"));
-        assert!(!App::project_env_status_text(None, None, "", "").is_empty());
+        assert_ne!(App::project_env_status_text(None, None, "", ""), "");
     }
 }

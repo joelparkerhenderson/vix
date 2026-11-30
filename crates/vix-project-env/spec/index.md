@@ -16,7 +16,7 @@ Tried in this order; the first that yields variables wins. User-defined detector
 | ------ | ----------- | --------------- | ------------------ |
 | direnv | `.envrc` | `direnv export json` in the root | yes |
 | mise   | `.mise.toml`, `mise.toml`, `.tool-versions` | `mise env --json` in the root | yes |
-| venv   | `.venv/pyvenv.cfg` or `venv/pyvenv.cfg` | `VIRTUAL_ENV` set, `<venv>/bin` (`Scripts` on Windows) prefixed onto `PATH`, `PYTHONHOME` removed | no, reads files only |
+| venv   | `.venv/pyvenv.cfg` or `venv/pyvenv.cfg` | `VIRTUAL_ENV` set, `<venv>/bin` (`Scripts` on Windows) prefixed onto `PATH`, `PYTHONHOME` removed | no, reads files only; still activates only in a trusted workspace (its `bin` on `PATH` could shadow tools) |
 | custom | a `[[detector]]` in `.vix/env.toml` or the user-level `env.toml` | its own `command`, no shell | yes |
 
 ## User-defined detectors

@@ -802,7 +802,10 @@ mod tests {
             parse_hunspell_search_dirs("SEARCH PATH:\n/a::/b\nAVAILABLE:\n"),
             vec![PathBuf::from("/a"), PathBuf::from("/b")]
         );
-        assert!(parse_hunspell_search_dirs("nothing here\n").is_empty());
+        assert_eq!(
+            parse_hunspell_search_dirs("nothing here\n"),
+            [] as [std::path::PathBuf; 0]
+        );
     }
 
     #[test]

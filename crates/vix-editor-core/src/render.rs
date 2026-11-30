@@ -894,17 +894,20 @@ impl Editor {
         let treesitter_highlights =
             region.map_or_default(|(s, e)| self.highlight_interval(s, e, &self.theme));
         // T123a: LSP semantic tokens, a second highlight layer over
-        // Tree-sitter's purely syntactic one -- collected *before*
-        // `treesitter_highlights` below (not after) so the per-glyph scan's
-        // first-match-wins rule (see below) prefers the LSP's judgment over
-        // Tree-sitter's wherever the two disagree, which is the whole point
+        // Tree-sitter's purely syntactic one. The per-glyph scan below walks
+        // `highlights` from the *end* (so a narrower, inner Tree-sitter
+        // capture beats the enclosing one, as `highlight_interval` sorts
+        // longest-first) and the first match wins; the semantic tokens are
+        // therefore appended *after* the Tree-sitter spans, in reverse, so
+        // the scan meets them first, in their own order, and the LSP's
+        // judgment wins wherever the two disagree, which is the whole point
         // of adding this layer; everywhere semantic tokens say nothing,
         // Tree-sitter's own results still apply unchanged. Each span was
         // computed against the buffer state at the moment it arrived (like
         // `inlay_hints`/`fold_ranges`) and can go stale after an
         // intervening edit; skip anything now out of bounds rather than let
         // `char_to_byte` panic on it.
-        let mut highlights = Vec::new();
+        let mut semantic = Vec::new();
         if let Some((region_start, region_end)) = region {
             let total = code.len();
             for (start_char, end_char, capture) in &self.semantic_tokens {
@@ -919,14 +922,15 @@ impl Editor {
                 if end_byte <= region_start || start_byte >= region_end {
                     continue;
                 }
-                highlights.push((
+                semantic.push((
                     start_byte.max(region_start),
                     end_byte.min(region_end),
                     *style,
                 ));
             }
         }
-        highlights.extend(treesitter_highlights);
+        let mut highlights = treesitter_highlights;
+        highlights.extend(semantic.into_iter().rev());
         for (screen_y, line_idx) in rows {
             if line_idx >= total_lines {
                 break;
@@ -974,9 +978,10 @@ impl Editor {
                         break;
                     }
                     let draw_x = start_x.plus(u16::try_from(dx).unwrap_or(u16::MAX));
-                    // `highlights` is sorted longest-first (`Code::highlight_interval`),
-                    // so iterating in reverse lets shorter, more specific captures
-                    // win over enclosing captures.
+                    // Reverse scan, first match wins: LSP semantic tokens
+                    // (appended last) beat Tree-sitter, and among the
+                    // longest-first Tree-sitter spans a shorter, more specific
+                    // capture beats an enclosing one.
                     for &(start, end, s) in highlights.iter().rev() {
                         if start <= byte_idx_in_rope && byte_idx_in_rope < end {
                             buf[(draw_x, draw_y)].set_style(s);
@@ -1978,5 +1983,45 @@ mod layer_tests {
                 "inner @escape must override enclosing @string (wrap={soft_wrap})"
             );
         }
+    }
+
+    #[cfg(feature = "lang-rust")]
+    #[test]
+    fn lsp_semantic_tokens_beat_both_inner_and_enclosing_syntax_captures() {
+        // T123a: an LSP semantic token takes precedence over Tree-sitter,
+        // even after the reverse (inner-capture-wins) scan: a token on
+        // `a\` must win over the enclosing `@string` (at `a`) and over the
+        // inner `@escape` (at `\`), while Tree-sitter still styles the
+        // cells the token does not cover.
+        let mut custom = std::collections::HashMap::new();
+        custom.insert(
+            "rust".to_string(),
+            "(string_literal) @string (escape_sequence) @escape".to_string(),
+        );
+        let theme = vec![
+            ("string", "#00aa00"),
+            ("escape", "#ff0000"),
+            ("keyword", "#0000ff"),
+        ];
+        let mut e =
+            Editor::new_with_highlights("rust", r#"let s = "a\nb";"#, theme, Some(custom)).unwrap();
+        e.show_line_numbers(false);
+        e.set_left_code_padding(0);
+        // Chars 9..11 are `a\` (index 8 is the opening quote).
+        e.set_semantic_tokens(vec![(9, 11, "keyword".to_string())]);
+        let buf = draw(&e, 30, 2);
+        let blue = Color::Rgb(0x00, 0x00, 0xff);
+        assert_eq!(buf[(9, 0)].fg, blue, "LSP beats the enclosing @string");
+        assert_eq!(buf[(10, 0)].fg, blue, "LSP beats the inner @escape");
+        assert_eq!(
+            buf[(11, 0)].fg,
+            Color::Rgb(0xff, 0x00, 0x00),
+            "uncovered: inner @escape still wins"
+        );
+        assert_eq!(
+            buf[(12, 0)].fg,
+            Color::Rgb(0x00, 0xaa, 0x00),
+            "uncovered: @string still applies"
+        );
     }
 }

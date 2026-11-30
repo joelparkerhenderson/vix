@@ -441,12 +441,12 @@ mod tests {
         let ke = KeyError;
         assert_eq!(ke.clone(), ke);
         assert!(format!("{ke:?}").contains("KeyError"));
-        assert!(!ke.to_string().is_empty());
+        assert_ne!(ke.to_string(), "");
         let lim = Limits::default();
         assert_eq!(lim.clone(), lim);
         assert!(format!("{lim:?}").contains("Limits"));
         let de = DecodeError::BadSignature;
         assert_eq!(de.clone(), de);
-        assert!(!de.to_string().is_empty());
+        assert_ne!(de.to_string(), "");
     }
 }

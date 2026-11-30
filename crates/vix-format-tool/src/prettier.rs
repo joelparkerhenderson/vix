@@ -276,7 +276,7 @@ mod tests {
             PrettierError::BadOutput,
             PrettierError::BadTimeout,
         ] {
-            assert!(!e.to_string().is_empty());
+            assert_ne!(e.to_string(), "");
             assert!(e.source().is_none());
         }
     }

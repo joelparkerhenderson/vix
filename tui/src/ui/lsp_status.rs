@@ -259,25 +259,25 @@ mod tests {
         use crate::lsp::{ServerError, ServerState};
         use crate::lsp_core::frame::FrameError;
 
-        assert!(!state_label(ServerState::Starting).is_empty());
-        assert!(!state_label(ServerState::Running).is_empty());
-        assert!(!state_label(ServerState::NotStarted).is_empty());
-        assert!(!state_label(ServerState::Failed).is_empty());
+        assert_ne!(state_label(ServerState::Starting), "");
+        assert_ne!(state_label(ServerState::Running), "");
+        assert_ne!(state_label(ServerState::NotStarted), "");
+        assert_ne!(state_label(ServerState::Failed), "");
 
-        assert!(!error_text(None).is_empty());
-        assert!(!error_text(Some(&ServerError::SpawnFailed)).is_empty());
-        assert!(!error_text(Some(&ServerError::Crashed)).is_empty());
+        assert_ne!(error_text(None), "");
+        assert_ne!(error_text(Some(&ServerError::SpawnFailed)), "");
+        assert_ne!(error_text(Some(&ServerError::Crashed)), "");
         assert!(error_text(Some(&ServerError::NotInstalled("rustup".into()))).contains("rustup"));
         assert_eq!(
             error_text(Some(&ServerError::Request("boom".into()))),
             "boom"
         );
-        assert!(
-            !error_text(Some(&ServerError::Framing(FrameError::TooLarge {
+        assert_ne!(
+            error_text(Some(&ServerError::Framing(FrameError::TooLarge {
                 length: 20,
                 limit: 10
-            })))
-            .is_empty()
+            }))),
+            ""
         );
     }
 }

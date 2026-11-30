@@ -253,7 +253,7 @@ fn app_rs_lsp_server_down_extras_macros_spellcheck_and_open_preview_errors() {
         links: Vec::new(),
     });
     app.on_document_extras_event(crate::lsp::LspEvent::ColorPresentations {
-        path: p.clone(),
+        path: p,
         presentations: Vec::new(),
     });
     app.on_document_extras_event(crate::lsp::LspEvent::Hover("noop".into()));
@@ -454,7 +454,7 @@ fn isolated_config_writers_cover_snippets_themes_spell_macros_import_and_db_stor
         app.messages
             .items
             .iter()
-            .any(|m| m.text == t!("msg.settings_import_command_fields_preserved").to_string())
+            .any(|m| m.text == t!("msg.settings_import_command_fields_preserved"))
     );
 
     // 6. `vix-db::store::save_history` + `save_saved` in isolated config dir.
@@ -518,6 +518,7 @@ fn ui_scrollbars_and_terminal_copy_cover_remaining_overlay_branches() {
 
 #[test]
 fn settings_apply_theme_fallback_reroot_and_keybinding_editor_ui() {
+    use vix_keybinding_editor_panel::{Panel as KbPanel, Row as KbRow, Source as KbSource};
     let dir = temp("cov5-settings-kb");
     let other = temp("cov5-settings-kb-other");
     let mut app = app_at(&dir);
@@ -549,15 +550,17 @@ fn settings_apply_theme_fallback_reroot_and_keybinding_editor_ui() {
     std::fs::create_dir_all(dir.join(".vix")).unwrap();
     std::fs::write(dir.join(".vix/settings.toml"), "tab_width = 2\n").unwrap();
     app.maybe_prompt_script_trust();
-    app.script_trust_opened_at =
-        Some(std::time::Instant::now() - std::time::Duration::from_secs(2));
+    app.script_trust_opened_at = Some(
+        std::time::Instant::now()
+            .checked_sub(std::time::Duration::from_secs(2))
+            .unwrap(),
+    );
     app.script_trust_key(key('y'));
     assert!(app.project_settings.is_some());
     app.reroot_workspace(&other, &[]);
     assert!(app.project_settings.is_none());
 
     // `ui/help.rs`: keybinding editor with User + Script sources and an empty-match query.
-    use vix_keybinding_editor_panel::{Panel as KbPanel, Row as KbRow, Source as KbSource};
     let rows = vec![
         KbRow {
             key_token: "C-s".into(),
@@ -589,6 +592,10 @@ fn settings_apply_theme_fallback_reroot_and_keybinding_editor_ui() {
 }
 
 #[test]
+#[allow(
+    clippy::too_many_lines,
+    reason = "one coverage sweep over a single App"
+)]
 fn git_graph_file_browser_scrollbars_clangd_org_dblocks_rebase_and_ai_branches() {
     let dir = temp("cov5-misc-branches");
     for i in 0..20 {
@@ -624,8 +631,11 @@ fn git_graph_file_browser_scrollbars_clangd_org_dblocks_rebase_and_ai_branches()
     std::fs::create_dir_all(dir.join(".vix")).unwrap();
     std::fs::write(dir.join(".vix/settings.toml"), "tab_width = 4\n").unwrap();
     app.maybe_prompt_script_trust();
-    app.script_trust_opened_at =
-        Some(std::time::Instant::now() - std::time::Duration::from_secs(2));
+    app.script_trust_opened_at = Some(
+        std::time::Instant::now()
+            .checked_sub(std::time::Duration::from_secs(2))
+            .unwrap(),
+    );
     app.script_trust_key(key('y'));
     app.settings.subsystems.lsp_enabled = true;
     app.lsp_probe = Some(|p| p == "clangd");
@@ -683,7 +693,17 @@ fn git_graph_file_browser_scrollbars_clangd_org_dblocks_rebase_and_ai_branches()
     {
         std::fs::create_dir_all(dir.join(".venv/bin")).unwrap();
         std::fs::write(dir.join(".venv/pyvenv.cfg"), "home = /usr/bin\n").unwrap();
+        // A `.venv` activates only in a trusted workspace.
+        let mut store = app.load_session();
+        store.set_scripts_trusted(&app.session_key(), Some(true));
+        app.store_session(&store).unwrap();
         app.reload_project_env();
+        assert_eq!(
+            app.project_env_source,
+            Some(vix_project_env::Source::Venv),
+            "{}",
+            app.status
+        );
         app.run_command_in(&dir, "true");
         vix_project_env::set_active(None);
     }
@@ -782,7 +802,7 @@ fn undo_tree_hl7_query_lsp_off_modal_helix_git_and_color_branches() {
     // `ui/lsp_status.rs`: draw with LSP disabled hits `ui.lsp_status_off` and scroll-up clamp.
     let mut off_settings = crate::settings::Settings::default();
     off_settings.subsystems.lsp_enabled = false;
-    let mut off_app = App::new(dir.clone(), off_settings);
+    let mut off_app = App::new(dir, off_settings);
     off_app.run_action("lsp.status");
     off_app.info.lsp_status_mut().unwrap().scroll = 10;
     let _ = draw_app(&mut off_app, 80, 12);
@@ -1079,7 +1099,7 @@ fn chooser_slots_task_problems_crash_notice_and_debug_exception_toggle() {
     app.toggle_exception_filter(&ids, 0);
     assert_eq!(app.dap.exception_filters(), ["raised"]);
     app.toggle_exception_filter(&ids, 0);
-    assert!(app.dap.exception_filters().is_empty());
+    assert_eq!(app.dap.exception_filters(), [] as [std::string::String; 0]);
 }
 
 #[test]
@@ -1160,6 +1180,10 @@ fn ui_popups_calendar_preview_beyond_and_lsp_events_cover_remaining_branches() {
 }
 
 #[test]
+#[allow(
+    clippy::too_many_lines,
+    reason = "one coverage sweep over a single App"
+)]
 fn wave_a_tui_app_and_ui_remaining_branches() {
     let dir = temp("cov5-wave-a");
     let file = dir.join("sample.rs");
@@ -1350,6 +1374,10 @@ fn wave_a_closed_handlers_and_tiny_viewport_guards() {
 }
 
 #[test]
+#[allow(
+    clippy::too_many_lines,
+    reason = "one coverage sweep over a single App"
+)]
 fn wave_b_app_rs_and_guards_sweep() {
     let dir = temp("cov5-wave-b");
     let file = dir.join("code.rs");
@@ -1476,6 +1504,10 @@ fn wave_b_app_rs_and_guards_sweep() {
 }
 
 #[test]
+#[allow(
+    clippy::too_many_lines,
+    reason = "one coverage sweep over a single App"
+)]
 fn wave_c_modal_git_search_terminal_picker_and_ui_branches() {
     let dir = temp("cov5-wave-c");
     let file = dir.join("sample.rs");

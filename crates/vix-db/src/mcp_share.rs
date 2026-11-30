@@ -64,12 +64,6 @@ pub const REFUSED_KEYWORDS: &[&str] = &["into", "lock", "share", "commit", "roll
 /// The statement that ends every shared read: nothing is ever committed.
 pub const CLOSING_SQL: &str = "ROLLBACK";
 
-/// `a + b`, or the declared `fallback` when the sum does not fit (see
-/// `sub_or` for why the fallback is a parameter).
-fn add_or(a: usize, b: usize, fallback: usize) -> usize {
-    a.checked_add(b).unwrap_or(fallback)
-}
-
 /// Whether a saved connection is shared with MCP clients: the value of the
 /// connection form's **Share with MCP** row
 /// ([`crate::Browser::form_mcp_sharing`]). Off by default.
@@ -285,7 +279,10 @@ pub struct Description {
 /// `SELECT 1; -- done` is one statement. The checks are the workbench's
 /// whole-word scans outside strings and comments, so they are conservative:
 /// `SELECT replace(a, 'x', 'y')` is refused because `REPLACE` is a write
-/// keyword in `MySQL` and `SQLite`.
+/// keyword in `MySQL` and `SQLite`, and words inside a dollar-quoted body
+/// count. Not knowing the engine, it reads the text the way every engine
+/// would and refuses what any of them refuses; [`check_query_for`] reads it
+/// as one engine does.
 ///
 /// # Errors
 ///
@@ -303,108 +300,93 @@ pub struct Description {
 /// assert_eq!(check_query("select 1; select 2"), Err(Refusal::Several(2)));
 /// ```
 pub fn check_query(sql: &str) -> Result<String, Refusal> {
-    // Check under both standard SQL (`\` literal in `'...'`, `E'...'` escaped)
-    // and MySQL backslash-escape lexing (`\'` escaped in `'...'`), so neither
-    // dialect can hide a second statement or disallowed keyword behind quote
-    // desynchronization.
-    let statement = check_query_mode(sql, false)?;
-    let _ = check_query_mode(sql, true)?;
-    Ok(statement)
+    // Every engine's reading must agree it is one read: an engine whose
+    // comment or quote rules differ (`#` comments, nested block comments,
+    // dollar quotes, backslash escapes, executable comments) could otherwise
+    // see a second statement or a keyword the others do not.
+    check_query_under(sql, &editor::Lexer::ALL)
 }
 
-/// [`check_query`] under one SQL string-escape mode (`mysql_backslash`).
-fn check_query_mode(sql: &str, mysql_backslash: bool) -> Result<String, Refusal> {
+/// [`check_query`] for a connection of `kind`: the same rules, read the way
+/// that engine reads SQL (`#` is a comment only in `MySQL`, block comments nest
+/// only in `PostgreSQL`, dollar quotes are `PostgreSQL`'s, …), under every server
+/// setting that changes the reading (`standard_conforming_strings`,
+/// `NO_BACKSLASH_ESCAPES`, `ANSI_QUOTES`, version-gated executable comments).
+/// `db_query` uses this one.
+///
+/// # Errors
+///
+/// Returns the [`Refusal`] that applies first.
+///
+/// # Examples
+///
+/// ```
+/// use vix_db::connect::Kind;
+/// use vix_db::mcp_share::{check_query_for, Refusal};
+/// // PostgreSQL's `#>` is an operator, not a comment.
+/// assert!(check_query_for("SELECT j #> '{a}' FROM t", Kind::Postgres).is_ok());
+/// assert_eq!(
+///     check_query_for("SELECT 1 # 1; DROP TABLE t", Kind::Postgres),
+///     Err(Refusal::Several(2))
+/// );
+/// ```
+pub fn check_query_for(sql: &str, kind: Kind) -> Result<String, Refusal> {
+    check_query_under(sql, editor::Lexer::all_for(kind))
+}
+
+/// [`check_query`] under each of `lexers`: the first refusal, or the statement
+/// as the first lexer reads it.
+fn check_query_under(sql: &str, lexers: &[editor::Lexer]) -> Result<String, Refusal> {
+    let mut statement = None;
+    for lexer in lexers {
+        let read = check_query_with(sql, *lexer)?;
+        statement.get_or_insert(read);
+    }
+    statement.ok_or(Refusal::Empty)
+}
+
+/// [`check_query`] under one engine's lexical rules (`lexer`).
+fn check_query_with(sql: &str, lexer: editor::Lexer) -> Result<String, Refusal> {
     let chars: Vec<char> = sql.chars().collect();
-    let statements: Vec<String> = editor::statement_spans_mode(sql, mysql_backslash)
+    let statements: Vec<String> = editor::statement_spans_with(sql, lexer)
         .into_iter()
         .filter_map(|(start, end)| {
             chars
                 .get(start..end)
                 .map(|piece| piece.iter().collect::<String>())
         })
-        .filter(|piece| first_word(piece).is_some())
+        .filter(|piece| editor::first_word(piece, lexer).is_some())
         .collect();
     let statement = match statements.as_slice() {
         [] => return Err(Refusal::Empty),
         [one] => one.trim().to_string(),
         many => return Err(Refusal::Several(many.len())),
     };
-    if editor::has_unclosed_sql(&statement, mysql_backslash) {
+    if editor::has_unclosed_sql(&statement, lexer) {
         return Err(Refusal::NotARead("unclosed".to_string()));
     }
-    let Some(first) = first_word(&statement) else {
+    let Some(first) = editor::first_word(&statement, lexer) else {
         return Err(Refusal::Empty);
     };
     if !READ_STATEMENTS.contains(&first.as_str()) {
         return Err(Refusal::NotARead(first));
     }
-    if editor::has_keyword_mode(&statement, &["analyze", "analyse"], mysql_backslash) {
+    if editor::has_keyword_with(&statement, &["analyze", "analyse"], lexer) {
         return Err(Refusal::Analyze);
     }
     if let Some(word) = editor::WRITE_KEYWORDS
         .iter()
-        .find(|w| editor::has_keyword_mode(&statement, &[w], mysql_backslash))
+        .find(|w| editor::has_keyword_with(&statement, &[w], lexer))
     {
         return Err(Refusal::Write((*word).to_string()));
     }
     if let Some(word) = REFUSED_KEYWORDS
         .iter()
-        .find(|w| editor::has_keyword_mode(&statement, &[w], mysql_backslash))
+        .find(|w| editor::has_keyword_with(&statement, &[w], lexer))
     {
         return Err(Refusal::Keyword((*word).to_string()));
     }
     Ok(statement)
-}
-
-/// The first word of `sql`, lowercased, after whitespace, comments and
-/// opening parentheses; `None` when there is none (a comment-only piece).
-fn first_word(sql: &str) -> Option<String> {
-    let chars: Vec<char> = sql.chars().collect();
-    let mut i = 0;
-    while let Some(&c) = chars.get(i) {
-        if c.is_whitespace() || c == '(' {
-            i = add_or(i, 1, usize::MAX);
-        } else if (c == '-' && chars.get(add_or(i, 1, usize::MAX)) == Some(&'-')) || c == '#' {
-            while chars.get(i).is_some_and(|&c| c != '\n') {
-                i = add_or(i, 1, usize::MAX);
-            }
-        } else if c == '/' && chars.get(add_or(i, 1, usize::MAX)) == Some(&'*') {
-            if chars.get(add_or(i, 2, usize::MAX)) == Some(&'!') {
-                // MySQL executable comment: not skipped as a comment.
-                return Some("/*!".to_string());
-            }
-            let mut depth = 1usize;
-            i = add_or(i, 2, usize::MAX);
-            while depth > 0 && i < chars.len() {
-                if chars.get(i) == Some(&'*') && chars.get(add_or(i, 1, usize::MAX)) == Some(&'/') {
-                    depth = depth.saturating_sub(1);
-                    i = add_or(i, 2, usize::MAX);
-                } else if chars.get(i) == Some(&'/')
-                    && chars.get(add_or(i, 1, usize::MAX)) == Some(&'*')
-                {
-                    depth = add_or(depth, 1, usize::MAX);
-                    i = add_or(i, 2, usize::MAX);
-                } else {
-                    i = add_or(i, 1, usize::MAX);
-                }
-            }
-        } else {
-            let word: String = chars
-                .get(i..)
-                .unwrap_or(&[])
-                .iter()
-                .take_while(|c| c.is_ascii_alphanumeric() || **c == '_')
-                .collect();
-            // Anything else (a quote, a symbol) starts no keyword; report it
-            // as itself so the refusal names what was there.
-            return Some(if word.is_empty() {
-                c.to_string()
-            } else {
-                word.to_ascii_lowercase()
-            });
-        }
-    }
-    None
 }
 
 /// The statements run on a fresh shared connection before the caller's:
@@ -577,7 +559,7 @@ pub fn describe(
     })
 }
 
-/// `db_query`: [`check_query`], then run the statement inside a read-only
+/// `db_query`: [`check_query_for`] the connection's engine, then run the statement inside a read-only
 /// transaction and return at most [`ROW_LIMIT`] rows.
 ///
 /// # Errors
@@ -585,7 +567,7 @@ pub fn describe(
 /// [`ShareError::Refused`] before anything is opened, or any [`ShareError`]
 /// from opening the connection or running the statement.
 pub fn query(conn: &Connection, sql: &str) -> Result<Rows, ShareError> {
-    let statement = check_query(sql)?;
+    let statement = check_query_for(sql, conn.kind)?;
     let mut read = ReadOnly::open(conn)?;
     let rows = read.query(&statement, ROW_LIMIT)?;
     read.finish();
@@ -1121,6 +1103,57 @@ mod tests {
     }
 
     #[test]
+    fn hash_comments_and_nested_comments_follow_the_engine() {
+        // T-audit: PostgreSQL's `#` is an operator, so it must not hide a
+        // second statement that ends the read-only transaction.
+        let hash = "SELECT 1 # 1; ROLLBACK; SET default_transaction_read_only = off; DROP TABLE t";
+        assert_eq!(
+            check_query_for(hash, Kind::Postgres),
+            Err(Refusal::Several(4))
+        );
+        assert!(check_query(hash).is_err());
+        assert!(check_query_for(hash, Kind::Sqlite).is_err());
+        assert_eq!(
+            check_query_for("SELECT 1 # done", Kind::Mysql).as_deref(),
+            Ok("SELECT 1 # done")
+        );
+        assert!(check_query_for("SELECT j #> '{a}', j #>> '{b}' FROM t", Kind::Postgres).is_ok());
+        // MySQL and SQLite comments do not nest.
+        let nested = "SELECT 1 /* /* */; DROP TABLE t; */";
+        assert_eq!(
+            check_query_for(nested, Kind::Mysql),
+            Err(Refusal::Several(3))
+        );
+        assert!(check_query_for(nested, Kind::Sqlite).is_err());
+        assert!(check_query(nested).is_err());
+        assert!(check_query_for(nested, Kind::Postgres).is_ok());
+        // Identifier, quoting and parameter rules of each engine.
+        for (sql, kind) in [
+            (
+                "SELECT 1 AS a$$; ROLLBACK; DROP TABLE t; --$$",
+                Kind::Postgres,
+            ),
+            ("SELECT $1$$ ' $$; DROP TABLE t; -- '", Kind::Postgres),
+            ("SELECT 1--1; DROP TABLE t", Kind::Mysql),
+            ("SELECT \"\\\" \"; DROP TABLE t; -- \"", Kind::Mysql),
+            ("SELECT `'`; DROP TABLE t; -- '", Kind::Mysql),
+            ("SELECT 1 /*!99999 ' */; DROP TABLE t; -- '", Kind::Mysql),
+            ("SELECT /*!1 1 */*1; DROP TABLE t; -- */", Kind::Mysql),
+            ("SELECT [']; DROP TABLE t; -- ']", Kind::Sqlite),
+            ("SELECT `'`; DROP TABLE t; -- '", Kind::Sqlite),
+            ("SELECT $a(');DROP/**/TABLE/**/t;--')", Kind::Sqlite),
+        ] {
+            assert!(check_query_for(sql, kind).is_err(), "{kind:?}: {sql}");
+            assert!(check_query(sql).is_err(), "{sql}");
+        }
+        // A dollar-quoted body's words count.
+        assert_eq!(
+            check_query_for("SELECT $$delete$$", Kind::Postgres),
+            Err(Refusal::Write("delete".into()))
+        );
+    }
+
+    #[test]
     fn mysql_catalog_queries_escape_backslashes() {
         let detail = catalog::detail_sql(
             Kind::Mysql,
@@ -1143,10 +1176,8 @@ mod tests {
             check_query("SELECT /* unclosed"),
             Err(Refusal::NotARead(_))
         ));
-        assert!(matches!(
-            check_query("/*! SELECT 1 */"),
-            Err(Refusal::NotARead(_))
-        ));
+        // A comment to PostgreSQL and SQLite, and to MySQL when version-gated.
+        assert_eq!(check_query("/*! SELECT 1 */"), Err(Refusal::Empty));
         // Nested PostgreSQL block comment inside a SELECT passes cleanly.
         assert!(check_query("SELECT /* outer /* inner */ still comment */ 1").is_ok());
         let mysql = Connection {

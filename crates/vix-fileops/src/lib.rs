@@ -2695,7 +2695,7 @@ mod cov_tests {
         .unwrap_err();
         assert!(err.to_string().contains("put back as it was"));
         assert_eq!(fs::read(&target).unwrap(), b"original");
-        assert!(pending_recoveries(&rec).is_empty());
+        assert_eq!(pending_recoveries(&rec), [] as [Recovery; 0]);
 
         // CopyPolicy::Skip returns the fill error directly without a recovery copy.
         let err = write_in_place(

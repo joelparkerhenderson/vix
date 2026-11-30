@@ -547,7 +547,7 @@ mod tests {
         );
         let after = reports(&dir);
         assert!(after.len() <= KEEP);
-        assert!(!after.is_empty());
+        assert_ne!(after, [] as [std::path::PathBuf; 0]);
         let ours = after
             .iter()
             .filter_map(|p| fs::read_to_string(p).ok())

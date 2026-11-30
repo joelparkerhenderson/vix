@@ -210,7 +210,7 @@ mod tests {
     fn error_display_covers_every_variant() {
         let all = [
             FhirError::ProfileSyntax("bad".into()),
-            FhirError::ProfileField("url".into()),
+            FhirError::ProfileField("url"),
             FhirError::BadUrl("ftp://x".into()),
             FhirError::InsecureUrl,
             FhirError::EnvNotAllowed("HOME".into()),

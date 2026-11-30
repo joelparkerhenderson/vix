@@ -120,9 +120,9 @@ through `t!`.
   The password stays in memory for that one call and is never returned,
   logged or shown in an error. Nothing else is read from the keyring, and
   the server never reads API keys or AI provider configuration. It refuses
-  to read files whose names mark them as secrets: `.env` and `.env.*`, `*.pem`, `*.key`, `*.p12`,
-  `*.pfx`, `id_rsa*`, `id_ecdsa*`, `id_ed25519*`, `.netrc`, `.pgpass`,
-  `credentials*`, and anything under `.git/` or `.ssh/`. The same filter
+  to read files whose names mark them as secrets: `.env` and `.env.*`, `.envrc`, `*.pem`, `*.key`, `*.p12`,
+  `*.pfx`, `*.kdbx`, `*.jks`, `id_rsa*`, `id_ecdsa*`, `id_ed25519*`, `.netrc`, `.pgpass`,
+  `.npmrc`, `.pypirc`, `credentials*`, and anything under `.git/`, `.ssh/`, `.aws/`, `.kube/` or `.docker/`. The same filter
   applies to `resources/read`, `read_buffer`, symbols, outline and
   diagnostics.
 - **Bounded.** Files over 2 MiB are refused; the SQLite search walks at most

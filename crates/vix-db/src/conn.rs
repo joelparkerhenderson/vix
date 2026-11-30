@@ -531,6 +531,10 @@ mod tests {
     /// `fetch`, `fetch_text`, `close`, `len`, `names`, `text`, `value`, `NULL`,
     /// text + binary formats) without needing a real `postgres` binary.
     #[test]
+    #[allow(
+        clippy::too_many_lines,
+        reason = "one self-contained fake wire server and its client"
+    )]
     fn postgres_wire_round_trip_covers_conn_and_text_row_arms() {
         use std::io::{Read as _, Write as _};
         use std::net::TcpListener;
@@ -538,7 +542,7 @@ mod tests {
         fn pg_msg(tag: u8, payload: &[u8]) -> Vec<u8> {
             let mut out = Vec::with_capacity(1 + 4 + payload.len());
             out.push(tag);
-            out.extend_from_slice(&((payload.len() + 4) as u32).to_be_bytes());
+            out.extend_from_slice(&u32::try_from(payload.len() + 4).unwrap().to_be_bytes());
             out.extend_from_slice(payload);
             out
         }
@@ -605,7 +609,9 @@ mod tests {
                             let mut r1 = Vec::new();
                             r1.extend_from_slice(&3i16.to_be_bytes());
                             for cell in [&b"42"[..], &b"t"[..], &b"\\x0abc"[..]] {
-                                r1.extend_from_slice(&(cell.len() as i32).to_be_bytes());
+                                r1.extend_from_slice(
+                                    &i32::try_from(cell.len()).unwrap().to_be_bytes(),
+                                );
                                 r1.extend_from_slice(cell);
                             }
                             s.write_all(&pg_msg(b'D', &r1)).unwrap();
@@ -633,16 +639,16 @@ mod tests {
             let rows = conn.fetch_text("SELECT 1").await.unwrap();
             assert_eq!(rows, [["42", "true", "\\x0abc"], ["", "false", ""]]);
             let mut stream = conn.fetch("SELECT 1");
-            let row1 = stream.next().await.unwrap().unwrap();
-            assert_eq!(row1.len(), 3);
-            assert_eq!(row1.names(), ["i", "b", "bin"]);
-            assert_eq!(row1.value(0), Value::Int(42));
-            assert_eq!(row1.value(1), Value::Bool(true));
-            assert_eq!(row1.value(2), Value::Bytes(vec![0x0a, 0xbc]));
-            assert_eq!(row1.value(99), Value::Null);
-            let row2 = stream.next().await.unwrap().unwrap();
-            assert_eq!(row2.text(0), None);
-            assert_eq!(row2.value(0), Value::Null);
+            let first = stream.next().await.unwrap().unwrap();
+            assert_eq!(first.len(), 3);
+            assert_eq!(first.names(), ["i", "b", "bin"]);
+            assert_eq!(first.value(0), Value::Int(42));
+            assert_eq!(first.value(1), Value::Bool(true));
+            assert_eq!(first.value(2), Value::Bytes(vec![0x0a, 0xbc]));
+            assert_eq!(first.value(99), Value::Null);
+            let second = stream.next().await.unwrap().unwrap();
+            assert_eq!(second.text(0), None);
+            assert_eq!(second.value(0), Value::Null);
             drop(stream);
             conn.close().await.unwrap();
         });
@@ -657,6 +663,10 @@ mod tests {
     /// `fetch`, `fetch_text`, `close`, `len`, `names`, `text`, `value`, `NULL`)
     /// without needing a real `mysqld` binary.
     #[test]
+    #[allow(
+        clippy::too_many_lines,
+        reason = "one self-contained fake wire server and its client"
+    )]
     fn mysql_wire_round_trip_covers_conn_and_text_row_arms() {
         use std::io::{Read as _, Write as _};
         use std::net::TcpListener;
@@ -664,9 +674,9 @@ mod tests {
         fn write_pkt(s: &mut std::net::TcpStream, seq: u8, body: &[u8]) {
             let n = body.len();
             let hdr = [
-                (n & 0xff) as u8,
-                ((n >> 8) & 0xff) as u8,
-                ((n >> 16) & 0xff) as u8,
+                u8::try_from(n & 0xff).unwrap(),
+                u8::try_from((n >> 8) & 0xff).unwrap(),
+                u8::try_from((n >> 16) & 0xff).unwrap(),
                 seq,
             ];
             s.write_all(&hdr).unwrap();
@@ -681,7 +691,7 @@ mod tests {
             Some((hdr[3], body))
         }
         fn lenenc_str(out: &mut Vec<u8>, s: &[u8]) {
-            out.push(s.len() as u8);
+            out.push(u8::try_from(s.len()).unwrap());
             out.extend_from_slice(s);
         }
         fn col_def(name: &str, col_type: u8, flags: u16) -> Vec<u8> {
@@ -711,10 +721,10 @@ mod tests {
             hs.extend_from_slice(&[1u8; 8]); // auth data part 1
             hs.push(0); // filler
             let caps: u32 = 0x0000_0200 | 0x0000_8000 | 0x0008_0000 | 0x0100_0000;
-            hs.extend_from_slice(&(caps as u16).to_le_bytes());
+            hs.extend_from_slice(&u16::try_from(caps & 0xffff).unwrap().to_le_bytes());
             hs.push(33); // charset
             hs.extend_from_slice(&2u16.to_le_bytes()); // status
-            hs.extend_from_slice(&((caps >> 16) as u16).to_le_bytes());
+            hs.extend_from_slice(&u16::try_from(caps >> 16).unwrap().to_le_bytes());
             hs.push(21); // auth plugin data len
             hs.extend_from_slice(&[0u8; 10]); // reserved
             hs.extend_from_slice(&[2u8; 12]); // auth data part 2
@@ -768,15 +778,15 @@ mod tests {
             let rows = conn.fetch_text("SELECT 1").await.unwrap();
             assert_eq!(rows, [["7", "hi"], ["", "yo"]]);
             let mut stream = conn.fetch("SELECT 1");
-            let row1 = stream.next().await.unwrap().unwrap();
-            assert_eq!(row1.len(), 2);
-            assert_eq!(row1.names(), ["i", "s"]);
-            assert_eq!(row1.value(0), Value::Int(7));
-            assert_eq!(row1.value(1), Value::Text("hi".into()));
-            assert_eq!(row1.value(99), Value::Null);
-            let row2 = stream.next().await.unwrap().unwrap();
-            assert_eq!(row2.text(0), None);
-            assert_eq!(row2.value(0), Value::Null);
+            let first = stream.next().await.unwrap().unwrap();
+            assert_eq!(first.len(), 2);
+            assert_eq!(first.names(), ["i", "s"]);
+            assert_eq!(first.value(0), Value::Int(7));
+            assert_eq!(first.value(1), Value::Text("hi".into()));
+            assert_eq!(first.value(99), Value::Null);
+            let second = stream.next().await.unwrap().unwrap();
+            assert_eq!(second.text(0), None);
+            assert_eq!(second.value(0), Value::Null);
             drop(stream);
             conn.close().await.unwrap();
         });

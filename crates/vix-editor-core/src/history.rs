@@ -10,8 +10,11 @@
 //!
 //! Invariants: node `0` is the root and is never pruned; `current` always
 //! indexes a live node; every live node's `parent`/`children` point at live
-//! nodes. Pruning ([`History::new`]'s `max_items`) only removes off-path
-//! leaves, so the root-to-current path is always intact. See
+//! nodes. Pruning ([`History::new`]'s `max_items`) first removes off-path
+//! leaves; once only the root-to-current path is left it drops the oldest
+//! state after the root and re-parents its child onto the root, so the root
+//! then stands for that dropped state's text (undo stops there) and the path
+//! from the root to `current` still replays exactly. See
 //! `crates/vix-editor-core/spec/index.md`.
 
 use std::collections::HashSet;
@@ -397,8 +400,10 @@ impl History {
     }
 
     /// Rebase a strictly linear root stem `0 -> oldest -> next` to `0 -> next`,
-    /// freeing `oldest` in O(1). Returns `false` if the root has no prunable
-    /// linear child (e.g. `max_items < 2` or `oldest == current`).
+    /// freeing `oldest` in O(1). The root now stands for the state `oldest`
+    /// produced, so it takes over `oldest`'s timestamp. Returns `false` if
+    /// the root has no prunable linear child (e.g. `max_items < 2` or
+    /// `oldest == current`).
     fn prune_linear_stem(&mut self) -> bool {
         let Some(oldest) = self
             .node(0)
@@ -410,10 +415,10 @@ impl History {
         if oldest == self.current {
             return false;
         }
-        let Some(next) = self
+        let Some((next, oldest_at)) = self
             .node(oldest)
             .filter(|nd| nd.children.len() == 1)
-            .and_then(|nd| nd.children.first().copied())
+            .and_then(|nd| nd.children.first().map(|&c| (c, nd.at)))
         else {
             return false;
         };
@@ -421,6 +426,7 @@ impl History {
             root.children.clear();
             root.children.push(next);
             root.active_child = Some(next);
+            root.at = oldest_at;
         }
         if let Some(nd) = self.node_mut(next) {
             nd.parent = Some(0);
@@ -711,5 +717,47 @@ mod tests {
         one.undo();
         one.push(batch("alt"));
         assert!(!one.prune_linear_stem());
+    }
+
+    #[test]
+    fn stem_pruning_moves_the_root_timestamp_to_the_dropped_state() {
+        let mut h = History::new(2);
+        h.push(batch("a")); // 1
+        // Make the pruned state's time distinct from the root's.
+        if let Some(n) = h.node_mut(1) {
+            n.at = 42;
+        }
+        h.push(batch("b")); // 2: drops 1, root now stands for state 1
+        let nodes = h.nodes();
+        assert_eq!(nodes.len(), 2);
+        assert_eq!(nodes[0].seq, 0);
+        assert_eq!(nodes[0].timestamp, 42, "the root is now state 1's text");
+        assert_eq!(nodes[0].children, vec![2]);
+        assert_eq!(nodes[1].parent, Some(0));
+        assert_eq!(h.path_to(2), Some(vec![0, 2]));
+    }
+
+    #[test]
+    fn a_capped_history_survives_serde_and_keeps_its_cap() {
+        // Persistent undo (vix-undo-store) serializes the history after the
+        // root moved; the skipped caches must be rebuilt on load so the cap
+        // keeps holding and the tree stays walkable.
+        let mut h = History::new(3);
+        for i in 0..6 {
+            h.push(batch(&format!("e{i}")));
+        }
+        assert_eq!(h.nodes().len(), 3);
+        let json = serde_json::to_string(&h).unwrap();
+        let mut back: History = serde_json::from_str(&json).unwrap();
+        assert_eq!(back.nodes(), h.nodes());
+        assert_eq!(back.current(), h.current());
+        for i in 6..10 {
+            back.push(batch(&format!("e{i}")));
+        }
+        assert_eq!(back.nodes().len(), 3, "the cap holds after a reload");
+        assert_eq!(back.undo().map(|b| first_text(&b)), Some("e9".into()));
+        assert_eq!(back.undo().map(|b| first_text(&b)), Some("e8".into()));
+        assert!(back.undo().is_none(), "the rebased root is the floor");
+        assert_eq!(back.redo().map(|b| first_text(&b)), Some("e8".into()));
     }
 }

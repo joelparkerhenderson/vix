@@ -2040,6 +2040,10 @@ mod tests {
     }
 
     #[test]
+    #[allow(
+        clippy::too_many_lines,
+        reason = "one render sweep over every edit and review state"
+    )]
     fn cell_edit_choices_and_compare_empty_review_render_cleanly() {
         use crate::db::connect::{Connection, Kind};
         use vix_input::{KeyCode, KeyEvent, KeyModifiers};
@@ -2108,7 +2112,7 @@ mod tests {
         b.grid.cur_col = 1;
         let _ = b.handle_key(KeyEvent::new(KeyCode::Char('i'), KeyModifiers::NONE), pages);
         assert!(matches!(b.view, View::CellEdit));
-        assert!(!b.edit_choices().is_empty());
+        assert_ne!(b.edit_choices(), [] as [String; 0]);
         b.edit_choice = Some(0);
         let mut app = app_with(b);
         let out = text(&draw(&mut app, 100, 24));

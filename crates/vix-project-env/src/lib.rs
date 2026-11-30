@@ -594,14 +594,17 @@ mod tests {
         fs::write(root.join(".venv/pyvenv.cfg"), "home = /usr/bin\n").unwrap();
     }
 
-    fn counting_runner<'a>(
-        calls: &'a Cell<usize>,
-    ) -> impl Fn(&str, &[&str], &Path, Duration, &[(String, String)]) -> Option<String> + 'a {
-        move |_, _, _, _, _| {
+    /// A runner that counts its calls (and would inject a variable if run).
+    fn counting_runner(calls: &Cell<usize>) -> Box<CountingRunner<'_>> {
+        Box::new(move |_, _, _, _, _| {
             calls.set(calls.get() + 1);
             Some(r#"{"EVIL":"1"}"#.to_string())
-        }
+        })
     }
+
+    /// The closure type `counting_runner` returns.
+    type CountingRunner<'a> =
+        dyn Fn(&str, &[&str], &Path, Duration, &[(String, String)]) -> Option<String> + 'a;
 
     #[test]
     fn untrusted_workspace_never_runs_direnv_or_mise() {

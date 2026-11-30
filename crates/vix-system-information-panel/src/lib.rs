@@ -430,11 +430,7 @@ mod tests {
         let os_rows = os_and_cpu_rows(None, "unknown");
         assert!(!os_rows.is_empty());
         let mem_rows = memory_and_storage_rows(None);
-        assert!(
-            !mem_rows
-                .iter()
-                .any(|r| r.label == t!("info.total_ram").to_string())
-        );
+        assert!(!mem_rows.iter().any(|r| r.label == t!("info.total_ram")));
         let mut p = Panel {
             rows: vec![Row::heading("H"), Row::pair("K", "V")],
             selected: 0,

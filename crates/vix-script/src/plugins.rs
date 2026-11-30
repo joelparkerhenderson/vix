@@ -335,7 +335,11 @@ pub fn digest(dir: &Path) -> Result<String, PluginError> {
                 let target = std::fs::read_link(&path)?;
                 let target = target.to_string_lossy();
                 h.update(b"l");
-                h.update(u64::try_from(target.len()).unwrap_or(u64::MAX).to_le_bytes());
+                h.update(
+                    u64::try_from(target.len())
+                        .unwrap_or(u64::MAX)
+                        .to_le_bytes(),
+                );
                 h.update(target.as_bytes());
             }
         }

@@ -996,7 +996,7 @@ mod tests {
     #[test]
     fn from_input_distinguishes_at_and_double_at() {
         let p = Palette::default();
-        assert!(p.input.is_empty());
+        assert_eq!(p.input, "");
         assert!(
             fuzzy_score("hello", "hello").unwrap() > fuzzy_score("hello world", "hello").unwrap()
         );

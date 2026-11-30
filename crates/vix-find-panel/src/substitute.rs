@@ -495,7 +495,7 @@ mod tests {
             SubstituteError::Replacement("&".into()),
             SubstituteError::Flag('x'),
         ] {
-            assert!(!e.to_string().is_empty());
+            assert_ne!(e.to_string(), "");
         }
     }
 

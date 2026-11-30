@@ -1087,7 +1087,7 @@ mod tests {
         assert_eq!(title_key("no.such.action"), None);
         let a = CATALOG[0];
         assert_eq!(a.clone(), a);
-        assert!(!format!("{a:?}").is_empty());
+        assert_ne!(format!("{a:?}"), "");
         assert!(
             dispatch_scan::every_dispatchable_action_id(std::path::Path::new("/no/such/vix/root"))
                 .is_err()
@@ -1104,7 +1104,11 @@ mod tests {
         std::fs::write(&app_rs, "fn run_action(a: &str);").unwrap();
         assert!(dispatch_scan::every_dispatchable_action_id(&root).is_err());
         // Unbalanced braces + unclosed string literal inside an arm.
-        std::fs::write(&app_rs, "fn run_action() {\n\"a\" => {},\n\"unclosed => {}\n").unwrap();
+        std::fs::write(
+            &app_rs,
+            "fn run_action() {\n\"a\" => {},\n\"unclosed => {}\n",
+        )
+        .unwrap();
         assert!(dispatch_scan::every_dispatchable_action_id(&root).is_err());
         // Valid braces with unclosed quote on an arm line.
         std::fs::write(&app_rs, "fn run_action() {\n\"unclosed => {}\n}").unwrap();

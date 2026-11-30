@@ -1365,7 +1365,6 @@ fn sh_single_quote(s: &str) -> String {
 ///   environment variable whose name it happens to spell;
 /// - replaces an embedded CR/LF with a space, so a multi-line prompt can't
 ///   be read as more than one `cmd.exe` statement.
-/// Quote `s` for `cmd.exe` on Windows.
 #[cfg(any(windows, test))]
 fn cmd_double_quote(s: &str) -> String {
     // SET-F1: the capacity is only a hint, so a size that does not fit is 0.

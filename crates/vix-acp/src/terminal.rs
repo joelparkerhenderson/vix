@@ -84,63 +84,37 @@ fn pump(mut src: impl Read + Send + 'static, cap: Arc<Mutex<Captured>>, limit: u
     });
 }
 
-/// Environment variable prefixes that control dynamic linking and must never
-/// be accepted from an untrusted ACP agent.
-const DENIED_ENV_PREFIXES: &[&str] = &["LD_", "DYLD_"];
+/// Environment variable prefixes that inject code into a program as it starts
+/// (the dynamic loader's `LD_*` and `DYLD_*` hooks, and Bash's exported
+/// `BASH_FUNC_*` functions); an ACP agent may never set them.
+const DENIED_ENV_PREFIXES: &[&str] = &["LD_", "DYLD_", "BASH_FUNC_"];
 
 /// Exact environment variable names (matched ASCII case-insensitively) that
-/// control executable lookup, shell startup, interpreter hooks, compiler
-/// wrappers, Git/SSH command execution, or network proxying and must never be
-/// accepted from an untrusted ACP agent.
+/// make a shell or language runtime load and run extra code at startup, before
+/// the approved command itself; an ACP agent may never set them. Ordinary
+/// variables (`PATH`, `EDITOR`, proxies, …) are allowed: the approval prompt
+/// shows every override, so the user decides on those.
 const DENIED_ENV_NAMES: &[&str] = &[
-    "PATH",
-    "PATHEXT",
-    "COMSPEC",
-    "IFS",
-    "ENV",
     "BASH_ENV",
-    "CDPATH",
-    "SHELLOPTS",
-    "PS4",
+    "ENV",
     "ZDOTDIR",
-    "FPATH",
+    "SHELLOPTS",
+    "BASHOPTS",
     "PYTHONSTARTUP",
-    "PYTHONPATH",
-    "PYTHONHOME",
     "NODE_OPTIONS",
     "PERL5OPT",
-    "PERL5LIB",
     "RUBYOPT",
-    "RUBYLIB",
-    "RUSTC_WRAPPER",
-    "RUSTC_WORKSPACE_WRAPPER",
-    "CARGO_BUILD_RUSTC_WRAPPER",
-    "GIT_SSH",
-    "GIT_SSH_COMMAND",
-    "GIT_EDITOR",
-    "GIT_SEQUENCE_EDITOR",
-    "GIT_EXEC_PATH",
-    "GIT_TEMPLATE_DIR",
-    "GIT_CONFIG_PARAMETERS",
-    "GIT_CONFIG_COUNT",
-    "GIT_CONFIG_GLOBAL",
-    "GIT_CONFIG_SYSTEM",
-    "GIT_ASKPASS",
-    "SSH_ASKPASS",
-    "EDITOR",
-    "VISUAL",
-    "PAGER",
-    "BROWSER",
-    "HTTP_PROXY",
-    "HTTPS_PROXY",
-    "ALL_PROXY",
-    "NO_PROXY",
+    "JAVA_TOOL_OPTIONS",
+    "_JAVA_OPTIONS",
+    "JDK_JAVA_OPTIONS",
 ];
 
 /// Whether an ACP agent is allowed to set the environment variable `name` on
-/// a `terminal/create` command. Rejects empty/malformed names, dynamic-loader
-/// hooks (`LD_*`, `DYLD_*`), `PATH` overrides, shell/interpreter/compiler
-/// startup hooks, Git/SSH command overrides, and proxy overrides.
+/// a `terminal/create` command. Rejects empty or malformed names (containing
+/// `=` or NUL) and loader/startup injection hooks: `LD_*`, `DYLD_*`,
+/// `BASH_FUNC_*`, and the shell and runtime startup variables in
+/// `DENIED_ENV_NAMES` (`BASH_ENV`, `NODE_OPTIONS`, …). Everything else,
+/// `PATH` included, is left to the user's approval.
 #[must_use]
 pub fn is_safe_env_name(name: &str) -> bool {
     if name.is_empty() || name.contains('=') || name.contains('\0') {
@@ -361,20 +335,37 @@ mod tests {
         for bad in [
             "",
             "A=B",
+            "NUL\0",
             "LD_PRELOAD",
             "ld_library_path",
             "DYLD_INSERT_LIBRARIES",
-            "PATH",
-            "path",
-            "RUSTC_WRAPPER",
-            "GIT_SSH_COMMAND",
+            "BASH_FUNC_ls%%",
             "BASH_ENV",
+            "ENV",
+            "ZDOTDIR",
+            "PYTHONSTARTUP",
             "NODE_OPTIONS",
+            "perl5opt",
+            "RUBYOPT",
+            "JAVA_TOOL_OPTIONS",
         ] {
             assert!(!is_safe_env_name(bad), "should reject {bad}");
         }
-        assert!(is_safe_env_name("VIX_T635"));
-        assert!(is_safe_env_name("CARGO_TERM_COLOR"));
+        // Ordinary variables an agent legitimately sets stay allowed; the
+        // approval prompt shows them to the user.
+        for good in [
+            "VIX_T635",
+            "CARGO_TERM_COLOR",
+            "PATH",
+            "HOME",
+            "RUST_LOG",
+            "EDITOR",
+            "HTTPS_PROXY",
+            "ENVIRONMENT",
+            "LD",
+        ] {
+            assert!(is_safe_env_name(good), "should allow {good}");
+        }
 
         let dir = std::env::temp_dir();
         let err = Terminal::spawn(

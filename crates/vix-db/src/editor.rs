@@ -379,12 +379,14 @@ impl Query {
 }
 
 /// Char-offset spans of the statements in `text`, split on top-level
-/// semicolons (ignored inside strings and `--` / `/* … */` comments). Spans
-/// exclude the semicolon; whitespace-only pieces are dropped.
+/// semicolons (ignored inside strings, quoted identifiers, `--` / `/* … */`
+/// comments and `PostgreSQL` dollar-quoted bodies). Spans exclude the
+/// semicolon; whitespace-only pieces are dropped.
 ///
-/// This is a small lexer, not a parser: it does not understand `PostgreSQL`
-/// dollar-quoted bodies (`$$ … $$`), so a `;` inside one splits the statement.
-/// Unterminated strings/comments simply run to the end of the text.
+/// This is a small lexer, not a parser, and it lexes the way `PostgreSQL` does
+/// (nested block comments, `$$ … $$` / `$tag$ … $tag$` bodies, `E'…'` escape
+/// strings; `#` is an operator, not a comment). Unterminated strings and
+/// comments simply run to the end of the text.
 ///
 /// # Examples
 ///
@@ -392,206 +394,400 @@ impl Query {
 /// use vix_db::editor::statement_spans;
 /// // The `;` inside the string literal does not split.
 /// assert_eq!(statement_spans("select ';'; select 2"), vec![(0, 10), (11, 20)]);
+/// // Nor does the one inside a dollar-quoted function body.
+/// assert_eq!(statement_spans("do $$ begin null; end $$; select 2").len(), 2);
 /// ```
 #[must_use]
 pub fn statement_spans(text: &str) -> Vec<(usize, usize)> {
-    statement_spans_mode(text, false)
+    statement_spans_with(text, Lexer::POSTGRES)
 }
 
-/// [`statement_spans`] with optional `MySQL`-style `\'` backslash escaping
-/// inside single-quoted strings.
-///
-/// Both modes recognize `PostgreSQL` dollar-quoted strings (`$$...$$`,
-/// `$tag$...$tag$`), nested `/* /* */ */` block comments, `#` line comments,
-/// and `PostgreSQL` `E'...'` escape strings, while treating `MySQL` executable
-/// comments (`/*!...*/`) as live SQL rather than ignored comments.
-pub(crate) fn statement_spans_mode(text: &str, mysql_backslash: bool) -> Vec<(usize, usize)> {
+/// [`statement_spans`] under one engine's lexical rules (`lexer`).
+pub(crate) fn statement_spans_with(text: &str, lexer: Lexer) -> Vec<(usize, usize)> {
+    let chars: Vec<char> = text.chars().collect();
+    let (classes, _) = lex(&chars, lexer);
     let mut out = Vec::new();
     let mut start = 0usize;
-    let (mut single, mut single_esc, mut double, mut line_c) = (false, false, false, false);
-    let mut block_depth = 0usize;
-    let mut dollar: Option<String> = None;
-    let chars: Vec<char> = text.chars().collect();
-    let mut i = 0;
-    while i < chars.len() {
-        let c = ch(&chars, i);
-        if line_c {
-            line_c = c != '\n';
-        } else if block_depth > 0 {
-            if c == '*' && chars.get(ahead(i, 1)) == Some(&'/') {
-                block_depth = sub_or(block_depth, 1, 0);
-                i = ahead(i, 1);
-            } else if c == '/' && chars.get(ahead(i, 1)) == Some(&'*') {
-                block_depth = ahead(block_depth, 1);
-                i = ahead(i, 1);
-            }
-        } else if let Some(tag) = &dollar {
-            let tag_len = tag.chars().count();
-            if c == '$'
-                && span(&chars, i, chars.len())
-                    .iter()
-                    .take(tag_len)
-                    .copied()
-                    .eq(tag.chars())
-            {
-                i = ahead(i, tag_len);
-                dollar = None;
-                continue;
-            }
-        } else if single {
-            if single_esc && c == '\\' {
-                i = ahead(i, 2);
-                continue;
-            }
-            if c == '\'' {
-                if chars.get(ahead(i, 1)) == Some(&'\'') {
-                    i = ahead(i, 2);
-                    continue;
-                }
-                single = false;
-                single_esc = false;
-            }
-        } else if double {
-            if c == '"' {
-                if chars.get(ahead(i, 1)) == Some(&'"') {
-                    i = ahead(i, 2);
-                    continue;
-                }
-                double = false;
-            }
-        } else {
-            match c {
-                'e' | 'E' if chars.get(ahead(i, 1)) == Some(&'\'') => {
-                    single = true;
-                    single_esc = true;
-                    i = ahead(i, 1);
-                }
-                '\'' => {
-                    single = true;
-                    single_esc = mysql_backslash;
-                }
-                '"' => double = true,
-                '-' if chars.get(ahead(i, 1)) == Some(&'-') => line_c = true,
-                '#' => line_c = true,
-                '/' if chars.get(ahead(i, 1)) == Some(&'*') => {
-                    // MySQL executable comments (`/*!...*/`) run as SQL; scan
-                    // their body as code instead of skipping them.
-                    if chars.get(ahead(i, 2)) == Some(&'!') {
-                        i = ahead(i, 3);
-                        continue;
-                    }
-                    block_depth = 1;
-                    i = ahead(i, 1);
-                }
-                '$' => {
-                    if let Some(tag) = dollar_tag(span(&chars, i, chars.len())) {
-                        i = ahead(i, tag.chars().count());
-                        dollar = Some(tag);
-                        continue;
-                    }
-                }
-                ';' => {
-                    push_span(&mut out, &chars, start, i);
-                    start = ahead(i, 1);
-                }
-                _ => {}
-            }
+    for (i, (c, class)) in chars.iter().zip(&classes).enumerate() {
+        if *c == ';' && *class == Class::Code {
+            push_span(&mut out, &chars, start, i);
+            start = ahead(i, 1);
         }
-        i = ahead(i, 1);
     }
     push_span(&mut out, &chars, start, chars.len());
     out
 }
 
-/// Whether `text` ends inside an unclosed string, identifier, dollar quote, or
-/// block comment under the selected backslash-escape mode.
-pub(crate) fn has_unclosed_sql(text: &str, mysql_backslash: bool) -> bool {
-    let (mut single, mut single_esc, mut double, mut line_c) = (false, false, false, false);
-    let mut block_depth = 0usize;
-    let mut dollar: Option<String> = None;
+/// Whether `text` ends inside an unclosed string, quoted identifier, dollar
+/// quote, block comment or executable comment under `lexer`'s rules.
+pub(crate) fn has_unclosed_sql(text: &str, lexer: Lexer) -> bool {
     let chars: Vec<char> = text.chars().collect();
+    lex(&chars, lexer).1
+}
+
+/// The first word of `sql`, lowercased, after whitespace, comments and
+/// opening parentheses under `lexer`'s rules; `None` when there is none (a
+/// comment-only piece). Anything that starts no word (a quote, a symbol) is
+/// reported as itself, so a refusal can name what was there.
+pub(crate) fn first_word(sql: &str, lexer: Lexer) -> Option<String> {
+    let chars: Vec<char> = sql.chars().collect();
+    let (classes, _) = lex(&chars, lexer);
+    let i = chars
+        .iter()
+        .zip(&classes)
+        .position(|(c, class)| match class {
+            Class::Comment => false,
+            Class::Code => !(c.is_whitespace() || *c == '('),
+            Class::Quoted | Class::Dollar => true,
+        })?;
+    let word: String = chars
+        .iter()
+        .zip(&classes)
+        .skip(i)
+        .take_while(|(c, class)| **class == Class::Code && is_word_char(**c))
+        .map(|(c, _)| c.to_ascii_lowercase())
+        .collect();
+    Some(if word.is_empty() {
+        ch(&chars, i).to_string()
+    } else {
+        word
+    })
+}
+
+/// One engine's lexical rules for the conservative scans in this module
+/// (statement splitting, keyword search, the unclosed check). A set of
+/// rule bits; the engines differ in which characters open comments and
+/// quotes (`crates/vix-db/spec/index.md`, *SQL lexing per engine*).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Lexer(u16);
+
+impl Lexer {
+    /// `#` starts a line comment (`MySQL`). Elsewhere it is an operator
+    /// (`PostgreSQL`'s `#`, `#>`, `#>>`) or a `SQLite` parameter.
+    const HASH_COMMENT: u16 = 1;
+    /// `--` starts a comment only before whitespace, a control character or
+    /// the end (`MySQL`: `1--1` is `1 - -1`).
+    const DASH_NEEDS_SPACE: u16 = 1 << 1;
+    /// Block comments nest (`PostgreSQL` only).
+    const NESTED_COMMENTS: u16 = 1 << 2;
+    /// `$$…$$` / `$tag$…$tag$` dollar quotes and `E'…'` escape strings
+    /// (`PostgreSQL`).
+    const POSTGRES_QUOTES: u16 = 1 << 3;
+    /// `\` escapes the next character inside `'…'` (`MySQL` by default;
+    /// `PostgreSQL` with `standard_conforming_strings` off).
+    const SINGLE_BACKSLASH: u16 = 1 << 4;
+    /// `\` escapes the next character inside `"…"` (`MySQL` without
+    /// `ANSI_QUOTES`, where `"…"` is a string).
+    const DOUBLE_BACKSLASH: u16 = 1 << 5;
+    /// `` `…` `` quoted identifiers (`MySQL`, `SQLite`).
+    const BACKTICKS: u16 = 1 << 6;
+    /// `[…]` quoted identifiers (`SQLite`).
+    const BRACKETS: u16 = 1 << 7;
+    /// `/*! … */` and `/*M! … */` bodies run as SQL (`MySQL` / `MariaDB`
+    /// executable comments). Without it they are ordinary comments, which is
+    /// what `MySQL` does with a version newer than the server's.
+    const EXECUTABLE_COMMENTS: u16 = 1 << 8;
+    /// `$name`, `@name`, `:name`, `#name` parameters, with `SQLite`'s Tcl
+    /// `(…)` suffix that may hold quotes and semicolons.
+    const SQLITE_PARAMETERS: u16 = 1 << 9;
+
+    /// `PostgreSQL` with `standard_conforming_strings` on (the default).
+    pub(crate) const POSTGRES: Lexer = Lexer(Lexer::NESTED_COMMENTS | Lexer::POSTGRES_QUOTES);
+    /// `MySQL` with its default `sql_mode`.
+    pub(crate) const MYSQL: Lexer = Lexer(
+        Lexer::HASH_COMMENT
+            | Lexer::DASH_NEEDS_SPACE
+            | Lexer::SINGLE_BACKSLASH
+            | Lexer::DOUBLE_BACKSLASH
+            | Lexer::BACKTICKS
+            | Lexer::EXECUTABLE_COMMENTS,
+    );
+    /// `SQLite`.
+    pub(crate) const SQLITE: Lexer =
+        Lexer(Lexer::BACKTICKS | Lexer::BRACKETS | Lexer::SQLITE_PARAMETERS);
+
+    /// Every reading of `PostgreSQL`: `standard_conforming_strings` on or off.
+    const POSTGRES_ALL: [Lexer; 2] = [
+        Lexer::POSTGRES,
+        Lexer(Lexer::POSTGRES.0 | Lexer::SINGLE_BACKSLASH),
+    ];
+    /// Every reading of `MySQL`: backslash escapes on or off
+    /// (`NO_BACKSLASH_ESCAPES`) in each quote (`ANSI_QUOTES`), and executable
+    /// comments run or skipped (a version gate the client cannot see).
+    const MYSQL_ALL: [Lexer; 8] = [
+        Lexer::MYSQL,
+        Lexer(Lexer::MYSQL.0 & !Lexer::EXECUTABLE_COMMENTS),
+        Lexer(Lexer::MYSQL.0 & !Lexer::DOUBLE_BACKSLASH),
+        Lexer(Lexer::MYSQL.0 & !Lexer::DOUBLE_BACKSLASH & !Lexer::EXECUTABLE_COMMENTS),
+        Lexer(Lexer::MYSQL.0 & !Lexer::SINGLE_BACKSLASH),
+        Lexer(Lexer::MYSQL.0 & !Lexer::SINGLE_BACKSLASH & !Lexer::EXECUTABLE_COMMENTS),
+        Lexer(Lexer::MYSQL.0 & !Lexer::SINGLE_BACKSLASH & !Lexer::DOUBLE_BACKSLASH),
+        Lexer(
+            Lexer::MYSQL.0
+                & !Lexer::SINGLE_BACKSLASH
+                & !Lexer::DOUBLE_BACKSLASH
+                & !Lexer::EXECUTABLE_COMMENTS,
+        ),
+    ];
+    /// Every reading of every engine: a check that must hold whatever the
+    /// engine runs it under every one of these.
+    pub(crate) const ALL: [Lexer; 11] = [
+        Lexer::POSTGRES_ALL[0],
+        Lexer::POSTGRES_ALL[1],
+        Lexer::MYSQL_ALL[0],
+        Lexer::MYSQL_ALL[1],
+        Lexer::MYSQL_ALL[2],
+        Lexer::MYSQL_ALL[3],
+        Lexer::MYSQL_ALL[4],
+        Lexer::MYSQL_ALL[5],
+        Lexer::MYSQL_ALL[6],
+        Lexer::MYSQL_ALL[7],
+        Lexer::SQLITE,
+    ];
+
+    /// Every reading of `kind`'s SQL that a server configuration could pick;
+    /// a safety check must hold under each.
+    pub(crate) fn all_for(kind: crate::connect::Kind) -> &'static [Lexer] {
+        use crate::connect::Kind;
+        match kind {
+            Kind::Postgres => &Lexer::POSTGRES_ALL,
+            Kind::Mysql => &Lexer::MYSQL_ALL,
+            Kind::Sqlite => std::slice::from_ref(&Lexer::SQLITE),
+        }
+    }
+
+    /// Whether this lexer follows `rule` (one of the rule bits).
+    fn has(self, rule: u16) -> bool {
+        self.0 & rule != 0
+    }
+}
+
+/// What a character of SQL text is, as [`lex`] reads it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Class {
+    /// Live SQL: keywords count and `;` ends a statement.
+    Code,
+    /// A comment, or the opener of an executable comment.
+    Comment,
+    /// A string, a quoted identifier or a `SQLite` Tcl parameter suffix,
+    /// delimiters included.
+    Quoted,
+    /// A `PostgreSQL` dollar-quoted body, delimiters included. Its words still
+    /// count as keywords (it is usually a function or `DO` body), but its `;`
+    /// ends nothing.
+    Dollar,
+}
+
+/// Whether `c` can be part of a keyword.
+fn is_word_char(c: char) -> bool {
+    c.is_alphanumeric() || c == '_'
+}
+
+/// Whether `c` starts an unquoted identifier or keyword. Every engine takes
+/// any non-ASCII character as an identifier character.
+fn is_ident_start(c: char) -> bool {
+    c.is_alphabetic() || c == '_' || !c.is_ascii()
+}
+
+/// Whether `c` continues an unquoted identifier: every engine allows `$`
+/// after the first character, so `a$$` is one identifier, not `a` and a
+/// dollar quote.
+fn is_ident_char(c: char) -> bool {
+    c.is_alphanumeric() || c == '_' || c == '$' || !c.is_ascii()
+}
+
+/// Classify every char of `chars` under `lexer`'s rules, and say whether the
+/// text ends inside an unclosed string, identifier, comment or dollar quote.
+fn lex(chars: &[char], lexer: Lexer) -> (Vec<Class>, bool) {
+    let mut classes = vec![Class::Code; chars.len()];
+    let mut unclosed = false;
+    let mut in_executable = false;
     let mut i = 0;
     while i < chars.len() {
-        let c = ch(&chars, i);
-        if line_c {
-            line_c = c != '\n';
-        } else if block_depth > 0 {
-            if c == '*' && chars.get(ahead(i, 1)) == Some(&'/') {
-                block_depth = sub_or(block_depth, 1, 0);
-                i = ahead(i, 1);
-            } else if c == '/' && chars.get(ahead(i, 1)) == Some(&'*') {
-                block_depth = ahead(block_depth, 1);
-                i = ahead(i, 1);
-            }
-        } else if let Some(tag) = &dollar {
-            let tag_len = tag.chars().count();
-            if c == '$'
-                && span(&chars, i, chars.len())
-                    .iter()
-                    .take(tag_len)
-                    .copied()
-                    .eq(tag.chars())
-            {
-                i = ahead(i, tag_len);
-                dollar = None;
-                continue;
-            }
-        } else if single {
-            if single_esc && c == '\\' {
-                i = ahead(i, 2);
-                continue;
-            }
-            if c == '\'' {
-                if chars.get(ahead(i, 1)) == Some(&'\'') {
-                    i = ahead(i, 2);
-                    continue;
-                }
-                single = false;
-                single_esc = false;
-            }
-        } else if double {
-            if c == '"' {
-                if chars.get(ahead(i, 1)) == Some(&'"') {
-                    i = ahead(i, 2);
-                    continue;
-                }
-                double = false;
-            }
-        } else {
-            match c {
-                'e' | 'E' if chars.get(ahead(i, 1)) == Some(&'\'') => {
-                    single = true;
-                    single_esc = true;
-                    i = ahead(i, 1);
-                }
-                '\'' => {
-                    single = true;
-                    single_esc = mysql_backslash;
-                }
-                '"' => double = true,
-                '-' if chars.get(ahead(i, 1)) == Some(&'-') => line_c = true,
-                '#' => line_c = true,
-                '/' if chars.get(ahead(i, 1)) == Some(&'*') => {
-                    if chars.get(ahead(i, 2)) == Some(&'!') {
-                        i = ahead(i, 3);
-                        continue;
-                    }
-                    block_depth = 1;
-                    i = ahead(i, 1);
-                }
-                '$' => {
-                    if let Some(tag) = dollar_tag(span(&chars, i, chars.len())) {
-                        i = ahead(i, tag.chars().count());
-                        dollar = Some(tag);
-                        continue;
-                    }
-                }
-                _ => {}
+        let (end, class, closed) =
+            if in_executable && ch(chars, i) == '*' && chars.get(ahead(i, 1)) == Some(&'/') {
+                in_executable = false;
+                (ahead(i, 2), Class::Comment, true)
+            } else if let Some(open) = executable_opener(chars, i, lexer) {
+                in_executable = true;
+                (open, Class::Comment, true)
+            } else {
+                next_token(chars, i, lexer)
+            };
+        // Every token is at least one char long, so the scan always advances.
+        let end = end.max(ahead(i, 1)).min(chars.len());
+        if let Some(slots) = classes.get_mut(i..end) {
+            slots.fill(class);
+        }
+        unclosed |= !closed;
+        i = end;
+    }
+    (classes, unclosed || in_executable)
+}
+
+/// The end of a `MySQL` executable-comment opener (`/*!` or `/*M!` and an
+/// optional version number) at `i`, when `lexer` runs their bodies.
+fn executable_opener(chars: &[char], i: usize, lexer: Lexer) -> Option<usize> {
+    if !lexer.has(Lexer::EXECUTABLE_COMMENTS)
+        || span(chars, i, ahead(i, 2)) != ['/', '*'].as_slice()
+    {
+        return None;
+    }
+    let mut j = match (chars.get(ahead(i, 2)), chars.get(ahead(i, 3))) {
+        (Some('!'), _) => ahead(i, 3),
+        (Some('M'), Some('!')) => ahead(i, 4),
+        _ => return None,
+    };
+    while chars.get(j).is_some_and(char::is_ascii_digit) {
+        j = ahead(j, 1);
+    }
+    Some(j)
+}
+
+/// The token at `i` (outside any string or comment): its end, its class and
+/// whether it is closed.
+fn next_token(chars: &[char], i: usize, lexer: Lexer) -> (usize, Class, bool) {
+    let c = ch(chars, i);
+    let next = chars.get(ahead(i, 1)).copied();
+    match c {
+        '-' if next == Some('-') && dash_comment(chars, i, lexer) => {
+            (line_end(chars, i), Class::Comment, true)
+        }
+        '#' if lexer.has(Lexer::HASH_COMMENT) => (line_end(chars, i), Class::Comment, true),
+        '/' if next == Some('*') => block_comment_end(chars, i, lexer),
+        '\'' => quoted_end(chars, ahead(i, 1), '\'', lexer.has(Lexer::SINGLE_BACKSLASH)),
+        'e' | 'E' if next == Some('\'') && lexer.has(Lexer::POSTGRES_QUOTES) => {
+            quoted_end(chars, ahead(i, 2), '\'', true)
+        }
+        '"' => quoted_end(chars, ahead(i, 1), '"', lexer.has(Lexer::DOUBLE_BACKSLASH)),
+        '`' if lexer.has(Lexer::BACKTICKS) => quoted_end(chars, ahead(i, 1), '`', false),
+        '[' if lexer.has(Lexer::BRACKETS) => {
+            match span(chars, i, chars.len()).iter().position(|&c| c == ']') {
+                Some(close) => (ahead(i, ahead(close, 1)), Class::Quoted, true),
+                None => (chars.len(), Class::Quoted, false),
             }
         }
-        i = ahead(i, 1);
+        '$' if lexer.has(Lexer::POSTGRES_QUOTES) => match dollar_tag(span(chars, i, chars.len())) {
+            Some(tag) => dollar_end(chars, i, &tag),
+            None => (ahead(i, 1), Class::Code, true),
+        },
+        '$' | '@' | ':' | '#' if lexer.has(Lexer::SQLITE_PARAMETERS) => sqlite_parameter(chars, i),
+        c if is_ident_start(c) => {
+            let len = span(chars, i, chars.len())
+                .iter()
+                .take_while(|&&c| is_ident_char(c))
+                .count();
+            (ahead(i, len), Class::Code, true)
+        }
+        _ => (ahead(i, 1), Class::Code, true),
     }
-    single || double || block_depth > 0 || dollar.is_some()
+}
+
+/// Whether the `--` at `i` starts a comment: always, except that `MySQL` needs
+/// whitespace, a control character or the end after it.
+fn dash_comment(chars: &[char], i: usize, lexer: Lexer) -> bool {
+    !lexer.has(Lexer::DASH_NEEDS_SPACE)
+        || chars
+            .get(ahead(i, 2))
+            .is_none_or(|c| c.is_whitespace() || c.is_control())
+}
+
+/// The index of the newline ending the line comment at `i` (or the end).
+fn line_end(chars: &[char], i: usize) -> usize {
+    span(chars, i, chars.len())
+        .iter()
+        .position(|&c| c == '\n')
+        .map_or(chars.len(), |n| ahead(i, n))
+}
+
+/// The end of the block comment opening at `i`: nested ones count in
+/// `PostgreSQL`; elsewhere the first `*/` closes it.
+fn block_comment_end(chars: &[char], i: usize, lexer: Lexer) -> (usize, Class, bool) {
+    let nested = lexer.has(Lexer::NESTED_COMMENTS);
+    let mut depth = 1usize;
+    let mut j = ahead(i, 2);
+    while j < chars.len() {
+        match (ch(chars, j), chars.get(ahead(j, 1))) {
+            ('*', Some('/')) => {
+                depth = sub_or(depth, 1, 0);
+                j = ahead(j, 2);
+                if depth == 0 {
+                    return (j, Class::Comment, true);
+                }
+            }
+            ('/', Some('*')) if nested => {
+                depth = ahead(depth, 1);
+                j = ahead(j, 2);
+            }
+            _ => j = ahead(j, 1),
+        }
+    }
+    (chars.len(), Class::Comment, false)
+}
+
+/// The end of the quoted string or identifier whose body starts at `from` and
+/// which `quote` closes; a doubled `quote` is one character, and with
+/// `backslash` a `\` escapes the next one.
+fn quoted_end(chars: &[char], from: usize, quote: char, backslash: bool) -> (usize, Class, bool) {
+    let mut j = from;
+    while j < chars.len() {
+        let c = ch(chars, j);
+        if backslash && c == '\\' {
+            j = ahead(j, 2);
+        } else if c == quote {
+            if chars.get(ahead(j, 1)) == Some(&quote) {
+                j = ahead(j, 2);
+            } else {
+                return (ahead(j, 1), Class::Quoted, true);
+            }
+        } else {
+            j = ahead(j, 1);
+        }
+    }
+    (chars.len(), Class::Quoted, false)
+}
+
+/// The end of the dollar quote opened by `tag` at `i`.
+fn dollar_end(chars: &[char], i: usize, tag: &str) -> (usize, Class, bool) {
+    let tag: Vec<char> = tag.chars().collect();
+    let body = ahead(i, tag.len());
+    match span(chars, body, chars.len())
+        .windows(tag.len())
+        .position(|w| w == tag.as_slice())
+    {
+        Some(at) => (ahead(ahead(body, at), tag.len()), Class::Dollar, true),
+        None => (chars.len(), Class::Dollar, false),
+    }
+}
+
+/// A `SQLite` `$name` / `@name` / `:name` / `#name` parameter at `i`, as
+/// `SQLite`'s tokenizer reads it: identifier characters and `::`, then
+/// optionally a Tcl `(…)` suffix running to the first whitespace or `)`
+/// (quotes and semicolons included). A sigil with no name is one char.
+fn sqlite_parameter(chars: &[char], i: usize) -> (usize, Class, bool) {
+    let mut j = ahead(i, 1);
+    let mut named = false;
+    while let Some(&c) = chars.get(j) {
+        if is_ident_char(c) {
+            named = true;
+            j = ahead(j, 1);
+        } else if c == ':' && chars.get(ahead(j, 1)) == Some(&':') {
+            j = ahead(j, 2);
+        } else if c == '(' && named {
+            let len = span(chars, j, chars.len())
+                .iter()
+                .take_while(|c| !c.is_whitespace() && **c != ')')
+                .count();
+            let close = ahead(j, len);
+            let closed = chars.get(close) == Some(&')');
+            let end = if closed { ahead(close, 1) } else { close };
+            // The suffix is opaque: its quotes and semicolons are not SQL.
+            return (end, Class::Quoted, closed);
+        } else {
+            break;
+        }
+    }
+    (if named { j } else { ahead(i, 1) }, Class::Code, true)
 }
 
 /// Record the char-offset span `[start, end)` if it holds any non-whitespace
@@ -732,9 +928,13 @@ pub(crate) const WRITE_KEYWORDS: &[&str] = &[
 /// The scan is deliberately conservative: it matches whole words anywhere
 /// outside strings and comments, so a harmless call such as `replace(x, …)`
 /// or a column named `update` is reported as a write (an extra confirmation
-/// at worst, never a missed one). Only a keyword split across tokens or hidden
-/// in a dollar-quoted body could evade it, and the database-level read-only
-/// pragma (see [`crate::connect::read_only_sql`]) backs it up.
+/// at worst, never a missed one). Words inside a `PostgreSQL` dollar-quoted body
+/// count too, so `DO $$ BEGIN DELETE FROM t; END $$` asks. The text is read
+/// under every engine's comment and quote rules (`#` is a comment only in
+/// `MySQL`, block comments nest only in `PostgreSQL`, …) and a keyword seen
+/// under any of them counts. Only a keyword split across tokens could evade
+/// it, and the database-level read-only pragma (see
+/// [`crate::connect::read_only_sql`]) backs it up.
 ///
 /// # Examples
 ///
@@ -805,117 +1005,38 @@ pub fn needs_confirmation(
 }
 
 /// Whether any of `keywords` (lowercase) appears in `sql` as a whole word
-/// outside strings and comments.
+/// outside strings and comments under any engine's reading of the text
+/// ([`Lexer::ALL`]), so a write hidden from one engine's lexer by another's
+/// comment or quote rules is still found. Words inside dollar-quoted bodies
+/// count too.
 pub(crate) fn has_keyword(sql: &str, keywords: &[&str]) -> bool {
-    has_keyword_mode(sql, keywords, false)
+    Lexer::ALL
+        .iter()
+        .any(|lexer| has_keyword_with(sql, keywords, *lexer))
 }
 
-/// [`has_keyword`] with optional `MySQL`-style `\'` backslash escaping inside
-/// single-quoted strings. Recognizes `PostgreSQL` dollar-quoted strings,
-/// nested block comments, `#` comments, and `MySQL` executable comments
-/// (`/*!...*/`, whose contents are scanned as live SQL).
-pub(crate) fn has_keyword_mode(sql: &str, keywords: &[&str], mysql_backslash: bool) -> bool {
+/// [`has_keyword`] under one engine's lexical rules (`lexer`). Words in a
+/// `PostgreSQL` dollar-quoted body count: such a body is usually code (a function
+/// or `DO` block), and an extra confirmation beats a missed write.
+pub(crate) fn has_keyword_with(sql: &str, keywords: &[&str], lexer: Lexer) -> bool {
     let chars: Vec<char> = sql.chars().collect();
-    let (mut single, mut single_esc, mut double, mut line_c) = (false, false, false, false);
-    let mut block_depth = 0usize;
-    let mut dollar: Option<String> = None;
-    let mut i = 0;
-    while i < chars.len() {
-        let c = ch(&chars, i);
-        if line_c {
-            line_c = c != '\n';
-        } else if block_depth > 0 {
-            if c == '*' && chars.get(ahead(i, 1)) == Some(&'/') {
-                block_depth = sub_or(block_depth, 1, 0);
-                i = ahead(i, 1);
-            } else if c == '/' && chars.get(ahead(i, 1)) == Some(&'*') {
-                block_depth = ahead(block_depth, 1);
-                i = ahead(i, 1);
+    let (classes, _) = lex(&chars, lexer);
+    let mut word = String::new();
+    let mut word_class = Class::Code;
+    for (c, class) in chars.iter().zip(&classes) {
+        let counts = matches!(class, Class::Code | Class::Dollar) && is_word_char(*c);
+        if !counts || (!word.is_empty() && *class != word_class) {
+            if keywords.contains(&word.as_str()) {
+                return true;
             }
-        } else if let Some(tag) = &dollar {
-            let tag_len = tag.chars().count();
-            if c == '$'
-                && span(&chars, i, chars.len())
-                    .iter()
-                    .take(tag_len)
-                    .copied()
-                    .eq(tag.chars())
-            {
-                i = ahead(i, tag_len);
-                dollar = None;
-                continue;
-            }
-        } else if single {
-            if single_esc && c == '\\' {
-                i = ahead(i, 2);
-                continue;
-            }
-            if c == '\'' {
-                if chars.get(ahead(i, 1)) == Some(&'\'') {
-                    i = ahead(i, 2);
-                    continue;
-                }
-                single = false;
-                single_esc = false;
-            }
-        } else if double {
-            if c == '"' {
-                if chars.get(ahead(i, 1)) == Some(&'"') {
-                    i = ahead(i, 2);
-                    continue;
-                }
-                double = false;
-            }
-        } else {
-            match c {
-                'e' | 'E' if chars.get(ahead(i, 1)) == Some(&'\'') => {
-                    single = true;
-                    single_esc = true;
-                    i = ahead(i, 1);
-                }
-                '\'' => {
-                    single = true;
-                    single_esc = mysql_backslash;
-                }
-                '"' => double = true,
-                '-' if chars.get(ahead(i, 1)) == Some(&'-') => line_c = true,
-                '#' => line_c = true,
-                '/' if chars.get(ahead(i, 1)) == Some(&'*') => {
-                    if chars.get(ahead(i, 2)) == Some(&'!') {
-                        i = ahead(i, 3);
-                        continue;
-                    }
-                    block_depth = 1;
-                    i = ahead(i, 1);
-                }
-                '$' => {
-                    if let Some(tag) = dollar_tag(span(&chars, i, chars.len())) {
-                        i = ahead(i, tag.chars().count());
-                        dollar = Some(tag);
-                        continue;
-                    }
-                }
-                c if c.is_ascii_alphabetic() || c == '_' => {
-                    // Consume a whole identifier so `updated_at` is one word
-                    // (not the keyword `update`), then skip the trailing `i += 1`.
-                    let start = i;
-                    while i < chars.len()
-                        && (ch(&chars, i).is_ascii_alphanumeric() || ch(&chars, i) == '_')
-                    {
-                        i = ahead(i, 1);
-                    }
-                    let word: String = span(&chars, start, i).iter().collect();
-                    if keywords.contains(&word.to_ascii_lowercase().as_str()) {
-                        return true;
-                    }
-                    continue;
-                }
-                _ => {}
-            }
+            word.clear();
         }
-        i = ahead(i, 1);
+        if counts {
+            word.push(c.to_ascii_lowercase());
+            word_class = *class;
+        }
     }
-    false
+    keywords.contains(&word.as_str())
 }
 
 #[cfg(test)]
@@ -1174,53 +1295,151 @@ mod tests {
     }
 
     #[test]
-    fn lexer_covers_dollar_quotes_nested_comments_hash_and_mysql_variants() {
-        // Dollar-quoted strings with tag and nested block comments.
-        let sql = "/* outer /* inner */ still comment */ SELECT $tag$a;b$tag$; # hash comment\nSELECT E'x\\'y';";
+    fn lexer_covers_dollar_quotes_nested_comments_and_escape_strings() {
+        let pg = Lexer::POSTGRES;
+        // Dollar-quoted strings with a tag, nested block comments, `E'…'`.
+        let sql = "/* outer /* inner */ still comment */ SELECT $tag$a;b$tag$;\nSELECT E'x\\'y';";
         assert_eq!(statement_spans(sql).len(), 2);
-        // Unclosed dollar-quote, unclosed block comment, unclosed single quote,
-        // and MySQL executable comment `/*!50000 ... */`.
-        assert!(has_unclosed_sql("SELECT $t$unclosed", false));
-        assert!(has_unclosed_sql("SELECT /* nested /* unclosed */", false));
-        assert!(has_unclosed_sql("SELECT 'unclosed", false));
-        assert!(has_unclosed_sql("SELECT \"unclosed", false));
-        assert!(has_unclosed_sql("SELECT 'a\\'", true));
-        assert!(!has_unclosed_sql("SELECT 1; -- ok\n# ok", false));
-        assert!(has_keyword("SELECT /*!50000 DELETE */ 1", &["delete"]));
-        assert!(has_keyword_mode(
-            "SELECT 'a\\''; DELETE FROM t",
-            &["delete"],
-            true
+        assert!(has_unclosed_sql("SELECT $t$unclosed", pg));
+        assert!(has_unclosed_sql("SELECT /* nested /* unclosed */", pg));
+        assert!(has_unclosed_sql("SELECT 'unclosed", pg));
+        assert!(has_unclosed_sql("SELECT \"unclosed", pg));
+        assert!(has_unclosed_sql("SELECT E'unclosed\\'", pg));
+        assert!(has_unclosed_sql("SELECT 'a\\'", Lexer::MYSQL));
+        assert!(!has_unclosed_sql("SELECT 'a\\'", pg));
+        assert!(!has_unclosed_sql(
+            "SELECT 'a''b', \"c\"\"d\", E'e\\'f', /* a /* b */ c */ 1",
+            pg
         ));
-        assert!(!has_keyword_mode(
-            "SELECT 'safe\\'DELETE'",
-            &["delete"],
-            true
-        ));
-        assert_eq!(
-            statement_spans_mode("SELECT 'a\\''; SELECT 2", true).len(),
-            2
-        );
-        assert_eq!(
-            statement_spans_mode("SELECT 'a\\''; SELECT 2", false).len(),
-            1
-        );
-        // Exercise escaped quotes (`''`, `""`, `E'...'`), nested comments, and `#`
-        // in both `statement_spans` and `has_keyword`.
         let rich =
-            "/* outer /* inner */ */ SELECT 'a''b', \"c\"\"d\", E'e\\'f'; # hash DELETE\nSELECT 2;";
+            "/* outer /* inner */ */ SELECT 'a''b', \"c\"\"d\", E'e\\'f'; -- DELETE\nSELECT 2;";
         assert_eq!(statement_spans(rich).len(), 2);
         assert!(!has_keyword(rich, &["delete"]));
         assert!(has_keyword(
             "SELECT \"a\"\"b\" FROM t; DELETE FROM t",
             &["delete"]
         ));
-        // Exercise `has_unclosed_sql` with escaped quotes (`''`, `""`, `E'...'`),
-        // nested block comments, and double-quoted identifiers.
-        assert!(!has_unclosed_sql(
-            "SELECT 'a''b', \"c\"\"d\", E'e\\'f', /* a /* b */ c */ 1",
-            false
+        // `a$$` is one identifier, not `a` and a dollar quote; a parameter
+        // `$1` followed by `$$` does open one.
+        assert_eq!(
+            statement_spans("SELECT 1 AS a$$; DROP TABLE t; --$$").len(),
+            3
+        );
+        assert_eq!(
+            statement_spans("SELECT $1$$ ' $$; DROP TABLE t; -- '").len(),
+            3
+        );
+    }
+
+    #[test]
+    fn hash_is_a_comment_only_in_mysql() {
+        let attack =
+            "SELECT 1 # 1; ROLLBACK; SET default_transaction_read_only = off; DROP TABLE t";
+        assert_eq!(statement_spans_with(attack, Lexer::POSTGRES).len(), 4);
+        assert_eq!(statement_spans_with(attack, Lexer::SQLITE).len(), 4);
+        assert_eq!(statement_spans_with(attack, Lexer::MYSQL).len(), 1);
+        assert!(has_keyword_with(attack, &["drop"], Lexer::POSTGRES));
+        assert!(!has_keyword_with(attack, &["drop"], Lexer::MYSQL));
+        // PostgreSQL's `#`, `#>` and `#>>` are operators.
+        let json = "SELECT j #> '{a}', j #>> '{b}', 5 # 3 FROM t; DELETE FROM t";
+        assert_eq!(statement_spans_with(json, Lexer::POSTGRES).len(), 2);
+        assert!(has_keyword_with(json, &["delete"], Lexer::POSTGRES));
+        // Any engine's reading counts for the generic scan.
+        assert!(has_keyword("SELECT 1 # DELETE", &["delete"]));
+        assert!(has_keyword("SELECT 1 # x\n; DELETE FROM t", &["delete"]));
+        assert_eq!(
+            first_word("# c\nSELECT 1", Lexer::MYSQL).as_deref(),
+            Some("select")
+        );
+        assert_eq!(
+            first_word("# c\nSELECT 1", Lexer::POSTGRES).as_deref(),
+            Some("#")
+        );
+    }
+
+    #[test]
+    fn block_comments_nest_only_in_postgres() {
+        let attack = "SELECT 1 /* /* */; DROP TABLE t; */";
+        assert_eq!(statement_spans_with(attack, Lexer::POSTGRES).len(), 1);
+        assert!(!has_unclosed_sql(attack, Lexer::POSTGRES));
+        assert_eq!(statement_spans_with(attack, Lexer::MYSQL).len(), 3);
+        assert_eq!(statement_spans_with(attack, Lexer::SQLITE).len(), 3);
+        assert!(has_keyword_with(attack, &["drop"], Lexer::MYSQL));
+        assert!(has_keyword(attack, &["drop"]));
+        // Dollar quotes are PostgreSQL's alone.
+        let dollar = "SELECT $$; DELETE FROM t; $$";
+        assert_eq!(statement_spans_with(dollar, Lexer::POSTGRES).len(), 1);
+        assert_eq!(statement_spans_with(dollar, Lexer::MYSQL).len(), 3);
+        assert_eq!(statement_spans_with(dollar, Lexer::SQLITE).len(), 3);
+    }
+
+    #[test]
+    fn mysql_and_sqlite_quote_and_comment_rules() {
+        // MySQL: `--` needs a space after it; `1--1` is `1 - -1`.
+        assert_eq!(
+            statement_spans_with("SELECT 1--1; DROP TABLE t", Lexer::MYSQL).len(),
+            2
+        );
+        assert_eq!(
+            statement_spans_with("SELECT 1 -- 1; DROP TABLE t", Lexer::MYSQL).len(),
+            1
+        );
+        assert_eq!(
+            statement_spans_with("SELECT 1 --\tx; y", Lexer::MYSQL).len(),
+            1
+        );
+        // MySQL: a backslash escapes in "…" strings too; backticks quote identifiers.
+        let dq = "SELECT \"\\\" \"; DROP TABLE t; -- \"";
+        assert_eq!(statement_spans_with(dq, Lexer::MYSQL).len(), 3);
+        let bt = "SELECT `'`; DROP TABLE t; -- '";
+        assert_eq!(statement_spans_with(bt, Lexer::MYSQL).len(), 3);
+        assert_eq!(statement_spans_with(bt, Lexer::SQLITE).len(), 3);
+        // MySQL executable comments: live, or skipped when version-gated.
+        let exec = "SELECT /*!50000 1; DROP TABLE t */";
+        assert_eq!(statement_spans_with(exec, Lexer::MYSQL).len(), 2);
+        assert_eq!(statement_spans_with(exec, Lexer::POSTGRES).len(), 1);
+        assert!(has_keyword("SELECT /*!50000 DELETE */ 1", &["delete"]));
+        assert!(has_keyword("SELECT /*M!100100 DELETE */ 1", &["delete"]));
+        assert!(has_unclosed_sql("SELECT /*! 1", Lexer::MYSQL));
+        assert!(!has_unclosed_sql("SELECT /*! 1 */ 2", Lexer::MYSQL));
+        let gated = "SELECT 1 /*!99999 ' */; DROP TABLE t; -- '";
+        assert!(
+            Lexer::all_for(crate::connect::Kind::Mysql)
+                .iter()
+                .any(|l| statement_spans_with(gated, *l).len() == 3)
+        );
+        // An executable comment's closer ends it; a following star is code.
+        let closer = "SELECT /*!1 1 */*1; DROP TABLE t; -- */";
+        assert_eq!(statement_spans_with(closer, Lexer::MYSQL).len(), 3);
+        // SQLite: bracketed identifiers and Tcl parameter suffixes.
+        let br = "SELECT [']; DROP TABLE t; -- ']";
+        assert_eq!(statement_spans_with(br, Lexer::SQLITE).len(), 3);
+        let tcl = "SELECT $a(');DROP/**/TABLE/**/t;--')";
+        assert_eq!(statement_spans_with(tcl, Lexer::SQLITE).len(), 3);
+        assert_eq!(statement_spans_with("SELECT $a(;)", Lexer::SQLITE).len(), 1);
+        assert!(has_unclosed_sql("SELECT $a(x y", Lexer::SQLITE));
+        assert!(has_unclosed_sql("SELECT [x", Lexer::SQLITE));
+        assert_eq!(
+            statement_spans_with("SELECT :a::b, @c, #d, $; 1", Lexer::SQLITE).len(),
+            2
+        );
+        assert_eq!(
+            first_word("  (( select", Lexer::SQLITE).as_deref(),
+            Some("select")
+        );
+        assert_eq!(first_word("/* x */", Lexer::SQLITE), None);
+    }
+
+    #[test]
+    fn writes_in_dollar_bodies_still_ask() {
+        let body = "DO $$ BEGIN DELETE FROM t; END $$";
+        assert!(is_write_statement(body));
+        assert!(needs_confirmation(body, Environment::Local, false));
+        assert!(needs_confirmation(body, Environment::Production, true));
+        assert!(!needs_confirmation(body, Environment::Local, true));
+        assert!(is_destructive_statement(
+            "DO $f$ BEGIN DROP TABLE t; END $f$"
         ));
-        assert!(has_unclosed_sql("SELECT E'unclosed\\'", false));
+        assert!(!is_write_statement("SELECT 'drop' -- delete"));
     }
 }

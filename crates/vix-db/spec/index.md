@@ -705,6 +705,11 @@ field; the host loads it with `Browser::set_mcp_shared` and persists it from
   (`editor::is_write_statement`'s list, named in the refusal), none of
   `REFUSED_KEYWORDS` (`INTO`, `LOCK`, `SHARE`, `COMMIT`, `ROLLBACK`,
   `SAVEPOINT`). Returns the trimmed statement or a `Refusal`.
+  The text must pass under every reading in *SQL lexing per engine* below
+  (refused if any reading refuses). `check_query_for(sql, kind)` reads it
+  the way that engine does, under each of its server settings; `query`
+  (`db_query`) uses it with the connection's kind, so PostgreSQL's `#>`
+  operator is not mistaken for a `MySQL` comment and vice versa.
 - `password(conn)`: no password for `SQLite`, else `secret::resolve` (the
   `password_command`, then the keyring) or `ShareError::NeedsPassword` —
   never a prompt.
@@ -728,6 +733,45 @@ field; the host loads it with `Browser::set_mcp_shared` and persists it from
   `Query`, `Timeout`, `NoSuchTable`, `Runtime`), `#[non_exhaustive]`, with
   English `Display` text: it is protocol text for an agent, like every MCP
   message. The tunnel's own errors keep their translated text.
+
+## SQL lexing per engine
+
+Statement splitting, the write/keyword scans and the MCP query check share
+one small lexer in `editor` (`Lexer`, a set of rule bits), not a parser. The
+engines disagree on what opens a comment or a quote, and a text read one way
+can hide a `;` or a keyword that the server reads another way, so the rules
+are per engine:
+
+| Rule | PostgreSQL | MySQL / MariaDB | SQLite |
+| --- | --- | --- | --- |
+| `--` line comment | always | only before whitespace, a control char or the end (`1--1` is `1 - -1`) | always |
+| `#` | operator (`#`, `#>`, `#>>`) | line comment | `#name` parameter |
+| `/* */` | nests | does not nest | does not nest |
+| `/*! */`, `/*M! */` | comment | body is live SQL (or a comment when version-gated) | comment |
+| `'…'` | `''` doubling; `\` escapes only in `E'…'` (or with `standard_conforming_strings` off) | `''` and `\` (unless `NO_BACKSLASH_ESCAPES`) | `''` |
+| `"…"` | identifier, `""` | string with `\` escapes (identifier under `ANSI_QUOTES`) | identifier, `""` |
+| `` `…` ``, `[…]` | — | backtick identifier | both identifiers |
+| `$$…$$`, `$tag$…$tag$` | dollar quote (not after an identifier char: `a$$` is one identifier; after `$1` it opens) | — | `$name` parameter, with a Tcl `(…)` suffix up to whitespace or `)` |
+
+Every engine allows `$` and non-ASCII letters inside unquoted identifiers.
+Words inside a dollar-quoted body still count as keywords (it is usually a
+function or `DO` body), so `DO $$ BEGIN DELETE FROM t; END $$` asks for
+confirmation; its `;` splits nothing.
+
+Who uses which reading:
+
+- `editor::statement_spans` (execute at cursor, Execute All) reads as
+  PostgreSQL (`#` is not a comment).
+- `is_write_statement`, `is_destructive_statement` and
+  `needs_confirmation` report a keyword seen under **any** engine's reading
+  (every server-setting variant of each), so a write hidden from one
+  engine's lexer is still caught.
+- `mcp_share::check_query` must pass under every reading;
+  `check_query_for(sql, kind)` under every server-setting variant of that
+  engine (PostgreSQL: `standard_conforming_strings` on and off; MySQL:
+  backslash escapes on and off in each quote, executable comments live and
+  skipped). An unclosed string, identifier, comment or dollar quote is
+  refused.
 
 ## Schema compare (T785)
 

@@ -4,8 +4,9 @@
 //! Only every [`DEFAULT_STRIDE`]th line start is stored (checkpoint `k` is
 //! line `k * stride`), so memory stays tiny for multi-gigabyte files; a lookup
 //! jumps to a checkpoint and walks at most one stride of lines with
-//! [`Source::forward_exact`]. Readers may ask before the scan has finished and
-//! get [`Lookup::Pending`] rather than a wrong answer. Owner: `Viewer`
+//! `Source::forward_newlines_exact` (real lines only, never the virtual ones
+//! a very long line is split into). Readers may ask before the scan has
+//! finished and get [`Lookup::Pending`] rather than a wrong answer. Owner: `Viewer`
 //! (`viewer.rs`); spec: `crates/vix-large-file/spec/index.md`.
 
 use std::fs::File;
@@ -220,11 +221,13 @@ impl LineIndex {
                 Lookup::Pending
             });
         };
-        Ok(match src.forward_exact(at, line - k * self.stride)? {
-            Some(off) => Lookup::Found(off),
-            None if self.is_done() => Lookup::BeyondEnd,
-            None => Lookup::Pending,
-        })
+        Ok(
+            match src.forward_newlines_exact(at, line - k * self.stride)? {
+                Some(off) => Lookup::Found(off),
+                None if self.is_done() => Lookup::BeyondEnd,
+                None => Lookup::Pending,
+            },
+        )
     }
 
     /// The 0-based line number of the line starting at `offset`, once the

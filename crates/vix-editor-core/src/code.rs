@@ -2604,6 +2604,40 @@ mod tests {
     }
 
     #[test]
+    fn a_capped_history_restores_and_undoes_to_the_oldest_kept_text() {
+        use crate::history::History;
+        // Cap 3 live states: typing "a".."e" one commit each drops the
+        // oldest states and moves the root to the text they produced.
+        let mut code = Code::new("", "", None).unwrap();
+        code.set_history(History::new(3));
+        for (i, c) in ["a", "b", "c", "d", "e"].into_iter().enumerate() {
+            code.tx();
+            code.insert(i, c);
+            code.commit();
+        }
+        assert_eq!(code.get_content(), "abcde");
+        assert_eq!(code.history().nodes().len(), 3);
+
+        // Persist and reopen onto the matching text (as vix-undo-store does).
+        let json = serde_json::to_string(code.history()).unwrap();
+        let mut reopened = Code::new("abcde", "", None).unwrap();
+        reopened.set_history(serde_json::from_str(&json).unwrap());
+
+        // Undo walks back exactly the kept states and stops at the rebased
+        // root ("abc"), never corrupting the text.
+        assert!(reopened.undo().is_some());
+        assert_eq!(reopened.get_content(), "abcd");
+        assert!(reopened.undo().is_some());
+        assert_eq!(reopened.get_content(), "abc");
+        assert!(reopened.undo().is_none(), "the edits past the cap are gone");
+        assert_eq!(reopened.get_content(), "abc");
+        // Redo replays forward to the saved tip.
+        assert!(reopened.redo().is_some());
+        assert!(reopened.redo().is_some());
+        assert_eq!(reopened.get_content(), "abcde");
+    }
+
+    #[test]
     fn test_undo() {
         let mut code = Code::new("", "", None).unwrap();
 
@@ -2995,6 +3029,11 @@ mod tests {
 
     #[test]
     fn precontext_regional_indicators_and_code_edge_paths() {
+        // A generic `Clone` call reaches the manual impl without tripping
+        // `clippy::clone_on_copy` (the type is also `Copy`).
+        fn dup<C: Clone>(c: &C) -> C {
+            c.clone()
+        }
         // Regional indicators across a rope chunk boundary trigger `PreContext`.
         let mut s = "a".repeat(2040);
         for _ in 0..32 {
@@ -3012,21 +3051,21 @@ mod tests {
         assert!(!plain.ensure_parse_worker());
         assert!(!plain.request_async_parse());
         let theme: HashMap<String, u8> = HashMap::new();
-        assert!(plain.highlight_interval(0, 5, &theme).is_empty());
-        assert!(plain.comment_string_ranges().is_empty());
+        assert_eq!(plain.highlight_interval(0, 5, &theme), Vec::new());
+        assert_eq!(plain.comment_string_ranges(), Vec::new());
         let first_widest = plain.widest_line();
         assert_eq!(plain.widest_line(), first_widest);
         // With a query present (`rs`) but `tree == None`, both return empty.
         let mut rs = Code::new("fn main() {}\n", ".rs", None).unwrap();
         rs.tree = None;
-        assert!(rs.highlight_interval(0, 5, &theme).is_empty());
-        assert!(rs.comment_string_ranges().is_empty());
+        assert_eq!(rs.highlight_interval(0, 5, &theme), Vec::new());
+        assert_eq!(rs.comment_string_ranges(), Vec::new());
         // `HighlightCtx::clone` exercises the manual `Clone` impl.
         let ctx = HighlightCtx {
             theme: &theme,
             injection_parsers: None,
             injection_queries: None,
         };
-        let _cloned = ctx.clone();
+        let _cloned = dup(&ctx);
     }
 }

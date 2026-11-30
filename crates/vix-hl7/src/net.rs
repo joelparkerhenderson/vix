@@ -265,7 +265,7 @@ mod tests {
             EndpointError::BadPort,
             EndpointError::BadHost,
         ] {
-            assert!(!e.to_string().is_empty());
+            assert_ne!(e.to_string(), "");
         }
         assert_eq!(Endpoint::parse("h:1").unwrap().to_string(), "h:1");
         for (se, want) in [

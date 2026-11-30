@@ -2342,7 +2342,7 @@ mod tests {
             None
         );
         // Empty tables, Hline rows, and formula formatting edge cases (`#ERROR`, `-0.001 -> 0`).
-        assert!(parse("plain", 5, 2).rows.is_empty());
+        assert_eq!(parse("plain", 5, 2).rows, [] as [Row; 0]);
         assert_eq!(render(&Table::default()), "");
         assert_eq!(format_result(f64::INFINITY, None), "#ERROR");
         assert_eq!(format_result(-0.001, None), "-0");

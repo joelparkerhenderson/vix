@@ -201,7 +201,7 @@ mod tests {
             Kind::Network,
             Kind::Pod,
         ] {
-            assert!(!kind_name(kind).is_empty());
+            assert_ne!(kind_name(kind), "");
         }
         assert_eq!(
             prune_kind(&["container".into(), "prune".into()]),

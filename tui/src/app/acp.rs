@@ -92,8 +92,7 @@ impl Ask {
                 let joined = parts.join(" ");
                 let cmd = display::sanitize(&joined).replace('\n', " ");
                 let cwd = display::sanitize(&run.cwd.display().to_string()).replace('\n', " ");
-                let shown = format!("{cmd} (in {cwd})");
-                t!("prompt.acp_terminal", command = shown)
+                t!("prompt.acp_terminal", command = cmd, cwd = cwd)
             }
         };
         text.to_string()
@@ -762,7 +761,7 @@ impl App {
             .iter()
             .find(|(k, v)| !vix_acp::terminal::is_safe_env_name(k) || v.contains('\0'))
         {
-            self.status = t!("status.acp_refused", path = display::sanitize(bad)).to_string();
+            self.status = t!("status.acp_env_refused", name = display::sanitize(bad)).to_string();
             let msg = Client::answer_denied(&req_id, "unsafe environment variable");
             host.send_all([&msg]);
             return;
@@ -2032,7 +2031,11 @@ mod host_tests {
                 output_limit: None,
             },
         );
-        assert!(a.status.contains("LD_PRELOAD"));
+        assert_eq!(
+            a.status,
+            t!("status.acp_env_refused", name = "LD_PRELOAD").to_string()
+        );
+        assert!(a.acp.as_ref().unwrap().queue.is_empty());
 
         // Releasing a terminal drops its pending waits while keeping waits for other terminals.
         {
@@ -2068,6 +2071,6 @@ mod host_tests {
         let mut term = ratatui::Terminal::new(ratatui::backend::TestBackend::new(80, 16)).unwrap();
         term.draw(|f| crate::ui::draw(&mut a, f)).unwrap();
         a.ai_panel_key(k(KeyCode::Enter));
-        assert!(a.ai_panel.as_ref().unwrap().input.is_empty());
+        assert_eq!(a.ai_panel.as_ref().unwrap().input, "");
     }
 }

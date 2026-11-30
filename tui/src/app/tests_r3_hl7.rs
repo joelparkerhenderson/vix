@@ -305,6 +305,6 @@ fn poll_hl7_maps_every_send_error_and_ack_variant() {
             rx,
         });
         app.poll_hl7();
-        assert!(!app.status.is_empty());
+        assert_ne!(app.status, "");
     }
 }

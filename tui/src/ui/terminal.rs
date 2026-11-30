@@ -349,7 +349,7 @@ mod tests {
             let strip: String = (0..40)
                 .map(|x| term.backend().buffer()[(x, 1)].symbol().to_string())
                 .collect();
-            assert!(strip.contains("1") && strip.contains("2"), "{strip}");
+            assert!(strip.contains('1') && strip.contains('2'), "{strip}");
         }
     }
 }
