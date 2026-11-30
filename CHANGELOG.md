@@ -6,6 +6,8 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+- Contributors: two tag-only CI failures are fixed. The minimal release's static Linux build (`release-minimal.yml`) installed the musl target for `stable` rather than the toolchain `rust-toolchain.toml` pins, so 2.1.0 and 3.1.0 shipped no `vix-minimal-*` archives. And two `vix-authority` agent tests on Windows expected `\` separators where the agent sends `/` by design.
+
 ## [3.1.0] - 2026-11-30
 
 - Contributors: CI is green again on Linux and Windows. The freedesktop trash code indexed a hex table, which `vix-fileops` denies (`clippy::indexing_slicing`) and which only a Linux build compiles; the Matrix helper used `map(..).unwrap_or_default()` where clippy now wants `map_or_default`.
