@@ -229,6 +229,18 @@ dispatch; `rust`: not a docs-only change).
   license check. Needs `rust`.
 - **docs-check**, **docs-links**, **docs-build** (+ **docs-deploy** on `main`) —
   the documentation checks, on every push and pull request.
+- **scripts-tests** — the self-tests of the gate and release scripts, the same
+  `scripts/test-*` suites `scripts/check` runs (`test-attest`,
+  `test-secret-scan-history`, `test-ci`, `test-check-linux`,
+  `test-check-alpine`, `test-build-linux-packages`,
+  `test-build-package-repos`, `test-release-local`, `test-verify-release`,
+  `test-desktop-apps`, `test-clean-room`, `test-check-groups`,
+  `test-flaky-hunt`), on `ubuntu-latest` with nothing installed beyond the
+  runner image: each one works offline in a temporary directory with stub
+  commands (no Docker, nfpm, createrepo_c or real key), and skips its optional
+  checks when a tool (`plutil`, `lipo`, `ruby`, `brew`, …) is missing.
+  `test-ssh-local` is not in it: it needs a real `sshd` and has its own
+  workflow (see "SSH authority against a real sshd"). Needs `rust`.
 - **test** — *full runs only.* `build` + `test` on `macos-latest` and
   `windows-latest` (T547, `tasks.md`; Linux is `check`). Windows joined the matrix because the
   release workflow's cross-builds only compile for distribution (via `dist`,
@@ -241,8 +253,9 @@ dispatch; `rust`: not a docs-only change).
 - **offline-test**, **feature-combos**, **semver**, **coverage**, **msrv**,
   **binary-size** — *full runs only.* **msrv** is `cargo check` on the toolchain floor declared by
   `workspace.package.rust-version` in `Cargo.toml`; bump the matrix entry when
-  that floor moves. **binary-size** records its baseline from the scheduled run
-  on `main`; its pull-request comment step no longer fires.
+  that floor moves. **binary-size** records its baseline from a full run
+  on `main` and reports the size and delta in its job summary (see "Binary
+  size" below).
   **coverage** runs `bin/test-coverage` (`cargo llvm-cov --workspace`,
   GUIs and fuzz targets excluded) and uploads
   `target/llvm-cov/cobertura.xml`, `lcov.info`, `summary.json` and the HTML report as the
@@ -528,6 +541,12 @@ version counts as a patch release, so a breaking public-API change fails until
 the affected crates are bumped to a new major version. A crate never yet published (no
 baseline) is excluded by name until its first release, then the `--exclude`
 is dropped (kept in sync between `.github/workflows/ci.yml` and `scripts/check`).
+No crate is excluded today: every workspace crate has a crates.io release
+(the last ones excluded -- `vix-cowork*`, `vix-im*`, `vix-oci*`, `vix-jupyter*`,
+`vix-acp`, `vix-mcp-server`, `vix-authority`, `vix-large-file` and the rest --
+have been published since 2.0.0, and all passed against 3.1.0 when their
+excludes were dropped). Earlier, `vix-matrix-protocol` was excluded until its
+first publish in 2.0.2, and `vix-input` and `vix-tui` until 1.8.0 (T644).
 `scripts/check` runs the
 same command and skips it with a note when `cargo-semver-checks` (>= 0.51) isn't
 installed. GitHub only for now: it needs network access to crates.io and
@@ -806,19 +825,16 @@ growth visible, so a regression is a number that moved rather than something
 discovered later. Deliberately asymmetric across forges, in proportion to
 what each one makes easy:
 
-- **GitHub** — the full version: a `binary-size` job saves every `main`
-  build's size under a `binary-size-main-<sha>`-prefixed cache entry (a cache
-  key can't be overwritten, so `restore-keys` prefix matching fetches the
-  most recent one — the same trick `Swatinem/rust-cache` uses internally). A
-  PR only *reads* that prefix, never writes under it, so a PR's speculative
-  size can never become the next baseline. A sticky comment (found and
-  edited by an HTML marker, not reposted every push) reports the size and the
-  delta against that baseline. Best-effort: a fork PR gets a read-only
-  `GITHUB_TOKEN` regardless of this job's declared permissions — a hard
-  GitHub restriction — so the comment step no-ops rather than failing the
-  job; `pull_request_target` would avoid that, but runs workflow code with
-  base-repo permissions against the PR's own untrusted content, not a trade
-  worth making for a size comment.
+- **GitHub** — a `binary-size` job on full runs only (the weekly schedule,
+  a version tag, a manual dispatch; T762), so it never runs for a pull
+  request and posts no PR comment (the old sticky size comment went with the
+  move; the job needs only `contents: read`). A run on `main` saves its
+  size under a `binary-size-main-<sha>`-prefixed cache entry (a cache key
+  can't be overwritten, so `restore-keys` prefix matching fetches the most
+  recent one — the same trick `Swatinem/rust-cache` uses internally); a run
+  on any other ref only *reads* that prefix, so it can never become the next
+  baseline. Every run writes the size and its delta against that baseline to
+  the job log and the job summary.
 - **GitLab** — a lighter `binary-size` job: same measurement, reported to the
   job log rather than a merge-request note (posting one needs an API token
   this pipeline is not given). Its `binary-size-main` cache entry always

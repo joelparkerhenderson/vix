@@ -62,6 +62,16 @@ demand, with a chosen length). A failure uploads the crashing input as the
 | `edit_value` | `vix-edit-value`: `Tree::from_text` (JSON and YAML), every row accessor, `to_text` | Parsing is total; every visible row is readable; the saved text reopens as a tree with the same rows that saves the same text (inputs with keys that render alike are only checked for not panicking; the first run found that limitation, now in the crate spec) |
 | `settings_toml` | `vix-settings` from a string, never a config path: `toml::from_str::<Settings>`, `unknown_keys`, `merge_layer` over the defaults, `language_key_problems` | Loading any text is total; merged settings save and reload unchanged, and what they save holds no unknown key |
 | `substitute` | `vix-find-panel::substitute`: the Ex `:s` `parse`, `plan` and `apply` | Parsing is total and never accepts an empty pattern; planned ranges are ascending, in bounds, exactly the pattern, on the cursor line for `:s` and at most one per line without `g`; `apply`'s length is exactly the planned one |
+| `acp_wire` | `vix-acp`: the ACP line decoder (`wire::LineDecoder`), `wire::parse_incoming` and `display::sanitize` | Whatever an agent process writes is decoded and parsed without a panic |
+| `cowork_invite` | `vix-cowork-net::Invite` (`FromStr` / `Display`) | Parsing any text is total; an invite that parses re-encodes to text that parses again |
+| `fhir_parse` | `vix-fhir`: `parse_bundle`, `parse_operation_outcome`, `Profile::parse`, `parse_token_response`, `Spec::parse_command` | Server responses and profile files are parsed totally |
+| `hl7_message` | `vix-hl7`: the MLLP `Deframer`, `Message::parse` + `pretty`, `Path::parse` | Bytes off the wire and message text never panic; the deframer stays within its bound |
+| `irc_wire` | `vix-im-irc`: `codec::Line::parse`, `codec::Prefix::parse`, `ctcp::decode_action` | Every line an IRC server sends is parsed totally |
+| `jwt_decode` | `vix-jwt-tool::decode` | Decoding any token text is total |
+| `mcp_jsonrpc` | `vix-mcp-server`: `uri_path` and `serve` over arbitrary input bytes (an empty root, a no-op host) | A hostile MCP client's byte stream ends in a reply or an error, never a panic (an over-long line is refused, not buffered) |
+| `modeline` | `vix-editorconfig::modeline::parse` on a file's head and tail | Emacs `-*- … -*-` and Vim `vim:` modelines in any file are parsed totally |
+| `org_parse` | `vix-org`: `fold_ranges`, `subtree_range`, `drawer_range`, `promote`, `demote`, `cycle_todo` | Structural Org operations are total for any buffer and line |
+| `snippets_json` | `vix-snippets`: `parse_json` and `to_json` | Parsing any snippet file is total; what `to_json` writes parses again |
 | `jupyter_wire` | `vix-jupyter-core`: the Jupyter wire codec (`wire::decode`/`encode`), typed contents, `Output`, `strip_ansi` | Decoding is total; frames not signed with the key never get as far as JSON parsing; signed attacker-chosen JSON types and renders without a panic; error text and stripped text hold no control character except newline and tab |
 
 ## Adding a target
@@ -89,5 +99,5 @@ demand, with a chosen length). A failure uploads the crashing input as the
   unit, integration, property, and benchmark layers.
 - Improvement plan T007 also asked for a "modeline parsing" target
   (vim/emacs-style `-*- mode: … -*-` / `vim:` per-file settings comments).
-  Modeline parsing now lives in `crates/vix-editorconfig` (covered by property
-  tests in T831) and remains a candidate for a dedicated libFuzzer target.
+  Modeline parsing lives in `crates/vix-editorconfig` (also covered by
+  property tests, T831), and the `modeline` target above fuzzes it.

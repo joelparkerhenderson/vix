@@ -335,11 +335,19 @@ todo = "warn"
 unwrap_used = "warn"
 expect_used = "warn"
 
-# `lto = "thin"`, not `true` (fat LTO): historically kept thin to avoid
-# LLVM fat-LTO codegen regressions on large generated tables (and faster
-# release links matching `[profile.dist]`). Since T517, `vix-i18n` loads
-# per-locale JSON blobs lazily via `include_str!` rather than expanding
-# `rust_i18n::i18n!` into a single giant `HashMap::insert` function.
+# `lto = "thin"`, not `true` (fat LTO). History (found and fixed
+# 2026-09-19): under fat LTO a handful of `vix-i18n` catalog keys (confirmed:
+# `ui.theme_editor_title`, all 15 `ui.theme_slot_*`, `ui.theme_editor_hint`,
+# `menu.item.edit.structural_replace(_workspace)`, `menu.item.view.theme_edit`)
+# rendered as their raw key in a `[profile.release]` binary only -- never in
+# `cargo test` or a `TestBackend` render. The suspect was the old `i18n!`
+# expansion, one function of ~2500 sequential `HashMap::insert` calls per
+# locale: `lto = true` reproduced it deterministically, `lto = "thin"` and
+# `lto = false` both fixed it. `[profile.dist]` (what releases build with)
+# already used "thin", so shipped releases were unaffected; only a plain
+# `cargo build --release` was. Since T517 `vix-i18n` loads per-locale JSON
+# blobs lazily via `include_str!` instead of that giant function, but thin
+# stays: it matches `[profile.dist]` and links faster.
 [profile.release]
 lto = "thin"
 strip = true

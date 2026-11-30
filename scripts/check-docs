@@ -435,7 +435,9 @@ def check_conflict_markers():
 
     A line that starts with `<<<<<<< `, `||||||| `, `>>>>>>> ` or is exactly
     `=======` is a marker a merge left behind, unless it is inside a fenced
-    code block of a markdown file (docs show conflict blocks as examples).
+    code block of a markdown file (docs show conflict blocks as examples), or
+    in a seed input of the `conflict` fuzz target (`fuzz/corpus/conflict/`),
+    whose whole point is a buffer full of conflict markers.
     Returns a list of "path:line: text" findings.
     """
     listed = subprocess.run(
@@ -444,6 +446,8 @@ def check_conflict_markers():
     marker = re.compile(r"^(<<<<<<< |\|\|\|\|\|\|\| |>>>>>>> |=======$)")
     bad = []
     for rel in filter(None, listed):
+        if rel.startswith("fuzz/corpus/conflict/"):
+            continue
         path = os.path.join(ROOT, rel)
         try:
             with open(path, encoding="utf-8") as handle:
