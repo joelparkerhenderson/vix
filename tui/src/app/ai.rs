@@ -1593,25 +1593,27 @@ mod tests {
         assert_eq!(app.selected_or_word_text(), "");
     }
 
-    /// A child running `script` under `sh`, its stdout piped.
-    #[cfg(unix)]
+    /// A child running `script` under `sh`, its stdout piped, started the
+    /// way `spawn_ai_cli` starts the AI CLI (`spawn_shell_on`).
+    #[cfg(all(unix, feature = "tasks"))]
     fn sh_child(
         script: &str,
     ) -> (
         std::process::ChildStdout,
         std::sync::Mutex<std::process::Child>,
     ) {
-        let mut child = std::process::Command::new("sh")
-            .args(["-c", script])
-            .stdin(std::process::Stdio::null())
-            .stdout(std::process::Stdio::piped())
-            .spawn()
-            .unwrap();
+        let mut child = spawn_shell_on(
+            &crate::authority::LocalAuthority,
+            script,
+            &std::env::temp_dir(),
+            false,
+        )
+        .unwrap();
         let stdout = child.stdout.take().unwrap();
         (stdout, std::sync::Mutex::new(child))
     }
 
-    #[cfg(unix)]
+    #[cfg(all(unix, feature = "tasks"))]
     #[test]
     fn ai_cli_reader_returns_output_and_status_of_a_normal_run() {
         let (stdout, child) = sh_child("printf 'hi\\n'");
@@ -1620,7 +1622,7 @@ mod tests {
         assert_eq!(status.and_then(|s| s.code()), Some(0));
     }
 
-    #[cfg(unix)]
+    #[cfg(all(unix, feature = "tasks"))]
     #[test]
     fn ai_cli_reader_kills_a_child_that_writes_past_the_cap() {
         // `yes` never stops on its own: without the kill this never returns.
@@ -1636,7 +1638,7 @@ mod tests {
         assert_ne!(status.and_then(|s| s.code()), Some(0));
     }
 
-    #[cfg(unix)]
+    #[cfg(all(unix, feature = "tasks"))]
     #[test]
     fn ai_cli_reader_never_holds_the_child_lock_while_waiting() {
         // Closes its stdout and keeps running: the reader is then reaping.

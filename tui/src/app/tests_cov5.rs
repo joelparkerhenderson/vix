@@ -6,6 +6,7 @@ use ratatui::backend::TestBackend;
 use ratatui::layout::Rect;
 use vix_input::{KeyCode, KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
 
+#[cfg(feature = "git")]
 use super::chooser::ChooserSlot;
 use super::cov4::{alt, app_at, buffer_with, code, key, temp};
 use super::edit_surface::EditSlot;
@@ -457,12 +458,15 @@ fn isolated_config_writers_cover_snippets_themes_spell_macros_import_and_db_stor
             .any(|m| m.text == t!("msg.settings_import_command_fields_preserved"))
     );
 
-    // 6. `vix-db::store::save_history` + `save_saved` in isolated config dir.
-    let mut hist = crate::db::store::History::default();
-    hist.push("SELECT 1;");
-    crate::db::store::save_history(&hist).unwrap();
-    let saved = crate::db::store::Saved::default();
-    crate::db::store::save_saved(&saved).unwrap();
+    #[cfg(feature = "sql")]
+    {
+        // 6. `vix-db::store::save_history` + `save_saved` in isolated config dir.
+        let mut hist = crate::db::store::History::default();
+        hist.push("SELECT 1;");
+        crate::db::store::save_history(&hist).unwrap();
+        let saved = crate::db::store::Saved::default();
+        crate::db::store::save_saved(&saved).unwrap();
+    }
 }
 
 #[test]
@@ -817,12 +821,15 @@ fn undo_tree_hl7_query_lsp_off_modal_helix_git_and_color_branches() {
     let _ = draw_app(&mut app, 80, 12);
     app.hl7_panel = None;
 
-    // `ui/ai.rs`: draw `ai_panel` with an Error message.
-    let mut ai_panel = crate::ai_panel::Panel::open();
-    ai_panel.push(crate::ai_panel::Role::Error, "network failed");
-    app.ai_panel = Some(ai_panel);
-    let _ = draw_app(&mut app, 80, 14);
-    app.ai_panel = None;
+    #[cfg(feature = "ai")]
+    {
+        // `ui/ai.rs`: draw `ai_panel` with an Error message.
+        let mut ai_panel = crate::ai_panel::Panel::open();
+        ai_panel.push(crate::ai_panel::Role::Error, "network failed");
+        app.ai_panel = Some(ai_panel);
+        let _ = draw_app(&mut app, 80, 14);
+        app.ai_panel = None;
+    }
 
     // `app/insert_tools.rs`: color converter parses `rgb(...)` and `hsl(...)` selections.
     buffer_with(&mut app, "rgb(10, 20, 30)", 0);
@@ -842,12 +849,15 @@ fn undo_tree_hl7_query_lsp_off_modal_helix_git_and_color_branches() {
     app.run_action("git.status");
     app.run_action("git.diff");
     app.run_action("git.commit");
-    // In a real git repo, `git.blame` on an untitled buffer hits `status.blame_no_file`.
-    let repo = temp("cov5-git-blame-repo");
-    crate::git::run(&repo, &["init"]).unwrap();
-    let mut repo_app = app_at(&repo);
-    repo_app.run_action("git.blame");
-    assert_eq!(repo_app.status, t!("status.blame_no_file").to_string());
+    #[cfg(feature = "git")]
+    {
+        // In a real git repo, `git.blame` on an untitled buffer hits `status.blame_no_file`.
+        let repo = temp("cov5-git-blame-repo");
+        crate::git::run(&repo, &["init"]).unwrap();
+        let mut repo_app = app_at(&repo);
+        repo_app.run_action("git.blame");
+        assert_eq!(repo_app.status, t!("status.blame_no_file").to_string());
+    }
 
     // `app/modal.rs`: Vi mode Insert check, `dl` (operator + Right/l), `v` + Left, `cic` (Class).
     app.settings.keymap = "vi".into();
@@ -1298,23 +1308,26 @@ fn wave_a_tui_app_and_ui_remaining_branches() {
     app.coverage = None;
 
     // 6. `app/git_stash_worktree.rs`: invalid stash index reports `msg.git_stash_show_failed`.
-    let repo = temp("cov5-stash-fail");
-    crate::git::run(&repo, &["init"]).unwrap();
-    let mut gapp = app_at(&repo);
-    gapp.chooser.open_stash(super::StashChooser {
-        entries: vec![crate::git::StashEntry {
-            index: 99,
-            message: "fake".into(),
-        }],
-        selected: 0,
-    });
-    gapp.stash_chooser_key(code(KeyCode::Enter));
-    assert!(
-        gapp.messages
-            .items
-            .iter()
-            .any(|m| m.text.contains("stash@{99}"))
-    );
+    #[cfg(feature = "git")]
+    {
+        let repo = temp("cov5-stash-fail");
+        crate::git::run(&repo, &["init"]).unwrap();
+        let mut gapp = app_at(&repo);
+        gapp.chooser.open_stash(super::StashChooser {
+            entries: vec![crate::git::StashEntry {
+                index: 99,
+                message: "fake".into(),
+            }],
+            selected: 0,
+        });
+        gapp.stash_chooser_key(code(KeyCode::Enter));
+        assert!(
+            gapp.messages
+                .items
+                .iter()
+                .any(|m| m.text.contains("stash@{99}"))
+        );
+    }
 }
 
 #[test]
@@ -1588,15 +1601,21 @@ fn wave_c_modal_git_search_terminal_picker_and_ui_branches() {
     app.settings.subsystems.modal_engine = false;
 
     // 5. `app/git.rs`: `git_status_scoped` whole-repo (`pathspec == None`) & `blame` on `"/"`.
-    let repo = temp("cov5-wave-c-git");
-    crate::git::run(&repo, &["init"]).unwrap();
-    let mut gapp = app_at(&repo);
-    gapp.run_action("git.status_workspace");
-    gapp.editor.active_tab_mut().unwrap().path = Some(std::path::PathBuf::from("/"));
-    gapp.run_action("git.blame");
-    assert_eq!(gapp.status, t!("status.blame_no_file").to_string());
-    assert!(gapp.warn_commit_signing_blocked(true));
-    assert!(!gapp.warn_commit_signing_blocked(false));
+    #[cfg(feature = "git")]
+    let mut gapp = {
+        let repo = temp("cov5-wave-c-git");
+        crate::git::run(&repo, &["init"]).unwrap();
+        app_at(&repo)
+    };
+    #[cfg(feature = "git")]
+    {
+        gapp.run_action("git.status_workspace");
+        gapp.editor.active_tab_mut().unwrap().path = Some(std::path::PathBuf::from("/"));
+        gapp.run_action("git.blame");
+        assert_eq!(gapp.status, t!("status.blame_no_file").to_string());
+        assert!(gapp.warn_commit_signing_blocked(true));
+        assert!(!gapp.warn_commit_signing_blocked(false));
+    }
 
     // 6. `ui/file_browser.rs`: > viewport entries renders the scrollbar (`show_bar == true`).
     let fb_dir = temp("cov5-fb-scroll");
@@ -1649,8 +1668,11 @@ fn wave_c_modal_git_search_terminal_picker_and_ui_branches() {
     app.hover = None;
 
     // 9. `ui/choosers.rs`: git panel scoped to `PathScope::Dir` shows `<dir>/` suffix.
-    gapp.run_action("git.status");
-    gapp.git_panel_scope = crate::git::PathScope::dir("sub");
-    let _ = draw_app(&mut gapp, 80, 16);
-    gapp.git_panel = None;
+    #[cfg(feature = "git")]
+    {
+        gapp.run_action("git.status");
+        gapp.git_panel_scope = crate::git::PathScope::dir("sub");
+        let _ = draw_app(&mut gapp, 80, 16);
+        gapp.git_panel = None;
+    }
 }
