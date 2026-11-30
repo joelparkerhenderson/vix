@@ -21,7 +21,7 @@ members = ["vix-gpui", "vix-egui", "vix-iced", "vix-gtk4", "vix-slint", "vix-bui
 default-members = ["vix-gpui", "vix-egui", "vix-iced", "vix-gtk4", "vix-slint", "vix-bui", "vix-zgui"]
 
 [workspace.package]
-version = "3.0.0"
+version = "3.1.0"
 edition = "2024"
 rust-version = "1.98"
 # Each front end's binary license (T648, spec/license): the subset of Vix's
@@ -40,9 +40,9 @@ authors = ["Joel Parker Henderson <joel@joelparkerhenderson.com>"]
 [workspace.dependencies]
 # The whole editor: `App`, `ui::draw`, settings, menus. Each GUI is another
 # front end over exactly the App shell the terminal binary uses.
-vix = { path = "../tui", package = "vix-tui", version = "3.0.0" }
-vix-input = { path = "../crates/vix-input", version = "3.0.0" }
-vix-i18n = { path = "../crates/vix-i18n", version = "3.0.0" }
+vix = { path = "../tui", package = "vix-tui", version = "3.1.0" }
+vix-input = { path = "../crates/vix-input", version = "3.1.0" }
+vix-i18n = { path = "../crates/vix-i18n", version = "3.1.0" }
 rust-i18n = "4.2.4"
 clap = { version = "4", features = ["derive"] }
 # Same version as the root workspace's, so `ui::draw`'s Frame type matches.

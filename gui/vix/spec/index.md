@@ -107,7 +107,7 @@ bumped with the workspace version.
 `vix` is published **last**, after `vix-tui` and every GUI package, at the
 same version: each dependency's `version` is the workspace version, and the
 first release whose packages have the library entry points (`vix-tui`'s
-`entry` module and each GUI's `run`) is the one after 3.0.0 (3.0.0 itself has
+`entry` module and each GUI's `run`) is 3.1.0 (3.0.0 itself has
 none, so this package cannot be published against it). When the workspace
 version is bumped, these requirements are bumped with it. Publish from
 `gui/`: `cargo publish -p vix` (see `docs/release/index.md`, step 5).
