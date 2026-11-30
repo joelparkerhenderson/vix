@@ -231,9 +231,8 @@ read in a file.
   rustls. The tests never touch the real keyring
   (`vix_db::secret::use_system_keyring` is opt-in).
 - **Open risks.** Literal secrets typed into query text land in the history
-  file. The bundled SQLite is affected by RUSTSEC-2026-0459 until `sqlx`
-  accepts the fixed `libsqlite3-sys` (ignored with a dated note in
-  `deny.toml`): do not open untrusted SQLite files in the workbench.
+  file. The bundled SQLite was affected by RUSTSEC-2026-0459 until
+  `sqlx` 0.9.1 accepted the fixed `libsqlite3-sys` (3.1.0).
 
 ### Cowork networking
 

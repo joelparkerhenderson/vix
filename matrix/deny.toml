@@ -20,6 +20,20 @@ ignore = [
     # No fixed version exists. The way out is upstream (matrix-sdk dropping
     # it); revisit with each matrix-sdk release.
     "RUSTSEC-2026-0319",
+    # 2026-11-30: `chrono` is unmaintained (RUSTSEC-2026-0543; no
+    # vulnerability). Reached only through matrix-sdk's OAuth support:
+    #   vix-matrix -> matrix-sdk 0.19.1 -> oauth2 5.0.0 -> chrono 0.4.45
+    # No maintained release replaces it; revisit with each matrix-sdk release.
+    "RUSTSEC-2026-0543",
+    # 2026-11-30: curve25519-dalek <= 5.0.0 can compute wrong scalar
+    # multiplications in its AVX-512 backend (RUSTSEC-2026-0620), reached
+    # through matrix-sdk's end-to-end encryption (vodozemac). That backend is
+    # selected only on a nightly compiler or with
+    # --cfg curve25519_dalek_backend="unstable_avx512"; the helper builds on
+    # stable (rust-toolchain.toml) with no such cfg. The fix, 5.1.0, is newer
+    # than cargo's minimum publish age; remove this entry and run
+    # `cargo update -p curve25519-dalek` once it resolves.
+    "RUSTSEC-2026-0620",
     # 2026-11-09: the SQLite bundled by `libsqlite3-sys` < 0.39.0 (SQLite
     # < 3.54.0) can expose stale memory when a crafted database is opened
     # with a crafted `-wal` file (CVE-2026-119375). The root workspace
