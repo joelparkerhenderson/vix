@@ -409,25 +409,40 @@ mod tests {
         );
     }
 
+    #[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
     #[test]
     fn resident_memory_reports_this_process_on_desktop_platforms() {
         let started = std::time::Instant::now();
         let rss = resident_memory();
         let took = started.elapsed();
-        if cfg!(any(
-            target_os = "linux",
-            target_os = "macos",
-            target_os = "windows"
-        )) {
-            // A running test binary holds at least a megabyte, and far less
-            // than a terabyte.
-            let rss = rss.expect("sysinfo reports the resident set here");
-            assert!((1 << 20..1 << 40).contains(&rss), "{rss}");
-            // Cheap enough to sample once a second.
-            assert!(took < std::time::Duration::from_millis(250), "{took:?}");
-            let label = t!("info.vix_resident_ram").to_string();
-            assert!(Panel::open().rows.iter().any(|r| r.label == label));
-        }
+        // A running test binary holds at least a megabyte, and far less
+        // than a terabyte.
+        let rss = rss.expect("sysinfo reports the resident set here");
+        assert!((1 << 20..1 << 40).contains(&rss), "{rss}");
+        // Cheap enough to sample once a second.
+        assert!(took < std::time::Duration::from_millis(250), "{took:?}");
+        let label = t!("info.vix_resident_ram").to_string();
+        assert!(Panel::open().rows.iter().any(|r| r.label == label));
+    }
+
+    #[test]
+    fn rows_without_sysinfo_and_selected_value() {
+        let os_rows = os_and_cpu_rows(None, "unknown");
+        assert!(!os_rows.is_empty());
+        let mem_rows = memory_and_storage_rows(None);
+        assert!(
+            !mem_rows
+                .iter()
+                .any(|r| r.label == t!("info.total_ram").to_string())
+        );
+        let mut p = Panel {
+            rows: vec![Row::heading("H"), Row::pair("K", "V")],
+            selected: 0,
+            scroll: 0,
+        };
+        assert_eq!(p.selected_value(), "");
+        p.down();
+        assert_eq!(p.selected_value(), "V");
     }
 
     #[test]

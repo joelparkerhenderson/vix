@@ -366,4 +366,47 @@ mod slot_tests {
         assert_eq!(counter.load(Ordering::SeqCst), 0);
         assert!(take_slot(&counter, 1).is_some(), "slot freed on drop");
     }
+
+    #[test]
+    fn excess_pending_knocks_are_declined() {
+        let listener = Listener::bind("127.0.0.1:0".parse().unwrap()).unwrap();
+        let addr = listener.local_addr().to_string();
+        let mut handles = Vec::new();
+        // Fill all MAX_PENDING_KNOCKS slots without approving or declining.
+        for i in 0..MAX_PENDING_KNOCKS {
+            let invite = listener.new_invite(&addr, Duration::from_secs(30)).unwrap();
+            handles.push(std::thread::spawn(move || {
+                let _ = join(
+                    &invite,
+                    &format!("g{i}"),
+                    Duration::from_secs(2),
+                    Duration::from_millis(500),
+                );
+            }));
+        }
+        // Drain the queued knocks into a vec so their slots remain held.
+        let mut held = Vec::new();
+        let deadline = std::time::Instant::now() + Duration::from_secs(3);
+        while held.len() < MAX_PENDING_KNOCKS && std::time::Instant::now() < deadline {
+            if let Some(k) = listener.try_knock() {
+                held.push(k);
+            } else {
+                std::thread::sleep(Duration::from_millis(10));
+            }
+        }
+        assert_eq!(held.len(), MAX_PENDING_KNOCKS);
+        // The next guest exceeds MAX_PENDING_KNOCKS and gets ErrorCode::Declined immediately.
+        let overflow_invite = listener.new_invite(&addr, Duration::from_secs(30)).unwrap();
+        let res = join(
+            &overflow_invite,
+            "overflow",
+            Duration::from_secs(2),
+            Duration::from_secs(2),
+        );
+        assert!(matches!(res, Err(NetError::Refused(ErrorCode::Declined))));
+        drop(held);
+        for h in handles {
+            let _ = h.join();
+        }
+    }
 }

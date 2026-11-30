@@ -835,10 +835,9 @@ mod tests {
         assert_eq!(strip_line_suffix("a/b.rs"), "a/b.rs");
         assert_eq!(strip_line_suffix("c:x"), "c:x");
         let p = panel(Vec::new());
-        if let Some(home) = std::env::var_os("HOME") {
-            assert_eq!(p.resolve("~/n.org"), PathBuf::from(&home).join("n.org"));
-            assert_eq!(p.resolve("~"), PathBuf::from(home));
-        }
+        let home = std::env::var_os("HOME").unwrap();
+        assert_eq!(p.resolve("~/n.org"), PathBuf::from(&home).join("n.org"));
+        assert_eq!(p.resolve("~"), PathBuf::from(home));
         assert_eq!(p.resolve("rel"), p.root.join("rel"));
     }
 
@@ -872,9 +871,25 @@ mod tests {
         );
         let pre_epoch = std::time::UNIX_EPOCH - std::time::Duration::from_secs(42);
         assert_eq!(unix_secs(Some(pre_epoch)), Some(-42));
-        // Equal sizes fall back to sorting by name.
-        let a = file("a.txt", 10, 1, 1);
-        let b = file("b.txt", 10, 1, 1);
+        // Equal sizes, created, modified, and case-insensitive names fall back cleanly.
+        let a = file("Alpha.txt", 10, 1, 1);
+        let b = file("alpha.txt", 10, 1, 1);
+        assert_eq!(cmp_key(&a, &b, SortKey::Name), std::cmp::Ordering::Less);
         assert_eq!(cmp_key(&a, &b, SortKey::Size), std::cmp::Ordering::Less);
+        assert_eq!(cmp_key(&a, &b, SortKey::Created), std::cmp::Ordering::Less);
+        assert_eq!(cmp_key(&a, &b, SortKey::Modified), std::cmp::Ordering::Less);
+
+        // Fuzzy score tie breaks by name.
+        let mut tied = panel(vec![file("bx.rs", 1, 1, 1), file("ax.rs", 1, 1, 1)]);
+        tied.query = "x".to_string();
+        assert_eq!(rels(&tied), ["ax.rs", "bx.rs"]);
+
+        // Missing directory walk & parent() at filesystem root are safe no-ops.
+        let missing = Panel::open(Path::new("/no/such/vix-file-browser-dir"));
+        assert!(missing.is_empty());
+        let mut at_root = panel(Vec::new());
+        at_root.root = PathBuf::from("/");
+        at_root.parent();
+        assert_eq!(at_root.root, PathBuf::from("/"));
     }
 }

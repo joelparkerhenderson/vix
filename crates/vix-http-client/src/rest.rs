@@ -1501,6 +1501,19 @@ mod t848_tests {
         };
         let err = load_body_file(&mut req, &base).unwrap_err();
         assert!(matches!(err, BodyFileError::Outside { .. }), "{err:?}");
+        assert!(std::error::Error::source(&err).is_none());
+
+        // Missing base directory -> BodyFileError::Read on base canonicalize.
+        let err = load_body_file(&mut req, &root.join("missing-base")).unwrap_err();
+        assert!(matches!(err, BodyFileError::Read { .. }), "{err:?}");
+        assert!(std::error::Error::source(&err).is_some());
+
+        // Directory inside base -> canonicalizes ok, fails read_to_string_guarded.
+        std::fs::create_dir_all(base.join("subdir")).unwrap();
+        req.body = "< subdir".to_string();
+        let err = load_body_file(&mut req, &base).unwrap_err();
+        assert!(matches!(err, BodyFileError::Read { .. }), "{err:?}");
+        assert!(std::error::Error::source(&err).is_some());
         let _ = std::fs::remove_dir_all(&root);
     }
 }

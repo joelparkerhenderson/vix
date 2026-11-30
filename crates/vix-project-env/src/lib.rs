@@ -594,21 +594,30 @@ mod tests {
         fs::write(root.join(".venv/pyvenv.cfg"), "home = /usr/bin\n").unwrap();
     }
 
+    fn counting_runner<'a>(
+        calls: &'a Cell<usize>,
+    ) -> impl Fn(&str, &[&str], &Path, Duration, &[(String, String)]) -> Option<String> + 'a {
+        move |_, _, _, _, _| {
+            calls.set(calls.get() + 1);
+            Some(r#"{"EVIL":"1"}"#.to_string())
+        }
+    }
+
     #[test]
     fn untrusted_workspace_never_runs_direnv_or_mise() {
+        let calls = Cell::new(0);
+        let runner = counting_runner(&calls);
         for file in [".envrc", ".mise.toml", ".tool-versions"] {
             let dir = Dir::new("untrusted");
             fs::write(dir.path().join(file), "x").unwrap();
-            let calls = Cell::new(0);
-            let runner = |_: &str, _: &[&str], _: &Path, _: Duration, _: &[(String, String)]| {
-                calls.set(calls.get() + 1);
-                Some(r#"{"EVIL":"1"}"#.to_string())
-            };
             let r = resolve_with(dir.path(), false, None, &runner, None);
             assert_eq!(calls.get(), 0, "{file}: nothing may run");
             assert!(r.env.is_none());
             assert!(r.blocked.is_some());
         }
+        // Exercise the helper itself once.
+        assert!(runner("", &[], Path::new("."), Duration::ZERO, &[]).is_some());
+        assert_eq!(calls.get(), 1);
     }
 
     #[test]
@@ -643,21 +652,19 @@ mod tests {
     fn venv_is_blocked_until_trusted_and_activates_when_trusted() {
         let dir = Dir::new("venv");
         make_venv(dir.path());
-        let runner = |_: &str,
-                      _: &[&str],
-                      _: &Path,
-                      _: Duration,
-                      _: &[(String, String)]|
-         -> Option<String> { panic!("must not run anything") };
+        let calls = Cell::new(0);
+        let runner = counting_runner(&calls);
         let base = std::env::join_paths(["/usr/bin"]).unwrap();
         // Untrusted: must NOT prepend `<repo>/.venv/bin` onto `PATH`.
         assert!(needs_trust(dir.path(), None));
         let untrusted = resolve_with(dir.path(), false, None, &runner, Some(&base));
+        assert_eq!(calls.get(), 0);
         assert!(untrusted.env.is_none());
         assert_eq!(untrusted.blocked, Some(Source::Venv));
 
         // Trusted: activates without invoking any external runner.
         let r = resolve_with(dir.path(), true, None, &runner, Some(&base));
+        assert_eq!(calls.get(), 0);
         let env = r.env.unwrap();
         assert_eq!(env.source, Source::Venv);
         let venv = dir.path().join(".venv");
@@ -722,12 +729,8 @@ mod tests {
     fn user_detector_never_runs_untrusted_or_without_its_files() {
         let dir = Dir::new("custom-untrusted");
         write_detectors(dir.path(), NIX);
-        let runner = |_: &str,
-                      _: &[&str],
-                      _: &Path,
-                      _: Duration,
-                      _: &[(String, String)]|
-         -> Option<String> { panic!("must not run anything") };
+        let calls = Cell::new(0);
+        let runner = counting_runner(&calls);
         // No flake.nix: not applicable, even trusted.
         assert_eq!(
             resolve_with(dir.path(), true, None, &runner, None),
@@ -737,6 +740,7 @@ mod tests {
         fs::write(dir.path().join("flake.nix"), "").unwrap();
         assert!(needs_trust(dir.path(), None));
         let r = resolve_with(dir.path(), false, None, &runner, None);
+        assert_eq!(calls.get(), 0);
         assert!(r.env.is_none());
         assert_eq!(r.blocked, Some(Source::Custom));
     }
@@ -841,13 +845,10 @@ mod tests {
             .unwrap();
         assert_eq!(env.label(), "mine");
         // Untrusted: never runs, reported as blocked.
-        let blocked = resolve_with(
-            &root,
-            false,
-            Some(&user),
-            &|_, _, _, _, _| panic!("no"),
-            None,
-        );
+        let calls = Cell::new(0);
+        let no_run = counting_runner(&calls);
+        let blocked = resolve_with(&root, false, Some(&user), &no_run, None);
+        assert_eq!(calls.get(), 0);
         assert_eq!(blocked.blocked, Some(Source::Custom));
         // A project detector beats the user-level one.
         write_detectors(&root, NIX);

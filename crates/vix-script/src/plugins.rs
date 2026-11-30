@@ -321,7 +321,6 @@ pub fn digest(dir: &Path) -> Result<String, PluginError> {
     walk(dir, dir, &mut entries)?;
     entries.sort_by(|a, b| a.0.cmp(&b.0));
     let mut h = Sha256::new();
-    let bad_len = || PluginError::Io(std::io::Error::other("file length does not fit u64"));
     for (rel, kind, path) in entries {
         h.update(rel.as_bytes());
         h.update([0]);
@@ -329,22 +328,14 @@ pub fn digest(dir: &Path) -> Result<String, PluginError> {
             EntryKind::File => {
                 let bytes = std::fs::read(&path)?;
                 h.update(b"f");
-                h.update(
-                    u64::try_from(bytes.len())
-                        .map_err(|_| bad_len())?
-                        .to_le_bytes(),
-                );
+                h.update(u64::try_from(bytes.len()).unwrap_or(u64::MAX).to_le_bytes());
                 h.update(&bytes);
             }
             EntryKind::Symlink => {
                 let target = std::fs::read_link(&path)?;
                 let target = target.to_string_lossy();
                 h.update(b"l");
-                h.update(
-                    u64::try_from(target.len())
-                        .map_err(|_| bad_len())?
-                        .to_le_bytes(),
-                );
+                h.update(u64::try_from(target.len()).unwrap_or(u64::MAX).to_le_bytes());
                 h.update(target.as_bytes());
             }
         }
@@ -794,5 +785,24 @@ mod tests {
         assert!(valid_name("a.b_c-1"));
         assert!(!valid_name("a/b"));
         assert!(!valid_name(&"x".repeat(65)));
+        // remove_path reports non-NotFound errors (e.g. parent is a regular file).
+        let dir = std::env::temp_dir().join(format!("vix-plugins-err-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("regular");
+        std::fs::write(&file, "x").unwrap();
+        assert!(remove_path(&file.join("child")).is_err());
+        #[cfg(feature = "plugins")]
+        {
+            let paths = PluginPaths {
+                scripts_dir: dir.join("plugins"),
+                lock_path: dir.join("plugins.lock"),
+            };
+            assert!(matches!(
+                git_ops::update(&paths, Some("absent")),
+                Err(PluginError::NotInstalled(_))
+            ));
+        }
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }
