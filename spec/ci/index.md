@@ -628,10 +628,11 @@ who ships a build — this check is what makes that visible. Two consequences
 are already recorded in the tree: `evalexpr` is pinned to 11.x because 12.0.0
 relicensed to AGPL-3.0-only, and each ignored advisory in `deny.toml` carries
 a dated note naming the dependency path and what would let it go — for
-example `RUSTSEC-2026-0459` (bundled SQLite before 3.54.0), which arrives
-through `vix-db → sqlx → sqlx-sqlite → libsqlite3-sys` and stays until an sqlx
-release allows `libsqlite3-sys` 0.39.0. An ignore that no longer matches any
-crate is removed (`RUSTSEC-2024-0436`, `paste`, left the tree in 2026-11).
+example `RUSTSEC-2026-0620` (`curve25519-dalek`'s AVX-512 backend), which
+arrives through `vix-cowork-net → snow → curve25519-dalek` and stays until a
+snow release allows `curve25519-dalek` 5.1.0. An ignore that no longer matches
+any crate is removed (`RUSTSEC-2024-0436`, `paste`, in 2026-11, and
+`RUSTSEC-2026-0459`, bundled SQLite, when sqlx 0.9.1 took the fix).
 
 ## Generated reference (T305)
 
