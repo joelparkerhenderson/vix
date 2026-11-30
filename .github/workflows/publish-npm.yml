@@ -8,6 +8,11 @@
 # npmjs.com names `release.yml`, not this file. Both callers need
 # `id-token: write` (`github-custom-job-permissions` gives it to the caller).
 #
+# It can also be run by hand for an existing release (workflow_dispatch with
+# the tag), as for 3.1.0, whose release.yml run stopped before this job. A
+# manual run is not the trusted publisher's caller, so it publishes with
+# NPM_TOKEN.
+#
 # NPM_TOKEN stays as a fallback until the trusted publisher is configured:
 # the npm CLI tries OIDC first and only then the token. Once a release has
 # published through OIDC, delete the secret and set the package to refuse
@@ -21,21 +26,45 @@ on:
       plan:
         required: true
         type: string
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag to publish to npm (e.g. 3.1.0)"
+        required: true
+        type: string
 
 permissions:
   contents: read
   id-token: write
 
 jobs:
+  # T866: a manual run publishes an existing release, so its tag must carry
+  # release-qualifying gate evidence (spec/ci, "Release evidence"). Called from
+  # release.yml, this job is skipped: that run's own gate already passed.
+  release-gate:
+    if: github.event_name == 'workflow_dispatch'
+    uses: ./.github/workflows/release-gate.yml
+    with:
+      tag: ${{ inputs.tag }}
+    secrets: inherit
+
   publish-npm:
+    needs: release-gate
+    # After a passing gate, or with it skipped (called from release.yml).
+    if: ${{ !failure() && !cancelled() }}
     runs-on: ubuntu-latest
     env:
       GH_TOKEN: ${{ github.token }}
       PLAN: ${{ inputs.plan }}
+      DISPATCH_TAG: ${{ inputs.tag }}
     steps:
       - name: Download the release's npm packages
         run: |
-          tag=$(printf '%s' "$PLAN" | jq -r '.announcement_tag')
+          if [ -n "$PLAN" ]; then
+            tag=$(printf '%s' "$PLAN" | jq -r '.announcement_tag')
+          else
+            tag=$DISPATCH_TAG
+          fi
           gh release download "$tag" --repo "$GITHUB_REPOSITORY" --dir npm --pattern '*-npm-package.tar.gz'
       - uses: actions/setup-node@v7
         with:

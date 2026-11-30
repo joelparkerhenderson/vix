@@ -47,7 +47,12 @@ fn framed(m: &Message) -> Vec<u8> {
 }
 
 fn bytes(p: &Path) -> Vec<u8> {
-    p.to_str().unwrap().as_bytes().to_vec()
+    // The agent sends paths with `/` separators off Unix too (`path_bytes`).
+    if cfg!(unix) {
+        p.to_str().unwrap().as_bytes().to_vec()
+    } else {
+        p.to_str().unwrap().replace('\\', "/").into_bytes()
+    }
 }
 
 // ---------------------------------------------------------------------------

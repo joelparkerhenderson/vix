@@ -260,7 +260,7 @@ macOS app bundles and their casks, pushed to `vixide/homebrew-tap` with the
 `HOMEBREW_TAP_TOKEN` secret (see `spec/homebrew-tap-token`); everything about
 it is in [`spec/brew`](../brew/index.md) — and publishes `@vixide/vix` to npm. npm uses
 trusted publishing (OIDC): dist's built-in npm job can only use a token, so
-`publish-jobs` runs the custom `.github/workflows/publish-npm.yml` instead,
+`publish-jobs` runs the custom `.github/workflows/publish-npm.yml` (which can also be run by hand with a tag, `workflow_dispatch`, behind the same release-evidence gate as `linux-packages.yml`) instead,
 with `id-token: write` given to the caller through
 `github-custom-job-permissions`. npm checks the calling workflow, so the
 package's trusted publisher on npmjs.com names `release.yml`. The
