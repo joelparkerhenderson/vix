@@ -81,6 +81,8 @@ jobs:
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
         run: |
-          for pkg in npm/*-npm-package.tar.gz; do
+          # `./`: npm 11 reads a bare `npm/<file>` as the GitHub repository
+          # shorthand <user>/<repo> and refuses it (EALLOWGIT).
+          for pkg in ./npm/*-npm-package.tar.gz; do
             npm publish --access public "$pkg"
           done
