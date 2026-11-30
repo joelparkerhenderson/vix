@@ -322,7 +322,7 @@ installed like `vix-tui` under their own names: `vix-gpui` (GPUI), `vix-egui`
 CMake) and `vix-zgui` ([zgui](https://github.com/zortax/zgui)), build from
 source with `cargo install`. On macOS all seven are also apps, installed as
 Homebrew casks of the same name (`brew install --cask vixide/tap/vix-egui`, from
-the release after 3.0.0; see [`spec/brew`](spec/brew/index.md)). They are **experimental**, built side
+3.1.0; see [`spec/brew`](spec/brew/index.md)). They are **experimental**, built side
 by side so the toolkits can be compared; see
 [`gui/spec/index.md`](gui/spec/index.md).
 

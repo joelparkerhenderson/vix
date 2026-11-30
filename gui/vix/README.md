@@ -1,6 +1,6 @@
 # Vix IDE™
 
-**The terminal IDE that already knows your keys.** Version 3.0.0.
+**The terminal IDE that already knows your keys.** Version 3.1.0.
 
 Save is `Ctrl+S`. Find is `Ctrl+F`. Everything else is in a menu bar or the
 `Ctrl+P` command palette. Language servers, a debugger, Git, Org mode and a

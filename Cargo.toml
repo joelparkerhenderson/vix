@@ -20,7 +20,7 @@ exclude = [
 # version/edition/license/etc. are declared once and inherited with
 # `field.workspace = true`.
 [workspace.package]
-version = "3.0.0"
+version = "3.1.0"
 edition = "2024"
 rust-version = "1.98"
 license = "Apache-2.0 OR BSD-3-Clause OR MIT OR GPL-2.0-only OR GPL-3.0-only OR OGL-UK-3.0 OR CC-BY-SA-4.0"
@@ -69,7 +69,7 @@ confy = "2.0.0"
 # The platform data directory (IM disk history, T755); the version confy
 # already pulls in, so no new crate.
 etcetera = "0.11"
-clap = { version = "4.6.7", features = ["derive"] }
+clap = { version = "4.6.10", features = ["derive"] }
 rust-i18n = "4.2.4"
 base64 = "0.23"
 # TLS for the IRC connection (`vix-im-irc/net`): the same rustls 0.23 and
@@ -136,7 +136,7 @@ tree-sitter-rust = { version = "0.24" }
 tree-sitter-toml-ng = { version = "0.7.0" }
 tree-sitter-typescript = { version = "0.23" }
 tree-sitter-yaml = { version = "0.7" }
-sqlx = { version = "0.9.0", default-features = false, features = ["runtime-tokio", "tls-rustls-ring", "sqlite", "postgres", "mysql"] }
+sqlx = { version = "0.9.1", default-features = false, features = ["runtime-tokio", "tls-rustls-ring", "sqlite", "postgres", "mysql"] }
 tokio = { version = "1.54.1", features = ["rt", "net", "time", "sync", "macros"] }
 futures-util = { version = "0.3", default-features = false }
 mimalloc = "0.1"
@@ -153,11 +153,11 @@ criterion = { version = "0.8", default-features = false, features = ["cargo_benc
 insta = "1"
 # Generates the man page from the real `Cli` clap definition (T307,
 # tasks.md), via examples/generate_man.rs (dev-only).
-clap_mangen = "0.3.3"
+clap_mangen = "0.3.4"
 # CRDT for Cowork (T690, spec/cowork): chosen over automerge, yrs and
 # diamond-types for its stable text cursors, text-delta change events and
 # per-peer undo. MIT. `counter` (default) is not needed.
-loro = { version = "1.17", default-features = false }
+loro = { version = "1.19", default-features = false }
 # Noise protocol (Cowork transport, T694): NK + psk0 over X25519, ChaCha20-Poly1305,
 # BLAKE2s. MIT OR Apache-2.0.
 snow = "0.10"
@@ -170,154 +170,154 @@ snow = "0.10"
 zeromq = { version = "0.7", default-features = false, features = ["tokio-runtime", "tcp-transport"] }
 
 # Internal crates, declared once (T601): members say `vix-x.workspace = true`.
-vix-ai-agents = { path = "crates/vix-ai-agents", version = "3.0.0" }
-vix-acp = { path = "crates/vix-acp", version = "3.0.0" }
-vix-action-catalog = { path = "crates/vix-action-catalog", version = "3.0.0" }
-vix-affix = { path = "crates/vix-affix", version = "3.0.0" }
-vix-ai-core = { path = "crates/vix-ai-core", version = "3.0.0" }
-vix-ai-diff = { path = "crates/vix-ai-diff", version = "3.0.0" }
-vix-ai-panel = { path = "crates/vix-ai-panel", version = "3.0.0" }
-vix-align = { path = "crates/vix-align", version = "3.0.0" }
-vix-ascii-character-picker = { path = "crates/vix-ascii-character-picker", version = "3.0.0" }
-vix-authority = { path = "crates/vix-authority", version = "3.0.0" }
-vix-base-tool = { path = "crates/vix-base-tool", version = "3.0.0" }
-vix-base16 = { path = "crates/vix-base16", version = "3.0.0" }
-vix-base64-tool = { path = "crates/vix-base64-tool", version = "3.0.0" }
-vix-bottom-dock = { path = "crates/vix-bottom-dock", version = "3.0.0" }
-vix-byte-size = { path = "crates/vix-byte-size", version = "3.0.0" }
-vix-calculator-tool = { path = "crates/vix-calculator-tool", version = "3.0.0" }
-vix-calendar-panel = { path = "crates/vix-calendar-panel", version = "3.0.0" }
-vix-capped-stack = { path = "crates/vix-capped-stack", version = "3.0.0" }
-vix-case = { path = "crates/vix-case", version = "3.0.0" }
-vix-checksum-tool = { path = "crates/vix-checksum-tool", version = "3.0.0" }
-vix-civil-date = { path = "crates/vix-civil-date", version = "3.0.0" }
-vix-clipboard = { path = "crates/vix-clipboard", version = "3.0.0" }
-vix-clock-panel = { path = "crates/vix-clock-panel", version = "3.0.0" }
-vix-color-converter-tool = { path = "crates/vix-color-converter-tool", version = "3.0.0" }
-vix-column-view = { path = "crates/vix-column-view", version = "3.0.0" }
-vix-conflict-tool = { path = "crates/vix-conflict-tool", version = "3.0.0" }
-vix-contact-panel = { path = "crates/vix-contact-panel", version = "3.0.0" }
-vix-convert-from-csv-into-json-tool = { path = "crates/vix-convert-from-csv-into-json-tool", version = "3.0.0" }
-vix-convert-from-csv-into-tsv-tool = { path = "crates/vix-convert-from-csv-into-tsv-tool", version = "3.0.0" }
-vix-convert-from-html-into-markdown-tool = { path = "crates/vix-convert-from-html-into-markdown-tool", version = "3.0.0" }
-vix-convert-from-json-into-csv-tool = { path = "crates/vix-convert-from-json-into-csv-tool", version = "3.0.0" }
-vix-convert-from-json-into-toml-tool = { path = "crates/vix-convert-from-json-into-toml-tool", version = "3.0.0" }
-vix-convert-from-json-into-tsv-tool = { path = "crates/vix-convert-from-json-into-tsv-tool", version = "3.0.0" }
-vix-convert-from-json-into-yaml-tool = { path = "crates/vix-convert-from-json-into-yaml-tool", version = "3.0.0" }
-vix-convert-from-markdown-into-html-tool = { path = "crates/vix-convert-from-markdown-into-html-tool", version = "3.0.0" }
-vix-convert-from-toml-into-json-tool = { path = "crates/vix-convert-from-toml-into-json-tool", version = "3.0.0" }
-vix-convert-from-tsv-into-csv-tool = { path = "crates/vix-convert-from-tsv-into-csv-tool", version = "3.0.0" }
-vix-convert-from-tsv-into-json-tool = { path = "crates/vix-convert-from-tsv-into-json-tool", version = "3.0.0" }
-vix-convert-from-yaml-into-json-tool = { path = "crates/vix-convert-from-yaml-into-json-tool", version = "3.0.0" }
-vix-convert-tabular = { path = "crates/vix-convert-tabular", version = "3.0.0" }
-vix-coverage = { path = "crates/vix-coverage", version = "3.0.0" }
-vix-cowork = { path = "crates/vix-cowork", version = "3.0.0" }
-vix-cowork-net = { path = "crates/vix-cowork-net", version = "3.0.0" }
-vix-dap = { path = "crates/vix-dap", version = "3.0.0", default-features = false }
-vix-db = { path = "crates/vix-db", version = "3.0.0" }
-vix-diff-view = { path = "crates/vix-diff-view", version = "3.0.0" }
-vix-doctor = { path = "crates/vix-doctor", version = "3.0.0", default-features = false }
-vix-edit-bytes = { path = "crates/vix-edit-bytes", version = "3.0.0" }
-vix-edit-outline = { path = "crates/vix-edit-outline", version = "3.0.0" }
-vix-edit-sql = { path = "crates/vix-edit-sql", version = "3.0.0" }
-vix-edit-table = { path = "crates/vix-edit-table", version = "3.0.0" }
-vix-edit-value = { path = "crates/vix-edit-value", version = "3.0.0" }
-vix-editor = { path = "crates/vix-editor", version = "3.0.0", default-features = false }
-vix-editor-core = { path = "crates/vix-editor-core", version = "3.0.0", default-features = false }
-vix-editorconfig = { path = "crates/vix-editorconfig", version = "3.0.0" }
-vix-emmet = { path = "crates/vix-emmet", version = "3.0.0" }
-vix-encoding = { path = "crates/vix-encoding", version = "3.0.0" }
-vix-file-browser-panel = { path = "crates/vix-file-browser-panel", version = "3.0.0" }
-vix-file-information-panel = { path = "crates/vix-file-information-panel", version = "3.0.0" }
-vix-fileops = { path = "crates/vix-fileops", version = "3.0.0" }
-vix-fhir = { path = "crates/vix-fhir", version = "3.0.0" }
-vix-find-panel = { path = "crates/vix-find-panel", version = "3.0.0" }
-vix-format-tool = { path = "crates/vix-format-tool", version = "3.0.0", default-features = false }
-vix-git = { path = "crates/vix-git", version = "3.0.0", default-features = false }
-vix-git-graph = { path = "crates/vix-git-graph", version = "3.0.0", default-features = false }
-vix-oci = { path = "crates/vix-oci", version = "3.0.0", default-features = false }
-vix-oci-panel = { path = "crates/vix-oci-panel", version = "3.0.0" }
-vix-greedy-wrap = { path = "crates/vix-greedy-wrap", version = "3.0.0" }
-vix-hex-rgb = { path = "crates/vix-hex-rgb", version = "3.0.0" }
-vix-hl7 = { path = "crates/vix-hl7", version = "3.0.0" }
-vix-im-irc = { path = "crates/vix-im-irc", version = "3.0.0" }
-vix-matrix-protocol = { path = "crates/vix-matrix-protocol", version = "3.0.0" }
-vix-html-character-picker = { path = "crates/vix-html-character-picker", version = "3.0.0" }
-vix-http-client = { path = "crates/vix-http-client", version = "3.0.0" }
-vix-i18n = { path = "crates/vix-i18n", version = "3.0.0" }
-vix-im = { path = "crates/vix-im", version = "3.0.0" }
-vix-im-panel = { path = "crates/vix-im-panel", version = "3.0.0" }
-vix-input = { path = "crates/vix-input", version = "3.0.0" }
-vix-jwt-tool = { path = "crates/vix-jwt-tool", version = "3.0.0" }
-vix-keybinding-editor-panel = { path = "crates/vix-keybinding-editor-panel", version = "3.0.0" }
-vix-keybindings = { path = "crates/vix-keybindings", version = "3.0.0" }
-vix-keyboard-shortcut-panel = { path = "crates/vix-keyboard-shortcut-panel", version = "3.0.0" }
-vix-keymap-model = { path = "crates/vix-keymap-model", version = "3.0.0" }
-vix-jupyter = { path = "crates/vix-jupyter", version = "3.0.0", default-features = false }
-vix-jupyter-core = { path = "crates/vix-jupyter-core", version = "3.0.0" }
-vix-large-file = { path = "crates/vix-large-file", version = "3.0.0" }
-vix-left-dock = { path = "crates/vix-left-dock", version = "3.0.0" }
-vix-list-state = { path = "crates/vix-list-state", version = "3.0.0" }
-vix-locale-model = { path = "crates/vix-locale-model", version = "3.0.0" }
-vix-lorem = { path = "crates/vix-lorem", version = "3.0.0" }
-vix-lsp = { path = "crates/vix-lsp", version = "3.0.0", default-features = false }
-vix-lsp-core = { path = "crates/vix-lsp-core", version = "3.0.0" }
-vix-macros = { path = "crates/vix-macros", version = "3.0.0" }
-vix-markdown-preview = { path = "crates/vix-markdown-preview", version = "3.0.0" }
-vix-mcp-server = { path = "crates/vix-mcp-server", version = "3.0.0" }
-vix-media-type = { path = "crates/vix-media-type", version = "3.0.0" }
-vix-menu = { path = "crates/vix-menu", version = "3.0.0" }
-vix-modal = { path = "crates/vix-modal", version = "3.0.0" }
-vix-nerd-font-picker = { path = "crates/vix-nerd-font-picker", version = "3.0.0" }
-vix-org = { path = "crates/vix-org", version = "3.0.0" }
-vix-org-capture = { path = "crates/vix-org-capture", version = "3.0.0" }
-vix-org-contacts = { path = "crates/vix-org-contacts", version = "3.0.0" }
-vix-org-table = { path = "crates/vix-org-table", version = "3.0.0" }
-vix-outline-panel = { path = "crates/vix-outline-panel", version = "3.0.0" }
-vix-todo-tree = { path = "crates/vix-todo-tree", version = "3.0.0" }
-vix-choice-list = { path = "crates/vix-choice-list", version = "3.0.0" }
-vix-palette = { path = "crates/vix-palette", version = "3.0.0" }
-vix-project-env = { path = "crates/vix-project-env", version = "3.0.0" }
-vix-pomodoro-tool = { path = "crates/vix-pomodoro-tool", version = "3.0.0" }
-vix-qr-tool = { path = "crates/vix-qr-tool", version = "3.0.0" }
-vix-regex-tool = { path = "crates/vix-regex-tool", version = "3.0.0" }
-vix-right-dock = { path = "crates/vix-right-dock", version = "3.0.0" }
-vix-roam = { path = "crates/vix-roam", version = "3.0.0" }
-vix-script = { path = "crates/vix-script", version = "3.0.0" }
-vix-session = { path = "crates/vix-session", version = "3.0.0" }
-vix-settings = { path = "crates/vix-settings", version = "3.0.0" }
-vix-settings-bundle = { path = "crates/vix-settings-bundle", version = "3.0.0" }
-vix-snippet-tool = { path = "crates/vix-snippet-tool", version = "3.0.0" }
-vix-snippets = { path = "crates/vix-snippets", version = "3.0.0" }
-vix-review = { path = "crates/vix-review", version = "3.0.0" }
-vix-spellcheck = { path = "crates/vix-spellcheck", version = "3.0.0", default-features = false }
-vix-status-bar-panel = { path = "crates/vix-status-bar-panel", version = "3.0.0" }
-vix-structural-replace = { path = "crates/vix-structural-replace", version = "3.0.0" }
-vix-system-information-panel = { path = "crates/vix-system-information-panel", version = "3.0.0" }
-vix-tags = { path = "crates/vix-tags", version = "3.0.0" }
-vix-tasks = { path = "crates/vix-tasks", version = "3.0.0" }
-vix-terminal = { path = "crates/vix-terminal", version = "3.0.0" }
-vix-test-runner = { path = "crates/vix-test-runner", version = "3.0.0" }
-vix-text-information-panel = { path = "crates/vix-text-information-panel", version = "3.0.0" }
-vix-textops = { path = "crates/vix-textops", version = "3.0.0" }
-vix-theme = { path = "crates/vix-theme", version = "3.0.0" }
-vix-theme-editor-panel = { path = "crates/vix-theme-editor-panel", version = "3.0.0" }
-vix-theme-model = { path = "crates/vix-theme-model", version = "3.0.0" }
-vix-time-zone-model = { path = "crates/vix-time-zone-model", version = "3.0.0" }
-vix-tutor = { path = "crates/vix-tutor", version = "3.0.0" }
-vix-undo-store = { path = "crates/vix-undo-store", version = "3.0.0" }
-vix-undo-tree-panel = { path = "crates/vix-undo-tree-panel", version = "3.0.0" }
-vix-unit-converter-tool = { path = "crates/vix-unit-converter-tool", version = "3.0.0" }
-vix-url-tool = { path = "crates/vix-url-tool", version = "3.0.0" }
-vix-uuid-tool = { path = "crates/vix-uuid-tool", version = "3.0.0" }
-vix-vcard-panel = { path = "crates/vix-vcard-panel", version = "3.0.0" }
-vix-vcard-parser = { path = "crates/vix-vcard-parser", version = "3.0.0" }
-vix-welcome-panel = { path = "crates/vix-welcome-panel", version = "3.0.0" }
-vix-workspace = { path = "crates/vix-workspace", version = "3.0.0" }
-vix-workspace-dashboard-panel = { path = "crates/vix-workspace-dashboard-panel", version = "3.0.0" }
-vix-workspace-search = { path = "crates/vix-workspace-search", version = "3.0.0" }
-vix-x11-color-picker = { path = "crates/vix-x11-color-picker", version = "3.0.0" }
-vix-zid-tool = { path = "crates/vix-zid-tool", version = "3.0.0" }
+vix-ai-agents = { path = "crates/vix-ai-agents", version = "3.1.0" }
+vix-acp = { path = "crates/vix-acp", version = "3.1.0" }
+vix-action-catalog = { path = "crates/vix-action-catalog", version = "3.1.0" }
+vix-affix = { path = "crates/vix-affix", version = "3.1.0" }
+vix-ai-core = { path = "crates/vix-ai-core", version = "3.1.0" }
+vix-ai-diff = { path = "crates/vix-ai-diff", version = "3.1.0" }
+vix-ai-panel = { path = "crates/vix-ai-panel", version = "3.1.0" }
+vix-align = { path = "crates/vix-align", version = "3.1.0" }
+vix-ascii-character-picker = { path = "crates/vix-ascii-character-picker", version = "3.1.0" }
+vix-authority = { path = "crates/vix-authority", version = "3.1.0" }
+vix-base-tool = { path = "crates/vix-base-tool", version = "3.1.0" }
+vix-base16 = { path = "crates/vix-base16", version = "3.1.0" }
+vix-base64-tool = { path = "crates/vix-base64-tool", version = "3.1.0" }
+vix-bottom-dock = { path = "crates/vix-bottom-dock", version = "3.1.0" }
+vix-byte-size = { path = "crates/vix-byte-size", version = "3.1.0" }
+vix-calculator-tool = { path = "crates/vix-calculator-tool", version = "3.1.0" }
+vix-calendar-panel = { path = "crates/vix-calendar-panel", version = "3.1.0" }
+vix-capped-stack = { path = "crates/vix-capped-stack", version = "3.1.0" }
+vix-case = { path = "crates/vix-case", version = "3.1.0" }
+vix-checksum-tool = { path = "crates/vix-checksum-tool", version = "3.1.0" }
+vix-civil-date = { path = "crates/vix-civil-date", version = "3.1.0" }
+vix-clipboard = { path = "crates/vix-clipboard", version = "3.1.0" }
+vix-clock-panel = { path = "crates/vix-clock-panel", version = "3.1.0" }
+vix-color-converter-tool = { path = "crates/vix-color-converter-tool", version = "3.1.0" }
+vix-column-view = { path = "crates/vix-column-view", version = "3.1.0" }
+vix-conflict-tool = { path = "crates/vix-conflict-tool", version = "3.1.0" }
+vix-contact-panel = { path = "crates/vix-contact-panel", version = "3.1.0" }
+vix-convert-from-csv-into-json-tool = { path = "crates/vix-convert-from-csv-into-json-tool", version = "3.1.0" }
+vix-convert-from-csv-into-tsv-tool = { path = "crates/vix-convert-from-csv-into-tsv-tool", version = "3.1.0" }
+vix-convert-from-html-into-markdown-tool = { path = "crates/vix-convert-from-html-into-markdown-tool", version = "3.1.0" }
+vix-convert-from-json-into-csv-tool = { path = "crates/vix-convert-from-json-into-csv-tool", version = "3.1.0" }
+vix-convert-from-json-into-toml-tool = { path = "crates/vix-convert-from-json-into-toml-tool", version = "3.1.0" }
+vix-convert-from-json-into-tsv-tool = { path = "crates/vix-convert-from-json-into-tsv-tool", version = "3.1.0" }
+vix-convert-from-json-into-yaml-tool = { path = "crates/vix-convert-from-json-into-yaml-tool", version = "3.1.0" }
+vix-convert-from-markdown-into-html-tool = { path = "crates/vix-convert-from-markdown-into-html-tool", version = "3.1.0" }
+vix-convert-from-toml-into-json-tool = { path = "crates/vix-convert-from-toml-into-json-tool", version = "3.1.0" }
+vix-convert-from-tsv-into-csv-tool = { path = "crates/vix-convert-from-tsv-into-csv-tool", version = "3.1.0" }
+vix-convert-from-tsv-into-json-tool = { path = "crates/vix-convert-from-tsv-into-json-tool", version = "3.1.0" }
+vix-convert-from-yaml-into-json-tool = { path = "crates/vix-convert-from-yaml-into-json-tool", version = "3.1.0" }
+vix-convert-tabular = { path = "crates/vix-convert-tabular", version = "3.1.0" }
+vix-coverage = { path = "crates/vix-coverage", version = "3.1.0" }
+vix-cowork = { path = "crates/vix-cowork", version = "3.1.0" }
+vix-cowork-net = { path = "crates/vix-cowork-net", version = "3.1.0" }
+vix-dap = { path = "crates/vix-dap", version = "3.1.0", default-features = false }
+vix-db = { path = "crates/vix-db", version = "3.1.0" }
+vix-diff-view = { path = "crates/vix-diff-view", version = "3.1.0" }
+vix-doctor = { path = "crates/vix-doctor", version = "3.1.0", default-features = false }
+vix-edit-bytes = { path = "crates/vix-edit-bytes", version = "3.1.0" }
+vix-edit-outline = { path = "crates/vix-edit-outline", version = "3.1.0" }
+vix-edit-sql = { path = "crates/vix-edit-sql", version = "3.1.0" }
+vix-edit-table = { path = "crates/vix-edit-table", version = "3.1.0" }
+vix-edit-value = { path = "crates/vix-edit-value", version = "3.1.0" }
+vix-editor = { path = "crates/vix-editor", version = "3.1.0", default-features = false }
+vix-editor-core = { path = "crates/vix-editor-core", version = "3.1.0", default-features = false }
+vix-editorconfig = { path = "crates/vix-editorconfig", version = "3.1.0" }
+vix-emmet = { path = "crates/vix-emmet", version = "3.1.0" }
+vix-encoding = { path = "crates/vix-encoding", version = "3.1.0" }
+vix-file-browser-panel = { path = "crates/vix-file-browser-panel", version = "3.1.0" }
+vix-file-information-panel = { path = "crates/vix-file-information-panel", version = "3.1.0" }
+vix-fileops = { path = "crates/vix-fileops", version = "3.1.0" }
+vix-fhir = { path = "crates/vix-fhir", version = "3.1.0" }
+vix-find-panel = { path = "crates/vix-find-panel", version = "3.1.0" }
+vix-format-tool = { path = "crates/vix-format-tool", version = "3.1.0", default-features = false }
+vix-git = { path = "crates/vix-git", version = "3.1.0", default-features = false }
+vix-git-graph = { path = "crates/vix-git-graph", version = "3.1.0", default-features = false }
+vix-oci = { path = "crates/vix-oci", version = "3.1.0", default-features = false }
+vix-oci-panel = { path = "crates/vix-oci-panel", version = "3.1.0" }
+vix-greedy-wrap = { path = "crates/vix-greedy-wrap", version = "3.1.0" }
+vix-hex-rgb = { path = "crates/vix-hex-rgb", version = "3.1.0" }
+vix-hl7 = { path = "crates/vix-hl7", version = "3.1.0" }
+vix-im-irc = { path = "crates/vix-im-irc", version = "3.1.0" }
+vix-matrix-protocol = { path = "crates/vix-matrix-protocol", version = "3.1.0" }
+vix-html-character-picker = { path = "crates/vix-html-character-picker", version = "3.1.0" }
+vix-http-client = { path = "crates/vix-http-client", version = "3.1.0" }
+vix-i18n = { path = "crates/vix-i18n", version = "3.1.0" }
+vix-im = { path = "crates/vix-im", version = "3.1.0" }
+vix-im-panel = { path = "crates/vix-im-panel", version = "3.1.0" }
+vix-input = { path = "crates/vix-input", version = "3.1.0" }
+vix-jwt-tool = { path = "crates/vix-jwt-tool", version = "3.1.0" }
+vix-keybinding-editor-panel = { path = "crates/vix-keybinding-editor-panel", version = "3.1.0" }
+vix-keybindings = { path = "crates/vix-keybindings", version = "3.1.0" }
+vix-keyboard-shortcut-panel = { path = "crates/vix-keyboard-shortcut-panel", version = "3.1.0" }
+vix-keymap-model = { path = "crates/vix-keymap-model", version = "3.1.0" }
+vix-jupyter = { path = "crates/vix-jupyter", version = "3.1.0", default-features = false }
+vix-jupyter-core = { path = "crates/vix-jupyter-core", version = "3.1.0" }
+vix-large-file = { path = "crates/vix-large-file", version = "3.1.0" }
+vix-left-dock = { path = "crates/vix-left-dock", version = "3.1.0" }
+vix-list-state = { path = "crates/vix-list-state", version = "3.1.0" }
+vix-locale-model = { path = "crates/vix-locale-model", version = "3.1.0" }
+vix-lorem = { path = "crates/vix-lorem", version = "3.1.0" }
+vix-lsp = { path = "crates/vix-lsp", version = "3.1.0", default-features = false }
+vix-lsp-core = { path = "crates/vix-lsp-core", version = "3.1.0" }
+vix-macros = { path = "crates/vix-macros", version = "3.1.0" }
+vix-markdown-preview = { path = "crates/vix-markdown-preview", version = "3.1.0" }
+vix-mcp-server = { path = "crates/vix-mcp-server", version = "3.1.0" }
+vix-media-type = { path = "crates/vix-media-type", version = "3.1.0" }
+vix-menu = { path = "crates/vix-menu", version = "3.1.0" }
+vix-modal = { path = "crates/vix-modal", version = "3.1.0" }
+vix-nerd-font-picker = { path = "crates/vix-nerd-font-picker", version = "3.1.0" }
+vix-org = { path = "crates/vix-org", version = "3.1.0" }
+vix-org-capture = { path = "crates/vix-org-capture", version = "3.1.0" }
+vix-org-contacts = { path = "crates/vix-org-contacts", version = "3.1.0" }
+vix-org-table = { path = "crates/vix-org-table", version = "3.1.0" }
+vix-outline-panel = { path = "crates/vix-outline-panel", version = "3.1.0" }
+vix-todo-tree = { path = "crates/vix-todo-tree", version = "3.1.0" }
+vix-choice-list = { path = "crates/vix-choice-list", version = "3.1.0" }
+vix-palette = { path = "crates/vix-palette", version = "3.1.0" }
+vix-project-env = { path = "crates/vix-project-env", version = "3.1.0" }
+vix-pomodoro-tool = { path = "crates/vix-pomodoro-tool", version = "3.1.0" }
+vix-qr-tool = { path = "crates/vix-qr-tool", version = "3.1.0" }
+vix-regex-tool = { path = "crates/vix-regex-tool", version = "3.1.0" }
+vix-right-dock = { path = "crates/vix-right-dock", version = "3.1.0" }
+vix-roam = { path = "crates/vix-roam", version = "3.1.0" }
+vix-script = { path = "crates/vix-script", version = "3.1.0" }
+vix-session = { path = "crates/vix-session", version = "3.1.0" }
+vix-settings = { path = "crates/vix-settings", version = "3.1.0" }
+vix-settings-bundle = { path = "crates/vix-settings-bundle", version = "3.1.0" }
+vix-snippet-tool = { path = "crates/vix-snippet-tool", version = "3.1.0" }
+vix-snippets = { path = "crates/vix-snippets", version = "3.1.0" }
+vix-review = { path = "crates/vix-review", version = "3.1.0" }
+vix-spellcheck = { path = "crates/vix-spellcheck", version = "3.1.0", default-features = false }
+vix-status-bar-panel = { path = "crates/vix-status-bar-panel", version = "3.1.0" }
+vix-structural-replace = { path = "crates/vix-structural-replace", version = "3.1.0" }
+vix-system-information-panel = { path = "crates/vix-system-information-panel", version = "3.1.0" }
+vix-tags = { path = "crates/vix-tags", version = "3.1.0" }
+vix-tasks = { path = "crates/vix-tasks", version = "3.1.0" }
+vix-terminal = { path = "crates/vix-terminal", version = "3.1.0" }
+vix-test-runner = { path = "crates/vix-test-runner", version = "3.1.0" }
+vix-text-information-panel = { path = "crates/vix-text-information-panel", version = "3.1.0" }
+vix-textops = { path = "crates/vix-textops", version = "3.1.0" }
+vix-theme = { path = "crates/vix-theme", version = "3.1.0" }
+vix-theme-editor-panel = { path = "crates/vix-theme-editor-panel", version = "3.1.0" }
+vix-theme-model = { path = "crates/vix-theme-model", version = "3.1.0" }
+vix-time-zone-model = { path = "crates/vix-time-zone-model", version = "3.1.0" }
+vix-tutor = { path = "crates/vix-tutor", version = "3.1.0" }
+vix-undo-store = { path = "crates/vix-undo-store", version = "3.1.0" }
+vix-undo-tree-panel = { path = "crates/vix-undo-tree-panel", version = "3.1.0" }
+vix-unit-converter-tool = { path = "crates/vix-unit-converter-tool", version = "3.1.0" }
+vix-url-tool = { path = "crates/vix-url-tool", version = "3.1.0" }
+vix-uuid-tool = { path = "crates/vix-uuid-tool", version = "3.1.0" }
+vix-vcard-panel = { path = "crates/vix-vcard-panel", version = "3.1.0" }
+vix-vcard-parser = { path = "crates/vix-vcard-parser", version = "3.1.0" }
+vix-welcome-panel = { path = "crates/vix-welcome-panel", version = "3.1.0" }
+vix-workspace = { path = "crates/vix-workspace", version = "3.1.0" }
+vix-workspace-dashboard-panel = { path = "crates/vix-workspace-dashboard-panel", version = "3.1.0" }
+vix-workspace-search = { path = "crates/vix-workspace-search", version = "3.1.0" }
+vix-x11-color-picker = { path = "crates/vix-x11-color-picker", version = "3.1.0" }
+vix-zid-tool = { path = "crates/vix-zid-tool", version = "3.1.0" }
 
 # One lint policy for every crate and every target -- libs, bins, tests, benches,
 # examples and build scripts (T599). Members opt in with `[lints] workspace = true`.

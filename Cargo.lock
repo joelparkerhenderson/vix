@@ -45,14 +45,15 @@ dependencies = [
 
 [[package]]
 name = "ahash"
-version = "0.8.12"
+version = "0.8.15"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "5a15f179cd60c4584b8a8c596927aadc462e27f2ca70c04e0071964a73ba7a75"
+checksum = "3019c0b8d883a8a17df3129e417ef463c087807d245e8881a31d583dee1c0519"
 dependencies = [
  "cfg-if",
  "const-random",
- "getrandom 0.3.4",
+ "getrandom 0.4.3",
  "once_cell",
+ "serde",
  "version_check",
  "zerocopy",
 ]
@@ -77,9 +78,9 @@ dependencies = [
 
 [[package]]
 name = "allocator-api2"
-version = "0.2.21"
+version = "0.2.22"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "683d7910e743518b0e34f1186f92494becacb047c7b6bf616c96772180fef923"
+checksum = "57b212daf2e827b1ccdd778b7eb48ba433e58cb0e4f27b43cd6b7a608425a014"
 
 [[package]]
 name = "anes"
@@ -150,9 +151,9 @@ dependencies = [
 
 [[package]]
 name = "anyhow"
-version = "1.0.104"
+version = "1.0.105"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "330a5ed07fa54e4702c9d6c4174f74427fc0ef6e214bbd677ae50a5099946470"
+checksum = "2cb931c189b85683d69a5cfad41d4d418671e1ac413dd209f3f2fc31e3cfd902"
 
 [[package]]
 name = "append-only-bytes"
@@ -162,9 +163,9 @@ checksum = "ac436601d6bdde674a0d7fb593e829ffe7b3387c351b356dd20e2d40f5bf3ee5"
 
 [[package]]
 name = "apple-native-keyring-store"
-version = "1.0.2"
+version = "1.0.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "2b350bfd03649e07aa05c0a81b3e15934374e585c98204a57e20b9d49f49bb9a"
+checksum = "02e465454e78fda6f7cd9dab7eb47518ca28c59b1bc392ca865af61452741dd3"
 dependencies = [
  "keyring-core",
  "log",
@@ -531,9 +532,9 @@ dependencies = [
 
 [[package]]
 name = "cc"
-version = "1.11.3"
+version = "1.12.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "02f0e023adb368345ce0ca6cdfc0f24a06554468d0e8503e14a0841de79bfa69"
+checksum = "95e45cf2980b2d467be49a9ed942c9179b701063a7ca3d037de7ee9bd67f8d66"
 dependencies = [
  "find-msvc-tools",
  "shlex",
@@ -643,9 +644,9 @@ dependencies = [
 
 [[package]]
 name = "clap"
-version = "4.6.9"
+version = "4.6.10"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "844c5c0b65be192cb68d570cca1b21a6444431d24e39c084dc0336177015337c"
+checksum = "50066ca966813ca8957ee15361752f19424a8ff620dbe9c8993d9f99d99b04b3"
 dependencies = [
  "clap_builder",
  "clap_derive",
@@ -653,9 +654,9 @@ dependencies = [
 
 [[package]]
 name = "clap_builder"
-version = "4.6.7"
+version = "4.6.10"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "ec0797fb7aeb1406c84efac526901f7ec3ead2124f946b494e72879d4b54704d"
+checksum = "a0ed97c96ef4efb3cc84e09fa388df4463e7cc3224ec38d7b1d9e45749333590"
 dependencies = [
  "anstream",
  "anstyle",
@@ -795,21 +796,20 @@ checksum = "be95d4a884358a21a199689323c29e9256b4a1b315e22f183d155422041d3a9a"
 
 [[package]]
 name = "const-random"
-version = "0.1.18"
+version = "0.1.20"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "87e00182fe74b066627d63b85fd550ac2998d4b0bd86bfed477a0ae4c7c71359"
+checksum = "d38d4bb3e79c716fd0330d8da84171b0135e59e01076e99f22b75a64c56e952c"
 dependencies = [
  "const-random-macro",
 ]
 
 [[package]]
 name = "const-random-macro"
-version = "0.1.16"
+version = "0.1.18"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f9d839f2a20b0aee515dc581a6172f2321f96cab76c1a38a4c584a194955390e"
+checksum = "d66bb491e9fc48cb3fed9d57df886880a751d540d645ebc86b6d9d35b8fa8457"
 dependencies = [
- "getrandom 0.2.17",
- "once_cell",
+ "getrandom 0.4.3",
  "tiny-keccak",
 ]
 
@@ -824,9 +824,9 @@ dependencies = [
 
 [[package]]
 name = "cookie"
-version = "0.18.2"
+version = "0.18.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "1a373e3602691c3cdea496d2f0ee5935151e6168fe87739483c463db1b2f2f87"
+checksum = "d55f2d6c30eeec7d5c6f98bd4395d4abb1895629eab97ee6522d340623615f8a"
 dependencies = [
  "percent-encoding",
  "time",
@@ -908,9 +908,9 @@ checksum = "217698eaf96b4a3f0bc4f3662aaa55bdf913cd54d7204591faa790070c6d0853"
 
 [[package]]
 name = "crc32fast"
-version = "1.5.5"
+version = "1.5.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "2b929dd2a135771f40afabd1073f85eed59c800b7c61901e5c254270497dad64"
+checksum = "fd9ae8fcb3ea71b0b26338b4ffb13006bb175de8fd07921089a906ce7e5e6945"
 dependencies = [
  "cfg-if",
 ]
@@ -1494,9 +1494,9 @@ dependencies = [
 
 [[package]]
 name = "find-msvc-tools"
-version = "0.1.15"
+version = "0.1.16"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "1c66915cc5391097de7a2b0b972e8505aa33c0df401fd3a6811dbdb32881ba48"
+checksum = "3e44f110d1777dc6559a51e7d45083945ded4f1bf3305494350f693b6d20b9c8"
 
 [[package]]
 name = "finl_unicode"
@@ -1756,9 +1756,11 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "300e883d756b2e4ec94e02791f39b04b522276138852cfc41d9fb7e904106099"
 dependencies = [
  "cfg-if",
+ "js-sys",
  "libc",
  "r-efi 6.0.0",
  "rand_core 0.10.1",
+ "wasm-bindgen",
 ]
 
 [[package]]
@@ -1789,9 +1791,9 @@ checksum = "e4eba85ea1d0a966a983acd07deee566e67395d2d96b6fb39e62b5a833f1eb0b"
 
 [[package]]
 name = "globset"
-version = "0.4.21"
+version = "0.4.22"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f98b0d85522dc0a824cfebbc9594ff4a9b289c568bea0370319dfbdf20ccdd2d"
+checksum = "71217a07f20b48b4938c14203b77b610f8a7fa6762c3f75394a10c5f31e5aee0"
 dependencies = [
  "aho-corasick",
  "bstr",
@@ -1968,9 +1970,9 @@ dependencies = [
 
 [[package]]
 name = "htmd"
-version = "0.6.0"
+version = "0.6.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "7d39c7ad9c654a43bdc1235259b4e78c84406576b231c1ac37cd06e0af878250"
+checksum = "87a0116aaabbc2eeaf9b9abd7c88d48acce50c2183fab149880d20f0911cfb39"
 dependencies = [
  "ego-tree",
  "html5ever",
@@ -2134,9 +2136,9 @@ dependencies = [
 
 [[package]]
 name = "ignore"
-version = "0.4.34"
+version = "0.4.35"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "484be5657551d7868d67587df967fb4fcbe9d266a761cc855aaa148fda0b3cc7"
+checksum = "df0a7d5f105e76bda602bed0a44af048542d3c9af12ec35aaf16f106c6f34270"
 dependencies = [
  "crossbeam-deque",
  "globset",
@@ -2321,9 +2323,9 @@ checksum = "3bd1574e617a9a6c1f8f8181bd7e841e1f20e4277607ef28945765188d6284d4"
 
 [[package]]
 name = "jiff"
-version = "1.0.2"
+version = "1.0.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c5e77cbfb9fff4798e283c2d69dff39fc2c45e7da017e5ce95b654e46ea41236"
+checksum = "107f2e89536b6818514025f6787b0d94d819e54fe3b40365275fc753de485b3f"
 dependencies = [
  "jiff-core",
  "jiff-static",
@@ -2337,18 +2339,18 @@ dependencies = [
 
 [[package]]
 name = "jiff-core"
-version = "1.0.1"
+version = "1.0.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b6b46a105a9874634dd96231021526bf24ca04955a5998c59a9c7666e634b7b8"
+checksum = "d44c923edf2bf456a982253f1a9ee1f6e89e421dffd0065d9b9a581da0def58f"
 dependencies = [
  "log",
 ]
 
 [[package]]
 name = "jiff-static"
-version = "1.0.2"
+version = "1.0.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e9067a0b23e5be3147d56b2dcf652b18e6b1364caca93fb157653b6fbcab23a9"
+checksum = "4996f71e569e3a3e32b925c28ef8f0027dc30bb1d594b33eeda409eea185f5c8"
 dependencies = [
  "jiff-core",
  "proc-macro2",
@@ -2490,9 +2492,9 @@ checksum = "47d9d19d1d6efa0109d2f65ff4c85cddd50bd572e5a00127ab10987290bcefae"
 
 [[package]]
 name = "litrs"
-version = "1.0.1"
+version = "1.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "4744e383959f0db86ede514b809b1c53251889093803c05267acc7d4e7030d70"
+checksum = "02b614978e47ce529faee66579f2b2fe19c94aa96d910a6a9a8043b2b02d8175"
 
 [[package]]
 name = "lock_api"
@@ -2526,9 +2528,9 @@ dependencies = [
 
 [[package]]
 name = "loro"
-version = "1.18.0"
+version = "1.19.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f310fb0c57a01a6de7e233926dbf19b25d49630b4f33b4ea55f47cfad825389c"
+checksum = "b586d4a540ccbb17d45125517ff83d738a561257b6b195353fd0b8b4bb190000"
 dependencies = [
  "bytes",
  "enum-as-inner 0.6.1",
@@ -2543,9 +2545,9 @@ dependencies = [
 
 [[package]]
 name = "loro-common"
-version = "1.18.0"
+version = "1.19.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "2bc76e378b98f08fd308eeff42461d60566053076f4884a881d3429a29081e0e"
+checksum = "059f7fe8069d29b4b490fa707769ffb7ff6c6bb4fcfb124a9e7c28f1abf99629"
 dependencies = [
  "arbitrary",
  "enum-as-inner 0.6.1",
@@ -2562,9 +2564,9 @@ dependencies = [
 
 [[package]]
 name = "loro-delta"
-version = "1.18.0"
+version = "1.19.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "8c36a724d99ddb1ec26036545db181c2b623c78d356385016a73f93e98c8d38d"
+checksum = "6145e8f26d6b3d8ff2f35799daca72645bff643abd13144fdd28990b75a61c1e"
 dependencies = [
  "arrayvec",
  "enum-as-inner 0.5.1",
@@ -2574,9 +2576,9 @@ dependencies = [
 
 [[package]]
 name = "loro-internal"
-version = "1.18.0"
+version = "1.19.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "d55e9581255de97cf6e66fafff019f79fa0fb005fdb5197195bc6f5048381b74"
+checksum = "e9ebc2a8d21db73a1b13b618cd4409f0962116c724c360e5213ec2bb5cc45b08"
 dependencies = [
  "append-only-bytes",
  "arref",
@@ -2619,9 +2621,9 @@ dependencies = [
 
 [[package]]
 name = "loro-kv-store"
-version = "1.18.0"
+version = "1.19.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "3a169f32c2d2d6ffe67d03603b61bd17d8d90b1a7f8c2f2585304f3181be8089"
+checksum = "b2b2dfb97ef81bc4c1af522c7232d7543b339721e70b86d3bc7bd6e10357e6a7"
 dependencies = [
  "bytes",
  "ensure-cov",
@@ -3283,9 +3285,9 @@ checksum = "9b4f627cb1b25917193a259e49bdad08f671f8d9708acfd5fe0a8c1455d87220"
 
 [[package]]
 name = "pest"
-version = "2.9.6"
+version = "2.9.7"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "5ec53fd1d256900a9a771bf2720d42cef6f8bc91b4e25065fbd291e3e7222576"
+checksum = "44cf434b793f79ab490e99ae3b2f9acce4ef02cdac3eee541a69de78c1aadd7c"
 dependencies = [
  "memchr",
  "pest_stack_guard",
@@ -3294,9 +3296,9 @@ dependencies = [
 
 [[package]]
 name = "pest_derive"
-version = "2.9.6"
+version = "2.9.7"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "adcf794fd301ddc20818a6b4de85ed507f4b45300245cec948982e69e12e3bd7"
+checksum = "082f5f21b49230a02b9ee78a8a39d5771fd0ed6dc4d88ecc9fd583cb781e5751"
 dependencies = [
  "pest",
  "pest_generator",
@@ -3304,9 +3306,9 @@ dependencies = [
 
 [[package]]
 name = "pest_generator"
-version = "2.9.6"
+version = "2.9.7"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c3073afae5db334c25dea9fc3e230a4f191e920c1df080cb9c0b37c9ce1dbb41"
+checksum = "5e4725db179c5bc5ea719d3312ce518f4b70d368139d630f4c9309d9117a3ac1"
 dependencies = [
  "pest",
  "pest_meta",
@@ -3317,9 +3319,9 @@ dependencies = [
 
 [[package]]
 name = "pest_meta"
-version = "2.9.6"
+version = "2.9.7"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "7bc7f614b3742541642af1685faaa910bf6333e3cd3729c2cccd118146a57327"
+checksum = "8363b5d48f0960fc3db68b1c8aa0bdc1a370d465a8c74287172ed5093a4cf293"
 dependencies = [
  "pest",
 ]
@@ -3582,7 +3584,7 @@ version = "3.5.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e67ba7e9b2b56446f1d419b1d807906278ffa1a658a8a5d8a39dcb1f5a78614f"
 dependencies = [
- "toml_edit 0.25.20+spec-1.1.0",
+ "toml_edit 0.25.21+spec-1.1.0",
 ]
 
 [[package]]
@@ -4081,7 +4083,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "915e33dccbe7deb2b8a342dc4c517503fe85e0230ddbae40a4fb0220493dad9b"
 dependencies = [
  "globset",
- "sha2 0.11.1",
+ "sha2 0.11.2",
  "walkdir",
 ]
 
@@ -4235,9 +4237,9 @@ checksum = "9774ba4a74de5f7b1c1451ed6cd5285a32eddb5cccb8cc655a4e50009e06477f"
 
 [[package]]
 name = "saa"
-version = "5.6.4"
+version = "5.6.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "4e80a530676d97ef2167d7fb184a860166cd265bf98be494064828d7aaa43446"
+checksum = "50e6b0aa893a6b8f9706cf731a65c4400dd6e7362e3849579398d41b8cf32c32"
 
 [[package]]
 name = "safe_arch"
@@ -4268,9 +4270,9 @@ dependencies = [
 
 [[package]]
 name = "scc"
-version = "3.9.2"
+version = "3.9.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "002119cb88171e2ae67ca2e02f989d1021dd0b18209436924256ee595ade6006"
+checksum = "e861fed1e7de8e481d9a1c05bb8f8a08eceb8d172dca86ddfbfb28f0376fe43f"
 dependencies = [
  "saa",
  "sdd",
@@ -4488,9 +4490,9 @@ dependencies = [
 
 [[package]]
 name = "sha2"
-version = "0.11.1"
+version = "0.11.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "47d7069beb7d6ac7b9acd1039986e73443f24234f41074da099d6f994ac9ad19"
+checksum = "5b0e5c7d67bc53f435386b2130fdc900488c5703770f6d8a4633060e34288a27"
 dependencies = [
  "cfg-if",
  "cpufeatures 0.3.1",
@@ -4703,7 +4705,7 @@ dependencies = [
  "rustls",
  "serde",
  "serde_json",
- "sha2 0.11.1",
+ "sha2 0.11.2",
  "smallvec",
  "thiserror 2.0.21",
  "tokio",
@@ -4741,7 +4743,7 @@ dependencies = [
  "quote",
  "serde",
  "serde_json",
- "sha2 0.11.1",
+ "sha2 0.11.2",
  "sqlx-core",
  "sqlx-mysql",
  "sqlx-postgres",
@@ -4771,7 +4773,7 @@ dependencies = [
  "percent-encoding",
  "serde",
  "sha1",
- "sha2 0.11.1",
+ "sha2 0.11.2",
  "sqlx-core",
  "thiserror 2.0.21",
  "tracing",
@@ -4803,7 +4805,7 @@ dependencies = [
  "rand 0.10.4",
  "serde",
  "serde_json",
- "sha2 0.11.1",
+ "sha2 0.11.2",
  "smallvec",
  "sqlx-core",
  "stringprep",
@@ -5320,9 +5322,9 @@ dependencies = [
 
 [[package]]
 name = "toml"
-version = "1.2.2+spec-1.1.0"
+version = "1.2.3+spec-1.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "5426cb1b964690d913f6c5c1a1ae0b42f428ec506bb4d452876d7a209c9bca3b"
+checksum = "26b1f26e9485c1fa43ee89fe76e9f3fb9e2e52bb227f8594b4d687496b83d073"
 dependencies = [
  "indexmap",
  "serde_core",
@@ -5376,9 +5378,9 @@ dependencies = [
 
 [[package]]
 name = "toml_edit"
-version = "0.25.20+spec-1.1.0"
+version = "0.25.21+spec-1.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e76360e201d6dbd6583e17795ba71a88f47365a9139c8450a7979c32303b8e73"
+checksum = "88497dab46de5bf343ec66b05c251e48c6213f3e9170c70a70a823f7abe886a4"
 dependencies = [
  "indexmap",
  "toml_datetime 1.1.3+spec-1.1.0",
@@ -5388,9 +5390,9 @@ dependencies = [
 
 [[package]]
 name = "toml_parser"
-version = "1.1.6+spec-1.1.0"
+version = "1.1.7+spec-1.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e6769c452d71ba30696c6b37770c439a9cc9110f47f7d5cdbeda79840ef5ea31"
+checksum = "0bb28d6e049a9766c3bd91a8326e6179f5b132dec87906bb97018ef7a2f3431a"
 dependencies = [
  "winnow 1.0.5",
 ]
@@ -5881,7 +5883,7 @@ checksum = "0b928f33d975fc6ad9f86c8f283853ad26bdd5b10b7f1542aa2fa15e2289105a"
 
 [[package]]
 name = "vix-acp"
-version = "3.0.0"
+version = "3.1.0"
 dependencies = [
  "nix 0.32.0",
  "serde_json",
@@ -5889,15 +5891,15 @@ dependencies = [
 
 [[package]]
 name = "vix-action-catalog"
-version = "3.0.0"
+version = "3.1.0"
 
 [[package]]
 name = "vix-affix"
-version = "3.0.0"
+version = "3.1.0"
 
 [[package]]
 name = "vix-ai-agents"
-version = "3.0.0"
+version = "3.1.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -5907,7 +5909,7 @@ dependencies = [
 
 [[package]]
 name = "vix-ai-core"
-version = "3.0.0"
+version = "3.1.0"
 dependencies = [
  "keyring-core",
  "serde_json",
@@ -5916,46 +5918,46 @@ dependencies = [
 
 [[package]]
 name = "vix-ai-diff"
-version = "3.0.0"
+version = "3.1.0"
 dependencies = [
  "similar 3.2.1",
 ]
 
 [[package]]
 name = "vix-ai-panel"
-version = "3.0.0"
+version = "3.1.0"
 dependencies = [
  "vix-greedy-wrap",
 ]
 
 [[package]]
 name = "vix-align"
-version = "3.0.0"
+version = "3.1.0"
 
 [[package]]
 name = "vix-ascii-character-picker"
-version = "3.0.0"
+version = "3.1.0"
 dependencies = [
  "vix-list-state",
 ]
 
 [[package]]
 name = "vix-authority"
-version = "3.0.0"
+version = "3.1.0"
 dependencies = [
  "ignore",
  "proptest",
- "sha2 0.11.1",
+ "sha2 0.11.2",
  "vix-fileops",
 ]
 
 [[package]]
 name = "vix-base-tool"
-version = "3.0.0"
+version = "3.1.0"
 
 [[package]]
 name = "vix-base16"
-version = "3.0.0"
+version = "3.1.0"
 dependencies = [
  "vix-hex-rgb",
  "vix-theme-model",
@@ -5963,7 +5965,7 @@ dependencies = [
 
 [[package]]
 name = "vix-base64-tool"
-version = "3.0.0"
+version = "3.1.0"
 dependencies = [
  "base64 0.23.1",
  "proptest",
@@ -5971,15 +5973,15 @@ dependencies = [
 
 [[package]]
 name = "vix-bottom-dock"
-version = "3.0.0"
+version = "3.1.0"
 
 [[package]]
 name = "vix-byte-size"
-version = "3.0.0"
+version = "3.1.0"
 
 [[package]]
 name = "vix-calculator-tool"
-version = "3.0.0"
+version = "3.1.0"
 dependencies = [
  "evalexpr",
  "proptest",
@@ -5987,7 +5989,7 @@ dependencies = [
 
 [[package]]
 name = "vix-calendar-panel"
-version = "3.0.0"
+version = "3.1.0"
 dependencies = [
  "jiff",
  "rust-i18n",
@@ -5996,35 +5998,35 @@ dependencies = [
 
 [[package]]
 name = "vix-capped-stack"
-version = "3.0.0"
+version = "3.1.0"
 
 [[package]]
 name = "vix-case"
-version = "3.0.0"
+version = "3.1.0"
 
 [[package]]
 name = "vix-checksum-tool"
-version = "3.0.0"
+version = "3.1.0"
 dependencies = [
  "crc32fast",
  "md-5 0.11.0",
- "sha2 0.11.1",
+ "sha2 0.11.2",
 ]
 
 [[package]]
 name = "vix-choice-list"
-version = "3.0.0"
+version = "3.1.0"
 dependencies = [
  "vix-list-state",
 ]
 
 [[package]]
 name = "vix-civil-date"
-version = "3.0.0"
+version = "3.1.0"
 
 [[package]]
 name = "vix-clipboard"
-version = "3.0.0"
+version = "3.1.0"
 dependencies = [
  "anyhow",
  "arboard",
@@ -6033,7 +6035,7 @@ dependencies = [
 
 [[package]]
 name = "vix-clock-panel"
-version = "3.0.0"
+version = "3.1.0"
 dependencies = [
  "jiff",
  "vix-time-zone-model",
@@ -6041,11 +6043,11 @@ dependencies = [
 
 [[package]]
 name = "vix-color-converter-tool"
-version = "3.0.0"
+version = "3.1.0"
 
 [[package]]
 name = "vix-column-view"
-version = "3.0.0"
+version = "3.1.0"
 dependencies = [
  "vix-input",
  "vix-org",
@@ -6053,35 +6055,35 @@ dependencies = [
 
 [[package]]
 name = "vix-conflict-tool"
-version = "3.0.0"
+version = "3.1.0"
 dependencies = [
  "vix-list-state",
 ]
 
 [[package]]
 name = "vix-contact-panel"
-version = "3.0.0"
+version = "3.1.0"
 dependencies = [
  "vix-list-state",
 ]
 
 [[package]]
 name = "vix-convert-from-csv-into-json-tool"
-version = "3.0.0"
+version = "3.1.0"
 dependencies = [
  "vix-convert-tabular",
 ]
 
 [[package]]
 name = "vix-convert-from-csv-into-tsv-tool"
-version = "3.0.0"
+version = "3.1.0"
 dependencies = [
  "vix-convert-tabular",
 ]
 
 [[package]]
 name = "vix-convert-from-html-into-markdown-tool"
-version = "3.0.0"
+version = "3.1.0"
 dependencies = [
  "htmd",
  "proptest",
@@ -6090,31 +6092,31 @@ dependencies = [
 
 [[package]]
 name = "vix-convert-from-json-into-csv-tool"
-version = "3.0.0"
+version = "3.1.0"
 dependencies = [
  "vix-convert-tabular",
 ]
 
 [[package]]
 name = "vix-convert-from-json-into-toml-tool"
-version = "3.0.0"
+version = "3.1.0"
 dependencies = [
  "proptest",
  "serde_json",
- "toml 1.2.2+spec-1.1.0",
+ "toml 1.2.3+spec-1.1.0",
  "vix-convert-tabular",
 ]
 
 [[package]]
 name = "vix-convert-from-json-into-tsv-tool"
-version = "3.0.0"
+version = "3.1.0"
 dependencies = [
  "vix-convert-tabular",
 ]
 
 [[package]]
 name = "vix-convert-from-json-into-yaml-tool"
-version = "3.0.0"
+version = "3.1.0"
 dependencies = [
  "proptest",
  "serde_json",
@@ -6124,7 +6126,7 @@ dependencies = [
 
 [[package]]
 name = "vix-convert-from-markdown-into-html-tool"
-version = "3.0.0"
+version = "3.1.0"
 dependencies = [
  "proptest",
  "pulldown-cmark",
@@ -6133,31 +6135,31 @@ dependencies = [
 
 [[package]]
 name = "vix-convert-from-toml-into-json-tool"
-version = "3.0.0"
+version = "3.1.0"
 dependencies = [
  "proptest",
  "serde_json",
- "toml 1.2.2+spec-1.1.0",
+ "toml 1.2.3+spec-1.1.0",
  "vix-convert-tabular",
 ]
 
 [[package]]
 name = "vix-convert-from-tsv-into-csv-tool"
-version = "3.0.0"
+version = "3.1.0"
 dependencies = [
  "vix-convert-tabular",
 ]
 
 [[package]]
 name = "vix-convert-from-tsv-into-json-tool"
-version = "3.0.0"
+version = "3.1.0"
 dependencies = [
  "vix-convert-tabular",
 ]
 
 [[package]]
 name = "vix-convert-from-yaml-into-json-tool"
-version = "3.0.0"
+version = "3.1.0"
 dependencies = [
  "proptest",
  "serde_json",
@@ -6167,7 +6169,7 @@ dependencies = [
 
 [[package]]
 name = "vix-convert-tabular"
-version = "3.0.0"
+version = "3.1.0"
 dependencies = [
  "proptest",
  "serde_json",
@@ -6175,7 +6177,7 @@ dependencies = [
 
 [[package]]
 name = "vix-coverage"
-version = "3.0.0"
+version = "3.1.0"
 dependencies = [
  "regex",
  "vix-authority",
@@ -6183,7 +6185,7 @@ dependencies = [
 
 [[package]]
 name = "vix-cowork"
-version = "3.0.0"
+version = "3.1.0"
 dependencies = [
  "loro",
  "proptest",
@@ -6191,7 +6193,7 @@ dependencies = [
 
 [[package]]
 name = "vix-cowork-net"
-version = "3.0.0"
+version = "3.1.0"
 dependencies = [
  "base64 0.23.1",
  "getrandom 0.4.3",
@@ -6201,7 +6203,7 @@ dependencies = [
 
 [[package]]
 name = "vix-dap"
-version = "3.0.0"
+version = "3.1.0"
 dependencies = [
  "bitflags 2.13.2",
  "serde_json",
@@ -6213,7 +6215,7 @@ dependencies = [
 
 [[package]]
 name = "vix-db"
-version = "3.0.0"
+version = "3.1.0"
 dependencies = [
  "confy",
  "futures-util",
@@ -6236,14 +6238,14 @@ dependencies = [
 
 [[package]]
 name = "vix-diff-view"
-version = "3.0.0"
+version = "3.1.0"
 dependencies = [
  "similar 3.2.1",
 ]
 
 [[package]]
 name = "vix-doctor"
-version = "3.0.0"
+version = "3.1.0"
 dependencies = [
  "rust-i18n",
  "vix-fileops",
@@ -6254,7 +6256,7 @@ dependencies = [
 
 [[package]]
 name = "vix-edit-bytes"
-version = "3.0.0"
+version = "3.1.0"
 dependencies = [
  "vix-capped-stack",
  "vix-input",
@@ -6263,7 +6265,7 @@ dependencies = [
 
 [[package]]
 name = "vix-edit-outline"
-version = "3.0.0"
+version = "3.1.0"
 dependencies = [
  "vix-capped-stack",
  "vix-input",
@@ -6272,7 +6274,7 @@ dependencies = [
 
 [[package]]
 name = "vix-edit-sql"
-version = "3.0.0"
+version = "3.1.0"
 dependencies = [
  "proptest",
  "vix-capped-stack",
@@ -6282,7 +6284,7 @@ dependencies = [
 
 [[package]]
 name = "vix-edit-table"
-version = "3.0.0"
+version = "3.1.0"
 dependencies = [
  "vix-capped-stack",
  "vix-convert-tabular",
@@ -6291,7 +6293,7 @@ dependencies = [
 
 [[package]]
 name = "vix-edit-value"
-version = "3.0.0"
+version = "3.1.0"
 dependencies = [
  "proptest",
  "serde",
@@ -6304,7 +6306,7 @@ dependencies = [
 
 [[package]]
 name = "vix-editor"
-version = "3.0.0"
+version = "3.1.0"
 dependencies = [
  "bitflags 2.13.2",
  "image",
@@ -6323,7 +6325,7 @@ dependencies = [
 
 [[package]]
 name = "vix-editor-core"
-version = "3.0.0"
+version = "3.1.0"
 dependencies = [
  "anyhow",
  "bitflags 2.13.2",
@@ -6361,7 +6363,7 @@ dependencies = [
 
 [[package]]
 name = "vix-editorconfig"
-version = "3.0.0"
+version = "3.1.0"
 dependencies = [
  "proptest",
  "regex",
@@ -6370,14 +6372,14 @@ dependencies = [
 
 [[package]]
 name = "vix-emmet"
-version = "3.0.0"
+version = "3.1.0"
 dependencies = [
  "proptest",
 ]
 
 [[package]]
 name = "vix-encoding"
-version = "3.0.0"
+version = "3.1.0"
 dependencies = [
  "chardetng",
  "encoding_rs",
@@ -6385,7 +6387,7 @@ dependencies = [
 
 [[package]]
 name = "vix-fhir"
-version = "3.0.0"
+version = "3.1.0"
 dependencies = [
  "proptest",
  "serde",
@@ -6396,7 +6398,7 @@ dependencies = [
 
 [[package]]
 name = "vix-file-browser-panel"
-version = "3.0.0"
+version = "3.1.0"
 dependencies = [
  "vix-authority",
  "vix-list-state",
@@ -6405,7 +6407,7 @@ dependencies = [
 
 [[package]]
 name = "vix-file-information-panel"
-version = "3.0.0"
+version = "3.1.0"
 dependencies = [
  "rust-i18n",
  "vix-byte-size",
@@ -6416,7 +6418,7 @@ dependencies = [
 
 [[package]]
 name = "vix-fileops"
-version = "3.0.0"
+version = "3.1.0"
 dependencies = [
  "confy",
  "etcetera 0.11.0",
@@ -6430,7 +6432,7 @@ dependencies = [
 
 [[package]]
 name = "vix-find-panel"
-version = "3.0.0"
+version = "3.1.0"
 dependencies = [
  "bitflags 2.13.2",
  "proptest",
@@ -6439,17 +6441,17 @@ dependencies = [
 
 [[package]]
 name = "vix-format-tool"
-version = "3.0.0"
+version = "3.1.0"
 dependencies = [
  "serde_json",
  "serde_norway",
- "toml 1.2.2+spec-1.1.0",
+ "toml 1.2.3+spec-1.1.0",
  "vix-authority",
 ]
 
 [[package]]
 name = "vix-git"
-version = "3.0.0"
+version = "3.1.0"
 dependencies = [
  "similar 3.2.1",
  "vix-authority",
@@ -6459,7 +6461,7 @@ dependencies = [
 
 [[package]]
 name = "vix-git-graph"
-version = "3.0.0"
+version = "3.1.0"
 dependencies = [
  "proptest",
  "vix-authority",
@@ -6468,15 +6470,15 @@ dependencies = [
 
 [[package]]
 name = "vix-greedy-wrap"
-version = "3.0.0"
+version = "3.1.0"
 
 [[package]]
 name = "vix-hex-rgb"
-version = "3.0.0"
+version = "3.1.0"
 
 [[package]]
 name = "vix-hl7"
-version = "3.0.0"
+version = "3.1.0"
 dependencies = [
  "proptest",
  "vix-list-state",
@@ -6484,14 +6486,14 @@ dependencies = [
 
 [[package]]
 name = "vix-html-character-picker"
-version = "3.0.0"
+version = "3.1.0"
 dependencies = [
  "vix-list-state",
 ]
 
 [[package]]
 name = "vix-http-client"
-version = "3.0.0"
+version = "3.1.0"
 dependencies = [
  "base64 0.23.1",
  "getrandom 0.4.3",
@@ -6505,7 +6507,7 @@ dependencies = [
 
 [[package]]
 name = "vix-i18n"
-version = "3.0.0"
+version = "3.1.0"
 dependencies = [
  "rust-i18n",
  "rust-i18n-support",
@@ -6514,7 +6516,7 @@ dependencies = [
 
 [[package]]
 name = "vix-im"
-version = "3.0.0"
+version = "3.1.0"
 dependencies = [
  "proptest",
  "serde",
@@ -6523,7 +6525,7 @@ dependencies = [
 
 [[package]]
 name = "vix-im-irc"
-version = "3.0.0"
+version = "3.1.0"
 dependencies = [
  "base64 0.23.1",
  "proptest",
@@ -6535,7 +6537,7 @@ dependencies = [
 
 [[package]]
 name = "vix-im-panel"
-version = "3.0.0"
+version = "3.1.0"
 dependencies = [
  "vix-im",
  "vix-input",
@@ -6544,7 +6546,7 @@ dependencies = [
 
 [[package]]
 name = "vix-input"
-version = "3.0.0"
+version = "3.1.0"
 dependencies = [
  "bitflags 2.13.2",
  "crossterm",
@@ -6552,7 +6554,7 @@ dependencies = [
 
 [[package]]
 name = "vix-jupyter"
-version = "3.0.0"
+version = "3.1.0"
 dependencies = [
  "getrandom 0.4.3",
  "jiff",
@@ -6565,19 +6567,19 @@ dependencies = [
 
 [[package]]
 name = "vix-jupyter-core"
-version = "3.0.0"
+version = "3.1.0"
 dependencies = [
  "base64 0.23.1",
  "hmac",
  "proptest",
  "serde",
  "serde_json",
- "sha2 0.11.1",
+ "sha2 0.11.2",
 ]
 
 [[package]]
 name = "vix-jwt-tool"
-version = "3.0.0"
+version = "3.1.0"
 dependencies = [
  "base64 0.23.1",
  "proptest",
@@ -6586,27 +6588,27 @@ dependencies = [
 
 [[package]]
 name = "vix-keybinding-editor-panel"
-version = "3.0.0"
+version = "3.1.0"
 
 [[package]]
 name = "vix-keybindings"
-version = "3.0.0"
+version = "3.1.0"
 dependencies = [
  "serde",
- "toml 1.2.2+spec-1.1.0",
+ "toml 1.2.3+spec-1.1.0",
 ]
 
 [[package]]
 name = "vix-keyboard-shortcut-panel"
-version = "3.0.0"
+version = "3.1.0"
 
 [[package]]
 name = "vix-keymap-model"
-version = "3.0.0"
+version = "3.1.0"
 
 [[package]]
 name = "vix-large-file"
-version = "3.0.0"
+version = "3.1.0"
 dependencies = [
  "memchr",
  "proptest",
@@ -6615,7 +6617,7 @@ dependencies = [
 
 [[package]]
 name = "vix-left-dock"
-version = "3.0.0"
+version = "3.1.0"
 dependencies = [
  "regex",
  "vix-authority",
@@ -6624,22 +6626,22 @@ dependencies = [
 
 [[package]]
 name = "vix-list-state"
-version = "3.0.0"
+version = "3.1.0"
 
 [[package]]
 name = "vix-locale-model"
-version = "3.0.0"
+version = "3.1.0"
 dependencies = [
  "unicode-bidi",
 ]
 
 [[package]]
 name = "vix-lorem"
-version = "3.0.0"
+version = "3.1.0"
 
 [[package]]
 name = "vix-lsp"
-version = "3.0.0"
+version = "3.1.0"
 dependencies = [
  "serde_json",
  "vix-authority",
@@ -6651,7 +6653,7 @@ dependencies = [
 
 [[package]]
 name = "vix-lsp-core"
-version = "3.0.0"
+version = "3.1.0"
 dependencies = [
  "globset",
  "proptest",
@@ -6660,17 +6662,17 @@ dependencies = [
 
 [[package]]
 name = "vix-macros"
-version = "3.0.0"
+version = "3.1.0"
 dependencies = [
  "serde",
- "toml 1.2.2+spec-1.1.0",
+ "toml 1.2.3+spec-1.1.0",
  "vix-fileops",
  "vix-input",
 ]
 
 [[package]]
 name = "vix-markdown-preview"
-version = "3.0.0"
+version = "3.1.0"
 dependencies = [
  "pulldown-cmark",
  "vix-outline-panel",
@@ -6678,7 +6680,7 @@ dependencies = [
 
 [[package]]
 name = "vix-matrix-protocol"
-version = "3.0.0"
+version = "3.1.0"
 dependencies = [
  "proptest",
  "serde",
@@ -6688,7 +6690,7 @@ dependencies = [
 
 [[package]]
 name = "vix-mcp-server"
-version = "3.0.0"
+version = "3.1.0"
 dependencies = [
  "pulldown-cmark",
  "serde_json",
@@ -6700,7 +6702,7 @@ dependencies = [
 
 [[package]]
 name = "vix-media-type"
-version = "3.0.0"
+version = "3.1.0"
 dependencies = [
  "proptest",
  "vix-list-state",
@@ -6708,7 +6710,7 @@ dependencies = [
 
 [[package]]
 name = "vix-menu"
-version = "3.0.0"
+version = "3.1.0"
 dependencies = [
  "rust-i18n",
  "vix-i18n",
@@ -6719,7 +6721,7 @@ dependencies = [
 
 [[package]]
 name = "vix-modal"
-version = "3.0.0"
+version = "3.1.0"
 dependencies = [
  "proptest",
  "ropey",
@@ -6730,11 +6732,11 @@ dependencies = [
 
 [[package]]
 name = "vix-nerd-font-picker"
-version = "3.0.0"
+version = "3.1.0"
 
 [[package]]
 name = "vix-oci"
-version = "3.0.0"
+version = "3.1.0"
 dependencies = [
  "serde_json",
  "vix-civil-date",
@@ -6742,7 +6744,7 @@ dependencies = [
 
 [[package]]
 name = "vix-oci-panel"
-version = "3.0.0"
+version = "3.1.0"
 dependencies = [
  "vix-input",
  "vix-list-state",
@@ -6751,7 +6753,7 @@ dependencies = [
 
 [[package]]
 name = "vix-org"
-version = "3.0.0"
+version = "3.1.0"
 dependencies = [
  "bitflags 2.13.2",
  "proptest",
@@ -6761,7 +6763,7 @@ dependencies = [
 
 [[package]]
 name = "vix-org-capture"
-version = "3.0.0"
+version = "3.1.0"
 dependencies = [
  "proptest",
  "vix-fileops",
@@ -6770,14 +6772,14 @@ dependencies = [
 
 [[package]]
 name = "vix-org-contacts"
-version = "3.0.0"
+version = "3.1.0"
 dependencies = [
  "proptest",
 ]
 
 [[package]]
 name = "vix-org-table"
-version = "3.0.0"
+version = "3.1.0"
 dependencies = [
  "evalexpr",
  "proptest",
@@ -6785,14 +6787,14 @@ dependencies = [
 
 [[package]]
 name = "vix-outline-panel"
-version = "3.0.0"
+version = "3.1.0"
 dependencies = [
  "vix-list-state",
 ]
 
 [[package]]
 name = "vix-palette"
-version = "3.0.0"
+version = "3.1.0"
 dependencies = [
  "proptest",
  "rust-i18n",
@@ -6802,20 +6804,20 @@ dependencies = [
 
 [[package]]
 name = "vix-pomodoro-tool"
-version = "3.0.0"
+version = "3.1.0"
 
 [[package]]
 name = "vix-project-env"
-version = "3.0.0"
+version = "3.1.0"
 dependencies = [
  "serde",
  "serde_json",
- "toml 1.2.2+spec-1.1.0",
+ "toml 1.2.3+spec-1.1.0",
 ]
 
 [[package]]
 name = "vix-qr-tool"
-version = "3.0.0"
+version = "3.1.0"
 dependencies = [
  "proptest",
  "qrcode",
@@ -6823,14 +6825,14 @@ dependencies = [
 
 [[package]]
 name = "vix-regex-tool"
-version = "3.0.0"
+version = "3.1.0"
 dependencies = [
  "regex",
 ]
 
 [[package]]
 name = "vix-review"
-version = "3.0.0"
+version = "3.1.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -6840,55 +6842,55 @@ dependencies = [
 
 [[package]]
 name = "vix-right-dock"
-version = "3.0.0"
+version = "3.1.0"
 
 [[package]]
 name = "vix-roam"
-version = "3.0.0"
+version = "3.1.0"
 dependencies = [
  "regex",
 ]
 
 [[package]]
 name = "vix-script"
-version = "3.0.0"
+version = "3.1.0"
 dependencies = [
  "jiff",
  "rhai",
  "serde",
- "sha2 0.11.1",
- "toml 1.2.2+spec-1.1.0",
+ "sha2 0.11.2",
+ "toml 1.2.3+spec-1.1.0",
  "vix-git",
  "vix-macros",
 ]
 
 [[package]]
 name = "vix-session"
-version = "3.0.0"
+version = "3.1.0"
 dependencies = [
  "confy",
  "serde",
- "toml 1.2.2+spec-1.1.0",
+ "toml 1.2.3+spec-1.1.0",
  "vix-fileops",
 ]
 
 [[package]]
 name = "vix-settings"
-version = "3.0.0"
+version = "3.1.0"
 dependencies = [
  "confy",
  "serde",
- "toml 1.2.2+spec-1.1.0",
+ "toml 1.2.3+spec-1.1.0",
  "vix-fileops",
 ]
 
 [[package]]
 name = "vix-settings-bundle"
-version = "3.0.0"
+version = "3.1.0"
 dependencies = [
  "serde",
  "serde_json",
- "toml 1.2.2+spec-1.1.0",
+ "toml 1.2.3+spec-1.1.0",
  "vix-fileops",
  "vix-settings",
  "vix-theme-model",
@@ -6896,14 +6898,14 @@ dependencies = [
 
 [[package]]
 name = "vix-snippet-tool"
-version = "3.0.0"
+version = "3.1.0"
 dependencies = [
  "regex",
 ]
 
 [[package]]
 name = "vix-snippets"
-version = "3.0.0"
+version = "3.1.0"
 dependencies = [
  "serde_json",
  "vix-fileops",
@@ -6914,22 +6916,22 @@ dependencies = [
 
 [[package]]
 name = "vix-spellcheck"
-version = "3.0.0"
+version = "3.1.0"
 dependencies = [
  "spellbook",
 ]
 
 [[package]]
 name = "vix-status-bar-panel"
-version = "3.0.0"
+version = "3.1.0"
 
 [[package]]
 name = "vix-structural-replace"
-version = "3.0.0"
+version = "3.1.0"
 
 [[package]]
 name = "vix-system-information-panel"
-version = "3.0.0"
+version = "3.1.0"
 dependencies = [
  "rust-i18n",
  "sysinfo",
@@ -6940,27 +6942,27 @@ dependencies = [
 
 [[package]]
 name = "vix-tags"
-version = "3.0.0"
+version = "3.1.0"
 dependencies = [
  "proptest",
 ]
 
 [[package]]
 name = "vix-tasks"
-version = "3.0.0"
+version = "3.1.0"
 dependencies = [
  "proptest",
  "regex",
  "serde",
  "serde_json",
  "serde_norway",
- "toml 1.2.2+spec-1.1.0",
+ "toml 1.2.3+spec-1.1.0",
  "vix-authority",
 ]
 
 [[package]]
 name = "vix-terminal"
-version = "3.0.0"
+version = "3.1.0"
 dependencies = [
  "anyhow",
  "portable-pty",
@@ -6971,11 +6973,11 @@ dependencies = [
 
 [[package]]
 name = "vix-test-runner"
-version = "3.0.0"
+version = "3.1.0"
 
 [[package]]
 name = "vix-text-information-panel"
-version = "3.0.0"
+version = "3.1.0"
 dependencies = [
  "rust-i18n",
  "vix-i18n",
@@ -6983,7 +6985,7 @@ dependencies = [
 
 [[package]]
 name = "vix-textops"
-version = "3.0.0"
+version = "3.1.0"
 dependencies = [
  "proptest",
  "regex",
@@ -6991,7 +6993,7 @@ dependencies = [
 
 [[package]]
 name = "vix-theme"
-version = "3.0.0"
+version = "3.1.0"
 dependencies = [
  "ratatui",
  "vix-theme-model",
@@ -6999,7 +7001,7 @@ dependencies = [
 
 [[package]]
 name = "vix-theme-editor-panel"
-version = "3.0.0"
+version = "3.1.0"
 dependencies = [
  "vix-list-state",
  "vix-theme-model",
@@ -7007,7 +7009,7 @@ dependencies = [
 
 [[package]]
 name = "vix-theme-model"
-version = "3.0.0"
+version = "3.1.0"
 dependencies = [
  "ratatui",
  "serde",
@@ -7016,11 +7018,11 @@ dependencies = [
 
 [[package]]
 name = "vix-time-zone-model"
-version = "3.0.0"
+version = "3.1.0"
 
 [[package]]
 name = "vix-todo-tree"
-version = "3.0.0"
+version = "3.1.0"
 dependencies = [
  "vix-list-state",
  "vix-textops",
@@ -7028,7 +7030,7 @@ dependencies = [
 
 [[package]]
 name = "vix-tui"
-version = "3.0.0"
+version = "3.1.0"
 dependencies = [
  "apple-native-keyring-store",
  "bitflags 2.13.2",
@@ -7054,7 +7056,7 @@ dependencies = [
  "serde_json",
  "serde_norway",
  "tokio",
- "toml 1.2.2+spec-1.1.0",
+ "toml 1.2.3+spec-1.1.0",
  "unicode-width",
  "vix-acp",
  "vix-action-catalog",
@@ -7206,15 +7208,15 @@ dependencies = [
 
 [[package]]
 name = "vix-tutor"
-version = "3.0.0"
+version = "3.1.0"
 
 [[package]]
 name = "vix-undo-store"
-version = "3.0.0"
+version = "3.1.0"
 dependencies = [
  "serde",
  "serde_json",
- "sha2 0.11.1",
+ "sha2 0.11.2",
  "similar 3.2.1",
  "vix-editor-core",
  "vix-fileops",
@@ -7223,18 +7225,18 @@ dependencies = [
 
 [[package]]
 name = "vix-undo-tree-panel"
-version = "3.0.0"
+version = "3.1.0"
 dependencies = [
  "vix-list-state",
 ]
 
 [[package]]
 name = "vix-unit-converter-tool"
-version = "3.0.0"
+version = "3.1.0"
 
 [[package]]
 name = "vix-url-tool"
-version = "3.0.0"
+version = "3.1.0"
 dependencies = [
  "percent-encoding",
  "proptest",
@@ -7242,14 +7244,14 @@ dependencies = [
 
 [[package]]
 name = "vix-uuid-tool"
-version = "3.0.0"
+version = "3.1.0"
 dependencies = [
  "uuid",
 ]
 
 [[package]]
 name = "vix-vcard-panel"
-version = "3.0.0"
+version = "3.1.0"
 dependencies = [
  "vix-list-state",
  "vix-vcard-parser",
@@ -7257,34 +7259,34 @@ dependencies = [
 
 [[package]]
 name = "vix-vcard-parser"
-version = "3.0.0"
+version = "3.1.0"
 dependencies = [
  "proptest",
 ]
 
 [[package]]
 name = "vix-welcome-panel"
-version = "3.0.0"
+version = "3.1.0"
 dependencies = [
  "vix-greedy-wrap",
 ]
 
 [[package]]
 name = "vix-workspace"
-version = "3.0.0"
+version = "3.1.0"
 dependencies = [
  "serde",
- "toml 1.2.2+spec-1.1.0",
+ "toml 1.2.3+spec-1.1.0",
  "vix-authority",
 ]
 
 [[package]]
 name = "vix-workspace-dashboard-panel"
-version = "3.0.0"
+version = "3.1.0"
 
 [[package]]
 name = "vix-workspace-search"
-version = "3.0.0"
+version = "3.1.0"
 dependencies = [
  "bitflags 2.13.2",
  "regex",
@@ -7296,14 +7298,14 @@ dependencies = [
 
 [[package]]
 name = "vix-x11-color-picker"
-version = "3.0.0"
+version = "3.1.0"
 dependencies = [
  "vix-list-state",
 ]
 
 [[package]]
 name = "vix-zid-tool"
-version = "3.0.0"
+version = "3.1.0"
 dependencies = [
  "getrandom 0.4.3",
 ]
@@ -8042,18 +8044,18 @@ dependencies = [
 
 [[package]]
 name = "zerocopy"
-version = "0.8.64"
+version = "0.8.66"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "ed43f3060383c64b000f3c630550aebdfa9d3b76d48de32390483dd2cc7e0865"
+checksum = "cba8a86aee14fc8cc6c208af60854b3d4ab7185a9a369a12c648faa2716ff42a"
 dependencies = [
  "zerocopy-derive",
 ]
 
 [[package]]
 name = "zerocopy-derive"
-version = "0.8.64"
+version = "0.8.66"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "a5cbd820fe3e35fb38c83b6dc7e6b1618bc46e0cd10073ae94e8d52dc468d8b9"
+checksum = "f89bca3b96ceb3cfcb4572790402f977442270d252b9a8504ebc258760c55f94"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -8147,9 +8149,9 @@ dependencies = [
 
 [[package]]
 name = "zlib-rs"
-version = "0.6.8"
+version = "0.6.9"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b268e58e7c693d7c271f93ffc4ba3b380412554231c85bf61ca7af91042a4112"
+checksum = "aa76918995d776d9dd34d371030be228d021137449771493d56e29f77e4148ac"
 
 [[package]]
 name = "zmij"
