@@ -66,17 +66,15 @@ jobs:
     timeout-minutes: 150
     env:
       GH_TOKEN: ${{ github.token }}
-      PLAN: ${{ inputs.plan }}
+      # Only the tag: the whole plan can pass Linux's 128 KB limit on one
+      # environment string (3.1.0's was 188 KB).
+      PLAN_TAG: ${{ inputs.plan && fromJSON(inputs.plan).announcement_tag || '' }}
       DISPATCH_TAG: ${{ inputs.tag }}
     steps:
       - name: Resolve the release tag
         id: tag
         run: |
-          if [ -n "$PLAN" ]; then
-            tag=$(printf '%s' "$PLAN" | jq -r '.announcement_tag')
-          else
-            tag=$DISPATCH_TAG
-          fi
+          tag=${PLAN_TAG:-$DISPATCH_TAG}
           printf 'tag=%s\n' "$tag" >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@v7
         with:
@@ -139,18 +137,16 @@ jobs:
     timeout-minutes: 120
     env:
       GH_TOKEN: ${{ github.token }}
-      PLAN: ${{ inputs.plan }}
+      # Only the tag: the whole plan can pass Linux's 128 KB limit on one
+      # environment string (3.1.0's was 188 KB).
+      PLAN_TAG: ${{ inputs.plan && fromJSON(inputs.plan).announcement_tag || '' }}
       DISPATCH_TAG: ${{ inputs.tag }}
       ARCH: ${{ matrix.arch }}
     steps:
       - name: Resolve the release tag
         id: tag
         run: |
-          if [ -n "$PLAN" ]; then
-            tag=$(printf '%s' "$PLAN" | jq -r '.announcement_tag')
-          else
-            tag=$DISPATCH_TAG
-          fi
+          tag=${PLAN_TAG:-$DISPATCH_TAG}
           printf 'tag=%s\n' "$tag" >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@v7
         with:
@@ -204,17 +200,15 @@ jobs:
     timeout-minutes: 30
     env:
       GH_TOKEN: ${{ github.token }}
-      PLAN: ${{ inputs.plan }}
+      # Only the tag: the whole plan can pass Linux's 128 KB limit on one
+      # environment string (3.1.0's was 188 KB).
+      PLAN_TAG: ${{ inputs.plan && fromJSON(inputs.plan).announcement_tag || '' }}
       DISPATCH_TAG: ${{ inputs.tag }}
     steps:
       - name: Resolve the release tag
         id: tag
         run: |
-          if [ -n "$PLAN" ]; then
-            tag=$(printf '%s' "$PLAN" | jq -r '.announcement_tag')
-          else
-            tag=$DISPATCH_TAG
-          fi
+          tag=${PLAN_TAG:-$DISPATCH_TAG}
           printf 'tag=%s\n' "$tag" >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@v7
         with:

@@ -29,7 +29,9 @@ jobs:
   gui-sbom:
     runs-on: ubuntu-22.04
     env:
-      PLAN: ${{ inputs.plan }}
+      # Only the artifact names: the whole plan can pass Linux's 128 KB limit
+      # on one environment string (3.1.0's was 188 KB).
+      PLANNED_ARTIFACTS: ${{ toJSON(fromJSON(inputs.plan).releases.*.artifacts) }}
       # The same cargo-cyclonedx release dist installs for vix-tui's SBOM, so
       # every SBOM of a release comes from one tool version.
       CARGO_CYCLONEDX_VERSION: "0.5.5"
@@ -48,7 +50,7 @@ jobs:
         run: |
           set -euo pipefail
           cargo cyclonedx -v --manifest-path gui/Cargo.toml
-          planned=$(printf '%s' "$PLAN" | jq -r '.releases[].artifacts[] | select(endswith(".cdx.xml"))')
+          planned=$(printf '%s' "$PLANNED_ARTIFACTS" | jq -r '.[][] | select(endswith(".cdx.xml"))')
           mkdir -p target/distrib
           cargo metadata --manifest-path gui/Cargo.toml --no-deps --format-version 1 \
             | jq -r '.packages[] | "\(.name) \(.manifest_path)"' \
