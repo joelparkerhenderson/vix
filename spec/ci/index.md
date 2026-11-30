@@ -291,6 +291,13 @@ pinned in `dist-workspace.toml`, because `release.yml`'s own `plan` job fails
 on drift only once a tag is pushed, too late to fix that tag (2.0.0 lost its
 installers and packages this way, T770). A dependency bump to an action in
 `release.yml` fails this job: change the pin in `dist` instead, or leave it.
+`dist` hands every custom job the whole plan as the `plan` input, and the
+plan carries the release notes, so it can pass Linux's 128 KB limit on one
+environment string (3.1.0's was 188 KB, and every custom job failed with
+"Argument list too long" before its first step). So no custom job puts the
+plan in its environment: the publish jobs take only
+`fromJSON(inputs.plan).announcement_tag` (`PLAN_TAG`) and `sbom.yml` only the
+releases' artifact names (`PLANNED_ARTIFACTS`).
 `dist-workspace.toml`'s `cargo-cyclonedx = true` (T554, tasks.md) makes
 each release also generate and upload a CycloneDX SBOM for downstream
 consumers doing their own supply-chain compliance: one `<package>.cdx.xml`

@@ -6,6 +6,8 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+- Release: the custom release jobs no longer get the whole release plan in their environment. With 3.1.0's long release notes the plan was 188 KB, past Linux's 128 KB limit on one environment string, so the SBOM, Homebrew, npm and Linux-packages jobs failed before their first step and the release had to be finished by hand. The publish jobs now get only the tag and `sbom.yml` only the planned artifact names. [CI spec](spec/ci/index.md).
+
 - Release: `publish-npm.yml` can be run by hand for an existing release (`workflow_dispatch` with the tag, behind the release-evidence gate), like the Linux packages and Homebrew workflows; 3.1.0's npm package was published this way, with `NPM_TOKEN`. It also publishes the package by a `./` path: npm 11 read `npm/vix-tui-npm-package.tar.gz` as a GitHub `user/repo` shorthand and refused to fetch it.
 
 - Contributors: two tag-only CI failures are fixed. The minimal release's static Linux build (`release-minimal.yml`) installed the musl target for `stable` rather than the toolchain `rust-toolchain.toml` pins, so 2.1.0 and 3.1.0 shipped no `vix-minimal-*` archives. And two `vix-authority` agent tests on Windows expected `\` separators where the agent sends `/` by design.
