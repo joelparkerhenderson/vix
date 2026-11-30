@@ -861,4 +861,20 @@ mod tests {
         assert_eq!(size_label(4200), "4.1 KB");
         assert_eq!(size_label(12 * 1024 * 1024), "12 MB");
     }
+
+    #[test]
+    fn sort_key_cycles_labels_and_handles_pre_epoch_timestamps() {
+        assert_eq!(SortKey::Created.next(), SortKey::Modified);
+        assert_eq!(SortKey::Modified.next(), SortKey::Name);
+        assert_eq!(
+            SortKey::Modified.label_key(),
+            "ui.file_browser_sort_modified"
+        );
+        let pre_epoch = std::time::UNIX_EPOCH - std::time::Duration::from_secs(42);
+        assert_eq!(unix_secs(Some(pre_epoch)), Some(-42));
+        // Equal sizes fall back to sorting by name.
+        let a = file("a.txt", 10, 1, 1);
+        let b = file("b.txt", 10, 1, 1);
+        assert_eq!(cmp_key(&a, &b, SortKey::Size), std::cmp::Ordering::Less);
+    }
 }

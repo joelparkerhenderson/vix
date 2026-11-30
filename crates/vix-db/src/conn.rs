@@ -510,10 +510,11 @@ mod tests {
 
     #[test]
     fn an_unknown_scheme_is_a_configuration_error_not_a_panic() {
-        let Err(err) = block_on(Conn::connect("oracle://h/db")) else {
-            panic!("an unsupported scheme must not connect");
-        };
+        let err = block_on(Conn::connect("oracle://h/db")).err().unwrap();
         assert!(matches!(err, sqlx::Error::Configuration(_)), "{err}");
+        // Malformed Postgres/MySQL URLs exercise those connect arms without network I/O.
+        assert!(block_on(Conn::connect("postgres://[invalid")).is_err());
+        assert!(block_on(Conn::connect("mysql://[invalid")).is_err());
     }
 
     #[test]
@@ -523,5 +524,262 @@ mod tests {
         assert_eq!(mysql_text("BLOB", &[0xff, 2]), "\\xff02");
         assert_eq!(mysql_text("VARCHAR", b"abc"), "abc");
         assert_eq!(mysql_value("VARBINARY", &[9]), Value::Bytes(vec![9]));
+    }
+
+    /// Minimal in-process PostgreSQL v3 simple-query server exercising every
+    /// `Conn::Postgres` and `TextRow::Postgres` branch (`connect`, `execute`,
+    /// `fetch`, `fetch_text`, `close`, `len`, `names`, `text`, `value`, `NULL`,
+    /// text + binary formats) without needing a real `postgres` binary.
+    #[test]
+    fn postgres_wire_round_trip_covers_conn_and_text_row_arms() {
+        use std::io::{Read as _, Write as _};
+        use std::net::TcpListener;
+
+        fn pg_msg(tag: u8, payload: &[u8]) -> Vec<u8> {
+            let mut out = Vec::with_capacity(1 + 4 + payload.len());
+            out.push(tag);
+            out.extend_from_slice(&((payload.len() + 4) as u32).to_be_bytes());
+            out.extend_from_slice(payload);
+            out
+        }
+
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        let server = std::thread::spawn(move || {
+            for _ in 0..2 {
+                let (mut s, _) = listener.accept().unwrap();
+                let mut len_buf = [0u8; 4];
+                s.read_exact(&mut len_buf).unwrap();
+                let startup_len = u32::from_be_bytes(len_buf) as usize;
+                let mut rest = vec![0u8; startup_len.saturating_sub(4)];
+                s.read_exact(&mut rest).unwrap();
+                // AuthenticationOk + required ParameterStatus + ReadyForQuery.
+                s.write_all(&pg_msg(b'R', &0i32.to_be_bytes())).unwrap();
+                for (k, v) in [
+                    ("server_encoding", "UTF8"),
+                    ("client_encoding", "UTF8"),
+                    ("standard_conforming_strings", "on"),
+                ] {
+                    let mut p = Vec::new();
+                    p.extend_from_slice(k.as_bytes());
+                    p.push(0);
+                    p.extend_from_slice(v.as_bytes());
+                    p.push(0);
+                    s.write_all(&pg_msg(b'S', &p)).unwrap();
+                }
+                s.write_all(&pg_msg(b'Z', b"I")).unwrap();
+                s.flush().unwrap();
+
+                let mut hdr = [0u8; 5];
+                while s.read_exact(&mut hdr).is_ok() {
+                    let tag = hdr[0];
+                    let mlen = u32::from_be_bytes([hdr[1], hdr[2], hdr[3], hdr[4]]) as usize;
+                    let mut body = vec![0u8; mlen.saturating_sub(4)];
+                    s.read_exact(&mut body).unwrap();
+                    if tag == b'X' {
+                        break;
+                    }
+                    if tag == b'Q' {
+                        let sql = String::from_utf8_lossy(&body);
+                        if sql.starts_with("UPDATE") {
+                            s.write_all(&pg_msg(b'C', b"UPDATE 3\0")).unwrap();
+                            s.write_all(&pg_msg(b'Z', b"I")).unwrap();
+                        } else {
+                            // RowDescription: 3 columns: i (INT4/text), b (BOOL/text), bin (BYTEA/text)
+                            let mut rd = Vec::new();
+                            rd.extend_from_slice(&3i16.to_be_bytes());
+                            for (name, oid, fmt) in
+                                [("i", 23i32, 0i16), ("b", 16i32, 0i16), ("bin", 17i32, 0i16)]
+                            {
+                                rd.extend_from_slice(name.as_bytes());
+                                rd.push(0);
+                                rd.extend_from_slice(&0i32.to_be_bytes()); // table oid
+                                rd.extend_from_slice(&0i16.to_be_bytes()); // attr num
+                                rd.extend_from_slice(&oid.to_be_bytes()); // type oid
+                                rd.extend_from_slice(&(-1i16).to_be_bytes()); // type size
+                                rd.extend_from_slice(&(-1i32).to_be_bytes()); // type mod
+                                rd.extend_from_slice(&fmt.to_be_bytes()); // format code
+                            }
+                            s.write_all(&pg_msg(b'T', &rd)).unwrap();
+                            // Row 1: "42", "t", "\\x0abc"
+                            let mut r1 = Vec::new();
+                            r1.extend_from_slice(&3i16.to_be_bytes());
+                            for cell in [&b"42"[..], &b"t"[..], &b"\\x0abc"[..]] {
+                                r1.extend_from_slice(&(cell.len() as i32).to_be_bytes());
+                                r1.extend_from_slice(cell);
+                            }
+                            s.write_all(&pg_msg(b'D', &r1)).unwrap();
+                            // Row 2: NULL, "f", NULL
+                            let mut r2 = Vec::new();
+                            r2.extend_from_slice(&3i16.to_be_bytes());
+                            r2.extend_from_slice(&(-1i32).to_be_bytes());
+                            r2.extend_from_slice(&1i32.to_be_bytes());
+                            r2.extend_from_slice(b"f");
+                            r2.extend_from_slice(&(-1i32).to_be_bytes());
+                            s.write_all(&pg_msg(b'D', &r2)).unwrap();
+                            s.write_all(&pg_msg(b'C', b"SELECT 2\0")).unwrap();
+                            s.write_all(&pg_msg(b'Z', b"I")).unwrap();
+                        }
+                        s.flush().unwrap();
+                    }
+                }
+            }
+        });
+
+        let url = format!("postgres://u@127.0.0.1:{}/db?sslmode=disable", addr.port());
+        block_on(async {
+            let mut conn = Conn::connect(&url).await.unwrap();
+            assert_eq!(conn.execute("UPDATE t SET a = 1").await.unwrap(), 3);
+            let rows = conn.fetch_text("SELECT 1").await.unwrap();
+            assert_eq!(rows, [["42", "true", "\\x0abc"], ["", "false", ""]]);
+            let mut stream = conn.fetch("SELECT 1");
+            let row1 = stream.next().await.unwrap().unwrap();
+            assert_eq!(row1.len(), 3);
+            assert_eq!(row1.names(), ["i", "b", "bin"]);
+            assert_eq!(row1.value(0), Value::Int(42));
+            assert_eq!(row1.value(1), Value::Bool(true));
+            assert_eq!(row1.value(2), Value::Bytes(vec![0x0a, 0xbc]));
+            assert_eq!(row1.value(99), Value::Null);
+            let row2 = stream.next().await.unwrap().unwrap();
+            assert_eq!(row2.text(0), None);
+            assert_eq!(row2.value(0), Value::Null);
+            drop(stream);
+            conn.close().await.unwrap();
+        });
+        // Second connection via `Session::connect` exercises `backend_id_sql` + `CancelHandle`.
+        let sess = crate::session::Session::connect(&url, &[]).unwrap();
+        drop(sess);
+        server.join().unwrap();
+    }
+
+    /// Minimal in-process MySQL v10 text-protocol server exercising every
+    /// `Conn::Mysql` and `TextRow::Mysql` branch (`connect`, `execute`,
+    /// `fetch`, `fetch_text`, `close`, `len`, `names`, `text`, `value`, `NULL`)
+    /// without needing a real `mysqld` binary.
+    #[test]
+    fn mysql_wire_round_trip_covers_conn_and_text_row_arms() {
+        use std::io::{Read as _, Write as _};
+        use std::net::TcpListener;
+
+        fn write_pkt(s: &mut std::net::TcpStream, seq: u8, body: &[u8]) {
+            let n = body.len();
+            let hdr = [
+                (n & 0xff) as u8,
+                ((n >> 8) & 0xff) as u8,
+                ((n >> 16) & 0xff) as u8,
+                seq,
+            ];
+            s.write_all(&hdr).unwrap();
+            s.write_all(body).unwrap();
+        }
+        fn read_pkt(s: &mut std::net::TcpStream) -> Option<(u8, Vec<u8>)> {
+            let mut hdr = [0u8; 4];
+            s.read_exact(&mut hdr).ok()?;
+            let n = (hdr[0] as usize) | ((hdr[1] as usize) << 8) | ((hdr[2] as usize) << 16);
+            let mut body = vec![0u8; n];
+            s.read_exact(&mut body).ok()?;
+            Some((hdr[3], body))
+        }
+        fn lenenc_str(out: &mut Vec<u8>, s: &[u8]) {
+            out.push(s.len() as u8);
+            out.extend_from_slice(s);
+        }
+        fn col_def(name: &str, col_type: u8, flags: u16) -> Vec<u8> {
+            let mut b = Vec::new();
+            for part in ["def", "", "", "", name, name] {
+                lenenc_str(&mut b, part.as_bytes());
+            }
+            b.push(0x0c); // fixed length fields
+            b.extend_from_slice(&33u16.to_le_bytes()); // utf8_general_ci
+            b.extend_from_slice(&11u32.to_le_bytes()); // column length
+            b.push(col_type);
+            b.extend_from_slice(&flags.to_le_bytes());
+            b.push(0); // decimals
+            b.extend_from_slice(&[0, 0]);
+            b
+        }
+
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        let server = std::thread::spawn(move || {
+            let (mut s, _) = listener.accept().unwrap();
+            // HandshakeV10 with empty password / mysql_native_password.
+            let mut hs = Vec::new();
+            hs.push(10); // protocol 10
+            hs.extend_from_slice(b"8.0.0\0");
+            hs.extend_from_slice(&1u32.to_le_bytes()); // conn id
+            hs.extend_from_slice(&[1u8; 8]); // auth data part 1
+            hs.push(0); // filler
+            let caps: u32 = 0x0000_0200 | 0x0000_8000 | 0x0008_0000 | 0x0100_0000;
+            hs.extend_from_slice(&(caps as u16).to_le_bytes());
+            hs.push(33); // charset
+            hs.extend_from_slice(&2u16.to_le_bytes()); // status
+            hs.extend_from_slice(&((caps >> 16) as u16).to_le_bytes());
+            hs.push(21); // auth plugin data len
+            hs.extend_from_slice(&[0u8; 10]); // reserved
+            hs.extend_from_slice(&[2u8; 12]); // auth data part 2
+            hs.push(0);
+            hs.extend_from_slice(b"mysql_native_password\0");
+            write_pkt(&mut s, 0, &hs);
+            s.flush().unwrap();
+
+            // Read HandshakeResponse41 -> reply OK.
+            let _ = read_pkt(&mut s).unwrap();
+            write_pkt(&mut s, 2, &[0x00, 0, 0, 2, 0, 0, 0]);
+            s.flush().unwrap();
+
+            while let Some((_seq, body)) = read_pkt(&mut s) {
+                if body.is_empty() || body[0] == 0x01 {
+                    break; // COM_QUIT
+                }
+                if body[0] == 0x03 {
+                    let sql = String::from_utf8_lossy(&body[1..]);
+                    if sql.starts_with("SET") {
+                        write_pkt(&mut s, 1, &[0x00, 0, 0, 2, 0, 0, 0]);
+                    } else if sql.starts_with("UPDATE") {
+                        write_pkt(&mut s, 1, &[0x00, 2, 0, 2, 0, 0, 0]);
+                    } else {
+                        // 2 columns: i (LONG 0x03), s (VAR_STRING 0xfd)
+                        write_pkt(&mut s, 1, &[2]);
+                        write_pkt(&mut s, 2, &col_def("i", 0x03, 0));
+                        write_pkt(&mut s, 3, &col_def("s", 0xfd, 0));
+                        // Row 1: "7", "hi"
+                        let mut r1 = Vec::new();
+                        lenenc_str(&mut r1, b"7");
+                        lenenc_str(&mut r1, b"hi");
+                        write_pkt(&mut s, 4, &r1);
+                        // Row 2: NULL (0xfb), "yo"
+                        let mut r2 = Vec::new();
+                        r2.push(0xfb);
+                        lenenc_str(&mut r2, b"yo");
+                        write_pkt(&mut s, 5, &r2);
+                        // OK/EOF packet (CLIENT_DEPRECATE_EOF)
+                        write_pkt(&mut s, 6, &[0xfe, 0, 0, 2, 0, 0, 0]);
+                    }
+                    s.flush().unwrap();
+                }
+            }
+        });
+
+        let url = format!("mysql://u@127.0.0.1:{}/db?ssl-mode=disabled", addr.port());
+        block_on(async {
+            let mut conn = Conn::connect(&url).await.unwrap();
+            assert_eq!(conn.execute("UPDATE t SET a = 1").await.unwrap(), 2);
+            let rows = conn.fetch_text("SELECT 1").await.unwrap();
+            assert_eq!(rows, [["7", "hi"], ["", "yo"]]);
+            let mut stream = conn.fetch("SELECT 1");
+            let row1 = stream.next().await.unwrap().unwrap();
+            assert_eq!(row1.len(), 2);
+            assert_eq!(row1.names(), ["i", "s"]);
+            assert_eq!(row1.value(0), Value::Int(7));
+            assert_eq!(row1.value(1), Value::Text("hi".into()));
+            assert_eq!(row1.value(99), Value::Null);
+            let row2 = stream.next().await.unwrap().unwrap();
+            assert_eq!(row2.text(0), None);
+            assert_eq!(row2.value(0), Value::Null);
+            drop(stream);
+            conn.close().await.unwrap();
+        });
+        server.join().unwrap();
     }
 }

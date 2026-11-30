@@ -57,23 +57,52 @@ impl App {
         self.resolve_project_env();
     }
 
+    /// Format the status message for `project.reload_env`.
+    fn project_env_status_text(
+        source: Option<vix_project_env::Source>,
+        blocked: Option<vix_project_env::Source>,
+        label: &str,
+        extra: &str,
+    ) -> String {
+        match (source, blocked) {
+            (_, Some(source)) => {
+                t!("status.project_env_untrusted", source = source.label()).to_string()
+            }
+            (Some(_), None) if !extra.is_empty() => t!(
+                "status.project_env_active_extra",
+                source = label,
+                names = extra
+            )
+            .to_string(),
+            (Some(_), None) => t!("status.project_env_active", source = label).to_string(),
+            (None, None) => t!("status.project_env_none").to_string(),
+        }
+    }
+
     /// `project.reload_env`: re-resolve the environment for later spawns and
     /// report the outcome.
     pub(crate) fn reload_project_env(&mut self) {
         let blocked = self.resolve_project_env();
         let label = self.project_env_label.clone().unwrap_or_default();
-        self.status = match (self.project_env_source, blocked) {
-            (_, Some(source)) => {
-                t!("status.project_env_untrusted", source = source.label()).to_string()
-            }
-            (Some(_), None) if !self.project_env_extra.is_empty() => t!(
-                "status.project_env_active_extra",
-                source = label,
-                names = self.project_env_extra
-            )
-            .to_string(),
-            (Some(_), None) => t!("status.project_env_active", source = label).to_string(),
-            (None, None) => t!("status.project_env_none").to_string(),
-        };
+        self.status = Self::project_env_status_text(
+            self.project_env_source,
+            blocked,
+            &label,
+            &self.project_env_extra,
+        );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn project_env_status_text_covers_every_outcome() {
+        let s = vix_project_env::Source::Venv;
+        assert!(!App::project_env_status_text(None, Some(s), "", "").is_empty());
+        assert!(App::project_env_status_text(Some(s), None, ".venv", "direnv").contains("direnv"));
+        assert!(App::project_env_status_text(Some(s), None, ".venv", "").contains(".venv"));
+        assert!(!App::project_env_status_text(None, None, "", "").is_empty());
     }
 }

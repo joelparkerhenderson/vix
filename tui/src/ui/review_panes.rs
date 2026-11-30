@@ -264,4 +264,19 @@ mod tests {
             .collect();
         assert_eq!(reversed, "ef");
     }
+
+    #[test]
+    fn render_row_draws_comment_rows_dim_italic() {
+        use super::row_lines;
+        use vix_review::{PaneKind, PaneRow};
+        let row = PaneRow {
+            kind: PaneKind::Comment,
+            text: "Looks good".into(),
+            first: 0,
+            last: 0,
+        };
+        let lines = row_lines(&row, 30, false, false);
+        assert_eq!(lines.len(), 1);
+        assert!(lines[0].to_string().contains("Looks good"));
+    }
 }

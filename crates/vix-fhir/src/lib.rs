@@ -205,4 +205,35 @@ mod tests {
         assert_eq!(classify("{}"), Err(FhirError::NotFhir));
         assert_eq!(classify("nope"), Err(FhirError::NotJson));
     }
+
+    #[test]
+    fn error_display_covers_every_variant() {
+        let all = [
+            FhirError::ProfileSyntax("bad".into()),
+            FhirError::ProfileField("url".into()),
+            FhirError::BadUrl("ftp://x".into()),
+            FhirError::InsecureUrl,
+            FhirError::EnvNotAllowed("HOME".into()),
+            FhirError::EnvMissing("FHIR_TOKEN".into()),
+            FhirError::BadInteraction("bogus".into()),
+            FhirError::BadResourceType("123".into()),
+            FhirError::BadId("bad/id".into()),
+            FhirError::MissingType,
+            FhirError::MissingId,
+            FhirError::MissingBody,
+            FhirError::BodyNotResource,
+            FhirError::BodyTypeMismatch,
+            FhirError::BodyIdMismatch,
+            FhirError::NotJson,
+            FhirError::NotFhir,
+            FhirError::NotBundle,
+            FhirError::NotOperationOutcome,
+            FhirError::ForeignLink,
+            FhirError::BadTokenResponse,
+            FhirError::Transport,
+        ];
+        for err in &all {
+            assert!(!err.to_string().is_empty(), "{err:?}");
+        }
+    }
 }

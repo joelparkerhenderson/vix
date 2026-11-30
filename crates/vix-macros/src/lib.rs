@@ -328,5 +328,32 @@ mod tests {
             decode(&["x".to_string(), "??".to_string()]),
             vec![k(KeyCode::Char('x'), KeyModifiers::NONE)]
         );
+        // Round-trip every special named key code.
+        let specials = [
+            KeyCode::Char(' '),
+            KeyCode::Enter,
+            KeyCode::Tab,
+            KeyCode::BackTab,
+            KeyCode::Backspace,
+            KeyCode::Delete,
+            KeyCode::Esc,
+            KeyCode::Up,
+            KeyCode::Down,
+            KeyCode::Left,
+            KeyCode::Right,
+            KeyCode::Home,
+            KeyCode::End,
+            KeyCode::PageUp,
+            KeyCode::PageDown,
+            KeyCode::Insert,
+            KeyCode::F(12),
+            KeyCode::Char('F'),
+        ];
+        for code in specials {
+            let ev = k(code, KeyModifiers::NONE);
+            let tok = encode_key(ev);
+            assert_eq!(decode_key(&tok), Some(ev), "round-trip {code:?} ({tok})");
+        }
+        assert!(decode_key("Fnotnum").is_none());
     }
 }

@@ -395,6 +395,16 @@ mod tests {
         assert!(!e.has_filter());
         assert_eq!(files(&e), 2);
 
+        // `reveal` expands ancestor dirs and selects nested files; `collapse_or_parent` walks back up.
+        let nested = sub.join("deep.rs");
+        std::fs::write(&nested, "").unwrap();
+        e.reveal(&nested);
+        assert_eq!(e.selected_paths(), vec![nested]);
+        assert!(e.collapse_or_parent());
+        assert_eq!(e.selected_paths(), vec![sub]);
+        assert!(e.collapse_or_parent());
+        e.reveal(std::path::Path::new("/definitely/outside/root"));
+
         std::fs::remove_dir_all(&dir).ok();
     }
 }

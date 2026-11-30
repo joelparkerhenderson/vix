@@ -306,10 +306,12 @@ fn session(
     // Move the config (and its password) into the client, which wipes the
     // password once SASL is done; no copy is left behind here.
     let mut client = Client::new(options.client);
-    let start = client
+    let mut start = client
         .start()
         .map_err(|e| io::Error::new(IoKind::InvalidInput, e))?;
-    write_lines(&mut stream, &start.send)?;
+    let start_res = write_lines(&mut stream, &start.send);
+    start.zeroize_send();
+    start_res?;
 
     let mut pending: Vec<u8> = Vec::new();
     let mut overlong = false;
@@ -320,8 +322,10 @@ fn session(
             match requests.try_recv() {
                 Ok(Request::Command(cmd)) => {
                     let quitting = matches!(cmd, Command::Quit(_));
-                    let step = client.command(cmd);
-                    write_lines(&mut stream, &step.send)?;
+                    let mut step = client.command(cmd);
+                    let cmd_res = write_lines(&mut stream, &step.send);
+                    step.zeroize_send();
+                    cmd_res?;
                     if !forward(events, step.events) {
                         return Ok("closed".to_string());
                     }
@@ -355,8 +359,12 @@ fn session(
             if byte == b'\n' {
                 if !overlong {
                     let text = String::from_utf8_lossy(&pending);
-                    let step = client.handle_line(&text);
-                    write_lines(&mut stream, &step.send)?;
+                    let mut step = client.handle_line(&text);
+                    let write_res = write_lines(&mut stream, &step.send);
+                    // Scrub outgoing wire lines (e.g. base64 SASL AUTHENTICATE)
+                    // immediately after writing to the socket.
+                    step.zeroize_send();
+                    write_res?;
                     if !forward(events, step.events) {
                         return Ok("closed".to_string());
                     }

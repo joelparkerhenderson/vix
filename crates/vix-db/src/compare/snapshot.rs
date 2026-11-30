@@ -317,5 +317,29 @@ mod tests {
             seq.options(),
             "AS bigint INCREMENT BY 1 MINVALUE 1 MAXVALUE 100 START WITH 1 CACHE 1 NO CYCLE"
         );
+        let cycle_seq = Sequence {
+            cycle: true,
+            ..seq.clone()
+        };
+        assert!(cycle_seq.options().ends_with(" CYCLE"));
+        // Exercise derived Debug / Clone / PartialEq across every snapshot model struct.
+        let snap = Snapshot {
+            schema: "public".into(),
+            tables: vec![Table {
+                name: "t".into(),
+                columns: vec![Column::default()],
+                primary_key: Some(Constraint::default()),
+                indexes: vec![Index::default()],
+                ..Table::default()
+            }],
+            views: vec![View::default()],
+            routines: vec![Routine::default()],
+            triggers: vec![Trigger::default()],
+            enums: vec![EnumType::default()],
+            sequences: vec![seq, cycle_seq],
+            ..Snapshot::default()
+        };
+        assert_eq!(snap.clone(), snap);
+        assert!(!format!("{snap:?}").is_empty());
     }
 }

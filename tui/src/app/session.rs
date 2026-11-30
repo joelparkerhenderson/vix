@@ -1059,4 +1059,20 @@ mod tests {
             assert!(app.is_settings_file(&real));
         }
     }
+
+    #[test]
+    fn import_settings_applies_an_empty_bundle_and_ignores_blank_input() {
+        let dir = temp("sess-import-empty");
+        let mut app = app_at(&dir);
+        let before = app.status.clone();
+        app.import_settings("");
+        assert_eq!(app.status, before);
+        let bundle_path = dir.join("empty.vix-settings");
+        std::fs::write(&bundle_path, r#"{"format":1,"entries":{}}"#).unwrap();
+        app.import_settings(&bundle_path.display().to_string());
+        assert_eq!(
+            app.status,
+            t!("status.settings_imported", count = 0).to_string()
+        );
+    }
 }

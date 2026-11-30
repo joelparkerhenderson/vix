@@ -301,3 +301,15 @@ fn interrupts_name_the_running_turn() {
         "interrupt"
     );
 }
+
+#[test]
+fn summaries_handle_grant_root_empty_details_non_object_input_and_nested_values() {
+    let rows = codex_summary(&json!({"grantRoot": "/srv"}));
+    assert!(rows.iter().any(|(_, v)| v == "/srv"), "{rows:?}");
+
+    let rows = codex_summary(&json!({"nested": {"a": [1, 2]}}));
+    assert!(rows.iter().any(|(_, v)| v.contains("nested:")), "{rows:?}");
+
+    let rows = claude_summary(&json!({"tool_name": "Bash", "input": "echo hi"}));
+    assert!(rows.iter().any(|(_, v)| v == "echo hi"), "{rows:?}");
+}

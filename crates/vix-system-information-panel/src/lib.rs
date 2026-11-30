@@ -450,7 +450,7 @@ mod tests {
 
     #[test]
     fn select_index_guards_range() {
-        let mut p = Panel::open();
+        let mut p = Panel::default();
         assert!(p.select_index(0));
         assert!(!p.select_index(p.len()));
     }

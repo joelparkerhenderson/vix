@@ -442,4 +442,55 @@ mod tests {
         assert!(!r.ok);
         assert_eq!(r.lines.len(), 1);
     }
+
+    #[cfg(all(feature = "script", feature = "git"))]
+    #[test]
+    fn install_and_update_a_local_git_plugin_covers_up_to_date_fast_forward_and_trust_drop() {
+        let dir = temp("install-update");
+        let upstream = dir.join("demo-plugin");
+        std::fs::create_dir_all(&upstream).unwrap();
+        let git = |a: &[&str]| {
+            let res = crate::git::run(&upstream, a);
+            assert!(res.is_ok(), "git {a:?} failed: {res:?}");
+        };
+        git(&["init", "-b", "main"]);
+        git(&["config", "user.name", "Vix"]);
+        git(&["config", "user.email", "vix@example.invalid"]);
+        std::fs::write(upstream.join("init.rhai"), "// v1\n").unwrap();
+        git(&["add", "init.rhai"]);
+        git(&["commit", "-m", "v1"]);
+
+        let paths = paths_in(&dir);
+        let url = format!("file://{}", upstream.display());
+        let r = run(&args(&["install", &url]), &paths);
+        assert!(r.ok, "{r:?}");
+        assert_eq!(r.lines.len(), 1);
+
+        // Already up to date.
+        let r = run(&args(&["update", "demo-plugin"]), &paths);
+        assert!(r.ok, "{r:?}");
+        assert_eq!(
+            r.lines,
+            vec![t!("msg.plugin_up_to_date", name = "demo-plugin").to_string()]
+        );
+
+        // Mark the installed plugin trusted, then push a new commit upstream and
+        // update: must report both updated commit and dropped trust.
+        let mut lock = Lockfile::load(&paths.lock_path).unwrap();
+        lock.plugins[0].trusted = Some("sha256:previous".to_string());
+        lock.save(&paths.lock_path).unwrap();
+
+        std::fs::write(upstream.join("init.rhai"), "// v2\n").unwrap();
+        git(&["add", "init.rhai"]);
+        git(&["commit", "-m", "v2"]);
+
+        let r = run(&args(&["update"]), &paths);
+        assert!(r.ok, "{r:?}");
+        assert!(
+            r.lines
+                .contains(&t!("msg.plugin_trust_dropped", name = "demo-plugin").to_string()),
+            "{r:?}"
+        );
+        std::fs::remove_dir_all(&dir).ok();
+    }
 }

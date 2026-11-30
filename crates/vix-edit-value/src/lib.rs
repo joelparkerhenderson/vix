@@ -1113,10 +1113,9 @@ mod tests {
         // T543 (Run H): this used to be a bare `Option`, so the caller could
         // only show a generic "not valid JSON or YAML" -- now the parser's
         // own message (line/column included) is available.
-        // `Tree` isn't `Debug`, so `unwrap_err` isn't available; match instead.
-        let Err(err) = Tree::from_text("a: [1, 2\nb: 3", Format::Yaml) else {
-            panic!("expected a parse error");
-        };
+        let err = Tree::from_text("a: [1, 2\nb: 3", Format::Yaml)
+            .err()
+            .unwrap();
         assert!(
             err.to_string().to_lowercase().contains("line"),
             "the parser's own diagnostic names a location: {err:?}"
@@ -1212,7 +1211,7 @@ mod tests {
     fn row_of(t: &Tree, label: &str) -> usize {
         (0..t.row_count())
             .find(|&i| t.label(i) == label)
-            .unwrap_or_else(|| panic!("no row labelled {label}"))
+            .expect("row labelled as expected")
     }
 
     fn goto(t: &mut Tree, label: &str) {
@@ -1593,9 +1592,7 @@ mod tests {
         // half-saved.
         let bs = char::from(92u8);
         let twice = format!("{{\"a\": 1, \"{bs}u0061\": 2}}");
-        let Err(err) = Tree::from_text(&twice, Format::Json) else {
-            panic!("a repeated JSON name must not open");
-        };
+        let err = Tree::from_text(&twice, Format::Json).err().unwrap();
         assert!(err.to_string().contains("duplicate"), "{err}");
         let once = format!("{{\"{bs}u0061\": 2}}");
         let t = Tree::from_text(&once, Format::Json).unwrap();
@@ -1613,10 +1610,10 @@ mod tests {
             ("o:\n  null: a\n  'null': b\n", "\"null\""),
         ] {
             let t = Tree::from_text(text, Format::Json).unwrap();
-            match t.save_text() {
-                Err(SaveError::DuplicateKey { key: k }) => assert_eq!(k, key, "{text}"),
-                other => panic!("{text}: expected a duplicate key, got {other:?}"),
-            }
+            assert!(
+                matches!(t.save_text(), Err(SaveError::DuplicateKey { key: k }) if k == key),
+                "{text}: expected duplicate key {key}"
+            );
             assert!(t.to_text().is_err(), "to_text refuses too: {text}");
         }
     }
@@ -1648,6 +1645,12 @@ mod tests {
             dup.to_string(),
             "two entries would be saved with the key \"1\""
         );
+        // Tagged scalar displays its tag and edits its inner scalar text cleanly.
+        let mut tagged = Tree::from_text("a: !custom hello\n", Format::Yaml).unwrap();
+        assert_eq!(tagged.value(1), "!custom hello");
+        tagged.handle_key(code(KeyCode::Down), 4);
+        tagged.handle_key(code(KeyCode::Enter), 4);
+        assert!(tagged.is_editing());
         assert!(std::error::Error::source(&dup).is_none());
         assert!(SaveError::ComplexKey.to_string().contains("JSON"));
         let yaml_err = <serde_norway::Error as serde::ser::Error>::custom("boom");
@@ -1681,8 +1684,7 @@ mod tests {
             let want = serde_json::json!({ s.as_str(): [s.as_str()] });
             let text = want.to_string();
             assert!(text.contains(c), "serde_json writes {c:?} raw");
-            let t = Tree::from_text(&text, Format::Json)
-                .unwrap_or_else(|e| panic!("{c:?}: valid JSON does not open: {e}"));
+            let t = Tree::from_text(&text, Format::Json).ok().unwrap();
             assert_eq!(t.label(1), s);
             let out = t.save_text().unwrap();
             assert!(!out.contains(c), "{c:?} is escaped: {out}");
@@ -1755,14 +1757,12 @@ mod tests {
         let long = "k".repeat(1100);
         // A repeated long name is refused with serde_json's duplicate message.
         let twice = format!("{{\"{long}\": 1, \"{long}\": 2}}");
-        let Err(err) = Tree::from_text(&twice, Format::Json) else {
-            panic!("a repeated JSON name must not open");
-        };
+        let err = Tree::from_text(&twice, Format::Json).err().unwrap();
         assert!(err.to_string().contains("duplicate"), "{err}");
         // Text that is neither keeps the YAML parser's message.
-        let Err(err) = Tree::from_text(&format!("{{\"{long}\": 1,"), Format::Json) else {
-            panic!("broken JSON must not open");
-        };
+        let err = Tree::from_text(&format!("{{\"{long}\": 1,"), Format::Json)
+            .err()
+            .unwrap();
         let yaml = serde_norway::from_str::<serde_norway::Value>(&format!("{{\"{long}\": 1,"))
             .unwrap_err()
             .to_string();
@@ -1825,10 +1825,10 @@ mod tests {
             ("? {!k z: 0}\n: 1\n", "!k z"),
         ] {
             let t = Tree::from_text(text, Format::Yaml).unwrap();
-            match t.save_text() {
-                Err(SaveError::LoneTaggedKey { key: k }) => assert_eq!(k, key, "{text}"),
-                other => panic!("{text}: expected a lone tagged key, got {other:?}"),
-            }
+            assert!(
+                matches!(t.save_text(), Err(SaveError::LoneTaggedKey { key: k }) if k == key),
+                "{text}: expected lone tagged key {key}"
+            );
         }
         // With a second entry, or as JSON, the same key saves.
         yaml_round_trip("!k x: 0\ny: 1\n");
@@ -1836,10 +1836,10 @@ mod tests {
         assert_eq!(t.save_text().unwrap(), "{\n  \"x\": 0\n}\n");
         let t = Tree::from_text("a: !T%5D0 x\nb: 1\n", Format::Yaml).unwrap();
         assert_eq!(t.value(1), "!T]0 x");
-        match t.save_text() {
-            Err(SaveError::UnwritableTag { tag }) => assert_eq!(tag, "!T]0"),
-            other => panic!("expected an unwritable tag, got {other:?}"),
-        }
+        assert!(matches!(
+            t.save_text(),
+            Err(SaveError::UnwritableTag { tag }) if tag == "!T]0"
+        ));
         let t = Tree::from_text("!a%2Cb k: 1\nc: 2\n", Format::Yaml).unwrap();
         assert!(
             matches!(t.save_text(), Err(SaveError::UnwritableTag { .. })),
@@ -1965,5 +1965,55 @@ mod tests {
                 Err(e) => proptest::prop_assert!(false, "unexpected {e}"),
             }
         }
+    }
+
+    #[test]
+    fn empty_selection_guards_tagged_scalar_text_and_yaml_duplicate_keys() {
+        let mut t = Tree::from_text("{\"a\": 1, \"b\": true}", Format::Json).unwrap();
+        // Out-of-bounds selection exercises every guard return path cleanly.
+        t.sel = 999;
+        t.collapse_or_parent();
+        t.expand_or_child();
+        t.toggle();
+        t.activate();
+        t.commit_edit();
+        t.rebuild();
+        assert!(t.sel < t.rows.len());
+
+        // `select_path` miss keeps selection unchanged; `set_collapsed` on scalar is a no-op.
+        let prev = t.sel;
+        t.select_path(&[Seg::Index(99)]);
+        assert_eq!(t.sel, prev);
+        t.set_collapsed(&[Seg::Entry(0)], true);
+        assert!(at_mut(&mut t.root, &[Seg::Index(0)]).is_none());
+
+        // `scalar_text` on `Val::Tagged` and container `Val::Obj`, plus `parse_scalar("false")`.
+        let tagged = Val::Tagged {
+            tag: serde_norway::value::Tag::new("custom"),
+            value: Box::new(Val::Bool(false)),
+        };
+        assert_eq!(scalar_text(&tagged), "false");
+        assert_eq!(scalar_text(&t.root), "");
+        assert!(matches!(parse_scalar("false"), Val::Bool(false)));
+
+        // `to_yaml` falls back to string for unparseable `Val::Num`.
+        assert_eq!(
+            to_yaml(&Val::Num("1e".into())),
+            serde_norway::Value::String("1e".into())
+        );
+
+        // `check_yaml_keys` rejects a YAML tree carrying duplicate keys.
+        let dup_key = Key {
+            raw: serde_norway::Value::String("k".into()),
+            label: "k".into(),
+        };
+        let dup_obj = Val::Obj {
+            entries: vec![(dup_key.clone(), Val::Null), (dup_key, Val::Null)],
+            collapsed: false,
+        };
+        assert!(matches!(
+            check_yaml_keys(&dup_obj),
+            Err(SaveError::DuplicateKey { key }) if key == "k"
+        ));
     }
 }

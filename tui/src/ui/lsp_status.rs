@@ -252,4 +252,32 @@ mod tests {
         assert_eq!(wrap_list(&items, 80), ["hover, definition, rename"]);
         assert_eq!(wrap_list(&[], 10), Vec::<String>::new());
     }
+
+    #[test]
+    fn state_and_error_labels_cover_every_variant() {
+        use super::{error_text, state_label};
+        use crate::lsp::{ServerError, ServerState};
+        use crate::lsp_core::frame::FrameError;
+
+        assert!(!state_label(ServerState::Starting).is_empty());
+        assert!(!state_label(ServerState::Running).is_empty());
+        assert!(!state_label(ServerState::NotStarted).is_empty());
+        assert!(!state_label(ServerState::Failed).is_empty());
+
+        assert!(!error_text(None).is_empty());
+        assert!(!error_text(Some(&ServerError::SpawnFailed)).is_empty());
+        assert!(!error_text(Some(&ServerError::Crashed)).is_empty());
+        assert!(error_text(Some(&ServerError::NotInstalled("rustup".into()))).contains("rustup"));
+        assert_eq!(
+            error_text(Some(&ServerError::Request("boom".into()))),
+            "boom"
+        );
+        assert!(
+            !error_text(Some(&ServerError::Framing(FrameError::TooLarge {
+                length: 20,
+                limit: 10
+            })))
+            .is_empty()
+        );
+    }
 }

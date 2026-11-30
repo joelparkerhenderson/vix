@@ -554,6 +554,13 @@ impl Editor {
                 self.offset_y = line;
             }
             let text_width = sub_or(width, line_number_width, 0);
+            // Without folds every logical line occupies at least one visual
+            // row, so `line` cannot possibly be visible from more than `height`
+            // logical lines above it. Jump straight there to avoid an O(L * H)
+            // loop when jumping to the bottom of a large file.
+            if !self.has_folds() && line > add_or(self.offset_y, height, usize::MAX) {
+                self.offset_y = sub_or(line, height, 0);
+            }
             while self.offset_y < line {
                 let rows = self.visual_rows(text_width, height.max(1));
                 let visible = rows

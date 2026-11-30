@@ -1,0 +1,7 @@
+BEGIN:VCARD
+VERSION:4.0
+FN:Ada Lovelace
+N:Lovelace;Ada;;;
+EMAIL;TYPE=work:ada@example.org
+TEL;TYPE=cell:+44-20-7946-0958
+END:VCARD

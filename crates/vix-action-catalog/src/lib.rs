@@ -1085,5 +1085,12 @@ mod tests {
     #[test]
     fn title_key_is_none_for_an_unknown_id() {
         assert_eq!(title_key("no.such.action"), None);
+        let a = CATALOG[0];
+        assert_eq!(a.clone(), a);
+        assert!(!format!("{a:?}").is_empty());
+        assert!(
+            dispatch_scan::every_dispatchable_action_id(std::path::Path::new("/no/such/vix/root"))
+                .is_err()
+        );
     }
 }

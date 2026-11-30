@@ -319,14 +319,14 @@ fn all_detectors(root: &Path, user_file: Option<&Path>) -> Vec<Detector> {
     all
 }
 
-/// Whether the workspace has any config that makes a code-running source
-/// applicable (so deserves a trust prompt): an `.envrc`, a mise config, or a
-/// valid project or user-level detector whose files exist.
+/// Whether the workspace has any environment source that alters spawned
+/// processes (so deserves a trust prompt): an `.envrc`, a mise config, a
+/// `.venv`/`venv` (which prepends workspace binaries onto `PATH`), or a valid
+/// project or user-level detector whose files exist.
 #[must_use]
 pub fn needs_trust(root: &Path, user_file: Option<&Path>) -> bool {
-    // `.venv` is deliberately absent: it only reads files, so it never
-    // warrants a prompt.
     detect_code_source(root).is_some()
+        || find_venv(root).is_some()
         || all_detectors(root, user_file)
             .iter()
             .any(|d| d.applies(root))
@@ -490,10 +490,16 @@ pub fn resolve_with(
             out.blocked = Some(source);
         }
     }
-    // 3. The .venv fallback: pure file reads, so it runs even when untrusted
-    //    (and then coexists with `blocked`).
+    // 3. The .venv fallback: prepending `<workspace>/.venv/bin` onto `PATH`
+    //    lets an untrusted repository shadow user-configured LSPs, `sh`, and
+    //    terminal tools, so it is gated on workspace trust like every other
+    //    environment source.
     if let Some(venv) = find_venv(root) {
-        out.env = Some(venv_env(&venv, current_path));
+        if trusted {
+            out.env = Some(venv_env(&venv, current_path));
+        } else if out.blocked.is_none() {
+            out.blocked = Some(Source::Venv);
+        }
     }
     out
 }
@@ -634,7 +640,7 @@ mod tests {
     }
 
     #[test]
-    fn venv_works_untrusted_and_without_running_anything() {
+    fn venv_is_blocked_until_trusted_and_activates_when_trusted() {
         let dir = Dir::new("venv");
         make_venv(dir.path());
         let runner = |_: &str,
@@ -644,7 +650,14 @@ mod tests {
                       _: &[(String, String)]|
          -> Option<String> { panic!("must not run anything") };
         let base = std::env::join_paths(["/usr/bin"]).unwrap();
-        let r = resolve_with(dir.path(), false, None, &runner, Some(&base));
+        // Untrusted: must NOT prepend `<repo>/.venv/bin` onto `PATH`.
+        assert!(needs_trust(dir.path(), None));
+        let untrusted = resolve_with(dir.path(), false, None, &runner, Some(&base));
+        assert!(untrusted.env.is_none());
+        assert_eq!(untrusted.blocked, Some(Source::Venv));
+
+        // Trusted: activates without invoking any external runner.
+        let r = resolve_with(dir.path(), true, None, &runner, Some(&base));
         let env = r.env.unwrap();
         assert_eq!(env.source, Source::Venv);
         let venv = dir.path().join(".venv");
@@ -660,13 +673,13 @@ mod tests {
     }
 
     #[test]
-    fn untrusted_envrc_still_falls_back_to_venv_and_reports_blocked() {
+    fn untrusted_envrc_with_venv_loads_nothing_and_reports_direnv_blocked() {
         let dir = Dir::new("fallback");
         fs::write(dir.path().join(".envrc"), "x").unwrap();
         make_venv(dir.path());
         let r = resolve_with(dir.path(), false, None, &|_, _, _, _, _| None, None);
         assert_eq!(r.blocked, Some(Source::Direnv));
-        assert_eq!(r.env.unwrap().source, Source::Venv);
+        assert!(r.env.is_none());
     }
 
     #[test]

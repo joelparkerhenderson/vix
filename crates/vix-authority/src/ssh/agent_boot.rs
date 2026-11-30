@@ -151,15 +151,13 @@ pub(crate) fn parse_probe(reply: &[u8]) -> (String, Vec<(PathBuf, String)>) {
     (uname, candidates)
 }
 
-/// Whether a remote `uname -sm` names this machine's operating system and
-/// architecture, so this binary can run there. Unknown pairs never match.
-#[must_use]
-pub fn same_platform(uname: &str) -> bool {
+/// Whether a remote `uname -sm` matches `(local_os, local_arch)`.
+fn same_platform_for(uname: &str, local_os: &str, local_arch: &str) -> bool {
     let mut words = uname.split_whitespace();
     let (Some(os), Some(arch)) = (words.next(), words.next()) else {
         return false;
     };
-    let os_ok = match std::env::consts::OS {
+    let os_ok = match local_os {
         "linux" => os == "Linux",
         "macos" => os == "Darwin",
         "freebsd" => os == "FreeBSD",
@@ -169,7 +167,7 @@ pub fn same_platform(uname: &str) -> bool {
         "illumos" | "solaris" => os == "SunOS",
         _ => false,
     };
-    let arch_ok = match std::env::consts::ARCH {
+    let arch_ok = match local_arch {
         "x86_64" => matches!(arch, "x86_64" | "amd64"),
         "aarch64" => matches!(arch, "aarch64" | "arm64"),
         "riscv64" => arch == "riscv64",
@@ -178,6 +176,13 @@ pub fn same_platform(uname: &str) -> bool {
         _ => false,
     };
     os_ok && arch_ok
+}
+
+/// Whether a remote `uname -sm` names this machine's operating system and
+/// architecture, so this binary can run there. Unknown pairs never match.
+#[must_use]
+pub fn same_platform(uname: &str) -> bool {
+    same_platform_for(uname, std::env::consts::OS, std::env::consts::ARCH)
 }
 
 /// SHA-256 of `bytes`, in lowercase hex.
@@ -362,6 +367,21 @@ mod tests {
         };
         assert!(same_platform(&format!("{os} {arch}")));
         assert!(!same_platform(&format!("{os} sparc64")));
+        for (uname, los, larch, want) in [
+            ("Linux x86_64", "linux", "x86_64", true),
+            ("Linux amd64", "linux", "x86_64", true),
+            ("Darwin arm64", "macos", "aarch64", true),
+            ("FreeBSD riscv64", "freebsd", "riscv64", true),
+            ("NetBSD s390x", "netbsd", "s390x", true),
+            ("OpenBSD loongarch64", "openbsd", "loongarch64", true),
+            ("DragonFly x86_64", "dragonfly", "x86_64", true),
+            ("SunOS x86_64", "illumos", "x86_64", true),
+            ("SunOS x86_64", "solaris", "x86_64", true),
+            ("Linux x86_64", "haiku", "x86_64", false),
+            ("Linux mips", "linux", "mips", false),
+        ] {
+            assert_eq!(same_platform_for(uname, los, larch), want, "{uname}");
+        }
     }
 
     #[test]

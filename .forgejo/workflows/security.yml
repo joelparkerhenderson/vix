@@ -82,5 +82,9 @@ jobs:
 
       # `--all-features` so the optional Tree-sitter grammar features are in
       # the graph; `--workspace` so every `crates/vix-*` member is a root.
-      - name: cargo deny check
+      - name: cargo deny check (root workspace)
         run: cargo deny --workspace --all-features check
+      - name: cargo deny advisories (gui & matrix workspaces)
+        run: |
+          cargo deny --config deny.toml --manifest-path gui/Cargo.toml --workspace check advisories
+          cargo deny --config deny.toml --manifest-path matrix/Cargo.toml --workspace check advisories

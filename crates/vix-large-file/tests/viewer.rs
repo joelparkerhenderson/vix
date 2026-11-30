@@ -217,6 +217,59 @@ fn shows_crlf_invalid_utf8_and_long_lines_safely() {
 }
 
 #[test]
+fn wide_cjk_glyphs_truncate_by_display_width_and_strip_bom() {
+    // Leading UTF-8 BOM + 6 full-width CJK characters (12 terminal columns).
+    let mut bytes = vec![0xEF, 0xBB, 0xBF];
+    bytes.extend_from_slice("你好世界测试\n".as_bytes());
+    let file = TempFile::new("cjk-bom", &bytes);
+    let mut v = Viewer::open(&file.0).unwrap();
+    // Width 7 holds at most 3 wide chars (6 columns); the 4th would need 8.
+    let rows = v.view(4, 7);
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0].text, "你好世");
+    assert!(rows[0].more_right);
+}
+
+#[test]
+fn newline_less_file_past_scan_cap_splits_cleanly_and_trims_partial_utf8() {
+    // 17 MiB sparse file with zero newlines exercises `MAX_LINE_SCAN_BYTES`
+    // in `line_start_containing`, `forward`, `back`, and `lines_from`.
+    let sparse = TempFile::new("sparse-17m", &[]);
+    let f = std::fs::OpenOptions::new()
+        .write(true)
+        .open(&sparse.0)
+        .unwrap();
+    f.set_len(17 * 1024 * 1024).unwrap();
+    let src = vix_large_file::Source::open(&sparse.0).unwrap();
+    let spans = src.lines_from(0, 2).unwrap();
+    assert_eq!(spans.len(), 2);
+    assert!(spans[0].end > vix_large_file::COPY_LIMIT);
+    let next = src.forward(0, 1).unwrap();
+    assert!(next > vix_large_file::COPY_LIMIT);
+    let back = src.back(src.len(), 1).unwrap();
+    assert!(back < src.len());
+    let start = src.line_start_containing(src.len()).unwrap();
+    assert!(start > 0);
+
+    // Partial 2-byte, 3-byte, and 4-byte UTF-8 sequences at the `from + want`
+    // read boundary (`width = 1` => `want = 8`) must trim cleanly without U+FFFD.
+    for tail in [
+        // 7 ASCII bytes + leading byte of 2-byte char `é` (C3 A9) at byte 7
+        &b"aaaaaaa\xC3\xA9z"[..],
+        // 6 ASCII bytes + first 2 bytes of 3-byte char `€` (E2 82 AC) at bytes 6..8
+        &b"aaaaaa\xE2\x82\xACz"[..],
+        // 5 ASCII bytes + first 3 bytes of 4-byte emoji `😀` (F0 9F 98 80) at bytes 5..8
+        &b"aaaaa\xF0\x9F\x98\x80z"[..],
+    ] {
+        let tf = TempFile::new("utf8-edge", tail);
+        let mut v = Viewer::open(&tf.0).unwrap();
+        let rows = v.view(2, 1);
+        assert!(!rows[0].text.contains('\u{FFFD}'), "{:?}", rows[0]);
+        assert!(rows[0].more_right);
+    }
+}
+
+#[test]
 fn goto_a_line_before_the_index_reaches_it_waits_for_it() {
     let file = TempFile::new("pending", &log_lines(200_000));
     let mut v = Viewer::open(&file.0).unwrap();
@@ -230,4 +283,55 @@ fn goto_a_line_before_the_index_reaches_it_waits_for_it() {
         std::thread::sleep(std::time::Duration::from_millis(1));
     }
     panic!("pending goto never applied: {:?}", v.notice());
+}
+
+#[test]
+fn scroll_into_view_beyond_end_goto_and_search_cancellation() {
+    let file = TempFile::new("nav-cancel", &log_lines(50));
+    let mut v = Viewer::open(&file.0).unwrap();
+    // Scroll cursor down past a 5-row viewport (`i >= h` branch in `scroll_into_view`),
+    // then jump up past `top` (`cursor < top`), then jump far ahead (`None => jump_to`).
+    let _ = v.view(5, 40);
+    for _ in 0..8 {
+        v.handle_key(KeyEvent::new(KeyCode::Down, KeyModifiers::NONE), 5);
+    }
+    assert!(v.status().offset > 0);
+    v.handle_key(KeyEvent::new(KeyCode::Char('G'), KeyModifiers::NONE), 5);
+    let _ = v.view(5, 40);
+    v.handle_key(KeyEvent::new(KeyCode::Char('g'), KeyModifiers::NONE), 5);
+    let _ = v.view(5, 40);
+
+    // Goto line beyond EOF reports `Notice::BeyondEnd`.
+    v.goto(Target::Line(999_999));
+    for _ in 0..2_000 {
+        v.poll();
+        if matches!(v.notice(), Some(Notice::BeyondEnd(_))) {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(1));
+    }
+    assert!(
+        matches!(v.notice(), Some(Notice::BeyondEnd(_))),
+        "got {:?}",
+        v.notice()
+    );
+
+    // Starting a new search while one is active cancels the earlier search cleanly.
+    let big = TempFile::new("cancel-search", &log_lines(50_000));
+    let mut vb = Viewer::open(&big.0).unwrap();
+    vb.handle_key(KeyEvent::new(KeyCode::Char('/'), KeyModifiers::NONE), 10);
+    for ch in "never_matches_anything_xyz".chars() {
+        vb.handle_key(KeyEvent::new(KeyCode::Char(ch), KeyModifiers::NONE), 10);
+    }
+    vb.handle_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE), 10);
+    // Press Esc to cancel in-flight search (or start another search immediately).
+    vb.handle_key(KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE), 10);
+    let _ = vb.poll();
+
+    // Unterminated final line (no trailing `\n`) exercises `source.rs` EOF span emission.
+    let no_nl = TempFile::new("no-trailing-nl", b"first\nsecond_without_newline");
+    let mut vn = Viewer::open(&no_nl.0).unwrap();
+    let frame = vn.view(5, 40);
+    assert_eq!(frame.len(), 2);
+    assert!(frame[1].text.contains("second_without_newline"));
 }

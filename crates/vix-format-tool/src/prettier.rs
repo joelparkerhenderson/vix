@@ -262,4 +262,22 @@ mod tests {
         );
         assert!(matches!(r, Err(PrettierError::Io(_))));
     }
+
+    #[test]
+    fn error_display_and_source_cover_every_variant() {
+        use std::error::Error as _;
+        let io_err = PrettierError::Io(std::io::Error::other("io"));
+        assert!(io_err.source().is_some());
+        assert!(io_err.to_string().contains("io"));
+        for e in [
+            PrettierError::NotFound,
+            PrettierError::TimedOut,
+            PrettierError::Failed("syntax".into()),
+            PrettierError::BadOutput,
+            PrettierError::BadTimeout,
+        ] {
+            assert!(!e.to_string().is_empty());
+            assert!(e.source().is_none());
+        }
+    }
 }

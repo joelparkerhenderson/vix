@@ -49,6 +49,16 @@ pub fn connect_cli(
     files: &mut Vec<PathBuf>,
     remote_agent: &str,
 ) -> Result<Option<(RemoteTarget, Option<String>)>, String> {
+    connect_cli_with(files, remote_agent, connect)
+}
+
+/// Core of [`connect_cli`] parameterized by the connection function so unit
+/// tests can verify target rewriting and file splitting without spawning `ssh`.
+fn connect_cli_with(
+    files: &mut Vec<PathBuf>,
+    remote_agent: &str,
+    do_connect: impl FnOnce(&RemoteTarget, &str) -> Result<Connected, String>,
+) -> Result<Option<(RemoteTarget, Option<String>)>, String> {
     let [only] = files.as_slice() else {
         return Ok(None);
     };
@@ -59,7 +69,7 @@ pub fn connect_cli(
     let target = RemoteTarget::parse(&name)
         .map_err(|e| t!("msg.remote_bad_name", name = name, error = e).to_string())?;
     let mut target = target;
-    let (root, file, note) = connect(&target, remote_agent)?;
+    let (root, file, note) = do_connect(&target, remote_agent)?;
     *files = file.into_iter().collect();
     target.set_path(root.to_string_lossy().into_owned());
     Ok(Some((target, note)))
@@ -106,7 +116,17 @@ type Connected = (PathBuf, Option<PathBuf>, Option<String>);
 /// `remote_agent` setting, interpreted by `AgentMode::from_setting`. The
 /// error string is already translated and ready to show.
 #[cfg(feature = "tasks")]
-fn connect(target: &RemoteTarget, remote_agent: &str) -> Result<Connected, String> {
+fn resolve_connected(
+    target: &RemoteTarget,
+    remote_agent: &str,
+    open: impl FnOnce(
+        &RemoteTarget,
+        &crate::authority::remote::ConnectOptions,
+    ) -> std::io::Result<(
+        std::sync::Arc<dyn crate::authority::Authority>,
+        crate::authority::ssh::AgentStatus,
+    )>,
+) -> Result<(std::sync::Arc<dyn crate::authority::Authority>, Connected), String> {
     use crate::authority::remote::ConnectOptions;
     use crate::authority::ssh::AgentMode;
     let host = target.host();
@@ -114,8 +134,7 @@ fn connect(target: &RemoteTarget, remote_agent: &str) -> Result<Connected, Strin
         |e: std::io::Error| t!("msg.remote_connect_failed", host = host, error = e).to_string();
     let remote_path = PathBuf::from(target.path());
     let options = ConnectOptions::default().with_agent(AgentMode::from_setting(remote_agent));
-    let connection = target.connect(&options, true).map_err(failed)?;
-    let auth = connection.authority;
+    let (auth, agent) = open(target, &options).map_err(failed)?;
     let path = auth.canonicalize(&remote_path).map_err(failed)?;
     let (root, file) = if auth.is_dir(&path) {
         (path, None)
@@ -125,9 +144,18 @@ fn connect(target: &RemoteTarget, remote_agent: &str) -> Result<Connected, Strin
             .map_or_else(|| PathBuf::from("/"), std::path::Path::to_path_buf);
         (root, Some(path))
     };
-    let note = agent_note(&target.label(), &connection.agent);
+    let note = agent_note(&target.label(), &agent);
+    Ok((auth, (root, file, note)))
+}
+
+#[cfg(feature = "tasks")]
+fn connect(target: &RemoteTarget, remote_agent: &str) -> Result<Connected, String> {
+    let (auth, connected) = resolve_connected(target, remote_agent, |t, opts| {
+        let c = t.connect(opts, true)?;
+        Ok((c.authority, c.agent))
+    })?;
     crate::authority::install(auth);
-    Ok((root, file, note))
+    Ok(connected)
 }
 
 /// Without `tasks` Vix starts no process, so it can't run `ssh`.
@@ -231,5 +259,64 @@ mod tests {
         );
         assert_eq!(agent_note("h", &AgentStatus::Off), None);
         assert_eq!(agent_note("h", &AgentStatus::NotInstalled), None);
+    }
+
+    #[cfg(feature = "tasks")]
+    #[test]
+    fn connect_cli_with_and_resolve_connected_cover_dir_file_and_error() {
+        use crate::authority::ssh::AgentStatus;
+        use std::sync::Arc;
+
+        let dir = std::env::temp_dir().join(format!("vix-remote-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("note.txt");
+        std::fs::write(&file, "hi").unwrap();
+
+        let dir_target = RemoteTarget::parse(&format!("ssh://box{}", dir.display())).unwrap();
+        let (_, (root, f, note)) = resolve_connected(&dir_target, "off", |_, _| {
+            Ok((
+                Arc::new(crate::authority::LocalAuthority) as Arc<dyn crate::authority::Authority>,
+                AgentStatus::Off,
+            ))
+        })
+        .unwrap();
+        assert_eq!(root, std::fs::canonicalize(&dir).unwrap());
+        assert_eq!(f, None);
+        assert_eq!(note, None);
+
+        let file_target = RemoteTarget::parse(&format!("ssh://box{}", file.display())).unwrap();
+        let (_, (root, f, _)) = resolve_connected(&file_target, "on", |_, _| {
+            Ok((
+                Arc::new(crate::authority::LocalAuthority) as Arc<dyn crate::authority::Authority>,
+                AgentStatus::Off,
+            ))
+        })
+        .unwrap();
+        let canon_file = std::fs::canonicalize(&file).unwrap();
+        assert_eq!(root, canon_file.parent().unwrap());
+        assert_eq!(f, Some(canon_file));
+
+        let err = resolve_connected(&dir_target, "off", |_, _| {
+            Err(std::io::Error::other("ssh down"))
+        })
+        .unwrap_err();
+        assert!(err.contains("box"), "{err}");
+
+        let mut files = vec![PathBuf::from("ssh://box/srv/app.rs")];
+        let (rewritten, note) = connect_cli_with(&mut files, "off", |_, _| {
+            Ok((
+                PathBuf::from("/srv"),
+                Some(PathBuf::from("/srv/app.rs")),
+                Some("agent ok".into()),
+            ))
+        })
+        .unwrap()
+        .unwrap();
+        assert_eq!(rewritten.path(), "/srv");
+        assert_eq!(files, vec![PathBuf::from("/srv/app.rs")]);
+        assert_eq!(note.as_deref(), Some("agent ok"));
+
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

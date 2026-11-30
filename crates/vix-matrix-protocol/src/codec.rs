@@ -260,5 +260,14 @@ mod tests {
             decode_reply(r#"{"v":1,"type":"left","id":"!r:h","later":true}"#),
             Ok(Reply::Left { id: "!r:h".into() })
         );
+        for err in [
+            DecodeError::TooLong,
+            DecodeError::NotAnObject,
+            DecodeError::Version(Some(2)),
+            DecodeError::Version(None),
+            DecodeError::Invalid("bad".into()),
+        ] {
+            assert!(!err.to_string().is_empty());
+        }
     }
 }

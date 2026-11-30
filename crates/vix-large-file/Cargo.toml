@@ -9,6 +9,7 @@ description = "The Large File Viewer: a read-only, chunked view of multi-gigabyt
 
 [dependencies]
 memchr = { workspace = true }
+unicode-width = { workspace = true }
 vix-input = { workspace = true }
 
 [dev-dependencies]

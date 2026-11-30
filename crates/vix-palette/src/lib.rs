@@ -995,6 +995,11 @@ mod tests {
 
     #[test]
     fn from_input_distinguishes_at_and_double_at() {
+        let p = Palette::default();
+        assert!(p.input.is_empty());
+        assert!(
+            fuzzy_score("hello", "hello").unwrap() > fuzzy_score("hello world", "hello").unwrap()
+        );
         assert!(matches!(Mode::from_input("@foo"), Mode::Symbols));
         assert!(matches!(Mode::from_input("@@foo"), Mode::WorkspaceSymbols));
         assert!(matches!(Mode::from_input("@@"), Mode::WorkspaceSymbols));

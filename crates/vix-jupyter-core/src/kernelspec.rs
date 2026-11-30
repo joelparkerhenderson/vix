@@ -201,11 +201,16 @@ impl Os {
     /// The family this binary was built for.
     #[must_use]
     pub fn current() -> Self {
-        if cfg!(target_os = "macos") {
+        #[cfg(target_os = "macos")]
+        {
             Self::MacOs
-        } else if cfg!(windows) {
+        }
+        #[cfg(windows)]
+        {
             Self::Windows
-        } else {
+        }
+        #[cfg(not(any(target_os = "macos", windows)))]
+        {
             Self::Unix
         }
     }

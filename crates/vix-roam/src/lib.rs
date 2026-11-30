@@ -633,6 +633,8 @@ mod tests {
         assert_eq!(slugify("  Spaced   Out  "), "spaced-out");
         assert_eq!(slugify("café_2024"), "caf-2024");
         assert_eq!(slugify("!!!"), "node");
+        assert_eq!(add_filetag("#+title: N\n", ":::"), "#+title: N\n");
+        assert_eq!(add_filetag("#+filetags: :a\n", "b"), "#+filetags: :a:b:\n");
     }
 
     #[test]

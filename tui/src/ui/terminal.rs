@@ -314,4 +314,42 @@ mod tests {
             .unwrap();
         assert_eq!(inner, Rect::new(1, 1, 0, 0));
     }
+
+    #[test]
+    fn draw_tab_strip_renders_multiple_tabs_and_highlights_active() {
+        let dir = crate::app::cov4::temp("ui-term-tabs");
+        let mut app = crate::app::cov4::app_at(&dir);
+        let mut term = Terminal::new(TestBackend::new(40, 8)).unwrap();
+        // With no terminals open, draw_terminal is a no-op.
+        term.draw(|f| draw_terminal(&mut app, f, Rect::new(0, 0, 40, 8)))
+            .unwrap();
+        // Open two lightweight terminals running `true` and draw the tab strip.
+        let empty: &[&str] = &[];
+        let t1 = crate::terminal::Terminal::open_command(
+            std::path::Path::new("true"),
+            empty,
+            &dir,
+            6,
+            38,
+            100,
+        );
+        let t2 = crate::terminal::Terminal::open_command(
+            std::path::Path::new("true"),
+            empty,
+            &dir,
+            6,
+            38,
+            100,
+        );
+        if let (Ok(a), Ok(b)) = (t1, t2) {
+            app.terminals.push(a);
+            app.terminals.push(b);
+            term.draw(|f| draw_terminal(&mut app, f, Rect::new(0, 0, 40, 8)))
+                .unwrap();
+            let strip: String = (0..40)
+                .map(|x| term.backend().buffer()[(x, 1)].symbol().to_string())
+                .collect();
+            assert!(strip.contains("1") && strip.contains("2"), "{strip}");
+        }
+    }
 }

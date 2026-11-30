@@ -683,10 +683,12 @@ mod tests {
         let mut s = Session::default();
         s.set_scripts_trusted("/a", Some(true));
         s.set_remote_trusted("/a", Some(false));
+        s.set_jupyter_trusted("/a", Some(true));
         s.set_workspace(ws("/a"));
         let saved = s.workspace("/a").unwrap();
         assert_eq!(saved.scripts_trusted, Some(true));
         assert_eq!(saved.remote_trusted, Some(false));
+        assert_eq!(saved.jupyter_trusted, Some(true));
     }
 
     #[test]
@@ -933,5 +935,8 @@ mod tests {
         let order = s.frecency_ordered(2_000_000);
         assert_eq!(order.last().map(String::as_str), Some("/unknown"));
         assert_eq!(order.len(), 3);
+        assert!(matches!(PaneNode::default(), PaneNode::Leaf(0)));
+        // `load_existing` never creates files and always returns a valid Session.
+        let _ = Session::load_existing();
     }
 }

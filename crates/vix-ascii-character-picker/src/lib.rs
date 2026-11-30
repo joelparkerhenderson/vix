@@ -218,7 +218,8 @@ mod tests {
 
     #[test]
     fn opens_on_the_first_row() {
-        let p = Panel::open();
+        let p = Panel::default();
+        assert!(!p.is_empty());
         assert_eq!(p.selected, 0);
         assert_eq!(p.selected_char(), '\0');
         assert_eq!(p.selected_label(), "NUL");

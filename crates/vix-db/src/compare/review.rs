@@ -1479,4 +1479,16 @@ mod tests {
         );
         let _ = std::fs::remove_dir_all(&dir);
     }
+
+    #[test]
+    fn comparing_a_missing_source_schema_reports_an_error() {
+        let dir = scratch("missing-schema");
+        let mut b = compare_pair(&dir, true);
+        b.open_compare();
+        b.compare.as_mut().unwrap().schema = "no_such_schema".into();
+        b.start_compare(None);
+        assert_eq!(b.compare().unwrap().screen, Screen::Pick);
+        assert!(b.message.is_some());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }

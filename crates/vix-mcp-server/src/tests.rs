@@ -697,3 +697,28 @@ fn a_host_database_error_is_reported_per_database() {
         json!([{"path": "app.db", "error": "database is locked"}])
     );
 }
+
+#[test]
+fn serve_refuses_an_oversized_jsonrpc_line() {
+    let root = workspace("oversize-line");
+    let mut s = Server::new(
+        &root,
+        FakeHost {
+            buffers: Vec::new(),
+            schema: None,
+        },
+        "1.0.0",
+    )
+    .unwrap();
+    let huge = vec![b'a'; 16 * 1024 * 1024 + 32];
+    let err = crate::serve(&mut s, std::io::Cursor::new(huge), std::io::sink()).unwrap_err();
+    assert_eq!(err.kind(), std::io::ErrorKind::InvalidData);
+    // CRLF line endings are trimmed cleanly, and invalid UTF-8 fails with InvalidData.
+    let mut out = Vec::new();
+    let ping = b"{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"ping\"}\r\n";
+    crate::serve(&mut s, std::io::Cursor::new(&ping[..]), &mut out).unwrap();
+    assert!(String::from_utf8(out).unwrap().contains("\"id\":1"));
+    let bad_utf8: &[u8] = b"\xff\xfe\n";
+    let err = crate::serve(&mut s, std::io::Cursor::new(bad_utf8), std::io::sink()).unwrap_err();
+    assert_eq!(err.kind(), std::io::ErrorKind::InvalidData);
+}

@@ -241,3 +241,23 @@ fn doc_extras_polling_and_save_without_a_server() {
     a.editor.tabs.clear();
     a.poll_doc_extras();
 }
+
+#[cfg(feature = "tasks")]
+#[test]
+fn external_opener_argv_matches_each_os_family() {
+    assert_eq!(
+        super::external_opener_argv("macos", "https://example.test"),
+        ("open", vec!["https://example.test"])
+    );
+    assert_eq!(
+        super::external_opener_argv("windows", "https://example.test"),
+        (
+            "rundll32",
+            vec!["url.dll,FileProtocolHandler", "https://example.test"]
+        )
+    );
+    assert_eq!(
+        super::external_opener_argv("linux", "https://example.test"),
+        ("xdg-open", vec!["https://example.test"])
+    );
+}

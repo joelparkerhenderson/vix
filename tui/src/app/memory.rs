@@ -2,6 +2,18 @@
 //! beside its tabs is dropped once the file's tab is gone, so opening and
 //! closing files for hours does not grow it.
 
+#![cfg_attr(
+    not(test),
+    deny(
+        clippy::arithmetic_side_effects,
+        clippy::integer_division,
+        clippy::modulo_arithmetic,
+        clippy::as_conversions,
+        clippy::indexing_slicing,
+        clippy::string_slice
+    )
+)]
+
 use super::App;
 use std::collections::HashSet;
 use std::path::PathBuf;

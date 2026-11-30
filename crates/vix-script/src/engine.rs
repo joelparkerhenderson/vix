@@ -166,6 +166,10 @@ struct Registry {
     bindings: Vec<KeyBinding>,
 }
 
+/// Maximum number of commands or key bindings a single script may register at
+/// load time, preventing a runaway script loop from exhausting host memory.
+const MAX_REGISTRATIONS: usize = 128;
+
 /// Register `register_command`/`bind_key` (§ API v1, "Registering
 /// commands"/"Key bindings") — the only two functions that write into
 /// `registry` rather than `host`.
@@ -174,8 +178,19 @@ fn register_registration_fns(engine: &mut Engine, registry: &Rc<RefCell<Registry
         let r = Rc::clone(registry);
         engine.register_fn(
             "register_command",
-            move |id: String, label: String, handler: String| {
-                r.borrow_mut().commands.push(Command { id, label, handler });
+            move |id: String,
+                  label: String,
+                  handler: String|
+                  -> Result<(), Box<rhai::EvalAltResult>> {
+                let mut reg = r.borrow_mut();
+                if reg.commands.len() >= MAX_REGISTRATIONS {
+                    return Err(format!(
+                        "register_command: limit of {MAX_REGISTRATIONS} commands per script exceeded"
+                    )
+                    .into());
+                }
+                reg.commands.push(Command { id, label, handler });
+                Ok(())
             },
         );
     }
@@ -190,7 +205,14 @@ fn register_registration_fns(engine: &mut Engine, registry: &Rc<RefCell<Registry
                 )
                 .into());
             }
-            r.borrow_mut().bindings.push(KeyBinding {
+            let mut reg = r.borrow_mut();
+            if reg.bindings.len() >= MAX_REGISTRATIONS {
+                return Err(format!(
+                    "bind_key: limit of {MAX_REGISTRATIONS} bindings per script exceeded"
+                )
+                .into());
+            }
+            reg.bindings.push(KeyBinding {
                 key_token,
                 command_id,
             });
@@ -259,6 +281,10 @@ fn register_buffer_fns(engine: &mut Engine, host: &Rc<RefCell<HostState>>) {
     );
 }
 
+/// Maximum number of `message()` / `error()` entries one handler invocation
+/// may record, preventing a runaway script loop from exhausting host memory.
+const MAX_HOST_MESSAGES: usize = 256;
+
 /// Register `prompt`/`message`/`error` (§ API v1, "Prompting for input" and
 /// "Messages") — all three just append to `host`, never read it.
 fn register_prompt_and_message_fns(engine: &mut Engine, host: &Rc<RefCell<HostState>>) {
@@ -271,12 +297,18 @@ fn register_prompt_and_message_fns(engine: &mut Engine, host: &Rc<RefCell<HostSt
     {
         let h = Rc::clone(host);
         engine.register_fn("message", move |text: String| {
-            h.borrow_mut().messages.push(HostMessage::Info(text));
+            let mut s = h.borrow_mut();
+            if s.messages.len() < MAX_HOST_MESSAGES {
+                s.messages.push(HostMessage::Info(text));
+            }
         });
     }
     let h = Rc::clone(host);
     engine.register_fn("error", move |text: String| {
-        h.borrow_mut().messages.push(HostMessage::Error(text));
+        let mut s = h.borrow_mut();
+        if s.messages.len() < MAX_HOST_MESSAGES {
+            s.messages.push(HostMessage::Error(text));
+        }
     });
 }
 

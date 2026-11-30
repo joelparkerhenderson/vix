@@ -666,6 +666,12 @@ impl Default for Dap {
     }
 }
 
+impl Drop for Dap {
+    fn drop(&mut self) {
+        self.stop();
+    }
+}
+
 impl Dap {
     /// A client with no active session.
     #[must_use]
@@ -1832,7 +1838,7 @@ mod tests {
 
     #[test]
     fn an_idle_client_ignores_every_session_command() {
-        let mut dap = Dap::new();
+        let mut dap = Dap::default();
         assert!(!dap.is_active() && !dap.is_stopped() && !dap.busy());
         dap.continue_();
         dap.step_over();
@@ -1878,5 +1884,64 @@ mod tests {
         assert!(!dap.start(&adapter, "/a.rs", HashMap::new(), StartMode::Launch));
         assert!(!dap.is_active());
         assert!(!dap.start(&adapter, "/a.rs", HashMap::new(), StartMode::Attach));
+    }
+
+    #[test]
+    fn failed_request_text_and_handle_cover_every_pending_and_edge_message() {
+        assert_eq!(
+            failed_request_text(&Pending::Initialize, None),
+            "initialize"
+        );
+        assert_eq!(failed_request_text(&Pending::Threads, None), "threads");
+        assert_eq!(
+            failed_request_text(
+                &Pending::SetVariable {
+                    reference: 1,
+                    name: "x".into(),
+                },
+                Some("read-only")
+            ),
+            "setVariable: read-only"
+        );
+        assert_eq!(
+            failed_request_text(&Pending::DataBreakpointInfo("x".into()), None),
+            "dataBreakpointInfo"
+        );
+        assert_eq!(
+            failed_request_text(&Pending::Evaluate("1+1".into()), None),
+            "evaluate"
+        );
+
+        let mut dap = Dap::new();
+        let mut events = Vec::new();
+        // Unknown message type, missing event name, unknown event name, response without session.
+        dap.handle(
+            &json!({"type": "request", "command": "runInTerminal"}),
+            &mut events,
+        );
+        dap.handle(&json!({"type": "event"}), &mut events);
+        dap.handle(&json!({"type": "event", "event": "module"}), &mut events);
+        dap.handle(&json!({"type": "response", "request_seq": 1}), &mut events);
+        assert!(events.is_empty());
+
+        // `output` without an `output` field emits nothing; `initialized` / `stopped` without
+        // a session still emit their events.
+        dap.handle(
+            &json!({"type": "event", "event": "output", "body": {}}),
+            &mut events,
+        );
+        assert!(events.is_empty());
+        dap.handle(
+            &json!({"type": "event", "event": "initialized"}),
+            &mut events,
+        );
+        dap.handle(
+            &json!({"type": "event", "event": "stopped", "body": {"reason": "step"}}),
+            &mut events,
+        );
+        assert!(matches!(events.first(), Some(DapEvent::Running)));
+        assert!(
+            matches!(events.get(1), Some(DapEvent::Stopped { reason, thread_id: 0 }) if reason == "step")
+        );
     }
 }

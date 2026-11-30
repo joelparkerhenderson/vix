@@ -372,7 +372,9 @@ impl Editor {
             {
                 buf[(cell_x, draw_y)].set_style(self.whitespace_style);
             }
-            for &(hs, he, st) in highlights {
+            // `highlights` is sorted longest-first (`Code::highlight_interval`),
+            // so iterating in reverse lets shorter, more specific captures win.
+            for &(hs, he, st) in highlights.iter().rev() {
                 if hs <= byte && byte < he {
                     paint(buf, cell_x, gw, right, draw_y, st);
                     break;

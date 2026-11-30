@@ -82,6 +82,13 @@ jobs:
         with:
           ref: ${{ steps.tag.outputs.tag }}
           persist-credentials: false
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            .
+            gui
+          key: homebrew-macos-apps
       - name: Download the macOS GUI archives
         env:
           TAG: ${{ steps.tag.outputs.tag }}

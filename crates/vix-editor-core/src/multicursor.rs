@@ -391,6 +391,7 @@ impl Editor {
         // gone, so it merges into the earlier caret rather than applying at a
         // shifted offset that no longer exists (T575).
         let mut prev: Option<(usize, usize)> = None;
+        let mut accepted: Vec<(usize, usize, usize)> = Vec::with_capacity(order.len());
         for i in order {
             let Some(&(start, end)) = ranges.get(i) else {
                 continue;
@@ -399,6 +400,15 @@ impl Editor {
                 continue;
             }
             prev = Some((start, end));
+            accepted.push((i, start, end));
+        }
+        // Defer Tree-sitter reparsing across all carets so N carets trigger
+        // one reparse instead of up to 2N reparses.
+        let batch_reparse = accepted.len() > 1;
+        if batch_reparse {
+            code.begin_batch_edit();
+        }
+        for (i, start, end) in accepted {
             let Some(edit) = edits.get(i) else {
                 continue;
             };
@@ -421,6 +431,9 @@ impl Editor {
                     (from != to).then_some(add_or(at, from, usize::MAX)),
                 ));
             }
+        }
+        if batch_reparse {
+            code.end_batch_edit();
         }
         let result: Vec<_> = result.into_iter().flatten().collect();
         if let Some(&(p, a)) = result.first() {
@@ -1672,5 +1685,29 @@ mod edge_tests {
         // Selection ranges are clamped to the inserted text's length: the
         // second edit's (5, 9) collapses to a caret at the end of "Q".
         assert_eq!(e.caret_anchors(), vec![(1, 3), (5, 5)]);
+    }
+
+    #[test]
+    fn move_one_caret_and_edge_helpers_cover_empty_and_primary_branches() {
+        let mut e = ed("abc\ndef", 1);
+        // `motion_target` returns `pos` unchanged for arrow variants handled elsewhere.
+        assert_eq!(e.motion_target(CaretMove::Left, 1), 1);
+        assert_eq!(e.motion_target(CaretMove::Right, 1), 1);
+        assert_eq!(e.motion_target(CaretMove::Up, 1), 1);
+        assert_eq!(e.motion_target(CaretMove::Down, 1), 1);
+        // `add_all_occurrences` on whitespace with no selection is a safe no-op.
+        let mut blank = ed("   \n   ", 1);
+        blank.clear_selection();
+        blank.add_all_occurrences();
+        assert_eq!(blank.caret_positions(), vec![1]);
+        // `set_caret_anchors` with empty slice is a no-op; with a single anchor sets selection.
+        e.set_caret_anchors(&[]);
+        assert_eq!(e.caret_positions(), vec![1]);
+        e.set_caret_anchors(&[(0, 2)]);
+        assert_eq!(e.caret_anchors(), vec![(0, 2)]);
+        // `add_caret_at` on the primary position deduplicates without panicking.
+        e.clear_selection();
+        e.add_caret_at(e.get_cursor());
+        assert!(!e.has_multi_carets());
     }
 }

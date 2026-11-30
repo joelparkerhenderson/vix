@@ -448,5 +448,8 @@ mod tests {
         assert!(p.selected_glyph().is_some(), "the last glyph is valid");
         // A grid position whose index does not fit is not a glyph.
         assert!(!p.select_at(usize::MAX, 0));
+        let d = Palette::default();
+        assert_eq!(d.len(), GLYPHS.len());
+        assert!(!d.is_empty());
     }
 }

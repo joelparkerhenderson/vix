@@ -88,7 +88,6 @@ demand, with a chosen length). A failure uploads the crashing input as the
 - See [`spec/test/index.md`](../spec/test/index.md) for how fuzzing fits with the
   unit, integration, property, and benchmark layers.
 - Improvement plan T007 also asked for a "modeline parsing" target
-  (vim/emacs-style `-*- mode: … -*-` / `vim:` per-file settings comments). Vix
-  has no such feature — no code parses a modeline anywhere in the workspace —
-  so there is nothing pure to fuzz. Adding one would be a feature first (with
-  its own spec), fuzzed after.
+  (vim/emacs-style `-*- mode: … -*-` / `vim:` per-file settings comments).
+  Modeline parsing now lives in `crates/vix-editorconfig` (covered by property
+  tests in T831) and remains a candidate for a dedicated libFuzzer target.

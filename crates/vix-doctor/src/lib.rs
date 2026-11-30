@@ -357,4 +357,25 @@ mod tests {
         assert!(lines[1].starts_with("[FAIL] b -- nope"));
         assert!(lines[2].starts_with("[SKIP] c"));
     }
+
+    #[test]
+    fn spellcheck_lsp_and_ai_checks_report_found_and_missing() {
+        let dir = std::env::temp_dir().join(format!("vix-doc-dict-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("en.aff"), "SET UTF-8\n").unwrap();
+        std::fs::write(dir.join("en.dic"), "1\nhello\n").unwrap();
+        let mut s = Settings::default();
+        s.dictionary_path = dir.display().to_string();
+        s.locale = "en".into();
+        s.ai_command = "vix-definitely-missing-ai-cli-xyz".into();
+        s.lsp_servers.push(vix_settings::LspServer {
+            extensions: vec!["sh".into()],
+            language_id: "sh".into(),
+            command: vec!["sh".into()],
+        });
+        assert_eq!(check_spellcheck_dictionary(&s).status, Status::Pass);
+        let all = run(&s);
+        assert!(all.iter().any(|c| c.status == Status::Pass));
+        std::fs::remove_dir_all(&dir).ok();
+    }
 }

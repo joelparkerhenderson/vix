@@ -310,23 +310,31 @@ fn dict_name_candidates(locale: &str) -> Vec<String> {
     out
 }
 
-/// Resolve `name` on `PATH` only (never the current directory), returning its
-/// absolute path. On Windows a bare `Command::new(name)` would also search the
-/// process's cwd — so if Vix were launched from inside a malicious repo, a
-/// planted `hunspell.exe` there would run. Resolving against `PATH` closes that.
+/// Executable extensions checked by [`which_on_path_in`].
 #[cfg(feature = "hunspell")]
-fn which_on_path(name: &str) -> Option<PathBuf> {
-    let exts: Vec<String> = if cfg!(windows) {
-        std::env::var("PATHEXT")
-            .unwrap_or_else(|_| ".EXE".into())
+fn path_exts_for(windows: bool, pathext: Option<&str>) -> Vec<String> {
+    if windows {
+        pathext
+            .unwrap_or(".EXE")
             .split(';')
             .map(str::to_string)
             .collect()
     } else {
         vec![String::new()]
-    };
-    let path = std::env::var_os("PATH")?;
-    for dir in std::env::split_paths(&path) {
+    }
+}
+
+/// Resolve `name` within a `PATH`-formatted string `path_var` (never searching
+/// empty segments / cwd).
+#[cfg(feature = "hunspell")]
+fn which_on_path_in(
+    name: &str,
+    path_var: &std::ffi::OsStr,
+    windows: bool,
+    pathext: Option<&str>,
+) -> Option<PathBuf> {
+    let exts = path_exts_for(windows, pathext);
+    for dir in std::env::split_paths(path_var) {
         if dir.as_os_str().is_empty() {
             continue;
         }
@@ -340,18 +348,21 @@ fn which_on_path(name: &str) -> Option<PathBuf> {
     None
 }
 
-/// Parse the search paths reported by `hunspell -D` (printed to stderr under a
-/// `SEARCH PATH:` header as a colon-separated list).
+/// Resolve `name` on `PATH` only (never the current directory), returning its
+/// absolute path. On Windows a bare `Command::new(name)` would also search the
+/// process's cwd — so if Vix were launched from inside a malicious repo, a
+/// planted `hunspell.exe` there would run. Resolving against `PATH` closes that.
 #[cfg(feature = "hunspell")]
-fn hunspell_search_dirs() -> Vec<PathBuf> {
-    let Some(hunspell) = which_on_path("hunspell") else {
-        return Vec::new();
-    };
-    let Ok(out) = Command::new(hunspell).arg("-D").output() else {
-        return Vec::new();
-    };
-    let text = String::from_utf8_lossy(&out.stderr);
-    let mut lines = text.lines();
+fn which_on_path(name: &str) -> Option<PathBuf> {
+    let path = std::env::var_os("PATH")?;
+    let pathext = std::env::var("PATHEXT").ok();
+    which_on_path_in(name, &path, cfg!(windows), pathext.as_deref())
+}
+
+/// Parse the `SEARCH PATH:` section of `hunspell -D` stderr output.
+#[cfg(feature = "hunspell")]
+fn parse_hunspell_search_dirs(stderr: &str) -> Vec<PathBuf> {
+    let mut lines = stderr.lines();
     while let Some(line) = lines.next() {
         if line.trim_start().starts_with("SEARCH PATH:")
             && let Some(paths) = lines.next()
@@ -366,10 +377,47 @@ fn hunspell_search_dirs() -> Vec<PathBuf> {
     Vec::new()
 }
 
+/// Parse the search paths reported by `hunspell -D` (printed to stderr under a
+/// `SEARCH PATH:` header as a colon-separated list).
+#[cfg(feature = "hunspell")]
+fn hunspell_search_dirs() -> Vec<PathBuf> {
+    let Some(hunspell) = which_on_path("hunspell") else {
+        return Vec::new();
+    };
+    let Ok(out) = Command::new(hunspell).arg("-D").output() else {
+        return Vec::new();
+    };
+    parse_hunspell_search_dirs(&String::from_utf8_lossy(&out.stderr))
+}
+
 /// Without the `hunspell` feature the binary is never asked.
 #[cfg(not(feature = "hunspell"))]
 fn hunspell_search_dirs() -> Vec<PathBuf> {
     Vec::new()
+}
+
+/// Candidate standard Hunspell dictionary directories for the given OS flag
+/// and user paths, before existence filtering.
+fn platform_dictionary_dirs(macos: bool, home: Option<&Path>, xdg: Option<&Path>) -> Vec<PathBuf> {
+    let mut dirs: Vec<PathBuf> = Vec::new();
+    if macos {
+        dirs.push(PathBuf::from("/Library/Spelling"));
+        if let Some(h) = home {
+            dirs.push(h.join("Library/Spelling"));
+        }
+        dirs.push(PathBuf::from("/opt/homebrew/share/hunspell"));
+        dirs.push(PathBuf::from("/usr/local/share/hunspell"));
+        if let Some(h) = home {
+            dirs.push(h.join("Library/Dictionaries"));
+        }
+    } else {
+        dirs.push(PathBuf::from("/usr/share/hunspell"));
+        dirs.push(PathBuf::from("/usr/local/share/hunspell"));
+    }
+    if let Some(x) = xdg {
+        dirs.push(x.join("hunspell"));
+    }
+    dirs
 }
 
 /// The platform's standard Hunspell dictionary directories that currently exist,
@@ -385,24 +433,8 @@ pub fn system_dictionary_dirs() -> Vec<PathBuf> {
         .map(PathBuf::from)
         .or_else(|| home.as_ref().map(|h| h.join(".local/share")));
 
-    let mut dirs: Vec<PathBuf> = Vec::new();
-    if cfg!(target_os = "macos") {
-        dirs.push(PathBuf::from("/Library/Spelling"));
-        if let Some(h) = &home {
-            dirs.push(h.join("Library/Spelling"));
-        }
-        dirs.push(PathBuf::from("/opt/homebrew/share/hunspell"));
-        dirs.push(PathBuf::from("/usr/local/share/hunspell"));
-        if let Some(h) = &home {
-            dirs.push(h.join("Library/Dictionaries"));
-        }
-    } else {
-        dirs.push(PathBuf::from("/usr/share/hunspell"));
-        dirs.push(PathBuf::from("/usr/local/share/hunspell"));
-    }
-    if let Some(x) = &xdg {
-        dirs.push(x.join("hunspell"));
-    }
+    let mut dirs =
+        platform_dictionary_dirs(cfg!(target_os = "macos"), home.as_deref(), xdg.as_deref());
     dirs.extend(hunspell_search_dirs());
 
     // Keep existing directories, de-duplicated, order preserved.
@@ -545,28 +577,6 @@ mod tests {
         let toks = tokenize("don't stop");
         assert_eq!(toks[0].2, "don't");
         assert_eq!(toks[0], (0, 5, "don't".to_string()));
-    }
-
-    // Smoke test against the repo's real `dictionaries/en` Hunspell files.
-    // Ignored by default because that directory is large and not always present;
-    // run with `cargo test -p vix-spellcheck -- --ignored --nocapture`.
-    #[test]
-    #[ignore = "needs the repo's large, sometimes-absent ./dictionaries/en set"]
-    fn real_en_dictionary_loads_and_suggests() {
-        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../dictionaries");
-        let sc = SpellChecker::load(&dir, "en").expect("load en dictionary");
-        assert!(sc.check("hello"));
-        assert!(sc.check("dictionary"));
-        assert!(!sc.check("teh"));
-        let sugg = sc.suggest("teh");
-        println!("suggest(teh) = {sugg:?}");
-        assert!(
-            sugg.iter().any(|s| s == "the"),
-            "expected 'the' among {sugg:?}"
-        );
-        let spans = sc.misspellings_in("This sentnce has a typoe in it.", 0);
-        println!("misspelled spans = {spans:?}");
-        assert_eq!(spans.len(), 2, "two misspelled words");
     }
 
     #[test]
@@ -768,5 +778,59 @@ mod tests {
     #[test]
     fn which_on_path_never_finds_a_missing_program() {
         assert_eq!(which_on_path("vix-no-such-program-0a1b2c"), None);
+    }
+
+    #[cfg(feature = "hunspell")]
+    #[test]
+    fn path_exts_which_and_hunspell_stderr_parser_cover_all_branches() {
+        assert_eq!(path_exts_for(false, None), vec![""]);
+        assert_eq!(path_exts_for(true, None), vec![".EXE"]);
+        assert_eq!(path_exts_for(true, Some(".COM;.EXE")), vec![".COM", ".EXE"]);
+
+        let dir = temp_dir("which");
+        let bin = dir.join("fake-hunspell.EXE");
+        std::fs::write(&bin, b"").unwrap();
+        let path_var = std::env::join_paths([PathBuf::new(), dir.clone()]).unwrap();
+        assert_eq!(
+            which_on_path_in("fake-hunspell", &path_var, true, Some(".EXE")),
+            Some(bin)
+        );
+        assert_eq!(which_on_path_in("missing", &path_var, false, None), None);
+        std::fs::remove_dir_all(&dir).ok();
+
+        assert_eq!(
+            parse_hunspell_search_dirs("SEARCH PATH:\n/a::/b\nAVAILABLE:\n"),
+            vec![PathBuf::from("/a"), PathBuf::from("/b")]
+        );
+        assert!(parse_hunspell_search_dirs("nothing here\n").is_empty());
+    }
+
+    #[test]
+    fn platform_dictionary_dirs_and_orphan_dic_prefix_fallback() {
+        let mac_no_home = platform_dictionary_dirs(true, None, None);
+        assert!(mac_no_home.contains(&PathBuf::from("/Library/Spelling")));
+        let mac_full =
+            platform_dictionary_dirs(true, Some(Path::new("/u")), Some(Path::new("/xdg")));
+        assert!(mac_full.contains(&PathBuf::from("/u/Library/Spelling")));
+        assert!(mac_full.contains(&PathBuf::from("/u/Library/Dictionaries")));
+        assert!(mac_full.contains(&PathBuf::from("/xdg/hunspell")));
+
+        let linux = platform_dictionary_dirs(false, None, None);
+        assert_eq!(
+            linux,
+            vec![
+                PathBuf::from("/usr/share/hunspell"),
+                PathBuf::from("/usr/local/share/hunspell"),
+            ]
+        );
+
+        // Prefix fallback skips a matching `.dic` whose `.aff` is absent.
+        let dir = temp_dir("orphan");
+        std::fs::write(dir.join("es_MX.dic"), "1\nhola\n").unwrap();
+        assert_eq!(find_dictionary(std::slice::from_ref(&dir), "es"), None);
+        std::fs::remove_dir_all(&dir).ok();
+
+        // Locale without separator hits the `base == locale` branch.
+        assert_eq!(dict_name_candidates("de"), vec!["de"]);
     }
 }

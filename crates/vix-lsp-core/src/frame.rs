@@ -473,5 +473,24 @@ mod tests {
                 .contains('7')
         );
         assert!(FrameError::BadHeader.to_string().contains("Content-Length"));
+        // Oversized header (> MAX_HEADER_BYTES) returns HeaderTooLarge without buffering forever.
+        let mut huge_hdr = vec![b'X'; MAX_HEADER_BYTES + 16];
+        huge_hdr.extend_from_slice(b"\r\n\r\n");
+        let end = read_messages(&mut huge_hdr.as_slice(), |_| true);
+        assert_eq!(
+            end,
+            ReadEnd::Frame(FrameError::HeaderTooLarge {
+                limit: MAX_HEADER_BYTES
+            })
+        );
+        // Header with separator just past MAX_HEADER_BYTES hits the `header_end > MAX_HEADER_BYTES` check.
+        let mut just_over = vec![b'X'; MAX_HEADER_BYTES + 1];
+        just_over.extend_from_slice(b"\r\n\r\n");
+        let mut dec = Decoder::new();
+        dec.push(&just_over);
+        assert!(matches!(
+            dec.next_frame(),
+            Err(FrameError::HeaderTooLarge { limit }) if limit == MAX_HEADER_BYTES
+        ));
     }
 }

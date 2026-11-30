@@ -228,7 +228,11 @@ fn lexical_join(root: &Path, request: &Path) -> Option<PathBuf> {
 pub fn is_secret(rel: &Path) -> bool {
     let in_secret_dir = rel.components().any(|c| {
         matches!(c, Component::Normal(part)
-            if part.eq_ignore_ascii_case(".git") || part.eq_ignore_ascii_case(".ssh"))
+            if part.eq_ignore_ascii_case(".git")
+                || part.eq_ignore_ascii_case(".ssh")
+                || part.eq_ignore_ascii_case(".aws")
+                || part.eq_ignore_ascii_case(".kube")
+                || part.eq_ignore_ascii_case(".docker"))
     });
     if in_secret_dir {
         return true;
@@ -244,12 +248,15 @@ pub fn is_secret(rel: &Path) -> bool {
         .unwrap_or("");
     lower == ".env"
         || lower.starts_with(".env.")
-        || matches!(extension, "pem" | "key" | "p12" | "pfx")
+        || lower == ".envrc"
+        || matches!(extension, "pem" | "key" | "p12" | "pfx" | "kdbx" | "jks")
         || ["id_rsa", "id_ecdsa", "id_ed25519", "id_dsa", "credentials"]
             .iter()
             .any(|prefix| lower.starts_with(prefix))
         || lower == ".netrc"
         || lower == ".pgpass"
+        || lower == ".npmrc"
+        || lower == ".pypirc"
 }
 
 /// `abs` relative to `root` with `/` separators, or `abs` itself when it is
@@ -283,7 +290,20 @@ pub fn read_text(root: &Path, request: &str) -> Result<(String, String), Workspa
     if size > MAX_FILE_BYTES {
         return Err(WorkspaceError::TooLarge { path: rel, size });
     }
-    let bytes = fs::read(&path).map_err(io_error)?;
+    // Bound the actual read as well, so a file growing between `metadata` and
+    // `read` (TOCTOU) cannot allocate past `MAX_FILE_BYTES`.
+    let file = fs::File::open(&path).map_err(io_error)?;
+    let limit = MAX_FILE_BYTES.saturating_add(1);
+    let mut bytes = Vec::new();
+    std::io::Read::read_to_end(&mut std::io::Read::take(file, limit), &mut bytes)
+        .map_err(io_error)?;
+    let read_size = u64::try_from(bytes.len()).unwrap_or(u64::MAX);
+    if read_size > MAX_FILE_BYTES {
+        return Err(WorkspaceError::TooLarge {
+            path: rel,
+            size: read_size,
+        });
+    }
     // A NUL byte is the usual binary-file heuristic.
     if bytes.contains(&0) {
         return Err(WorkspaceError::Binary { path: rel });

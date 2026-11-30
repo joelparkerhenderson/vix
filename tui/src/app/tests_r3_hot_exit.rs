@@ -381,3 +381,69 @@ fn quit_waits_for_the_worker_to_write_a_large_buffer() {
     app.hot_exit_confirm_key(key('r'));
     assert_eq!(self::text(&app), text);
 }
+
+#[test]
+fn failed_worker_backup_clears_tab_revision_and_warns() {
+    let dir = temp("he-worker-fail");
+    // Place a regular file where the backup directory would be created so the
+    // background worker write fails cleanly.
+    let blocked = dir.join("not-a-dir");
+    std::fs::write(&blocked, "block").unwrap();
+    let mut app = app_at(&dir).with_backup_dir(blocked);
+    let text = large_text("fail");
+    dirty_untitled(&mut app, &text);
+    app.backup_dirty_tabs(true);
+    app.settle_backups();
+    assert!(app.hot_exit.warned, "failure reported once");
+    assert_eq!(
+        app.editor.active_tab().unwrap().backup.revision,
+        None,
+        "failed backup resets tab revision so a later pass retries"
+    );
+}
+
+#[test]
+fn restore_interrupted_save_handles_unreadable_and_non_utf8_records() {
+    let dir = temp("he-interrupted-err");
+    let mut app = app_in(&dir);
+    // Missing / corrupt record triggers `status.interrupted_save_failed`.
+    let missing = vix_fileops::Recovery {
+        original: dir.join("lost.bin"),
+        copy: dir.join("does-not-exist.recovery"),
+    };
+    app.restore_interrupted_save(&missing);
+    assert!(!app.status.is_empty());
+
+    // Valid legacy recovery record with a relative (unestablished) path and
+    // non-UTF-8 bytes -> triggers `status.interrupted_save_not_text`.
+    let rec_path = dir.join("binary.recovery");
+    let mut payload = b"VIXRECOVER\nblob.bin\n".to_vec();
+    payload.extend_from_slice(&[0xFF, 0xFE, 0x00]);
+    std::fs::write(&rec_path, &payload).unwrap();
+    let binary = vix_fileops::Recovery {
+        original: PathBuf::from("blob.bin"),
+        copy: rec_path.clone(),
+    };
+    app.restore_interrupted_save(&binary);
+    assert_eq!(
+        app.status,
+        t!(
+            "status.interrupted_save_not_text",
+            dir = dir.display().to_string()
+        )
+        .to_string()
+    );
+    assert!(rec_path.exists(), "non-UTF-8 record stays in recovery dir");
+}
+
+#[test]
+fn send_to_backup_worker_resets_state_when_worker_channel_closes() {
+    let dir = temp("he-worker-dead");
+    let mut app = app_in(&dir);
+    let (tx, rx) = std::sync::mpsc::channel();
+    drop(rx);
+    let (ack_tx, _ack_rx) = std::sync::mpsc::channel();
+    assert!(!app.send_to_backup_worker(&tx, super::WorkerMsg::Sync(ack_tx)));
+    assert!(app.hot_exit.worker.is_none());
+    assert!(app.hot_exit.in_flight.is_empty());
+}

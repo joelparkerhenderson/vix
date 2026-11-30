@@ -166,5 +166,6 @@ mod tests {
         assert_eq!(flatten_snippet("${1}x$12y"), "xy");
         assert_eq!(flatten_snippet("a$b"), "a$b");
         assert_eq!(flatten_snippet("${x"), "${x");
+        assert_eq!(flatten_snippet(r"${1:a\}b}"), "a}b");
     }
 }

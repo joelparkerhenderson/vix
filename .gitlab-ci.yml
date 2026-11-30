@@ -103,6 +103,8 @@ deny:
     # `--all-features` so the optional Tree-sitter grammar features are in the
     # graph; `--workspace` so every `crates/vix-*` member is a root.
     - cargo deny --workspace --all-features check
+    - cargo deny --config deny.toml --manifest-path gui/Cargo.toml --workspace check advisories
+    - cargo deny --config deny.toml --manifest-path matrix/Cargo.toml --workspace check advisories
 
 # Broken-link gate for the docs (T002, spec/ci/index.md). Offline: only local
 # files, deterministic, no network — part of the gate.

@@ -445,6 +445,20 @@ mod tests {
             "canonicalize-based fallback should resolve the `..` alias"
         );
 
+        // Malformed Cobertura branch attributes return `false`.
+        assert!(!is_partial_branch(
+            r#"branch="true" condition-coverage="50%""#
+        ));
+        assert!(!is_partial_branch(
+            r#"branch="true" condition-coverage="50% (1/2""#
+        ));
+        assert!(!is_partial_branch(
+            r#"branch="true" condition-coverage="50% (12)""#
+        ));
+        assert!(!is_partial_branch(
+            r#"branch="true" condition-coverage="50% (x/2)""#
+        ));
+
         std::fs::remove_dir_all(&dir).ok();
     }
 

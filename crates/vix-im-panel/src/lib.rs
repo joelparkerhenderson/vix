@@ -626,4 +626,33 @@ mod tests {
         assert_eq!(p.focus(), Focus::Input);
         assert!(!p.select(&mut inbox, &c));
     }
+
+    #[test]
+    fn key_handles_editing_navigation_release_and_shift_tab() {
+        let mut inbox = inbox();
+        let mut p = Panel::new();
+        // Release events are ignored.
+        let mut rel = KeyEvent::new(KeyCode::Char('a'), KeyModifiers::NONE);
+        rel.kind = vix_input::KeyEventKind::Release;
+        assert_eq!(p.key(rel, &mut inbox), Outcome::None);
+        assert_eq!(p.input(), "");
+
+        // Typing, cursor movement, Home/End, Backspace, Delete.
+        for c in "abc".chars() {
+            p.key(press(KeyCode::Char(c)), &mut inbox);
+        }
+        p.key(press(KeyCode::Left), &mut inbox);
+        p.key(press(KeyCode::Right), &mut inbox);
+        p.key(press(KeyCode::Home), &mut inbox);
+        p.key(press(KeyCode::Delete), &mut inbox);
+        p.key(press(KeyCode::End), &mut inbox);
+        p.key(press(KeyCode::Backspace), &mut inbox);
+        assert_eq!(p.input(), "b");
+
+        // Shift+Tab and BackTab cycle conversations.
+        let shift_tab = KeyEvent::new(KeyCode::Tab, KeyModifiers::SHIFT);
+        let _ = p.key(shift_tab, &mut inbox);
+        let _ = p.key(press(KeyCode::BackTab), &mut inbox);
+        let _ = p.key(press(KeyCode::Tab), &mut inbox);
+    }
 }

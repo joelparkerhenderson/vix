@@ -54,6 +54,8 @@ use crate::view::VixIced;
 pub fn run() -> iced::Result {
     // Started from the Dock or a launcher: take the login shell's PATH.
     vix::reexec_with_login_shell_path();
+    // A panic from here on leaves a local, scrubbed crash report.
+    startup::install_crash_reporting();
     let cli = Cli::parse();
     let loaded = startup::load(&cli);
     let root = cli.root_dir();

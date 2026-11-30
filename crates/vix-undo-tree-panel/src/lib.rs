@@ -495,5 +495,10 @@ mod tests {
         p.home();
         p.ensure_visible(10);
         assert_eq!(p.scroll, 0);
+        assert!(!p.is_empty());
+        p.page_down(10);
+        assert_eq!(p.selected, 10);
+        p.page_up(5);
+        assert_eq!(p.selected, 5);
     }
 }

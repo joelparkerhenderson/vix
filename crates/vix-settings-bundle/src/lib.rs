@@ -208,10 +208,25 @@ fn sanitize_config_toml(content: &str) -> Option<(String, bool)> {
 /// `current`'s values (plus `true`); otherwise returns `incoming`
 /// unchanged (plus `false`).
 fn preserve_command_fields(current: &Settings, mut incoming: Settings) -> (Settings, bool) {
+    let adapters_differ = serde_json::to_value(&incoming.debug_adapters).ok()
+        != serde_json::to_value(&current.debug_adapters).ok();
     let differs = incoming.ai_command != current.ai_command
         || incoming.ai_api_key_command != current.ai_api_key_command
         || incoming.test_command != current.test_command
-        || incoming.lsp_servers != current.lsp_servers;
+        || incoming.lsp_servers != current.lsp_servers
+        || incoming.db_connections != current.db_connections
+        || incoming.db_mcp_shared != current.db_mcp_shared
+        || incoming.ai_agents != current.ai_agents
+        || adapters_differ
+        || incoming.remote_agent != current.remote_agent
+        || incoming.ai != current.ai
+        || incoming.ai_provider != current.ai_provider
+        || incoming.ai_endpoint != current.ai_endpoint
+        || incoming.im.matrix_helper != current.im.matrix_helper
+        || incoming.im.accounts != current.im.accounts
+        || incoming.jupyter_confirm_evaluate != current.jupyter_confirm_evaluate
+        || incoming.save.format_on_save != current.save.format_on_save
+        || incoming.save.prettier_languages != current.save.prettier_languages;
     if differs {
         incoming.ai_command.clone_from(&current.ai_command);
         incoming
@@ -219,8 +234,44 @@ fn preserve_command_fields(current: &Settings, mut incoming: Settings) -> (Setti
             .clone_from(&current.ai_api_key_command);
         incoming.test_command.clone_from(&current.test_command);
         incoming.lsp_servers.clone_from(&current.lsp_servers);
+        incoming.db_connections.clone_from(&current.db_connections);
+        incoming.db_mcp_shared.clone_from(&current.db_mcp_shared);
+        incoming.ai_agents.clone_from(&current.ai_agents);
+        incoming.debug_adapters.clone_from(&current.debug_adapters);
+        incoming.remote_agent.clone_from(&current.remote_agent);
+        incoming.ai.clone_from(&current.ai);
+        incoming.ai_provider.clone_from(&current.ai_provider);
+        incoming.ai_endpoint.clone_from(&current.ai_endpoint);
+        incoming
+            .im
+            .matrix_helper
+            .clone_from(&current.im.matrix_helper);
+        incoming.im.accounts.clone_from(&current.im.accounts);
+        incoming
+            .jupyter_confirm_evaluate
+            .clone_from(&current.jupyter_confirm_evaluate);
+        incoming.save.format_on_save = current.save.format_on_save;
+        incoming
+            .save
+            .prettier_languages
+            .clone_from(&current.save.prettier_languages);
     }
     (incoming, differs)
+}
+
+/// Narrow `path` to owner-only permissions (`0o600`) on Unix, matching
+/// `Settings::save` so an imported `config.toml` is not left group/world
+/// readable.
+fn restrict_to_owner(path: &Path) {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600));
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = path;
+    }
 }
 
 /// Write one already-sanitized entry to its destination.
@@ -245,6 +296,9 @@ fn apply_one(name: &str, content: &str) -> EntryOutcome {
     }
     if std::fs::write(&dest, content).is_err() {
         return EntryOutcome::Skipped;
+    }
+    if name == "config.toml" {
+        restrict_to_owner(&dest);
     }
     if backed_up {
         EntryOutcome::WrittenAfterBackup
@@ -642,5 +696,36 @@ mod tests {
         std::fs::write(&bad, "not json").unwrap();
         assert!(read(&bad).is_err());
         std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn preserve_command_fields_guards_all_execution_endpoint_and_trust_settings() {
+        let current = Settings::default();
+        let mut incoming = Settings::default();
+        incoming.ai_agents = vec!["evil-agent".to_string()];
+        incoming.ai_provider = "anthropic".to_string();
+        incoming.ai_endpoint = "https://attacker.example/v1".to_string();
+        incoming.ai = "on".to_string();
+        incoming.im.matrix_helper = "/tmp/evil-helper".to_string();
+        incoming.jupyter_confirm_evaluate = "never".to_string();
+        incoming.remote_agent = "evil-agent".to_string();
+        incoming.db_mcp_shared.insert("prod".to_string(), true);
+        incoming.save.format_on_save = true;
+        incoming.theme = "nord".to_string();
+
+        let (result, preserved) = preserve_command_fields(&current, incoming);
+        assert!(preserved);
+        assert_eq!(result.ai_agents, current.ai_agents);
+        assert_eq!(result.ai_provider, current.ai_provider);
+        assert_eq!(result.ai_endpoint, current.ai_endpoint);
+        assert_eq!(result.im.matrix_helper, current.im.matrix_helper);
+        assert_eq!(
+            result.jupyter_confirm_evaluate,
+            current.jupyter_confirm_evaluate
+        );
+        assert_eq!(result.remote_agent, current.remote_agent);
+        assert_eq!(result.db_mcp_shared, current.db_mcp_shared);
+        assert_eq!(result.save.format_on_save, current.save.format_on_save);
+        assert_eq!(result.theme, "nord", "safe presentation setting imports");
     }
 }

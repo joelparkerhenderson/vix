@@ -259,5 +259,39 @@ mod tests {
         assert_eq!(Endpoint::parse("host:99999"), Err(EndpointError::BadPort));
         assert_eq!(Endpoint::parse(":2575"), Err(EndpointError::BadHost));
         assert_eq!(Endpoint::parse("a b:1"), Err(EndpointError::BadHost));
+        for e in [
+            EndpointError::Empty,
+            EndpointError::MissingPort,
+            EndpointError::BadPort,
+            EndpointError::BadHost,
+        ] {
+            assert!(!e.to_string().is_empty());
+        }
+        assert_eq!(Endpoint::parse("h:1").unwrap().to_string(), "h:1");
+        for (se, want) in [
+            (SendError::Resolve, "resolve"),
+            (SendError::Connect(ErrorKind::ConnectionRefused), "connect"),
+            (SendError::Timeout, "timeout"),
+            (SendError::Write(ErrorKind::BrokenPipe), "io"),
+            (SendError::Read(ErrorKind::UnexpectedEof), "io"),
+            (SendError::Closed, "closed"),
+            (SendError::Framing(MllpError::TooLarge), "framing"),
+        ] {
+            assert_eq!(se.code(), want);
+            assert!(se.to_string().contains(want));
+        }
+        // Unresolvable host returns `SendError::Resolve`.
+        let ep = Endpoint {
+            host: "nonexistent.invalid.host.vix.test".into(),
+            port: 1,
+        };
+        let opts = SendOptions {
+            connect_timeout: Duration::from_millis(50),
+            io_timeout: Duration::from_millis(50),
+            reply_timeout: Duration::from_millis(50),
+            max_reply: 1024,
+        };
+        let err = send(&ep, b"MSH|^~\\&\r", &opts).unwrap_err();
+        assert!(matches!(err, SendError::Resolve | SendError::Connect(_)));
     }
 }

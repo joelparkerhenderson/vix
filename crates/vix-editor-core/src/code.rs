@@ -271,7 +271,27 @@ fn parse_worker_loop(
     if parser.set_language(language).is_err() {
         return;
     }
-    while let Ok(req) = requests.recv() {
+    while let Ok(mut req) = requests.recv() {
+        // Coalesce any queued requests so rapid typing skips parsing stale
+        // intermediate snapshots while still acknowledging each superseded
+        // generation with `tree: None`.
+        let mut closed = false;
+        while let Ok(newer) = requests.try_recv() {
+            if results
+                .send(ParseResult {
+                    generation: req.generation,
+                    tree: None,
+                })
+                .is_err()
+            {
+                closed = true;
+                break;
+            }
+            req = newer;
+        }
+        if closed {
+            break;
+        }
         let ParseRequest {
             generation,
             rope,
@@ -357,6 +377,20 @@ pub struct Code {
     /// Where the last [`RECENT_CHANGES_KEPT`] content changes happened, for
     /// [`Code::changed_since`] (T858). Positions only, never the text.
     recent_changes: std::collections::VecDeque<RecentChange>,
+    /// Reparse scheduling mode for multi-edit batches (e.g. multi-cursor).
+    batch_reparse: BatchReparse,
+}
+
+/// Whether `edit_tree` schedules a reparse immediately or defers it until the
+/// end of a multi-edit batch.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum BatchReparse {
+    /// Schedule a reparse on every `edit_tree`.
+    Immediate,
+    /// Defer reparses; no `edit_tree` has run yet in this batch.
+    Deferred,
+    /// Defer reparses; at least one `edit_tree` ran and needs a reparse at batch end.
+    Pending,
 }
 
 /// How many content changes [`Code::changed_since`] can look back over.
@@ -487,6 +521,7 @@ impl Code {
             applying_remote: false,
             syntax_off_for_size: false,
             recent_changes: std::collections::VecDeque::new(),
+            batch_reparse: BatchReparse::Immediate,
         };
 
         if len > SYNTAX_MAX_BYTES && Self::get_language(lang).is_some() {
@@ -1054,9 +1089,26 @@ impl Code {
         }
     }
 
+    /// Convert a byte offset in `self.content` to a Tree-sitter `(row, column)`
+    /// [`Point`] (column measured in UTF-8 bytes from the start of `row`).
+    fn byte_to_point(&self, byte_idx: usize) -> Point {
+        let clamped = byte_idx.min(self.content.len_bytes());
+        let row = self.content.byte_to_line(clamped);
+        let line_start = self.content.line_to_byte(row);
+        Point {
+            row,
+            column: sub_or(clamped, line_start, 0),
+        }
+    }
+
     /// Insert `text` at character offset `from`, updating the syntax tree.
     pub fn insert(&mut self, from: usize, text: &str) {
         let byte_idx = self.content.char_to_byte(from);
+        let start_position = if self.parser.is_some() {
+            self.byte_to_point(byte_idx)
+        } else {
+            Point { row: 0, column: 0 }
+        };
         let byte_len: usize = text
             .chars()
             .map(char::len_utf8)
@@ -1091,13 +1143,15 @@ impl Code {
         // or the eventually-arriving stale, pre-edit result would still
         // match the unchanged generation and get installed as if current.
         if self.parser.is_some() {
+            let new_end_byte = add_or(byte_idx, byte_len, usize::MAX);
+            let new_end_position = self.byte_to_point(new_end_byte);
             self.edit_tree(InputEdit {
                 start_byte: byte_idx,
                 old_end_byte: byte_idx,
-                new_end_byte: add_or(byte_idx, byte_len, usize::MAX),
-                start_position: Point { row: 0, column: 0 },
-                old_end_position: Point { row: 0, column: 0 },
-                new_end_position: Point { row: 0, column: 0 },
+                new_end_byte,
+                start_position,
+                old_end_position: start_position,
+                new_end_position,
             });
         }
     }
@@ -1106,6 +1160,11 @@ impl Code {
     pub fn remove(&mut self, from: usize, to: usize) {
         let from_byte = self.content.char_to_byte(from);
         let to_byte = self.content.char_to_byte(to);
+        let (start_position, old_end_position) = if self.parser.is_some() {
+            (self.byte_to_point(from_byte), self.byte_to_point(to_byte))
+        } else {
+            (Point { row: 0, column: 0 }, Point { row: 0, column: 0 })
+        };
         let removed_text = self.content.slice(from..to).to_string();
 
         self.revision = add_u64_or(self.revision, 1, 0);
@@ -1136,10 +1195,26 @@ impl Code {
                 start_byte: from_byte,
                 old_end_byte: to_byte,
                 new_end_byte: from_byte,
-                start_position: Point { row: 0, column: 0 },
-                old_end_position: Point { row: 0, column: 0 },
-                new_end_position: Point { row: 0, column: 0 },
+                start_position,
+                old_end_position,
+                new_end_position: start_position,
             });
+        }
+    }
+
+    /// Defer Tree-sitter reparses until [`Code::end_batch_edit`] so a
+    /// multi-cursor edit runs one reparse instead of one per caret.
+    pub(crate) fn begin_batch_edit(&mut self) {
+        self.batch_reparse = BatchReparse::Deferred;
+    }
+
+    /// Finish a batched edit started with [`Code::begin_batch_edit`], running
+    /// the deferred Tree-sitter reparse once if any edits touched the tree.
+    pub(crate) fn end_batch_edit(&mut self) {
+        let pending = self.batch_reparse == BatchReparse::Pending;
+        self.batch_reparse = BatchReparse::Immediate;
+        if pending {
+            self.schedule_reparse();
         }
     }
 
@@ -1159,6 +1234,15 @@ impl Code {
             tree.edit(&edit);
         }
         self.edit_gen = add_u64_or(self.edit_gen, 1, 0);
+        if self.batch_reparse != BatchReparse::Immediate {
+            self.batch_reparse = BatchReparse::Pending;
+            return;
+        }
+        self.schedule_reparse();
+    }
+
+    /// Run a synchronous or async reparse for the current buffer content.
+    fn schedule_reparse(&mut self) {
         // Small/medium buffers reparse synchronously (identical to the original
         // behavior); large buffers reparse on the background worker so typing
         // stays responsive.
@@ -1582,12 +1666,17 @@ impl Code {
         self.applying_history = false;
 
         for edit in batch.edits.iter().rev() {
+            let len = self.len();
             match edit.kind {
                 EditKind::Insert { offset, ref text } => {
-                    self.remove(offset, add_or(offset, text.chars().count(), usize::MAX));
+                    let start = offset.min(len);
+                    let end = add_or(start, text.chars().count(), usize::MAX).min(len);
+                    if end > start {
+                        self.remove(start, end);
+                    }
                 }
                 EditKind::Remove { offset, ref text } => {
-                    self.insert(offset, text);
+                    self.insert(offset.min(len), text);
                 }
             }
         }
@@ -1641,12 +1730,17 @@ impl Code {
         self.applying_history = false;
 
         for edit in &batch.edits {
+            let len = self.len();
             match edit.kind {
                 EditKind::Insert { offset, ref text } => {
-                    self.insert(offset, text);
+                    self.insert(offset.min(len), text);
                 }
                 EditKind::Remove { offset, ref text } => {
-                    self.remove(offset, add_or(offset, text.chars().count(), usize::MAX));
+                    let start = offset.min(len);
+                    let end = add_or(start, text.chars().count(), usize::MAX).min(len);
+                    if end > start {
+                        self.remove(start, end);
+                    }
                 }
             }
         }
@@ -2029,7 +2123,7 @@ impl<'a> Iterator for RopeGraphemes<'a> {
                     self.cursor
                         .provide_context(chunk.get(..upto).unwrap_or(chunk), byte_idx);
                 }
-                _ => unreachable!(),
+                Err(_) => return None,
             }
         }
 
@@ -2897,5 +2991,42 @@ mod tests {
         assert_eq!(grapheme_width(spanning), 5000);
         assert_eq!(grapheme_width_and_chars_len(spanning), (5000, 5000));
         assert_eq!(grapheme_width_and_bytes_len(spanning), (5000, 5000));
+    }
+
+    #[test]
+    fn precontext_regional_indicators_and_code_edge_paths() {
+        // Regional indicators across a rope chunk boundary trigger `PreContext`.
+        let mut s = "a".repeat(2040);
+        for _ in 0..32 {
+            s.push_str("🇦🇺");
+        }
+        let rope = ropey::Rope::from_str(&s);
+        let slice = rope.slice(..);
+        let got: Vec<String> = RopeGraphemes::new(&slice).map(|g| g.to_string()).collect();
+        let want: Vec<&str> =
+            unicode_segmentation::UnicodeSegmentation::graphemes(s.as_str(), true).collect();
+        assert_eq!(got.len(), want.len());
+
+        // `widest_line` cache hit on same revision and no-tree highlight/fold paths.
+        let mut plain = Code::new("hello\nworld\n", ".unknown_ext_for_test", None).unwrap();
+        assert!(!plain.ensure_parse_worker());
+        assert!(!plain.request_async_parse());
+        let theme: HashMap<String, u8> = HashMap::new();
+        assert!(plain.highlight_interval(0, 5, &theme).is_empty());
+        assert!(plain.comment_string_ranges().is_empty());
+        let first_widest = plain.widest_line();
+        assert_eq!(plain.widest_line(), first_widest);
+        // With a query present (`rs`) but `tree == None`, both return empty.
+        let mut rs = Code::new("fn main() {}\n", ".rs", None).unwrap();
+        rs.tree = None;
+        assert!(rs.highlight_interval(0, 5, &theme).is_empty());
+        assert!(rs.comment_string_ranges().is_empty());
+        // `HighlightCtx::clone` exercises the manual `Clone` impl.
+        let ctx = HighlightCtx {
+            theme: &theme,
+            injection_parsers: None,
+            injection_queries: None,
+        };
+        let _cloned = ctx.clone();
     }
 }

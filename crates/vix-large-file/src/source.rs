@@ -37,6 +37,13 @@ pub struct Source {
     len: u64,
 }
 
+/// Maximum bytes scanned for a single newline before splitting a virtual line
+/// segment (`COPY_LIMIT + CHUNK` ≈ 16 MiB + 64 KiB). Strictly exceeds
+/// [`crate::COPY_LIMIT`] so single-line over-limit copy checks still trigger
+/// `CopyTooLarge`, while preventing a multi-gigabyte minified or CR-only file
+/// from freezing the UI thread.
+const MAX_LINE_SCAN_BYTES: u64 = crate::viewer::COPY_LIMIT + CHUNK as u64;
+
 impl Source {
     /// Open `path`, refusing anything that is not a regular file (a FIFO or
     /// device would block or never end).
@@ -100,17 +107,19 @@ impl Source {
     ///
     /// The underlying read error.
     pub fn line_start_containing(&self, pos: u64) -> io::Result<u64> {
-        let mut end = pos.min(self.len);
+        let clamped = pos.min(self.len);
+        let floor = clamped.saturating_sub(MAX_LINE_SCAN_BYTES);
+        let mut end = clamped;
         let mut buf = Vec::new();
-        while end > 0 {
-            let begin = end.saturating_sub(CHUNK as u64);
+        while end > floor {
+            let begin = end.saturating_sub(CHUNK as u64).max(floor);
             let bytes = self.chunk(&mut buf, begin, end)?;
             if let Some(i) = memchr::memrchr(b'\n', bytes) {
                 return Ok(begin + i as u64 + 1);
             }
             end = begin;
         }
-        Ok(0)
+        Ok(floor)
     }
 
     /// Start of the last line (0 for an empty file). A trailing `\n` ends the
@@ -153,6 +162,7 @@ impl Source {
         let mut at = start;
         let mut moved = 0;
         let mut pos = start;
+        let mut scanned_since_nl = 0u64;
         let mut buf = Vec::new();
         while moved < n && pos < self.len {
             let end = pos.saturating_add(CHUNK as u64).min(self.len);
@@ -160,7 +170,10 @@ impl Source {
             if bytes.is_empty() {
                 break;
             }
+            let mut saw_nl = false;
             for i in memchr::memchr_iter(b'\n', bytes) {
+                saw_nl = true;
+                scanned_since_nl = 0;
                 let next = pos + i as u64 + 1;
                 if next >= self.len {
                     return Ok((moved, at));
@@ -172,6 +185,17 @@ impl Source {
                 }
             }
             pos += bytes.len() as u64;
+            if !saw_nl {
+                scanned_since_nl = scanned_since_nl.saturating_add(bytes.len() as u64);
+                if scanned_since_nl >= MAX_LINE_SCAN_BYTES {
+                    if pos >= self.len {
+                        return Ok((moved, at));
+                    }
+                    at = pos;
+                    moved += 1;
+                    scanned_since_nl = 0;
+                }
+            }
         }
         Ok((moved, at))
     }
@@ -190,17 +214,27 @@ impl Source {
         // before it each start one line further back.
         let mut end = (start - 1).min(self.len);
         let mut remaining = n;
+        let mut scanned_since_nl = 0u64;
         let mut buf = Vec::new();
         while end > 0 {
             let begin = end.saturating_sub(CHUNK as u64);
             let bytes = self.chunk(&mut buf, begin, end)?;
+            let mut saw_nl = false;
             for i in memchr::memrchr_iter(b'\n', bytes) {
+                saw_nl = true;
+                scanned_since_nl = 0;
                 remaining -= 1;
                 if remaining == 0 {
                     return Ok(begin + i as u64 + 1);
                 }
             }
             end = begin;
+            if !saw_nl {
+                scanned_since_nl = scanned_since_nl.saturating_add(bytes.len() as u64);
+                if scanned_since_nl >= MAX_LINE_SCAN_BYTES {
+                    return Ok(end);
+                }
+            }
         }
         Ok(0)
     }
@@ -250,6 +284,18 @@ impl Source {
                 }
             }
             pos += bytes.len() as u64;
+            // Cap synchronous scanning on newline-less multi-GiB files by
+            // emitting a virtual line break at `MAX_LINE_SCAN_BYTES`.
+            if pos.saturating_sub(line_start) >= MAX_LINE_SCAN_BYTES {
+                spans.push(LineSpan {
+                    start: line_start,
+                    end: pos,
+                });
+                line_start = pos;
+                if spans.len() == n || line_start >= self.len {
+                    return Ok(spans);
+                }
+            }
         }
         Ok(spans)
     }

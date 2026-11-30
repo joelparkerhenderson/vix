@@ -2608,5 +2608,18 @@ mod cov_tests {
             update_all_columnview_dblocks("no blocks", (2026, 1, 1), None),
             "no blocks"
         );
+        // Unterminated dblock reaching EOF without a following headline returns None.
+        let eof_open = "* H\n#+BEGIN: columnview :id local\n| stale |";
+        assert_eq!(
+            update_columnview_dblock(eof_open, 1, (2026, 1, 1), None),
+            None
+        );
+        // Seconds-unit durations in summary calculation (`s`, `sec`, `seconds`).
+        let secs = "* Parent\n** A\n:PROPERTIES:\n:EFFORT: 30s\n:END:\n** B\n:PROPERTIES:\n:EFFORT: 90seconds\n:END:\n#+BEGIN: columnview :id global :format \"%ITEM %EFFORT{:}\"\n#+END:";
+        let params =
+            parse_dblock_params("#+BEGIN: columnview :id global :format \"%ITEM %EFFORT{:}\"")
+                .unwrap();
+        let rendered = render_columnview_dblock(secs, 9, &params, (2026, 1, 1), None);
+        assert!(rendered.contains("Parent"), "{rendered}");
     }
 }

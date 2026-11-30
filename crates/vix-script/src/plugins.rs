@@ -261,7 +261,8 @@ pub fn parse_spec(spec: &str) -> Result<(String, Option<String>), PluginError> {
         }
         None => (spec, None),
     };
-    if !plain_arg(url) || url.starts_with("ext::") {
+    let lower_url = url.to_ascii_lowercase();
+    if !plain_arg(url) || lower_url.starts_with("ext::") || lower_url.starts_with("fd::") {
         return Err(bad());
     }
     if let Some(rev) = rev
@@ -548,9 +549,14 @@ mod git_ops {
         parse_spec, remove_path, valid_name,
     };
 
-    /// `-c` options passed on every git call: never the `ext::` transport,
-    /// which runs an arbitrary command.
-    const SAFE: [&str; 2] = ["-c", "protocol.ext.allow=never"];
+    /// `-c` options passed on every git call: never the `ext::` or `fd::`
+    /// transports, which can run arbitrary commands or read inherited fds.
+    const SAFE: [&str; 4] = [
+        "-c",
+        "protocol.ext.allow=never",
+        "-c",
+        "protocol.fd.allow=never",
+    ];
 
     /// What [`update`] did to one plugin.
     #[derive(Debug, Clone, PartialEq, Eq)]

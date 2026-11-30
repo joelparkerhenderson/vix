@@ -974,7 +974,10 @@ impl Editor {
                         break;
                     }
                     let draw_x = start_x.plus(u16::try_from(dx).unwrap_or(u16::MAX));
-                    for &(start, end, s) in &highlights {
+                    // `highlights` is sorted longest-first (`Code::highlight_interval`),
+                    // so iterating in reverse lets shorter, more specific captures
+                    // win over enclosing captures.
+                    for &(start, end, s) in highlights.iter().rev() {
                         if start <= byte_idx_in_rope && byte_idx_in_rope < end {
                             buf[(draw_x, draw_y)].set_style(s);
                             break;
@@ -1938,6 +1941,42 @@ mod layer_tests {
         ] {
             let mut buf = Buffer::empty(Rect::new(0, 0, 4, 2));
             e.render(area, &mut buf);
+        }
+    }
+
+    #[cfg(feature = "lang-rust")]
+    #[test]
+    fn narrower_inner_syntax_capture_beats_enclosing_capture_in_both_renderers() {
+        // An enclosing `@string` span on `"a\nb"` contains a narrower `@escape`
+        // span on `\n`. Both unwrapped and wrapped renderers must let the inner
+        // capture override the enclosing one (audit R3).
+        let mut custom = std::collections::HashMap::new();
+        custom.insert(
+            "rust".to_string(),
+            "(string_literal) @string (escape_sequence) @escape".to_string(),
+        );
+        let theme = vec![("string", "#00aa00"), ("escape", "#ff0000")];
+        for soft_wrap in [false, true] {
+            let mut e = Editor::new_with_highlights(
+                "rust",
+                r#"let s = "a\nb";"#,
+                theme.clone(),
+                Some(custom.clone()),
+            )
+            .unwrap();
+            e.show_line_numbers(false);
+            e.set_left_code_padding(0);
+            e.set_soft_wrap(soft_wrap);
+            let buf = draw(&e, 30, 2);
+            // Index 9 is `a` inside the string; index 10 is `\` of `\n`.
+            let str_fg = buf[(9, 0)].fg;
+            let esc_fg = buf[(10, 0)].fg;
+            assert_eq!(str_fg, Color::Rgb(0x00, 0xaa, 0x00), "wrap={soft_wrap}");
+            assert_eq!(
+                esc_fg,
+                Color::Rgb(0xff, 0x00, 0x00),
+                "inner @escape must override enclosing @string (wrap={soft_wrap})"
+            );
         }
     }
 }

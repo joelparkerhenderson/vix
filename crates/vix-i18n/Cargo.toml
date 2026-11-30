@@ -1,7 +1,7 @@
-# vix_i18n owns the single embedded translation table for the whole workspace.
+# vix_i18n owns the single embedded translation catalog for the whole workspace.
 # Every other crate calls `vix_i18n::t!` (and `vix_i18n::surface!()` at its root)
-# instead of embedding `locales/` itself, so the 588 KB, 15-language table is
-# compiled in exactly once rather than once per crate.
+# instead of embedding `locales/` itself, so the multi-megabyte locale JSON
+# catalog is compiled in exactly once rather than once per crate.
 [package]
 name = "vix-i18n"
 version.workspace = true

@@ -392,6 +392,8 @@ mod tests {
     #[test]
     fn save_and_close_outcomes() {
         let mut h = hex();
+        h.handle_key(code(KeyCode::PageDown), 4);
+        h.handle_key(code(KeyCode::PageUp), 4);
         assert_eq!(h.handle_key(ctrl('s'), 4), Outcome::Save);
         assert_eq!(h.handle_key(key('q'), 4), Outcome::Close);
         assert_eq!(h.handle_key(code(KeyCode::Esc), 4), Outcome::Close);

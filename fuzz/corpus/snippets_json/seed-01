@@ -1,0 +1,7 @@
+{
+  "Log": {
+    "prefix": "log",
+    "body": ["println!(\"${1:msg}\");$0"],
+    "description": "Print a line"
+  }
+}

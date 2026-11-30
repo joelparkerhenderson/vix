@@ -177,7 +177,8 @@ pack() { # TARGET BINARY-NAME EXT
 	d=$stage/vix-tui-$1
 	mkdir -p "$d"
 	cp "$bin" "$d/"
-	for extra in LICENSE README.md; do [ -f "$extra" ] && cp "$extra" "$d/"; done
+	for extra in LICENSE README.md CHANGELOG.md; do [ -f "$extra" ] && cp "$extra" "$d/"; done
+	[ -f tui/man/vix.1 ] && cp tui/man/vix.1 "$d/"
 	case $3 in
 	zip) (cd "$stage" && zip -qr "$out/$name" "vix-tui-$1") ;;
 	*) tar -C "$stage" -cJf "$out/$name" "vix-tui-$1" ;;

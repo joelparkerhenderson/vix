@@ -70,26 +70,26 @@ impl DocExtras {
 /// Per-file colors and links.
 pub(crate) type DocExtrasMap = HashMap<PathBuf, DocExtras>;
 
+/// Program and arguments used to hand `url` to `os`'s external opener.
+#[cfg(feature = "tasks")]
+fn external_opener_argv<'a>(os: &str, url: &'a str) -> (&'static str, Vec<&'a str>) {
+    match os {
+        "macos" => ("open", vec![url]),
+        "windows" => ("rundll32", vec!["url.dll,FileProtocolHandler", url]),
+        _ => ("xdg-open", vec![url]),
+    }
+}
+
 /// Hand `url` to the platform's opener, detached. Only called for
 /// `http(s):` and `mailto:` targets (an LSP document link, or a crash
 /// report's prefilled GitHub issue).
 #[cfg(feature = "tasks")]
 pub(crate) fn open_external(url: &str) -> bool {
     use std::process::{Command, Stdio};
-    let mut cmd = if cfg!(target_os = "macos") {
-        let mut c = Command::new("open");
-        c.arg(url);
-        c
-    } else if cfg!(windows) {
-        let mut c = Command::new("rundll32");
-        c.args(["url.dll,FileProtocolHandler", url]);
-        c
-    } else {
-        let mut c = Command::new("xdg-open");
-        c.arg(url);
-        c
-    };
-    cmd.stdin(Stdio::null())
+    let (program, args) = external_opener_argv(std::env::consts::OS, url);
+    Command::new(program)
+        .args(args)
+        .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null())
         .spawn()

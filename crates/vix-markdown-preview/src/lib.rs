@@ -468,4 +468,13 @@ mod tests {
         p.scroll_to_line(section_line);
         assert_eq!(p.lines[p.scroll], "Section");
     }
+
+    #[test]
+    fn renders_blockquotes_nested_lists_code_blocks_and_rules() {
+        let md = "# H1\n\n## H2\n\n> quoted line\n\n1. first\n   - nested\n2. second\n\n```rs\nlet x = 1;\n```\n\n---\n";
+        let p = Panel::open(md);
+        assert!(p.lines.iter().any(|l| l.contains("quoted line")));
+        assert!(p.lines.iter().any(|l| l.contains("1. first")));
+        assert!(p.lines.iter().any(|l| l.contains("let x = 1;")));
+    }
 }

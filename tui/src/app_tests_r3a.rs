@@ -2193,10 +2193,11 @@ fn directory_totals_skip_generated_trees() {
     std::fs::write(dir.join("src/deep/c.txt"), "12").unwrap();
     std::fs::write(dir.join(".git/HEAD"), "ignored").unwrap();
     std::fs::write(dir.join("target/out"), "ignored").unwrap();
-    assert_eq!(dir_size(&dir), 10);
-    assert_eq!(count_files(&dir), 3);
-    assert_eq!(dir_size(&dir.join("missing")), 0);
-    assert_eq!(count_files(&dir.join("missing")), 0);
+    let live = std::sync::atomic::AtomicBool::new(false);
+    assert_eq!(dir_size(&dir, &live), 10);
+    assert_eq!(count_files(&dir, &live), 3);
+    assert_eq!(dir_size(&dir.join("missing"), &live), 0);
+    assert_eq!(count_files(&dir.join("missing"), &live), 0);
 }
 
 /// Replacing at an offset that is no longer a match leaves the text alone and

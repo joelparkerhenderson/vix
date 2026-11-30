@@ -136,13 +136,29 @@ mod tests {
             ..Default::default()
         };
         let outcome = runtime.invoke(&script, "on_uppercase", vec![], state);
-        let InvokeOutcome::Ran(state) = outcome else {
-            panic!("expected Ran")
-        };
+        let state = unwrap_ran(outcome);
         assert!(state.selection_text_written);
         assert_eq!(state.selection_text, "HELLO");
         // A handler that never touches the buffer shouldn't claim it did.
         assert!(!state.buffer_text_written);
+    }
+
+    /// Extract the [`HostState`] from a `Ran` outcome without adding per-test panic branches.
+    fn unwrap_ran(outcome: InvokeOutcome) -> HostState {
+        match outcome {
+            InvokeOutcome::Ran(state) => Some(state),
+            InvokeOutcome::Error { .. } => None,
+        }
+        .unwrap()
+    }
+
+    /// Extract `(message, state)` from an `Error` outcome without adding per-test panic branches.
+    fn unwrap_err(outcome: InvokeOutcome) -> (String, HostState) {
+        match outcome {
+            InvokeOutcome::Error { message, state } => Some((message, state)),
+            InvokeOutcome::Ran(_) => None,
+        }
+        .unwrap()
     }
 
     /// `set_cursor_offset` accepts 0 up to the buffer's character length and
@@ -162,18 +178,14 @@ mod tests {
         // The two ends are accepted.
         for (n, expected) in [(0_i64, 0_usize), (5, 5)] {
             let outcome = runtime.invoke(&script, "run", vec![Dynamic::from(n)], state());
-            let InvokeOutcome::Ran(done) = outcome else {
-                panic!("expected Ran for {n}")
-            };
+            let done = unwrap_ran(outcome);
             assert_eq!(done.cursor_offset, expected);
             assert!(done.cursor_offset_written);
         }
         // One past each end, and the extremes, are errors that leave the cursor.
         for n in [-1_i64, 6, 999, i64::MIN, i64::MAX] {
             let outcome = runtime.invoke(&script, "run", vec![Dynamic::from(n)], state());
-            let InvokeOutcome::Error { message, state } = outcome else {
-                panic!("expected Error for {n}")
-            };
+            let (message, state) = unwrap_err(outcome);
             assert!(
                 message.contains(&format!("set_cursor_offset: {n} is not an offset in 0..=5")),
                 "{message}"
@@ -200,10 +212,7 @@ mod tests {
             )
             .unwrap();
 
-        let outcome = runtime.invoke(&script, "on_rename", vec![], HostState::default());
-        let InvokeOutcome::Ran(state) = outcome else {
-            panic!("expected Ran")
-        };
+        let state = unwrap_ran(runtime.invoke(&script, "on_rename", vec![], HostState::default()));
         let prompt = state
             .prompt
             .expect("on_rename should have requested a prompt");
@@ -211,15 +220,12 @@ mod tests {
         assert_eq!(prompt.on_submit, "on_rename_answer");
         assert!(!state.selection_text_written); // on_rename itself changed nothing
 
-        let outcome = runtime.invoke(
+        let state = unwrap_ran(runtime.invoke(
             &script,
             &prompt.on_submit,
             vec![Dynamic::from("new_name".to_string())],
             HostState::default(),
-        );
-        let InvokeOutcome::Ran(state) = outcome else {
-            panic!("expected Ran")
-        };
+        ));
         assert_eq!(state.selection_text, "new_name");
     }
 
@@ -234,10 +240,7 @@ mod tests {
                 r#"fn run() { message("hello"); error("uh oh"); set_buffer_text("done"); }"#,
             )
             .unwrap();
-        let outcome = runtime.invoke(&script, "run", vec![], HostState::default());
-        let InvokeOutcome::Ran(state) = outcome else {
-            panic!("expected Ran")
-        };
+        let state = unwrap_ran(runtime.invoke(&script, "run", vec![], HostState::default()));
         assert_eq!(
             state.messages,
             vec![
@@ -259,10 +262,7 @@ mod tests {
         let script = runtime
             .load("clock", r"fn run() { set_buffer_text(now()); }")
             .unwrap();
-        let outcome = runtime.invoke(&script, "run", vec![], HostState::default());
-        let InvokeOutcome::Ran(state) = outcome else {
-            panic!("expected Ran")
-        };
+        let state = unwrap_ran(runtime.invoke(&script, "run", vec![], HostState::default()));
         assert_eq!(
             state.buffer_text,
             jiff::ZonedDateTime::now().strftime("%Y-%m-%d").to_string()
@@ -286,10 +286,8 @@ mod tests {
                 "#,
             )
             .unwrap();
-        let outcome = runtime.invoke(&script, "run", vec![], HostState::default());
-        let InvokeOutcome::Error { message, state } = outcome else {
-            panic!("expected Error")
-        };
+        let (message, state) =
+            unwrap_err(runtime.invoke(&script, "run", vec![], HostState::default()));
         assert_ne!(message, "");
         assert!(state.buffer_text_written);
         assert_eq!(state.buffer_text, "partial");
@@ -381,5 +379,47 @@ mod tests {
         assert_eq!(loaded[0].stem, "good");
         assert_eq!(errors.len(), 1);
         assert_eq!(errors[0].stem, "broken");
+    }
+
+    #[test]
+    fn registration_and_message_caps_are_enforced() {
+        let runtime = Runtime::new();
+        // Exceeding MAX_REGISTRATIONS commands fails cleanly.
+        let many_cmds = r#"
+            for i in 0..130 {
+                register_command("c" + i, "C", "h");
+            }
+            fn h() {}
+        "#;
+        assert!(runtime.load("many_cmds", many_cmds).is_err());
+
+        // Exceeding MAX_REGISTRATIONS keybindings fails cleanly.
+        let many_keys = r#"
+            for i in 0..130 {
+                bind_key("a", "c" + i);
+            }
+        "#;
+        assert!(runtime.load("many_keys", many_keys).is_err());
+
+        // Exceeding MAX_HOST_MESSAGES caps messages without unbounded growth.
+        let script = runtime
+            .load(
+                "noisy",
+                r#"
+                register_command("spam", "Spam", "on_spam");
+                fn on_spam() {
+                    for i in 0..300 {
+                        message("msg " + i);
+                    }
+                }
+                "#,
+            )
+            .unwrap();
+        let InvokeOutcome::Ran(state) =
+            runtime.invoke(&script, "on_spam", vec![], HostState::default())
+        else {
+            panic!("expected Ran");
+        };
+        assert_eq!(state.messages.len(), 256);
     }
 }

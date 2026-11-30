@@ -235,4 +235,34 @@ mod tests {
         assert_eq!(p.selected, last);
         assert_ne!(p.selected_value(), "");
     }
+
+    #[test]
+    fn labels_every_standard_property_and_hides_binary_metadata() {
+        let card = concat!(
+            "BEGIN:VCARD\nVERSION:4.0\n",
+            "FN:Ada\nN:Lovelace;Ada;;;\nNICKNAME:Addy\nORG:Analytical\n",
+            "TITLE:Mathematician\nROLE:Author\nEMAIL:a@b.c\nTEL:+44\n",
+            "ADR:;;1 Main;;;;\nURL:https://example.org\nIMPP:xmpp:a@b.c\n",
+            "BDAY:18151210\nANNIVERSARY:18350708\nNOTE:First\n",
+            "CATEGORIES:math,code\nGEO:geo:51.5,-0.1\nTZ:Europe/London\nLANG:en\n",
+            "X-CUSTOM:val\n",
+            "PHOTO:abc\nLOGO:abc\nSOUND:abc\nKEY:abc\nPRODID:vix\nREV:1\nUID:u1\n",
+            "END:VCARD\n"
+        );
+        let p = Panel::open(vix_vcard_parser::parse(card));
+        assert!(p.rows.iter().any(|r| r.label == "Nickname"));
+        assert!(p.rows.iter().any(|r| r.label == "Organization"));
+        assert!(p.rows.iter().any(|r| r.label == "Role"));
+        assert!(p.rows.iter().any(|r| r.label == "IM"));
+        assert!(p.rows.iter().any(|r| r.label == "Birthday"));
+        assert!(p.rows.iter().any(|r| r.label == "Anniversary"));
+        assert!(p.rows.iter().any(|r| r.label == "Categories"));
+        assert!(p.rows.iter().any(|r| r.label == "Location"));
+        assert!(p.rows.iter().any(|r| r.label == "Time zone"));
+        assert!(p.rows.iter().any(|r| r.label == "Language"));
+        assert!(p.rows.iter().any(|r| r.label == "X-CUSTOM"));
+        for hidden in ["PHOTO", "LOGO", "SOUND", "KEY", "PRODID", "REV", "UID"] {
+            assert!(!p.rows.iter().any(|r| r.label.contains(hidden)));
+        }
+    }
 }

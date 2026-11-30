@@ -51,7 +51,14 @@ impl App {
 
     /// The configured Prettier path for `path`, or why there is none.
     fn prettier_binary(&self, path: &Path) -> Result<PathBuf, PrettierError> {
+        // Even a globally installed `prettier` executes project-local JS
+        // configs and plugins (`.prettierrc.js`, `prettier.config.mjs`, etc.)
+        // in the file's directory, so never run Prettier in an untrusted
+        // workspace.
         let trusted = self.workspace_trusted();
+        if !trusted {
+            return Err(PrettierError::NotFound);
+        }
         prettier::resolve_binary(path, std::env::var_os("PATH").as_deref(), trusted)
             .ok_or(PrettierError::NotFound)
     }

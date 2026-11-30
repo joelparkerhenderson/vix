@@ -649,8 +649,12 @@ impl Viewer {
         if to == span.end && bytes.last() == Some(&b'\r') {
             bytes.pop();
         }
-        // Don't start mid-character after a horizontal scroll.
-        let skip = if self.hscroll > 0 {
+        // Strip a leading UTF-8 BOM at offset 0 so it is neither rendered nor
+        // counted as a visible column, and don't start mid-character after a
+        // horizontal scroll.
+        let skip = if from == 0 && bytes.starts_with(&[0xEF, 0xBB, 0xBF]) {
+            3
+        } else if self.hscroll > 0 {
             bytes
                 .iter()
                 .take(3)
@@ -660,14 +664,56 @@ impl Viewer {
             0
         };
         from += skip as u64;
-        let bytes = &bytes[skip..];
-        let shown: String = String::from_utf8_lossy(bytes)
-            .chars()
-            .map(|c| if c.is_control() { '·' } else { c })
-            .collect();
-        let count = shown.chars().count();
-        line.more_right = count > self.width || to < span.end;
-        line.text = shown.chars().take(self.width).collect();
+        let mut bytes = &bytes[skip..];
+        // When we stopped early at `from + want`, avoid cutting inside a
+        // trailing multi-byte UTF-8 sequence (which would otherwise display a
+        // spurious `U+FFFD` replacement character at the right edge).
+        if to < span.end && !bytes.is_empty() {
+            let mut end = bytes.len();
+            let mut back = 0usize;
+            while end > 0 && back < 3 && (bytes[end - 1] & 0xC0) == 0x80 {
+                end -= 1;
+                back += 1;
+            }
+            if end > 0 {
+                let lead = bytes[end - 1];
+                let expected = if lead < 0x80 {
+                    1
+                } else if (lead & 0xE0) == 0xC0 {
+                    2
+                } else if (lead & 0xF0) == 0xE0 {
+                    3
+                } else if (lead & 0xF8) == 0xF0 {
+                    4
+                } else {
+                    1
+                };
+                if bytes.len() - (end - 1) < expected {
+                    bytes = &bytes[..end - 1];
+                }
+            }
+        }
+        // Truncate by terminal display width (not scalar count) so wide CJK /
+        // emoji glyphs never overflow the viewport, while keeping `line.hit`
+        // char-indexed to match `row_line` in the TUI renderer (audit R5).
+        let decoded = String::from_utf8_lossy(bytes);
+        let mut used_cols = 0usize;
+        let mut shown_chars = 0usize;
+        let mut clipped = false;
+        let mut text = String::new();
+        for ch in decoded.chars() {
+            let c = if ch.is_control() { '·' } else { ch };
+            let w = unicode_width::UnicodeWidthChar::width(c).unwrap_or(1);
+            if used_cols.saturating_add(w) > self.width {
+                clipped = true;
+                break;
+            }
+            used_cols = used_cols.saturating_add(w);
+            shown_chars = shown_chars.saturating_add(1);
+            text.push(c);
+        }
+        line.more_right = clipped || to < span.end;
+        line.text = text;
         if let Some((at, n)) = self.hit
             && at >= from
             && at < from + bytes.len() as u64
@@ -678,8 +724,8 @@ impl Viewer {
                 .min(bytes.len());
             let start_col = String::from_utf8_lossy(&bytes[..rel]).chars().count();
             let end_col = String::from_utf8_lossy(&bytes[..end]).chars().count();
-            if start_col < self.width {
-                line.hit = Some((start_col, end_col.min(self.width)));
+            if start_col < shown_chars {
+                line.hit = Some((start_col, end_col.min(shown_chars)));
             }
         }
         Ok(line)

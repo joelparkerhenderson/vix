@@ -301,8 +301,8 @@ if [ "$tier" = fast ]; then
 	fi
 fi
 
-step_begin "cargo fmt --check" fmt
-cargo fmt --check
+step_begin "cargo fmt --all --check" fmt
+cargo fmt --all --check
 step_end
 
 if in_tier push; then

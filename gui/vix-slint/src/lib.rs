@@ -55,6 +55,8 @@ type Started = Rc<RefCell<Option<(Rc<RefCell<State>>, Rc<slint::Timer>)>>>;
 pub fn run() -> ExitCode {
     // Started from the Dock or a launcher: take the login shell's PATH.
     vix::reexec_with_login_shell_path();
+    // A panic from here on leaves a local, scrubbed crash report.
+    startup::install_crash_reporting();
     let cli = Cli::parse();
     // Settings and the locale first: the menu bar is translated as it is built.
     let loaded = startup::load(&cli);

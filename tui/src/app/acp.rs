@@ -83,10 +83,18 @@ impl Ask {
     fn title(&self) -> String {
         let text = match self {
             Self::Permission { title, .. } => t!("prompt.acp_permission", title = title),
-            Self::Terminal { run, .. } => t!(
-                "prompt.acp_terminal",
-                command = display::sanitize(&run.argv.join(" ")).replace('\n', " ")
-            ),
+            Self::Terminal { run, .. } => {
+                // Include every requested `env` override and `cwd` so the user
+                // sees the full execution context before approving.
+                let mut parts: Vec<String> =
+                    run.env.iter().map(|(k, v)| format!("{k}={v}")).collect();
+                parts.extend(run.argv.iter().cloned());
+                let joined = parts.join(" ");
+                let cmd = display::sanitize(&joined).replace('\n', " ");
+                let cwd = display::sanitize(&run.cwd.display().to_string()).replace('\n', " ");
+                let shown = format!("{cmd} (in {cwd})");
+                t!("prompt.acp_terminal", command = shown)
+            }
         };
         text.to_string()
     }
@@ -750,6 +758,15 @@ impl App {
         cwd: Option<&str>,
         limit: Option<u64>,
     ) {
+        if let Some((bad, _)) = env
+            .iter()
+            .find(|(k, v)| !vix_acp::terminal::is_safe_env_name(k) || v.contains('\0'))
+        {
+            self.status = t!("status.acp_refused", path = display::sanitize(bad)).to_string();
+            let msg = Client::answer_denied(&req_id, "unsafe environment variable");
+            host.send_all([&msg]);
+            return;
+        }
         let dir = match cwd {
             None => Ok(self.root.clone()),
             Some(c) => policy::contain_on_disk(&self.root, c).map_err(|_| c),
@@ -910,11 +927,18 @@ impl App {
         let text = if let Some(tab) = self.acp_tab_index(&p).and_then(|i| self.editor.tabs.get(i)) {
             tab.text()
         } else {
-            let too_big = std::fs::metadata(&p).is_ok_and(|m| m.len() > MAX_READ);
-            if too_big {
-                return Err("file is too large".into());
+            // Regular-file + bounded read so a workspace FIFO/device cannot
+            // hang the TUI or exceed `MAX_READ`.
+            match vix_fileops::read_text_guarded(&p, MAX_READ) {
+                Ok(file) => file.text,
+                Err(e)
+                    if e.kind() == std::io::ErrorKind::FileTooLarge
+                        || e.to_string().contains("too large") =>
+                {
+                    return Err("file is too large".into());
+                }
+                Err(e) => return Err(e.to_string()),
             }
-            std::fs::read_to_string(&p).map_err(|e| e.to_string())?
         };
         vix_acp::client::slice_lines(&text, line, limit)
     }
@@ -1990,5 +2014,60 @@ mod host_tests {
         assert_eq!(noagent.status, t!("status.acp_no_agent").to_string());
         noagent.acp_spawn("definitely-not-exited-program-xyz", None);
         assert!(!noagent.acp_running());
+    }
+
+    #[test]
+    fn unsafe_env_terminal_release_waits_and_ai_panel_acp_submit() {
+        let mut a = agent_app("r3-acp-unsafe-env", "sleep 30");
+        a.run_action("ai.agent_start");
+        // Unsafe env var (`LD_PRELOAD`) is refused immediately before queuing a prompt.
+        feed(
+            &mut a,
+            Event::TerminalCreate {
+                req_id: serde_json::json!(9),
+                command: "echo".into(),
+                args: vec!["hi".into()],
+                cwd: None,
+                env: vec![("LD_PRELOAD".into(), "/evil.so".into())],
+                output_limit: None,
+            },
+        );
+        assert!(a.status.contains("LD_PRELOAD"));
+
+        // Releasing a terminal drops its pending waits while keeping waits for other terminals.
+        {
+            let host = a.acp.as_mut().unwrap();
+            host.waits.push((serde_json::json!(10), "t1".into()));
+            host.waits.push((serde_json::json!(11), "t2".into()));
+        }
+        feed(
+            &mut a,
+            Event::TerminalRelease {
+                req_id: serde_json::json!(12),
+                terminal_id: "t1".into(),
+            },
+        );
+        let host = a.acp.as_ref().unwrap();
+        assert_eq!(host.waits.len(), 1);
+        assert_eq!(host.waits[0].1, "t2");
+
+        // Submitting from the AI panel while ACP is active routes to `acp_send_prompt`,
+        // and drawing the AI panel with a queued ACP request renders `queue_summary`.
+        let mut panel = crate::ai_panel::Panel::open();
+        panel.input = "hello agent".into();
+        a.ai_panel = Some(panel);
+        a.acp
+            .as_mut()
+            .unwrap()
+            .queue
+            .push_back(super::Ask::Permission {
+                req_id: serde_json::json!(13),
+                title: "Write a.txt".into(),
+                options: Vec::new(),
+            });
+        let mut term = ratatui::Terminal::new(ratatui::backend::TestBackend::new(80, 16)).unwrap();
+        term.draw(|f| crate::ui::draw(&mut a, f)).unwrap();
+        a.ai_panel_key(k(KeyCode::Enter));
+        assert!(a.ai_panel.as_ref().unwrap().input.is_empty());
     }
 }

@@ -40,18 +40,28 @@ jobs:
       fail-fast: false
       matrix:
         target:
+          - acp_wire
           - agent_frame
           - codeowners
           - conflict
+          - cowork_invite
           - edit_value
+          - fhir_parse
+          - hl7_message
           - http_request
           - im_message
+          - irc_wire
           - jupyter_wire
+          - jwt_decode
           - lsp_frame
           - macro_tokens
+          - mcp_jsonrpc
+          - modeline
+          - org_parse
           - org_table
           - query_replace
           - settings_toml
+          - snippets_json
           - sql_split
           - structured_convert
           - substitute

@@ -413,12 +413,15 @@ impl App {
         };
         let stdout = child.stdout.take().expect("piped stdout");
         let child = std::sync::Arc::new(std::sync::Mutex::new(child));
+        self.ai_cli_child = Some(std::sync::Arc::clone(&child));
         let (tx, rx) = std::sync::mpsc::channel();
         let reader_child = child;
         std::thread::spawn(move || {
             use std::io::Read;
+            // Cap CLI output at 16 MiB so a runaway command cannot exhaust RAM.
+            const MAX_AI_CLI_OUTPUT: u64 = 16 * 1024 * 1024;
             let mut out = String::new();
-            let ok = std::io::BufReader::new(stdout)
+            let ok = std::io::BufReader::new(stdout.take(MAX_AI_CLI_OUTPUT))
                 .read_to_string(&mut out)
                 .is_ok();
             let status = reader_child
@@ -467,18 +470,36 @@ impl App {
         } else {
             self.settings.ai_model.clone()
         };
-        let api_key =
-            vix_ai_core::secret::resolve(provider.name(), &self.settings.ai_api_key_command)
-                .unwrap_or_default();
-        if provider.requires_api_key() && api_key.is_empty() {
-            self.messages
-                .error(t!("msg.ai_no_api_key", provider = provider.name()).to_string());
-            return None;
-        }
+        let key_cmd = self.settings.ai_api_key_command.clone();
+        // Fast path when no shell key-command is configured: check the OS
+        // keyring immediately so a missing key fails synchronously without
+        // starting a worker thread. When `ai_api_key_command` IS configured
+        // (e.g. `op read` or `pass`), run it inside the worker thread so a
+        // slow external command never freezes the UI thread (audit R4).
+        let pre_resolved_key = if key_cmd.trim().is_empty() {
+            let key = vix_ai_core::secret::resolve(provider.name(), "").unwrap_or_default();
+            if provider.requires_api_key() && key.is_empty() {
+                self.messages
+                    .error(t!("msg.ai_no_api_key", provider = provider.name()).to_string());
+                return None;
+            }
+            Some(key)
+        } else {
+            None
+        };
+        let no_key_msg = t!("msg.ai_no_api_key", provider = provider.name()).to_string();
         let instruction = instruction.to_string();
         let input = input.to_string();
         let (tx, rx) = std::sync::mpsc::channel();
         std::thread::spawn(move || {
+            let api_key = match pre_resolved_key {
+                Some(k) => k,
+                None => vix_ai_core::secret::resolve(provider.name(), &key_cmd).unwrap_or_default(),
+            };
+            if provider.requires_api_key() && api_key.is_empty() {
+                let _ = tx.send(AiMsg::Failed(Some(no_key_msg)));
+                return;
+            }
             let result =
                 vix_ai_core::complete(provider, &endpoint, &model, &api_key, &instruction, &input);
             let _ = tx.send(match result {

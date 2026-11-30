@@ -369,7 +369,8 @@ mod tests {
 
     #[test]
     fn start_then_tick_counts_down() {
-        let mut t = Timer::new();
+        let mut t = Timer::default();
+        assert_eq!(t.tick(10), Tick::None);
         t.adjust_minutes(-24).unwrap(); // 1 minute
         t.start();
         assert_eq!(t.label(), "01:00");

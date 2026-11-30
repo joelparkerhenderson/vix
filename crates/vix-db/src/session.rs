@@ -1305,17 +1305,17 @@ mod tests {
 
     #[test]
     fn a_failing_setup_statement_stops_the_connect() {
-        let Err(err) = Session::connect("sqlite::memory:", &["NOT SQL".to_string()]) else {
-            panic!("a failing setup must not yield a session");
-        };
+        let err = Session::connect("sqlite::memory:", &["NOT SQL".to_string()])
+            .err()
+            .unwrap();
         assert!(matches!(err, SessionError::Setup { .. }), "{err}");
     }
 
     #[test]
     fn an_unreadable_file_is_a_connect_error() {
-        let Err(err) = Session::connect("sqlite:/no/such/dir/x.db?mode=ro", &[]) else {
-            panic!("an unreadable file must not connect");
-        };
+        let err = Session::connect("sqlite:/no/such/dir/x.db?mode=ro", &[])
+            .err()
+            .unwrap();
         assert!(matches!(err, SessionError::Connect { .. }), "{err}");
     }
 
@@ -1379,10 +1379,14 @@ mod tests {
         s.run("CREATE TABLE t (a INTEGER)").unwrap();
         assert_eq!(s.execute("INSERT INTO t VALUES (1), (2)").unwrap(), 2);
         assert_eq!(s.execute("UPDATE t SET a = a + 1").unwrap(), 2);
-        let Err(SessionError::Query(e)) = s.execute("INSERT INTO nope VALUES (1)") else {
-            panic!("expected a query error");
-        };
-        assert_eq!(e.kind, QueryErrorKind::Database);
+        let err = s.execute("INSERT INTO nope VALUES (1)").unwrap_err();
+        assert!(matches!(
+            err,
+            SessionError::Query(QueryError {
+                kind: QueryErrorKind::Database,
+                ..
+            })
+        ));
     }
 
     #[test]
@@ -1438,5 +1442,24 @@ mod tests {
             url,
         );
         assert!(!msg.contains("hunter2"), "{msg}");
+    }
+
+    #[test]
+    fn query_error_from_sqlx_and_backend_id_sql_cover_all_variants() {
+        let io_err = QueryError::from_sqlx(&sqlx::Error::Io(std::io::Error::new(
+            std::io::ErrorKind::ConnectionReset,
+            "reset",
+        )));
+        assert_eq!(io_err.kind, QueryErrorKind::ConnectionLost);
+
+        let other = QueryError::from_sqlx(&sqlx::Error::PoolClosed);
+        assert_eq!(other.kind, QueryErrorKind::Other);
+
+        assert_eq!(
+            backend_id_sql(crate::connect::Kind::Postgres),
+            Some("SELECT pg_backend_pid()")
+        );
+        assert!(backend_id_sql(crate::connect::Kind::Mysql).is_some());
+        assert_eq!(backend_id_sql(crate::connect::Kind::Sqlite), None);
     }
 }

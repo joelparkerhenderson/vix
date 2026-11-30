@@ -14,7 +14,7 @@
 # Note: Podman provides a Docker-compatible CLI, so `docker` commands also work.
 
 # ---- Build stage: compile `vix` from source with the default features ----
-FROM rust:1.99.1-slim-trixie AS build
+FROM rust:1.100.0-slim-trixie AS build
 
 # The Tree-sitter grammars and other vendored C/C++ code need a C++
 # compiler; the slim image only carries gcc.

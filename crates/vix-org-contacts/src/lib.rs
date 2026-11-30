@@ -357,6 +357,13 @@ mod tests {
         let cs = parse("* Ada\n  :PROPERTIES:\n  :EMAIL: a@x");
         assert_eq!(cs.len(), 1);
         assert_eq!(cs[0].fields, vec![("EMAIL".to_string(), "a@x".to_string())]);
+        let org =
+            "* Ada\n:PROPERTIES:\n:EMAIL: a@x\n:ADDRESS: 1 Main St\n:NICKNAME: Lovelace\n:END:\n";
+        let vcf = to_vcard(&[("c.org".into(), org.into())]);
+        assert!(
+            vcf.contains("ADR:1 Main St") && vcf.contains("NICKNAME:Lovelace"),
+            "{vcf}"
+        );
     }
 
     #[test]

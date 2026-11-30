@@ -30,3 +30,8 @@ fuzz/artifacts/
 fuzz/coverage/
 mutants.out/
 mutants.out.old/
+
+# Python bytecode and macOS Finder metadata
+__pycache__/
+*.pyc
+.DS_Store

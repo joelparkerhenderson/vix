@@ -215,3 +215,29 @@ fn declining_tells_the_guest_why() -> Res {
     assert_eq!(err, NetError::Refused(ErrorCode::Declined));
     Ok(())
 }
+
+#[test]
+fn link_reader_formats_debug_and_times_out_when_peer_is_silent()
+-> Result<(), Box<dyn std::error::Error>> {
+    let listener = Listener::bind("127.0.0.1:0".parse()?)?;
+    let invite =
+        listener.new_invite(&listener.local_addr().to_string(), Duration::from_secs(60))?;
+    let guest = std::thread::spawn(move || join(&invite, "Idle", T, T));
+    let knock = wait_knock(&listener)?;
+    let (host_link, mut host_reader) = knock.approve();
+    assert!(format!("{host_reader:?}").contains("LinkReader"));
+    host_link.send(&Message::Welcome {
+        peer: vix_cowork::PeerId(1),
+        permission: vix_cowork::Permission::View,
+        host_name: "Host".into(),
+    })?;
+    let joined = guest.join().map_err(|_| "guest panicked")??;
+    // Peer sends nothing -> `recv_with_timeout` returns `NetError::Timeout`.
+    let err = host_reader
+        .recv_with_timeout(Duration::from_millis(25))
+        .unwrap_err();
+    assert_eq!(err, NetError::Timeout);
+    host_link.close();
+    drop(joined);
+    Ok(())
+}

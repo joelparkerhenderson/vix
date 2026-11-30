@@ -438,19 +438,48 @@ impl<H: Host> Server<H> {
     }
 }
 
+/// Maximum byte length of a single incoming JSON-RPC line (16 MiB, matching
+/// `vix-acp/src/wire.rs`). A hostile client sending an unterminated line
+/// cannot exhaust memory.
+const MAX_LINE_BYTES: usize = 16 * 1024 * 1024;
+
 /// Serve `server` over `input`/`output` until `input` ends: one JSON-RPC
 /// message per line in, one per line out, flushed after each reply.
 ///
 /// # Errors
 ///
-/// Returns the first read or write error.
+/// Returns the first read or write error, including `InvalidData` when a line
+/// exceeds [`MAX_LINE_BYTES`].
 pub fn serve<H: Host, R: BufRead, W: Write>(
     server: &mut Server<H>,
-    input: R,
+    mut input: R,
     mut output: W,
 ) -> io::Result<()> {
-    for line in input.lines() {
-        if let Some(reply) = server.handle_line(&line?) {
+    let mut buf = Vec::new();
+    loop {
+        buf.clear();
+        let limit = u64::try_from(MAX_LINE_BYTES)
+            .unwrap_or(u64::MAX)
+            .saturating_add(1);
+        let n = io::Read::take(&mut input, limit).read_until(b'\n', &mut buf)?;
+        if n == 0 {
+            break;
+        }
+        if buf.len() > MAX_LINE_BYTES {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                "MCP JSON-RPC line exceeds maximum size",
+            ));
+        }
+        if buf.ends_with(b"\n") {
+            buf.pop();
+            if buf.ends_with(b"\r") {
+                buf.pop();
+            }
+        }
+        let line = String::from_utf8(std::mem::take(&mut buf))
+            .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
+        if let Some(reply) = server.handle_line(&line) {
             writeln!(output, "{reply}")?;
             output.flush()?;
         }

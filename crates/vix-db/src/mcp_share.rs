@@ -303,8 +303,19 @@ pub struct Description {
 /// assert_eq!(check_query("select 1; select 2"), Err(Refusal::Several(2)));
 /// ```
 pub fn check_query(sql: &str) -> Result<String, Refusal> {
+    // Check under both standard SQL (`\` literal in `'...'`, `E'...'` escaped)
+    // and MySQL backslash-escape lexing (`\'` escaped in `'...'`), so neither
+    // dialect can hide a second statement or disallowed keyword behind quote
+    // desynchronization.
+    let statement = check_query_mode(sql, false)?;
+    let _ = check_query_mode(sql, true)?;
+    Ok(statement)
+}
+
+/// [`check_query`] under one SQL string-escape mode (`mysql_backslash`).
+fn check_query_mode(sql: &str, mysql_backslash: bool) -> Result<String, Refusal> {
     let chars: Vec<char> = sql.chars().collect();
-    let statements: Vec<String> = editor::statement_spans(sql)
+    let statements: Vec<String> = editor::statement_spans_mode(sql, mysql_backslash)
         .into_iter()
         .filter_map(|(start, end)| {
             chars
@@ -318,24 +329,27 @@ pub fn check_query(sql: &str) -> Result<String, Refusal> {
         [one] => one.trim().to_string(),
         many => return Err(Refusal::Several(many.len())),
     };
+    if editor::has_unclosed_sql(&statement, mysql_backslash) {
+        return Err(Refusal::NotARead("unclosed".to_string()));
+    }
     let Some(first) = first_word(&statement) else {
         return Err(Refusal::Empty);
     };
     if !READ_STATEMENTS.contains(&first.as_str()) {
         return Err(Refusal::NotARead(first));
     }
-    if editor::has_keyword(&statement, &["analyze", "analyse"]) {
+    if editor::has_keyword_mode(&statement, &["analyze", "analyse"], mysql_backslash) {
         return Err(Refusal::Analyze);
     }
     if let Some(word) = editor::WRITE_KEYWORDS
         .iter()
-        .find(|w| editor::has_keyword(&statement, &[w]))
+        .find(|w| editor::has_keyword_mode(&statement, &[w], mysql_backslash))
     {
         return Err(Refusal::Write((*word).to_string()));
     }
     if let Some(word) = REFUSED_KEYWORDS
         .iter()
-        .find(|w| editor::has_keyword(&statement, &[w]))
+        .find(|w| editor::has_keyword_mode(&statement, &[w], mysql_backslash))
     {
         return Err(Refusal::Keyword((*word).to_string()));
     }
@@ -350,19 +364,30 @@ fn first_word(sql: &str) -> Option<String> {
     while let Some(&c) = chars.get(i) {
         if c.is_whitespace() || c == '(' {
             i = add_or(i, 1, usize::MAX);
-        } else if c == '-' && chars.get(add_or(i, 1, usize::MAX)) == Some(&'-') {
+        } else if (c == '-' && chars.get(add_or(i, 1, usize::MAX)) == Some(&'-')) || c == '#' {
             while chars.get(i).is_some_and(|&c| c != '\n') {
                 i = add_or(i, 1, usize::MAX);
             }
         } else if c == '/' && chars.get(add_or(i, 1, usize::MAX)) == Some(&'*') {
-            i = add_or(i, 2, usize::MAX);
-            while chars
-                .get(i)
-                .is_some_and(|&c| !(c == '*' && chars.get(add_or(i, 1, usize::MAX)) == Some(&'/')))
-            {
-                i = add_or(i, 1, usize::MAX);
+            if chars.get(add_or(i, 2, usize::MAX)) == Some(&'!') {
+                // MySQL executable comment: not skipped as a comment.
+                return Some("/*!".to_string());
             }
+            let mut depth = 1usize;
             i = add_or(i, 2, usize::MAX);
+            while depth > 0 && i < chars.len() {
+                if chars.get(i) == Some(&'*') && chars.get(add_or(i, 1, usize::MAX)) == Some(&'/') {
+                    depth = depth.saturating_sub(1);
+                    i = add_or(i, 2, usize::MAX);
+                } else if chars.get(i) == Some(&'/')
+                    && chars.get(add_or(i, 1, usize::MAX)) == Some(&'*')
+                {
+                    depth = add_or(depth, 1, usize::MAX);
+                    i = add_or(i, 2, usize::MAX);
+                } else {
+                    i = add_or(i, 1, usize::MAX);
+                }
+            }
         } else {
             let word: String = chars
                 .get(i..)
@@ -1053,5 +1078,99 @@ mod tests {
             query(&missing, "delete from t"),
             Err(ShareError::Refused(Refusal::NotARead(_)))
         ));
+    }
+
+    #[test]
+    fn check_query_blocks_dollar_quote_mysql_backslash_and_executable_comment_bypasses() {
+        // PostgreSQL dollar-quoted apostrophe must not hide a trailing statement.
+        assert!(matches!(
+            check_query(
+                "SELECT $$'$$; ROLLBACK; SET default_transaction_read_only = off; DROP TABLE t; -- '"
+            ),
+            Err(Refusal::Several(_))
+        ));
+        assert!(matches!(
+            check_query("SELECT $tag$'$tag$; DROP TABLE t; -- '"),
+            Err(Refusal::Several(_))
+        ));
+        // MySQL backslash-escaped quote must not hide a second statement or INTO OUTFILE.
+        assert!(matches!(
+            check_query(r"SELECT '\' '; DROP TABLE t; -- '"),
+            Err(Refusal::Several(_))
+        ));
+        assert!(matches!(
+            check_query(r"SELECT '\' ' INTO OUTFILE '/tmp/pwn' -- '"),
+            Err(Refusal::Keyword(_))
+        ));
+        // PostgreSQL standard string ending in `\` must not hide a second statement.
+        assert!(matches!(
+            check_query(r"SELECT '\'; DROP TABLE t; -- '"),
+            Err(Refusal::Several(_))
+        ));
+        // MySQL executable comments are live SQL and must not hide keywords.
+        assert!(matches!(
+            check_query("SELECT /*!50000 1; DROP TABLE t */"),
+            Err(Refusal::Several(_))
+        ));
+        assert!(matches!(
+            check_query("SELECT 1 /*!50000 INTO OUTFILE '/tmp/x' */"),
+            Err(Refusal::Keyword(_))
+        ));
+        // Benign dollar-quoted literal without extra statements still passes.
+        assert!(check_query("SELECT $$hello world$$").is_ok());
+    }
+
+    #[test]
+    fn mysql_catalog_queries_escape_backslashes() {
+        let detail = catalog::detail_sql(
+            Kind::Mysql,
+            catalog::Detail::Columns,
+            "s",
+            r"t\' UNION SELECT 1 -- ",
+        );
+        assert!(detail.contains(r"t\\'' UNION SELECT 1 -- "), "{detail}");
+        let pk = catalog::primary_key_sql(Kind::Mysql, "s", r"t\' OR 1=1 -- ");
+        assert!(pk.contains(r"t\\'' OR 1=1 -- "), "{pk}");
+    }
+
+    #[test]
+    fn check_query_handles_empty_unclosed_nested_comments_and_mysql_exec_comments() {
+        assert!(matches!(
+            check_query("   -- comment only"),
+            Err(Refusal::Empty)
+        ));
+        assert!(matches!(
+            check_query("SELECT /* unclosed"),
+            Err(Refusal::NotARead(_))
+        ));
+        assert!(matches!(
+            check_query("/*! SELECT 1 */"),
+            Err(Refusal::NotARead(_))
+        ));
+        // Nested PostgreSQL block comment inside a SELECT passes cleanly.
+        assert!(check_query("SELECT /* outer /* inner */ still comment */ 1").is_ok());
+        let mysql = Connection {
+            name: "my".into(),
+            kind: Kind::Mysql,
+            host: "127.0.0.1".into(),
+            user: "root".into(),
+            database: "app".into(),
+            ..Connection::default()
+        };
+        assert!(matches!(
+            describe(&mysql, None, "items"),
+            Err(ShareError::NeedsPassword { .. })
+        ));
+        // Leading nested block comment with no SQL keyword hits `Refusal::Empty` and nested depth.
+        assert!(matches!(
+            check_query("/* outer /* inner */ */   "),
+            Err(Refusal::Empty)
+        ));
+        // A dropped live connection inside `ReadOnly` reports `ShareError::Timeout`.
+        let conn = sqlite("dropped-conn", 1);
+        let mut ro = ReadOnly::open(&conn).unwrap();
+        ro.conn = None;
+        assert!(matches!(ro.query("SELECT 1", 10), Err(ShareError::Timeout)));
+        ro.finish();
     }
 }

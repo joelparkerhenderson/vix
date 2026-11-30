@@ -6199,6 +6199,7 @@ dependencies = [
  "getrandom 0.4.3",
  "snow",
  "vix-cowork",
+ "zeroize",
 ]
 
 [[package]]
@@ -6612,6 +6613,7 @@ version = "3.1.0"
 dependencies = [
  "memchr",
  "proptest",
+ "unicode-width",
  "vix-input",
 ]
 

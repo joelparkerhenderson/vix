@@ -173,6 +173,16 @@ const ALLOWED: &[(&str, &str, &str)] = &[
         "the `vix-matrix` helper for Matrix accounts (T793): no arguments, no extra environment, the password only over stdin",
         "`net` feature, enabled only by root `matrix` (opt-in, not in `full`)",
     ),
+    (
+        "gui/vix-egui/src/qualification.rs",
+        "GUI qualification harness running `vix-egui` in a child process under a synthetic panic",
+        "separate `gui/` workspace (never linked into `vix-tui`)",
+    ),
+    (
+        "matrix/vix-matrix/src/secrets.rs",
+        "`secret-tool` lookup/store for Matrix session credentials on Linux",
+        "separate `matrix/` helper workspace (opt-in `matrix` capability only)",
+    ),
 ];
 
 /// Text that means "this file can start a process". Thread builders
@@ -207,8 +217,12 @@ fn only_allowlisted_files_can_start_a_child_process() {
         .unwrap_or_else(|| Path::new("."));
     let mut files = Vec::new();
     rust_files(&root.join("tui/src"), &mut files);
-    for e in std::fs::read_dir(root.join("crates")).unwrap().flatten() {
-        rust_files(&e.path().join("src"), &mut files);
+    for workspace in ["crates", "gui", "matrix"] {
+        if let Ok(entries) = std::fs::read_dir(root.join(workspace)) {
+            for e in entries.flatten() {
+                rust_files(&e.path().join("src"), &mut files);
+            }
+        }
     }
     let mut offenders = Vec::new();
     for f in files {
@@ -220,7 +234,9 @@ fn only_allowlisted_files_can_start_a_child_process() {
         let text = std::fs::read_to_string(&f).unwrap();
         let spawns = text.lines().any(|l| {
             let l = l.trim_start();
-            !l.starts_with("//") && MARKERS.iter().any(|m| l.contains(m))
+            !l.starts_with("//")
+                && l != "use std::process::ExitCode;"
+                && MARKERS.iter().any(|m| l.contains(m))
         });
         if spawns && !ALLOWED.iter().any(|(a, _, _)| *a == rel) {
             offenders.push(rel);

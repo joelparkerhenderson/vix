@@ -338,5 +338,12 @@ b
             .to_string(),
             "diff range: outside the text"
         );
+        // Pure deletion diff (old lines removed with no replacement).
+        let del = Review::from_texts("a\nb\nc\n", "a\nc\n").unwrap().unwrap();
+        assert_eq!(del.result(), "a\nc\n");
+        let mut segs = Vec::new();
+        push_change(&mut segs, vec!["a".into()], vec![]);
+        push_change(&mut segs, vec![], vec!["b".into()]);
+        assert_eq!(segs.len(), 1);
     }
 }

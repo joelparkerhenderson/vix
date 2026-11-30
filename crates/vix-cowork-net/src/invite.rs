@@ -58,6 +58,12 @@ pub struct Invite {
     pub secret: [u8; SECRET_LEN],
 }
 
+impl Drop for Invite {
+    fn drop(&mut self) {
+        zeroize::Zeroize::zeroize(&mut self.secret);
+    }
+}
+
 impl fmt::Debug for Invite {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         // Never print the secret, even in a debug log.
@@ -73,7 +79,11 @@ impl fmt::Display for Invite {
         raw.extend_from_slice(&self.host_key);
         raw.extend_from_slice(&self.id);
         raw.extend_from_slice(&self.secret);
-        write!(f, "{PREFIX}{}@{}", URL_SAFE_NO_PAD.encode(raw), self.addr)
+        let mut encoded = URL_SAFE_NO_PAD.encode(&raw);
+        zeroize::Zeroize::zeroize(&mut raw);
+        let res = write!(f, "{PREFIX}{encoded}@{}", self.addr);
+        zeroize::Zeroize::zeroize(&mut encoded);
+        res
     }
 }
 
@@ -81,32 +91,31 @@ impl FromStr for Invite {
     type Err = NetError;
 
     fn from_str(s: &str) -> Result<Self, NetError> {
+        fn part(buf: &[u8], from: usize, len: usize) -> Result<&[u8], NetError> {
+            buf.get(from..)
+                .and_then(|rest| rest.get(..len))
+                .ok_or(NetError::BadInvite)
+        }
         let rest = s.trim().strip_prefix(PREFIX).ok_or(NetError::BadInvite)?;
         let (token, addr) = rest.split_once('@').ok_or(NetError::BadInvite)?;
         if addr.is_empty() || addr.len() > 255 || addr.chars().any(char::is_control) {
             return Err(NetError::BadInvite);
         }
-        let raw = URL_SAFE_NO_PAD
+        let mut raw = URL_SAFE_NO_PAD
             .decode(token)
             .map_err(|_| NetError::BadInvite)?;
         if raw.len() != KEY_LEN + ID_LEN + SECRET_LEN {
+            zeroize::Zeroize::zeroize(&mut raw);
             return Err(NetError::BadInvite);
         }
         // The length was checked above, so each part is exactly its size.
-        let part = |from: usize, len: usize| {
-            raw.get(from..)
-                .and_then(|rest| rest.get(..len))
-                .ok_or(NetError::BadInvite)
-        };
-        let host_key: [u8; KEY_LEN] = part(0, KEY_LEN)?
-            .try_into()
-            .map_err(|_| NetError::BadInvite)?;
-        let id: [u8; ID_LEN] = part(ID_AT, ID_LEN)?
-            .try_into()
-            .map_err(|_| NetError::BadInvite)?;
-        let secret: [u8; SECRET_LEN] = part(SECRET_AT, SECRET_LEN)?
-            .try_into()
-            .map_err(|_| NetError::BadInvite)?;
+        let host_key: [u8; KEY_LEN] =
+            part(&raw, 0, KEY_LEN).and_then(|b| b.try_into().map_err(|_| NetError::BadInvite))?;
+        let id: [u8; ID_LEN] = part(&raw, ID_AT, ID_LEN)
+            .and_then(|b| b.try_into().map_err(|_| NetError::BadInvite))?;
+        let secret: [u8; SECRET_LEN] = part(&raw, SECRET_AT, SECRET_LEN)
+            .and_then(|b| b.try_into().map_err(|_| NetError::BadInvite))?;
+        zeroize::Zeroize::zeroize(&mut raw);
         Ok(Self {
             addr: addr.to_string(),
             host_key,
@@ -124,6 +133,12 @@ struct Entry {
     expires: Instant,
     /// Failed handshakes so far; at [`MAX_FAILURES`] the token is dropped.
     failures: u8,
+}
+
+impl Drop for Entry {
+    fn drop(&mut self) {
+        zeroize::Zeroize::zeroize(&mut self.secret);
+    }
 }
 
 /// The host's outstanding invites. Interior-mutable and thread-safe: handshake

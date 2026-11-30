@@ -186,3 +186,40 @@ pub(super) fn draw_oc(app: &mut App, frame: &mut Frame, area: Rect) {
         ..row_area
     };
 }
+
+#[cfg(test)]
+mod tests {
+    use super::{kind_name, prune_kind};
+    use vix_oci::argv::Kind;
+
+    #[test]
+    fn kind_names_and_prune_kinds_cover_every_resource() {
+        for kind in [
+            Kind::Container,
+            Kind::Image,
+            Kind::Volume,
+            Kind::Network,
+            Kind::Pod,
+        ] {
+            assert!(!kind_name(kind).is_empty());
+        }
+        assert_eq!(
+            prune_kind(&["container".into(), "prune".into()]),
+            Some(Kind::Container)
+        );
+        assert_eq!(
+            prune_kind(&["image".into(), "prune".into()]),
+            Some(Kind::Image)
+        );
+        assert_eq!(
+            prune_kind(&["volume".into(), "prune".into()]),
+            Some(Kind::Volume)
+        );
+        assert_eq!(
+            prune_kind(&["network".into(), "prune".into()]),
+            Some(Kind::Network)
+        );
+        assert_eq!(prune_kind(&["pod".into(), "prune".into()]), None);
+        assert_eq!(prune_kind(&["image".into(), "ls".into()]), None);
+    }
+}

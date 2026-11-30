@@ -112,7 +112,7 @@ impl Tree {
     pub fn from_text(text: &str) -> Self {
         let body = text.strip_suffix('\n').unwrap_or(text);
         let tab_indent = body.lines().any(|l| l.starts_with('\t'));
-        let mut items: Vec<Item> = body
+        let items: Vec<Item> = body
             .split('\n')
             .map(|line| {
                 let (level, rest) = if tab_indent {
@@ -129,13 +129,6 @@ impl Tree {
                 }
             })
             .collect();
-        if items.is_empty() {
-            items.push(Item {
-                text: String::new(),
-                level: 0,
-                collapsed: false,
-            });
-        }
         Tree {
             items,
             sel: 0,
@@ -854,5 +847,9 @@ mod tests {
         assert_eq!(t.text(t.sel()), "Q");
         t.ensure_visible(2);
         assert_eq!(t.scroll(), 0, "hidden children do not push Q off-screen");
+        // Empty input produces a single blank root item.
+        let empty = Tree::from_text("");
+        assert_eq!(empty.item_count(), 1);
+        assert_eq!(empty.text(0), "");
     }
 }

@@ -395,34 +395,101 @@ impl Query {
 /// ```
 #[must_use]
 pub fn statement_spans(text: &str) -> Vec<(usize, usize)> {
+    statement_spans_mode(text, false)
+}
+
+/// [`statement_spans`] with optional `MySQL`-style `\'` backslash escaping
+/// inside single-quoted strings.
+///
+/// Both modes recognize `PostgreSQL` dollar-quoted strings (`$$...$$`,
+/// `$tag$...$tag$`), nested `/* /* */ */` block comments, `#` line comments,
+/// and `PostgreSQL` `E'...'` escape strings, while treating `MySQL` executable
+/// comments (`/*!...*/`) as live SQL rather than ignored comments.
+pub(crate) fn statement_spans_mode(text: &str, mysql_backslash: bool) -> Vec<(usize, usize)> {
     let mut out = Vec::new();
     let mut start = 0usize;
-    // Lexer state: inside a '…' string, a "…" identifier, a `--` line comment
-    // or a `/* … */` block comment. At most one is set at a time; the checks
-    // below test them in that exclusive order. Doubled quotes (`''`) need no
-    // special case: closing then immediately re-opening nets out the same.
-    let (mut single, mut double, mut line_c, mut block_c) = (false, false, false, false);
+    let (mut single, mut single_esc, mut double, mut line_c) = (false, false, false, false);
+    let mut block_depth = 0usize;
+    let mut dollar: Option<String> = None;
     let chars: Vec<char> = text.chars().collect();
     let mut i = 0;
     while i < chars.len() {
         let c = ch(&chars, i);
         if line_c {
             line_c = c != '\n';
-        } else if block_c {
+        } else if block_depth > 0 {
             if c == '*' && chars.get(ahead(i, 1)) == Some(&'/') {
-                block_c = false;
+                block_depth = sub_or(block_depth, 1, 0);
+                i = ahead(i, 1);
+            } else if c == '/' && chars.get(ahead(i, 1)) == Some(&'*') {
+                block_depth = ahead(block_depth, 1);
                 i = ahead(i, 1);
             }
+        } else if let Some(tag) = &dollar {
+            let tag_len = tag.chars().count();
+            if c == '$'
+                && span(&chars, i, chars.len())
+                    .iter()
+                    .take(tag_len)
+                    .copied()
+                    .eq(tag.chars())
+            {
+                i = ahead(i, tag_len);
+                dollar = None;
+                continue;
+            }
         } else if single {
-            single = c != '\'';
+            if single_esc && c == '\\' {
+                i = ahead(i, 2);
+                continue;
+            }
+            if c == '\'' {
+                if chars.get(ahead(i, 1)) == Some(&'\'') {
+                    i = ahead(i, 2);
+                    continue;
+                }
+                single = false;
+                single_esc = false;
+            }
         } else if double {
-            double = c != '"';
+            if c == '"' {
+                if chars.get(ahead(i, 1)) == Some(&'"') {
+                    i = ahead(i, 2);
+                    continue;
+                }
+                double = false;
+            }
         } else {
             match c {
-                '\'' => single = true,
+                'e' | 'E' if chars.get(ahead(i, 1)) == Some(&'\'') => {
+                    single = true;
+                    single_esc = true;
+                    i = ahead(i, 1);
+                }
+                '\'' => {
+                    single = true;
+                    single_esc = mysql_backslash;
+                }
                 '"' => double = true,
                 '-' if chars.get(ahead(i, 1)) == Some(&'-') => line_c = true,
-                '/' if chars.get(ahead(i, 1)) == Some(&'*') => block_c = true,
+                '#' => line_c = true,
+                '/' if chars.get(ahead(i, 1)) == Some(&'*') => {
+                    // MySQL executable comments (`/*!...*/`) run as SQL; scan
+                    // their body as code instead of skipping them.
+                    if chars.get(ahead(i, 2)) == Some(&'!') {
+                        i = ahead(i, 3);
+                        continue;
+                    }
+                    block_depth = 1;
+                    i = ahead(i, 1);
+                }
+                '$' => {
+                    if let Some(tag) = dollar_tag(span(&chars, i, chars.len())) {
+                        i = ahead(i, tag.chars().count());
+                        dollar = Some(tag);
+                        continue;
+                    }
+                }
                 ';' => {
                     push_span(&mut out, &chars, start, i);
                     start = ahead(i, 1);
@@ -434,6 +501,97 @@ pub fn statement_spans(text: &str) -> Vec<(usize, usize)> {
     }
     push_span(&mut out, &chars, start, chars.len());
     out
+}
+
+/// Whether `text` ends inside an unclosed string, identifier, dollar quote, or
+/// block comment under the selected backslash-escape mode.
+pub(crate) fn has_unclosed_sql(text: &str, mysql_backslash: bool) -> bool {
+    let (mut single, mut single_esc, mut double, mut line_c) = (false, false, false, false);
+    let mut block_depth = 0usize;
+    let mut dollar: Option<String> = None;
+    let chars: Vec<char> = text.chars().collect();
+    let mut i = 0;
+    while i < chars.len() {
+        let c = ch(&chars, i);
+        if line_c {
+            line_c = c != '\n';
+        } else if block_depth > 0 {
+            if c == '*' && chars.get(ahead(i, 1)) == Some(&'/') {
+                block_depth = sub_or(block_depth, 1, 0);
+                i = ahead(i, 1);
+            } else if c == '/' && chars.get(ahead(i, 1)) == Some(&'*') {
+                block_depth = ahead(block_depth, 1);
+                i = ahead(i, 1);
+            }
+        } else if let Some(tag) = &dollar {
+            let tag_len = tag.chars().count();
+            if c == '$'
+                && span(&chars, i, chars.len())
+                    .iter()
+                    .take(tag_len)
+                    .copied()
+                    .eq(tag.chars())
+            {
+                i = ahead(i, tag_len);
+                dollar = None;
+                continue;
+            }
+        } else if single {
+            if single_esc && c == '\\' {
+                i = ahead(i, 2);
+                continue;
+            }
+            if c == '\'' {
+                if chars.get(ahead(i, 1)) == Some(&'\'') {
+                    i = ahead(i, 2);
+                    continue;
+                }
+                single = false;
+                single_esc = false;
+            }
+        } else if double {
+            if c == '"' {
+                if chars.get(ahead(i, 1)) == Some(&'"') {
+                    i = ahead(i, 2);
+                    continue;
+                }
+                double = false;
+            }
+        } else {
+            match c {
+                'e' | 'E' if chars.get(ahead(i, 1)) == Some(&'\'') => {
+                    single = true;
+                    single_esc = true;
+                    i = ahead(i, 1);
+                }
+                '\'' => {
+                    single = true;
+                    single_esc = mysql_backslash;
+                }
+                '"' => double = true,
+                '-' if chars.get(ahead(i, 1)) == Some(&'-') => line_c = true,
+                '#' => line_c = true,
+                '/' if chars.get(ahead(i, 1)) == Some(&'*') => {
+                    if chars.get(ahead(i, 2)) == Some(&'!') {
+                        i = ahead(i, 3);
+                        continue;
+                    }
+                    block_depth = 1;
+                    i = ahead(i, 1);
+                }
+                '$' => {
+                    if let Some(tag) = dollar_tag(span(&chars, i, chars.len())) {
+                        i = ahead(i, tag.chars().count());
+                        dollar = Some(tag);
+                        continue;
+                    }
+                }
+                _ => {}
+            }
+        }
+        i = ahead(i, 1);
+    }
+    single || double || block_depth > 0 || dollar.is_some()
 }
 
 /// Record the char-offset span `[start, end)` if it holds any non-whitespace
@@ -649,28 +807,94 @@ pub fn needs_confirmation(
 /// Whether any of `keywords` (lowercase) appears in `sql` as a whole word
 /// outside strings and comments.
 pub(crate) fn has_keyword(sql: &str, keywords: &[&str]) -> bool {
+    has_keyword_mode(sql, keywords, false)
+}
+
+/// [`has_keyword`] with optional `MySQL`-style `\'` backslash escaping inside
+/// single-quoted strings. Recognizes `PostgreSQL` dollar-quoted strings,
+/// nested block comments, `#` comments, and `MySQL` executable comments
+/// (`/*!...*/`, whose contents are scanned as live SQL).
+pub(crate) fn has_keyword_mode(sql: &str, keywords: &[&str], mysql_backslash: bool) -> bool {
     let chars: Vec<char> = sql.chars().collect();
-    let (mut single, mut double, mut line_c, mut block_c) = (false, false, false, false);
+    let (mut single, mut single_esc, mut double, mut line_c) = (false, false, false, false);
+    let mut block_depth = 0usize;
+    let mut dollar: Option<String> = None;
     let mut i = 0;
     while i < chars.len() {
         let c = ch(&chars, i);
         if line_c {
             line_c = c != '\n';
-        } else if block_c {
+        } else if block_depth > 0 {
             if c == '*' && chars.get(ahead(i, 1)) == Some(&'/') {
-                block_c = false;
+                block_depth = sub_or(block_depth, 1, 0);
+                i = ahead(i, 1);
+            } else if c == '/' && chars.get(ahead(i, 1)) == Some(&'*') {
+                block_depth = ahead(block_depth, 1);
                 i = ahead(i, 1);
             }
+        } else if let Some(tag) = &dollar {
+            let tag_len = tag.chars().count();
+            if c == '$'
+                && span(&chars, i, chars.len())
+                    .iter()
+                    .take(tag_len)
+                    .copied()
+                    .eq(tag.chars())
+            {
+                i = ahead(i, tag_len);
+                dollar = None;
+                continue;
+            }
         } else if single {
-            single = c != '\'';
+            if single_esc && c == '\\' {
+                i = ahead(i, 2);
+                continue;
+            }
+            if c == '\'' {
+                if chars.get(ahead(i, 1)) == Some(&'\'') {
+                    i = ahead(i, 2);
+                    continue;
+                }
+                single = false;
+                single_esc = false;
+            }
         } else if double {
-            double = c != '"';
+            if c == '"' {
+                if chars.get(ahead(i, 1)) == Some(&'"') {
+                    i = ahead(i, 2);
+                    continue;
+                }
+                double = false;
+            }
         } else {
             match c {
-                '\'' => single = true,
+                'e' | 'E' if chars.get(ahead(i, 1)) == Some(&'\'') => {
+                    single = true;
+                    single_esc = true;
+                    i = ahead(i, 1);
+                }
+                '\'' => {
+                    single = true;
+                    single_esc = mysql_backslash;
+                }
                 '"' => double = true,
                 '-' if chars.get(ahead(i, 1)) == Some(&'-') => line_c = true,
-                '/' if chars.get(ahead(i, 1)) == Some(&'*') => block_c = true,
+                '#' => line_c = true,
+                '/' if chars.get(ahead(i, 1)) == Some(&'*') => {
+                    if chars.get(ahead(i, 2)) == Some(&'!') {
+                        i = ahead(i, 3);
+                        continue;
+                    }
+                    block_depth = 1;
+                    i = ahead(i, 1);
+                }
+                '$' => {
+                    if let Some(tag) = dollar_tag(span(&chars, i, chars.len())) {
+                        i = ahead(i, tag.chars().count());
+                        dollar = Some(tag);
+                        continue;
+                    }
+                }
                 c if c.is_ascii_alphabetic() || c == '_' => {
                     // Consume a whole identifier so `updated_at` is one word
                     // (not the keyword `update`), then skip the trailing `i += 1`.
@@ -947,5 +1171,56 @@ mod tests {
             meta_commands("\\dt\nSELECT 'a'\n\\q"),
             [(1, "\\dt".to_string()), (3, "\\q".to_string())]
         );
+    }
+
+    #[test]
+    fn lexer_covers_dollar_quotes_nested_comments_hash_and_mysql_variants() {
+        // Dollar-quoted strings with tag and nested block comments.
+        let sql = "/* outer /* inner */ still comment */ SELECT $tag$a;b$tag$; # hash comment\nSELECT E'x\\'y';";
+        assert_eq!(statement_spans(sql).len(), 2);
+        // Unclosed dollar-quote, unclosed block comment, unclosed single quote,
+        // and MySQL executable comment `/*!50000 ... */`.
+        assert!(has_unclosed_sql("SELECT $t$unclosed", false));
+        assert!(has_unclosed_sql("SELECT /* nested /* unclosed */", false));
+        assert!(has_unclosed_sql("SELECT 'unclosed", false));
+        assert!(has_unclosed_sql("SELECT \"unclosed", false));
+        assert!(has_unclosed_sql("SELECT 'a\\'", true));
+        assert!(!has_unclosed_sql("SELECT 1; -- ok\n# ok", false));
+        assert!(has_keyword("SELECT /*!50000 DELETE */ 1", &["delete"]));
+        assert!(has_keyword_mode(
+            "SELECT 'a\\''; DELETE FROM t",
+            &["delete"],
+            true
+        ));
+        assert!(!has_keyword_mode(
+            "SELECT 'safe\\'DELETE'",
+            &["delete"],
+            true
+        ));
+        assert_eq!(
+            statement_spans_mode("SELECT 'a\\''; SELECT 2", true).len(),
+            2
+        );
+        assert_eq!(
+            statement_spans_mode("SELECT 'a\\''; SELECT 2", false).len(),
+            1
+        );
+        // Exercise escaped quotes (`''`, `""`, `E'...'`), nested comments, and `#`
+        // in both `statement_spans` and `has_keyword`.
+        let rich =
+            "/* outer /* inner */ */ SELECT 'a''b', \"c\"\"d\", E'e\\'f'; # hash DELETE\nSELECT 2;";
+        assert_eq!(statement_spans(rich).len(), 2);
+        assert!(!has_keyword(rich, &["delete"]));
+        assert!(has_keyword(
+            "SELECT \"a\"\"b\" FROM t; DELETE FROM t",
+            &["delete"]
+        ));
+        // Exercise `has_unclosed_sql` with escaped quotes (`''`, `""`, `E'...'`),
+        // nested block comments, and double-quoted identifiers.
+        assert!(!has_unclosed_sql(
+            "SELECT 'a''b', \"c\"\"d\", E'e\\'f', /* a /* b */ c */ 1",
+            false
+        ));
+        assert!(has_unclosed_sql("SELECT E'unclosed\\'", false));
     }
 }
