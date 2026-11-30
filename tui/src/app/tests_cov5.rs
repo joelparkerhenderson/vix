@@ -3,6 +3,7 @@
 
 use ratatui::Terminal;
 use ratatui::backend::TestBackend;
+#[cfg(feature = "lsp")]
 use ratatui::layout::Rect;
 use vix_input::{KeyCode, KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
 
@@ -10,6 +11,7 @@ use vix_input::{KeyCode, KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
 use super::chooser::ChooserSlot;
 use super::cov4::{alt, app_at, buffer_with, code, key, temp};
 use super::edit_surface::EditSlot;
+#[cfg(feature = "lsp")]
 use super::info_panel::InfoSlot;
 use super::{App, AppFlags, Confirm, ConfirmKind, Focus, MacroState};
 
@@ -108,6 +110,7 @@ fn crash_report_show_confirm_and_missing_paths() {
     assert!(!app.crash_confirm_key(key('n')));
 }
 
+#[cfg(feature = "lsp")]
 #[test]
 fn lsp_status_keys_mouse_and_progress_elision() {
     let dir = temp("cov5-lsp-status");
@@ -803,14 +806,17 @@ fn undo_tree_hl7_query_lsp_off_modal_helix_git_and_color_branches() {
     // Closed undo_tree ignores keys.
     app.undo_tree_key(code(KeyCode::Down));
 
-    // `ui/lsp_status.rs`: draw with LSP disabled hits `ui.lsp_status_off` and scroll-up clamp.
-    let mut off_settings = crate::settings::Settings::default();
-    off_settings.subsystems.lsp_enabled = false;
-    let mut off_app = App::new(dir, off_settings);
-    off_app.run_action("lsp.status");
-    off_app.info.lsp_status_mut().unwrap().scroll = 10;
-    let _ = draw_app(&mut off_app, 80, 12);
-    off_app.info = None;
+    #[cfg(feature = "lsp")]
+    {
+        // `ui/lsp_status.rs`: draw with LSP disabled hits `ui.lsp_status_off` and scroll-up clamp.
+        let mut off_settings = crate::settings::Settings::default();
+        off_settings.subsystems.lsp_enabled = false;
+        let mut off_app = App::new(dir, off_settings);
+        off_app.run_action("lsp.status");
+        off_app.info.lsp_status_mut().unwrap().scroll = 10;
+        let _ = draw_app(&mut off_app, 80, 12);
+        off_app.info = None;
+    }
 
     // `ui/hl7.rs`: draw with non-empty query hits `/ <query>` filter line.
     let hl7_msg =
@@ -843,7 +849,10 @@ fn undo_tree_hl7_query_lsp_off_modal_helix_git_and_color_branches() {
 
     // `app/git_stash_worktree.rs` & `app/git.rs`: non-repo and untitled-file guards.
     app.run_action("git.blame");
-    assert_eq!(app.status, t!("status.git_not_repo").to_string());
+    #[cfg(feature = "git")]
+    {
+        assert_eq!(app.status, t!("status.git_not_repo").to_string());
+    }
     app.run_action("git.stash_list");
     app.run_action("git.worktree_list");
     app.run_action("git.status");

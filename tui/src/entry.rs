@@ -875,7 +875,12 @@ mod tests {
         assert!(app.messages.items.iter().any(|m| m.text == "agent active"));
         report_profiler_finish(Ok(dir.join("profile.json")));
         report_profiler_finish(Err(io::Error::other("disk full")));
-        assert!(run_plugin_command_report(&["list".into()]));
+        // Without the `script` feature every plugin subcommand reports that
+        // plugins are not in this build.
+        assert_eq!(
+            run_plugin_command_report(&["list".into()]),
+            cfg!(feature = "script")
+        );
         assert!(!run_plugin_command_report(&["no-such-subcommand".into()]));
     }
 }
