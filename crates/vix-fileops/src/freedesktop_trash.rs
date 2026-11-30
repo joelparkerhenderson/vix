@@ -208,6 +208,11 @@ fn trash_info(path_field: &str, date: &str) -> String {
     format!("[Trash Info]\nPath={path_field}\nDeletionDate={date}\n")
 }
 
+/// The uppercase hex digit for a nibble (`0..=15`).
+fn hex_digit(nibble: u8) -> char {
+    char::from_digit(u32::from(nibble), 16).map_or('0', |c| c.to_ascii_uppercase())
+}
+
 /// Percent-encode `path`'s bytes as the spec's `Path` key requires: every
 /// byte but the URI unreserved characters and `/`.
 fn encode_path(path: &Path) -> String {
@@ -216,10 +221,9 @@ fn encode_path(path: &Path) -> String {
         if b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.' | b'~' | b'/') {
             out.push(char::from(b));
         } else {
-            const HEX: &[u8; 16] = b"0123456789ABCDEF";
             out.push('%');
-            out.push(char::from(HEX[usize::from(b >> 4)]));
-            out.push(char::from(HEX[usize::from(b & 0xF)]));
+            out.push(hex_digit(b >> 4));
+            out.push(hex_digit(b & 0xF));
         }
     }
     out

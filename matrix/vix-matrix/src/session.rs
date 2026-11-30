@@ -298,8 +298,7 @@ async fn start(
 ) -> Session {
     let (user_id, device_id) = client
         .session_meta()
-        .map(|m| (m.user_id.to_string(), m.device_id.to_string()))
-        .unwrap_or_default();
+        .map_or_default(|m| (m.user_id.to_string(), m.device_id.to_string()));
     out.send(Reply::LoggedIn {
         user_id: user_id.clone(),
         device_id: device_id.clone(),
