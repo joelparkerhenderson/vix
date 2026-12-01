@@ -1374,6 +1374,111 @@ What the numbers say:
   lines and computes word marks per pair. Linear, but the first thing to look
   at if a large review feels slow to open or resize.
 
+## Large FHIR Bundles (T814, measured 2026-12-01)
+
+How a FHIR Bundle reply of increasing size behaves, from Enter at the
+**Tools → FHIR Request** prompt to a usable **Tools → FHIR Bundle** viewer,
+and how the viewer then answers the keyboard. Measured by the
+`fhir/large_bundle` exercise in `tui/benches/startup.rs`
+(`tui/benches/startup/fhir_bundle.rs`):
+
+```sh
+cargo bench --bench startup -- fhir/
+VIX_BENCH_BUNDLE_SIZES=1000,50000 VIX_BENCH_BUNDLE_RUNS=5 cargo bench --bench startup -- fhir/
+```
+
+Each run serves one synthetic searchset Bundle (deterministic `Observation`
+entries of about 680 bytes: a LOINC code, a subject reference, a decimal
+`valueQuantity`, a reference range) once from a loopback `TcpListener`, and
+drives a fresh `App` as a user does: type `search Observation`, Enter, wait
+for the reply, open the viewer, press Down 50 times. No server is contacted
+and no data is real.
+
+**Where each measurement starts and ends.** *Reply shown*: Enter at the prompt
+until the reply has been handled (nothing left running) and a frame drawn;
+this includes reading the body over loopback. *First usable row*: the same
+Enter until the frame showing the viewer with its first row. *Key*: one
+`Down` in the open viewer plus the frame after it (a 120 × 40 headless
+terminal). *Peak / retained RSS*: the process's resident memory sampled with
+`ps` about every 10 ms from just before Enter until the viewer frame, and once
+after the keys, each minus the sample just before Enter. The allocator keeps
+freed pages, so only the first run of each size shows the real growth; later
+runs of the same size reuse those pages.
+
+**Machine.** Apple M4 Max (`Mac16,5`, 16 cores, 128 GiB), macOS 27.2.1
+(Darwin 27.2.0, `aarch64`), `rustc 1.100.0 (0ef1bc386 2026-11-09)`, `vix
+3.1.0` with `[profile.bench]` and default features, language servers off.
+Load average about 12 (1 min) from other work on the machine.
+
+### Before (on `dc548086`)
+
+| Entries | MiB | First usable row ms | Key median ms | Peak RSS +MiB (first run) | Result |
+| ------- | --- | ------------------- | ------------- | ------------------------- | ------ |
+| 1,000 | 0.6 | 26.8–31.6 | 3.0 | 41.7 | viewer |
+| 10,000 | 6.5 | 192.6–229.5 | 3.2 | 245.9 | viewer |
+| 20,000 | 12.9 | — | — | 10.1 | **no Bundle**: the reply opened as `<failed to read body: …>` with "FHIR response received (HTTP 200)" |
+| 50,000 | 32.4 | — | — | 10.1 | same |
+| 100,000 | 64.8 | — | — | 10.1 | same |
+
+What the App did: the HTTP layer read the body with `ureq`'s convenience
+reader, which stops at **10 MiB** and puts an error message in place of the
+body, so every reply over 10 MiB silently became a text tab that looked
+like a finished exchange. Under that size, the whole Bundle was parsed into
+`serde_json::Value` twice on arrival (classify, then a full parse just to
+count entries, which also cloned every resource and read the text a second
+time for the raw resource strings) and once more when the viewer opened. A
+parsed `Value` takes about 13 times the memory of its text (434 MiB for a
+32 MiB Bundle).
+
+### Choice: lazy rows and a 32 MiB cap
+
+- **Lazy rows** (`vix_fhir::parse_bundle_lazy`). The viewer's rows come
+  from one pass that splits the Bundle and each entry into borrowed raw
+  fields and parses only what a row shows (type, id, the summary fields,
+  `response.status`, `search.mode`); each resource stays as its text until
+  its entry is opened. For 50,000 entries this is 48 MiB instead of 434 MiB
+  and about the same time (185 ms). `classify` reads only the top level.
+- **Read once.** The rows read on arrival (for the count in the status line)
+  are kept with the reply's tab and used when the viewer opens on that tab,
+  unless the tab was edited.
+- **A size cap**, `vix_fhir::MAX_REPLY_BYTES` = **32 MiB**. At about
+  50,000 such results the App takes under half a second and about 300 MiB to
+  show it (table below); a larger reply is its own result, "too large", with
+  nothing opened or kept, and the advice to narrow the search or page it
+  with `_count`. Paging (the Bundle's `next` link, `n` in the viewer) was
+  already there and is the answer for more.
+- **Partial and unreadable replies are their own results.** The FHIR client
+  now reads through `vix_http_client::send_response_capped`, which says
+  whether the body is whole (`BodyState`): too large, cut short (the
+  connection dropped, or the JSON stops early), or not JSON/UTF-8 each get
+  their own status-line and Messages text, never reach the viewer or the
+  remembered last response, and show what arrived (if anything) as plain
+  text.
+
+Not chosen: paging inside the App (fetching pages on demand behind one list)
+needs server cooperation the App cannot assume, and lazily formatting rows
+was already the case (only the visible rows are formatted each frame, which
+is why a key costs the same 3 ms at every size).
+
+### After
+
+| Entries | MiB | Reply shown ms | First usable row ms | Key median ms | Key p90 ms | Peak RSS +MiB (first run) | Result |
+| ------- | --- | -------------- | ------------------- | ------------- | ---------- | ------------------------- | ------ |
+| 1,000 | 0.6 | 14.2–15.6 | 17.2–18.7 | 3.0 | 3.1–3.6 | 23.3 | viewer |
+| 10,000 | 6.5 | 88.4–97.3 | 91.6–100.6 | 3.0 | 3.1–3.2 | 118.8 | viewer |
+| 25,000 | 16.2 | 220.0–227.3 | 223.2–230.4 | 3.1 | 3.2 | 181.5 | viewer |
+| 45,000 | 29.1 | 374.6–389.6 | 377.4–392.3 | 2.9 | 2.9–3.0 | 306.5 | viewer |
+| 60,000 | 38.9 | 9.4 | — | — | — | 28.1 | "too large (over 32 MiB)" |
+
+Three runs per size; ranges are min–max. What remains on the arrival path,
+for 45,000 entries: reading the body, the lazy rows (about 170 ms),
+pretty-printing the reply into its tab (about 165 ms) and the tab itself; the
+viewer then opens in about 3 ms. Most of the peak memory is the
+pretty-printed tab (about twice the reply's size) and the transient
+pretty-printed string. The "before" runs had no `TCP_NODELAY` on the
+benchmark's server, which added up to about 100 ms of delayed-acknowledgement
+wait on some runs; the after runs set it.
+
 ## Reading the numbers
 
 Benchmark what the user waits for — a keystroke, a frame, a file open — not

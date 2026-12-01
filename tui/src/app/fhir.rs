@@ -16,8 +16,19 @@
 
 use vix_input::{KeyCode, KeyEvent, MouseEvent};
 
-use super::picker_panels::{list_panel_click_index, list_panel_nav_key};
+use super::picker_panels::{list_panel_click_index, list_panel_full_nav_key};
 use super::{App, Focus, Prompt, PromptKind};
+
+/// A Bundle's rows, read when its reply arrived, and the reply tab they
+/// belong to (T814): the tab's position, edit revision and byte length when
+/// the rows were read. Any edit or other tab changes the key, and the rows are
+/// then read from the buffer again.
+pub(super) struct FhirRows {
+    /// `(tab index, revision, bytes)` of the reply tab.
+    key: (usize, u64, usize),
+    /// The rows (`parse_bundle_lazy`).
+    bundle: crate::fhir::Bundle,
+}
 
 impl App {
     /// Dispatch the FHIR actions. Returns `true` if handled. The `tools.http_`
@@ -38,32 +49,70 @@ impl App {
 
     /// Open the Bundle viewer on the active buffer if it holds a Bundle,
     /// otherwise on the last FHIR response.
+    ///
+    /// Rows are read with `parse_bundle_lazy` (T814): each resource stays text
+    /// until its entry is opened, which keeps a large Bundle's memory close to
+    /// the size of its text. A buffer holding a Bundle whose JSON stops early
+    /// says so rather than falling back to an older response.
     pub(super) fn fhir_open_bundle(&mut self) {
-        let text = self.editor.active_tab().map(crate::editor::Tab::text);
-        if let Some(text) = text
-            && let Ok(b) = crate::fhir::parse_bundle(&text)
+        let key = self.fhir_active_key();
+        if key.is_some()
+            && self.fhir_rows.as_ref().map(|r| Some(r.key)) == Some(key)
+            && let Some(rows) = self.fhir_rows.take()
         {
-            // Remembered (in memory only) so the viewer can be reopened after
-            // an entry has taken over the active tab.
-            self.fhir_last = Some(text);
-            self.fhir_bundle = Some(crate::fhir::BundlePanel::open(b));
+            self.fhir_bundle = Some(crate::fhir::BundlePanel::open(rows.bundle));
             return;
+        }
+        let text = self.editor.active_tab().map(crate::editor::Tab::text);
+        if let Some(text) = text {
+            match crate::fhir::parse_bundle_lazy(&text) {
+                Ok(b) => {
+                    // Remembered (in memory only) so the viewer can be reopened
+                    // after an entry has taken over the active tab.
+                    self.fhir_last = Some(text);
+                    self.fhir_bundle = Some(crate::fhir::BundlePanel::open(b));
+                    return;
+                }
+                Err(crate::fhir::FhirError::Incomplete) if text.contains("\"Bundle\"") => {
+                    self.status = t!("status.fhir_bundle_incomplete").to_string();
+                    return;
+                }
+                Err(_) => {}
+            }
         }
         match self
             .fhir_last
             .as_deref()
-            .and_then(|text| crate::fhir::parse_bundle(text).ok())
+            .and_then(|text| crate::fhir::parse_bundle_lazy(text).ok())
         {
             Some(b) => self.fhir_bundle = Some(crate::fhir::BundlePanel::open(b)),
             None => self.status = t!("status.fhir_no_bundle").to_string(),
         }
     }
 
-    /// Keys for the Bundle viewer: arrows/page move, Enter opens the entry,
+    /// The active tab's `(index, revision, bytes)` when it is an unsaved
+    /// buffer, which is what a reply tab is.
+    fn fhir_active_key(&self) -> Option<(usize, u64, usize)> {
+        let tab = self.editor.active_tab().filter(|t| t.path.is_none())?;
+        Some((
+            self.editor.active,
+            tab.editor.revision(),
+            tab.editor.code_ref().len_bytes(),
+        ))
+    }
+
+    /// Remember `bundle`'s rows for the reply tab that just became active.
+    #[cfg(feature = "http")]
+    pub(super) fn fhir_keep_rows(&mut self, bundle: crate::fhir::Bundle) {
+        self.fhir_rows = self.fhir_active_key().map(|key| FhirRows { key, bundle });
+    }
+
+    /// Keys for the Bundle viewer: arrows/page/Home/End move (Home and End
+    /// matter on a Bundle of tens of thousands of rows, T814), Enter opens the entry,
     /// `n` follows the `next` link, Esc closes.
     pub(super) fn fhir_bundle_key(&mut self, key: KeyEvent) {
         let page = (usize::from(self.layout.fhir_bundle.height)).max(1);
-        if list_panel_nav_key(self.fhir_bundle.as_mut(), key.code, page) {
+        if list_panel_full_nav_key(self.fhir_bundle.as_mut(), key.code, page) {
             return;
         }
         match key.code {

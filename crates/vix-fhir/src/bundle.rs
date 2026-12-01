@@ -5,8 +5,17 @@
 //! hostile or partial server reply can never panic the viewer. Only the
 //! top-level `resourceType` is validated. The result feeds
 //! [`BundlePanel`](crate::BundlePanel). Spec: `crates/vix-fhir/spec/index.md`.
+//!
+//! The text is read once (T814): the Bundle and each entry are split into
+//! borrowed raw JSON fields, and only the parts a row needs are parsed.
+//! [`parse_bundle`] then parses each resource into a [`Value`];
+//! [`parse_bundle_lazy`] keeps only its text, which is what the App's viewer
+//! uses for large Bundles.
+
+use std::collections::HashMap;
 
 use serde_json::Value;
+use serde_json::value::RawValue;
 
 use crate::FhirError;
 
@@ -27,7 +36,9 @@ pub struct Entry {
     pub status: Option<String>,
     /// `search.mode` (`match`, `include`, `outcome`) of a searchset entry.
     pub search_mode: Option<String>,
-    /// The resource itself (`Value::Null` when absent).
+    /// The resource itself: `Value::Null` when absent, and also when the
+    /// Bundle was read with [`parse_bundle_lazy`] (then [`Entry::resource_raw`]
+    /// holds it and [`Entry::resource_value`] parses it on demand).
     pub resource: Value,
     /// The resource's JSON text exactly as received, so numeric precision
     /// (`2.00`) survives display and export. `None` when the entry has no resource.
@@ -46,10 +57,33 @@ impl Entry {
         }
     }
 
+    /// Whether the entry carries a resource (parsed or only as text).
+    #[must_use]
+    pub fn has_resource(&self) -> bool {
+        !self.resource.is_null()
+            || self
+                .resource_raw
+                .as_deref()
+                .is_some_and(|r| r.trim() != "null")
+    }
+
+    /// The resource as a [`Value`]: borrowed when it was parsed with the
+    /// Bundle, parsed from [`Entry::resource_raw`] now when the Bundle was read
+    /// lazily. `None` for an entry with no resource.
+    #[must_use]
+    pub fn resource_value(&self) -> Option<std::borrow::Cow<'_, Value>> {
+        if !self.resource.is_null() {
+            return Some(std::borrow::Cow::Borrowed(&self.resource));
+        }
+        let raw = self.resource_raw.as_deref()?;
+        let value: Value = serde_json::from_str(raw).ok()?;
+        (!value.is_null()).then_some(std::borrow::Cow::Owned(value))
+    }
+
     /// The resource pretty-printed, or `None` for an entry with no resource.
     #[must_use]
     pub fn resource_pretty(&self) -> Option<String> {
-        if self.resource.is_null() {
+        if !self.has_resource() {
             return None;
         }
         match &self.resource_raw {
@@ -151,42 +185,118 @@ fn link(links: &[Value], relation: &str) -> Option<String> {
     })
 }
 
-/// Build an [`Entry`] from one `Bundle.entry` object. Never fails: absent parts
-/// become empty strings, `None`, or `Value::Null`.
-fn parse_entry(e: &Value, raw: Option<&str>) -> Entry {
-    let resource = e.get("resource").cloned().unwrap_or(Value::Null);
+/// The members of a JSON object, each left as unparsed text borrowed from
+/// `text`; `None` when `text` is not an object. A repeated key keeps its last
+/// value, as a full parse would.
+fn members(text: &str) -> Option<HashMap<String, &RawValue>> {
+    serde_json::from_str(text).ok()
+}
+
+/// A member parsed as a string; `None` when absent or not a string.
+fn text_of(m: &HashMap<String, &RawValue>, key: &str) -> Option<String> {
+    m.get(key)
+        .and_then(|r| serde_json::from_str::<String>(r.get()).ok())
+}
+
+/// A string member of a nested object member (`response.status`).
+fn nested_text(m: &HashMap<String, &RawValue>, outer: &str, key: &str) -> Option<String> {
+    m.get(outer)
+        .and_then(|r| members(r.get()))
+        .and_then(|inner| text_of(&inner, key))
+}
+
+/// The resource members a row reads ([`summary_of`], type and id), parsed
+/// into a small object; everything else in the resource stays unread.
+fn brief(resource: &str) -> Value {
+    const KEYS: [&str; 8] = [
+        "resourceType",
+        "id",
+        "name",
+        "code",
+        "title",
+        "description",
+        "type",
+        "status",
+    ];
+    let Some(m) = members(resource) else {
+        return Value::Null;
+    };
+    let mut out = serde_json::Map::new();
+    for key in KEYS {
+        if let Some(v) = m
+            .get(key)
+            .and_then(|r| serde_json::from_str::<Value>(r.get()).ok())
+        {
+            out.insert(key.to_owned(), v);
+        }
+    }
+    Value::Object(out)
+}
+
+/// Build an [`Entry`] from one `Bundle.entry` object's text. Never fails:
+/// absent or wrongly typed parts become empty strings, `None`, or
+/// `Value::Null`. With `lazy`, the resource is not parsed (only the members a
+/// row needs are).
+fn parse_entry(text: &str, lazy: bool) -> Entry {
+    // A non-object entry has no members at all.
+    let m = members(text).unwrap_or_default();
+    let raw = m.get("resource").map(|r| r.get());
+    let resource = match raw {
+        Some(raw) if !lazy => serde_json::from_str(raw).unwrap_or(Value::Null),
+        _ => Value::Null,
+    };
+    let brief_row;
+    let row: &Value = match raw {
+        Some(raw) if lazy => {
+            brief_row = brief(raw);
+            &brief_row
+        }
+        _ => &resource,
+    };
     let text = |v: &Value, k: &str| v.get(k).and_then(Value::as_str).map(String::from);
     Entry {
-        full_url: text(e, "fullUrl"),
+        full_url: text_of(&m, "fullUrl"),
         // FHIR-F1: an absent resource type is the empty string.
-        resource_type: text(&resource, "resourceType").unwrap_or(String::new()),
-        id: text(&resource, "id"),
-        summary: summary_of(&resource),
-        status: e.get("response").and_then(|r| text(r, "status")),
-        search_mode: e.get("search").and_then(|s| text(s, "mode")),
+        resource_type: text(row, "resourceType").unwrap_or(String::new()),
+        id: text(row, "id"),
+        summary: summary_of(row),
+        status: nested_text(&m, "response", "status"),
+        search_mode: nested_text(&m, "search", "mode"),
         resource_raw: raw.map(String::from),
         resource,
     }
 }
 
-/// The raw JSON text of each entry's `resource`, aligned with `Bundle.entry`.
-/// Empty or short when the text is not shaped as expected.
-fn raw_resources(text: &str) -> Vec<Option<String>> {
-    use serde_json::value::RawValue;
-    use std::collections::HashMap;
-    let top: HashMap<String, Box<RawValue>> = serde_json::from_str(text).unwrap_or_default();
-    let entries: Vec<Box<RawValue>> = top
-        .get("entry")
-        .and_then(|e| serde_json::from_str(e.get()).ok())
+/// Read the Bundle's top level, then each entry.
+fn read_bundle(text: &str, lazy: bool) -> Result<Bundle, FhirError> {
+    let top = crate::top_members(text)?;
+    match top
+        .get("resourceType")
+        .and_then(|r| serde_json::from_str::<String>(r.get()).ok())
+        .as_deref()
+    {
+        Some("Bundle") => {}
+        Some(_) => return Err(FhirError::NotBundle),
+        None => return Err(FhirError::NotFhir),
+    }
+    let links: Vec<Value> = top
+        .get("link")
+        .and_then(|r| serde_json::from_str(r.get()).ok())
         .unwrap_or_default();
-    entries
-        .iter()
-        .map(|e| {
-            let obj: HashMap<String, Box<RawValue>> =
-                serde_json::from_str(e.get()).unwrap_or_default();
-            obj.get("resource").map(|r| r.get().to_string())
-        })
-        .collect()
+    let entries: Vec<&RawValue> = top
+        .get("entry")
+        .and_then(|r| serde_json::from_str(r.get()).ok())
+        .unwrap_or_default();
+    Ok(Bundle {
+        // FHIR-F1: an absent bundle type is the empty string.
+        bundle_type: text_of(&top, "type").as_deref().unwrap_or("").to_owned(),
+        total: top
+            .get("total")
+            .and_then(|r| serde_json::from_str::<u64>(r.get()).ok()),
+        entries: entries.iter().map(|e| parse_entry(e.get(), lazy)).collect(),
+        next: link(&links, "next"),
+        previous: link(&links, "previous"),
+    })
 }
 
 /// Parse a `Bundle` resource.
@@ -205,38 +315,34 @@ fn raw_resources(text: &str) -> Vec<Option<String>> {
 /// ```
 ///
 /// # Errors
-/// [`FhirError::NotJson`], [`FhirError::NotFhir`] or [`FhirError::NotBundle`].
+/// [`FhirError::NotJson`], [`FhirError::Incomplete`] (the JSON stops before
+/// its end), [`FhirError::NotFhir`] or [`FhirError::NotBundle`].
 pub fn parse_bundle(text: &str) -> Result<Bundle, FhirError> {
-    let value: Value = serde_json::from_str(text).map_err(|_| FhirError::NotJson)?;
-    match value.get("resourceType").and_then(Value::as_str) {
-        Some("Bundle") => {}
-        Some(_) => return Err(FhirError::NotBundle),
-        None => return Err(FhirError::NotFhir),
-    }
-    let links = value
-        .get("link")
-        .and_then(Value::as_array)
-        .map_or(&[][..], Vec::as_slice);
-    let raws = raw_resources(text);
-    Ok(Bundle {
-        bundle_type: value
-            .get("type")
-            .and_then(Value::as_str)
-            .unwrap_or("") // FHIR-F1: an absent bundle type is the empty string
-            .to_string(),
-        total: value.get("total").and_then(Value::as_u64),
-        entries: value
-            .get("entry")
-            .and_then(Value::as_array)
-            .map_or_default(|a| {
-                a.iter()
-                    .enumerate()
-                    .map(|(i, e)| parse_entry(e, raws.get(i).and_then(Option::as_deref)))
-                    .collect()
-            }),
-        next: link(links, "next"),
-        previous: link(links, "previous"),
-    })
+    read_bundle(text, false)
+}
+
+/// Parse a `Bundle` for browsing, leaving each resource unparsed (T814).
+///
+/// Every row field (`reference`, `summary`, `status`, `search_mode`) is as
+/// [`parse_bundle`] gives it, but [`Entry::resource`] is `Value::Null`: the
+/// resource is kept only as its text in [`Entry::resource_raw`], and
+/// [`Entry::resource_pretty`] / [`Entry::resource_value`] read it when the
+/// entry is opened. A parsed `Value` takes many times the memory of its text,
+/// so this is what a large Bundle is browsed with.
+///
+/// # Examples
+/// ```
+/// let b = vix_fhir::parse_bundle_lazy(
+///     r#"{"resourceType":"Bundle","entry":[{"resource":{"resourceType":"Patient","id":"7"}}]}"#,
+/// ).unwrap();
+/// assert!(b.entries[0].resource.is_null());
+/// assert_eq!(b.entries[0].resource_value().unwrap()["id"], "7");
+/// ```
+///
+/// # Errors
+/// As [`parse_bundle`].
+pub fn parse_bundle_lazy(text: &str) -> Result<Bundle, FhirError> {
+    read_bundle(text, true)
 }
 
 #[cfg(test)]
@@ -309,7 +415,8 @@ mod tests {
             Err(FhirError::NotBundle)
         );
         assert_eq!(parse_bundle("[]"), Err(FhirError::NotFhir));
-        assert_eq!(parse_bundle("{"), Err(FhirError::NotJson));
+        assert_eq!(parse_bundle("{"), Err(FhirError::Incomplete));
+        assert_eq!(parse_bundle("{]"), Err(FhirError::NotJson));
     }
 
     #[test]
@@ -319,9 +426,51 @@ mod tests {
             r#"{"resourceType":"Bundle","entry":[1,null,[],{"resource":5}]}"#,
             r#"{"resourceType":"Bundle","link":[{"relation":1}],"total":-1}"#,
             r#"{"resourceType":"Bundle","entry":[{"resource":{"name":[[]]}}]}"#,
+            r#"{"resourceType":"Bundle","entry":[{"fullUrl":7,"response":"x","search":[]}]}"#,
         ] {
             let _ = parse_bundle(text);
+            let _ = parse_bundle_lazy(text);
         }
+    }
+
+    #[test]
+    fn lazy_rows_match_eager_rows_and_keep_resources_as_text() {
+        let eager = parse_bundle(SEARCHSET).unwrap();
+        let lazy = parse_bundle_lazy(SEARCHSET).unwrap();
+        assert_eq!(lazy.entries.len(), eager.entries.len());
+        assert_eq!(lazy.next, eager.next);
+        assert_eq!(lazy.total, eager.total);
+        for (l, e) in lazy.entries.iter().zip(&eager.entries) {
+            assert_eq!(l.reference(), e.reference());
+            assert_eq!(l.summary, e.summary);
+            assert_eq!(l.search_mode, e.search_mode);
+            assert_eq!(l.resource_raw, e.resource_raw);
+            assert!(l.resource.is_null());
+            assert!(l.has_resource());
+            assert_eq!(l.resource_value().unwrap().as_ref(), &e.resource);
+            assert_eq!(l.resource_pretty(), e.resource_pretty());
+        }
+        let tx = parse_bundle_lazy(
+            r#"{"resourceType":"Bundle","entry":[{"response":{"status":"200"}},{"resource":null}]}"#,
+        )
+        .unwrap();
+        assert!(!tx.entries[0].has_resource());
+        assert_eq!(tx.entries[0].resource_value(), None);
+        assert!(!tx.entries[1].has_resource());
+        assert_eq!(tx.entries[1].resource_pretty(), None);
+        assert_eq!(tx.entries[1].resource_value(), None);
+    }
+
+    #[test]
+    fn a_bundle_that_stops_early_is_incomplete_not_unreadable() {
+        let whole = SEARCHSET.to_string();
+        let cut = whole.get(..whole.len() / 2).unwrap();
+        assert_eq!(parse_bundle(cut), Err(FhirError::Incomplete));
+        assert_eq!(parse_bundle_lazy(cut), Err(FhirError::Incomplete));
+        assert_eq!(
+            parse_bundle("{\"resourceType\":\"Bundle\" x"),
+            Err(FhirError::NotJson)
+        );
     }
 
     #[test]

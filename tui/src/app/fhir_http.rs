@@ -18,9 +18,10 @@
     )
 )]
 
+use crate::fhir::net::BodyState;
 use crate::fhir::{
-    BuiltRequest, Content, FhirError, OperationOutcome, Profile, Spec, classify, net, parse_bundle,
-    parse_operation_outcome, pretty,
+    BuiltRequest, Content, FhirError, MAX_REPLY_BYTES, OperationOutcome, Profile, Spec, classify,
+    net, parse_bundle_lazy, parse_operation_outcome, pretty,
 };
 
 use super::{App, Focus};
@@ -33,6 +34,8 @@ pub(super) struct Reply {
     body: String,
     /// Whether this answers a Bundle paging link (replace the open viewer).
     paging: bool,
+    /// Whether the body arrived whole (T814).
+    state: BodyState,
 }
 
 /// The process environment, for the profile's `*_env` secret references.
@@ -125,11 +128,15 @@ impl App {
         self.status = t!("status.fhir_sending").to_string();
         let (tx, rx) = std::sync::mpsc::channel();
         std::thread::spawn(move || {
-            let result = net::execute(&profile, &built, &process_env).map(|r| Reply {
-                status: r.status,
-                body: r.body,
-                paging,
-            });
+            let result =
+                net::execute_capped(&profile, &built, &process_env, MAX_REPLY_BYTES).map(|r| {
+                    Reply {
+                        status: r.response.status,
+                        body: r.response.body,
+                        paging,
+                        state: r.state,
+                    }
+                });
             let _ = tx.send(result);
         });
         self.fhir_rx = Some(rx);
@@ -157,14 +164,41 @@ impl App {
     /// Present a reply: a paging reply replaces the Bundle viewer's content;
     /// anything else opens in a tab (JSON for resources and Bundles, readable
     /// issue lines first for an `OperationOutcome`).
+    ///
+    /// A reply that is too large, cut short, or not JSON text is its own
+    /// result (T814): it never reaches the Bundle viewer or `fhir_last`, and
+    /// the status line and message log say which it is.
     fn fhir_show(&mut self, reply: Reply) {
         self.focus = Focus::Editor;
+        match reply.state {
+            BodyState::Complete => {}
+            BodyState::TooLarge { limit } => {
+                let mib = limit.checked_div(1024 * 1024).unwrap_or(0);
+                self.fhir_result_state(
+                    t!("status.fhir_too_large", status = reply.status, limit = mib).to_string(),
+                );
+                return;
+            }
+            BodyState::Interrupted { received } => {
+                self.fhir_partial(&reply, received);
+                return;
+            }
+            // Not UTF-8, or a state this build does not know: never a result.
+            _ => {
+                self.fhir_unreadable(&reply);
+                return;
+            }
+        }
         if reply.paging {
-            match parse_bundle(&reply.body) {
+            match parse_bundle_lazy(&reply.body) {
                 Ok(b) => {
                     self.fhir_last = Some(reply.body);
                     self.fhir_bundle = Some(crate::fhir::BundlePanel::open(b));
                     self.status = t!("status.fhir_done", status = reply.status).to_string();
+                }
+                Err(FhirError::Incomplete) => {
+                    let received = u64::try_from(reply.body.len()).unwrap_or(u64::MAX);
+                    self.fhir_partial(&reply, received);
                 }
                 Err(e) => self.fhir_report(&e),
             }
@@ -175,6 +209,15 @@ impl App {
             return;
         }
         match classify(&reply.body) {
+            Err(FhirError::Incomplete) => {
+                let received = u64::try_from(reply.body.len()).unwrap_or(u64::MAX);
+                self.fhir_partial(&reply, received);
+                return;
+            }
+            Err(FhirError::NotJson) => {
+                self.fhir_unreadable(&reply);
+                return;
+            }
             Ok(Content::OperationOutcome) => {
                 let text =
                     parse_operation_outcome(&reply.body).map_or_default(|oo| outcome_text(&oo));
@@ -183,10 +226,17 @@ impl App {
                     .new_tab_with_content_as(&format!("{text}\n{json}\n"), Some("outcome.json"));
             }
             Ok(Content::Bundle) => {
-                let count = parse_bundle(&reply.body).map_or(0, |b| b.entries.len());
+                // Read once (T814): the count now, the viewer's rows later.
+                let rows = parse_bundle_lazy(&reply.body).ok();
+                let count = rows.as_ref().map_or(0, |b| b.entries.len());
                 let json = pretty(&reply.body).unwrap_or_else(|_| reply.body.clone());
                 self.editor
                     .new_tab_with_content_as(&json, Some("bundle.json"));
+                drop(json);
+                self.fhir_rows = None;
+                if let Some(rows) = rows {
+                    self.fhir_keep_rows(rows);
+                }
                 self.fhir_last = Some(reply.body);
                 self.status = t!("status.fhir_bundle", count = count).to_string();
                 return;
@@ -199,6 +249,36 @@ impl App {
             Err(_) => self.editor.new_tab_with_content(&reply.body),
         }
         self.status = t!("status.fhir_done", status = reply.status).to_string();
+    }
+
+    /// Report a reply that is not a usable result: on the status line, and
+    /// in the message log so it outlives the next status.
+    fn fhir_result_state(&mut self, text: String) {
+        self.messages.warn(text.clone());
+        self.status = text;
+    }
+
+    /// A reply cut short: what arrived opens as plain text (an unsaved tab,
+    /// no JSON highlighting) for inspection; the status line and message log
+    /// say it is incomplete, and nothing reads it as a result.
+    fn fhir_partial(&mut self, reply: &Reply, received: u64) {
+        self.editor
+            .new_tab_with_content_as(&reply.body, Some("incomplete-response.txt"));
+        self.fhir_result_state(
+            t!(
+                "status.fhir_incomplete",
+                status = reply.status,
+                bytes = received
+            )
+            .to_string(),
+        );
+    }
+
+    /// A whole reply that is not JSON text: shown as plain text.
+    fn fhir_unreadable(&mut self, reply: &Reply) {
+        self.editor
+            .new_tab_with_content_as(&reply.body, Some("unreadable-response.txt"));
+        self.fhir_result_state(t!("status.fhir_unreadable", status = reply.status).to_string());
     }
 }
 

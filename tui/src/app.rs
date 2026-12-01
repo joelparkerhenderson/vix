@@ -2435,6 +2435,10 @@ pub struct App {
     /// The last FHIR response body, held in memory only (never written to
     /// disk) so the Bundle viewer can open on it.
     fhir_last: Option<String>,
+    /// The rows of the last Bundle reply, read once when it arrived and keyed
+    /// to the tab it opened in, so opening the viewer on that tab does not
+    /// read the Bundle again (T814). Used once, then dropped.
+    fhir_rows: Option<fhir::FhirRows>,
     /// Receiver of an in-flight FHIR exchange (background thread).
     #[cfg(feature = "http")]
     fhir_rx: Option<std::sync::mpsc::Receiver<Result<fhir_http::Reply, crate::fhir::FhirError>>>,
@@ -3234,6 +3238,7 @@ impl App {
             local_history_root: None,
             hot_exit: hot_exit::HotExitState::default(),
             fhir_last: None,
+            fhir_rows: None,
             #[cfg(feature = "http")]
             fhir_rx: None,
             #[cfg(feature = "http")]
