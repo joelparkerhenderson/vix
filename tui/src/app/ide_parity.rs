@@ -66,6 +66,21 @@ pub(crate) enum ChoicePurpose {
         /// Configuration name per row.
         names: Vec<String>,
     },
+    /// **Run → Debug Target…** (T821): one debug target per row.
+    DebugTarget {
+        /// Target name per row.
+        names: Vec<String>,
+    },
+    /// **Project → Import VS Code Tasks and Launch…** (T821): the preview;
+    /// Enter on any row appends `text` to `.vix/run.toml`.
+    VscodeImport {
+        /// The TOML to append (empty: nothing to import).
+        text: String,
+        /// How many run configurations it adds.
+        configs: usize,
+        /// How many debug targets it adds.
+        targets: usize,
+    },
     /// A definition peek: Enter opens `path` at `line` (1-based).
     Peek {
         /// The definition's file.
@@ -173,6 +188,7 @@ impl App {
             "edit.cleanup_code" => self.cleanup_code(),
             "project.run_config" => self.open_run_configs(),
             "project.run_config_edit" => self.edit_run_configs(),
+            "project.import_vscode" => self.open_vscode_import(),
             _ => return false,
         }
         true
@@ -257,6 +273,11 @@ impl App {
                     && let Some(name) = names.get(row)
                 {
                     self.run_config_named(name);
+                }
+            }
+            purpose @ (ChoicePurpose::DebugTarget { .. } | ChoicePurpose::VscodeImport { .. }) => {
+                if matches!(action, ChoiceAction::Primary) {
+                    self.activate_debug_target_choice(purpose, row);
                 }
             }
             ChoicePurpose::CodeLens { lenses } => {
@@ -733,7 +754,7 @@ impl App {
     }
 
     /// Show a run-configuration failure.
-    fn report_run_config_error(&mut self, e: &crate::tasks::run_config::RunConfigError) {
+    pub(super) fn report_run_config_error(&mut self, e: &crate::tasks::run_config::RunConfigError) {
         use crate::tasks::run_config::RunConfigError as E;
         let text = match e {
             E::Parse(m) => t!("msg.run_config_parse", error = m),

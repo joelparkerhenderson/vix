@@ -388,6 +388,11 @@ duplicated under `"spacemacs"` at all — `spacemacs_key` delegates to the
 very same `vim_normal_key` Vi uses, so `lookup("vi", ..., ...)` already
 covers it; `"spacemacs"`'s own table holds only the leader context.
 
+VS Code's table also holds two function keys (T821): `F5` →
+`run.start_or_continue` and `S-F5` → `run.stop`, looked up by
+`App::vscode_function_key` (with `App::shared_token`) before the shared
+function keys, so they override nothing another keymap sees.
+
 #### VS Code's own subtlety, found during T104c
 
 VS Code's `vscode_ctrl_key` needed no schema change — every binding is a

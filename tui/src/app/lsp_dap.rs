@@ -112,6 +112,8 @@ impl App {
         match action {
             "run.start" => self.start_debugger(crate::dap::StartMode::Launch),
             "run.attach" => self.start_debugger(crate::dap::StartMode::Attach),
+            "run.debug_target" => self.open_debug_targets(),
+            "run.start_or_continue" => self.start_or_continue(),
             "run.stop" => self.stop_debugger(),
             "run.toggle_breakpoint" => self.toggle_breakpoint(),
             "run.edit_breakpoint" => self.begin_edit_breakpoint(),

@@ -33,6 +33,12 @@ into the OS cache), so the published numbers are warm-cache numbers.
 
 Usage:
     scripts/bench-editors [--runs N] [--big-runs N] [--json PATH] [EDITOR ...]
+    scripts/bench-editors --targets [--runs N] [--big-runs N] [--json PATH]
+
+--targets measures Vix alone against T830's startup and memory targets: an
+empty workspace (no file argument, an empty folder), the 10k-line file, and
+the 100 MB log both as a buffer and in the Large File Viewer (the default
+large-file question answered with v), and says whether each target is met.
 
 Vix is taken from target/release/vix (build it first with
 `cargo build --release -p vix-tui`) unless VIX_BIN is set.
@@ -234,8 +240,14 @@ def tree_sample(root: int) -> tuple[int, float, int]:
     return sum(p[1] for p in live), sum(p[2] for p in live), len(live)
 
 
-def run_once(argv: list[str], env: dict[str, str], cwd: Path) -> dict:
-    """One launch: time to the markers, peak RSS, idle CPU."""
+def run_once(argv: list[str], env: dict[str, str], cwd: Path,
+             markers: tuple[bytes, ...] = (TOP, MID),
+             answers: tuple[tuple[bytes, bytes], ...] = ()) -> dict:
+    """One launch: time to the markers, peak RSS, idle CPU.
+
+    `markers` must all have been drawn for the screen to count as shown.
+    Each of `answers` is (prompt, keys): once `prompt` has been drawn, `keys`
+    are typed, once (how --targets answers Vix's large-file question)."""
     t0 = time.perf_counter()
     pid, fd = pty.fork()
     if pid == 0:  # child: size the terminal, then become the editor
@@ -248,6 +260,7 @@ def run_once(argv: list[str], env: dict[str, str], cwd: Path) -> dict:
     raw = bytearray()
     qpos = 0
     shown = None
+    pending = list(answers)
     samples: list[tuple[float, int, float, int]] = []  # (time, rss, cpu, procs)
     next_sample = 0.0
     deadline = t0 + TIMEOUT
@@ -284,7 +297,13 @@ def run_once(argv: list[str], env: dict[str, str], cwd: Path) -> dict:
         qpos = max(last, len(raw) - 32)
         if shown is None:
             text = ESCAPES.sub(b"", raw)
-            if TOP in text and MID in text:
+            while pending and pending[0][0] in text:
+                os.write(fd, pending.pop(0)[1])
+                # Only what is drawn after the answer counts as the screen.
+                raw.clear()
+                qpos = 0
+                text = b""
+            if not pending and all(m in text for m in markers):
                 shown = time.perf_counter()
                 next_sample = shown
     # Stop the whole tree (Neovim's UI runs its editor in a child process).
@@ -342,7 +361,10 @@ def version(name: str) -> str:
 def machine() -> dict[str, str]:
     """CPU, memory and OS of this machine."""
     info = {"os": f"{platform.system()} {platform.release()}",
-            "arch": platform.machine()}
+            "arch": platform.machine(),
+            # Looking a program up stats every PATH entry, so its length can
+            # show in startup times (T830).
+            "PATH entries": str(len(os.environ.get("PATH", "").split(os.pathsep)))}
     if sys.platform == "darwin":
         def sysctl(key: str) -> str:
             return subprocess.run(["sysctl", "-n", key], capture_output=True,
@@ -419,6 +441,98 @@ def fmt(s: dict, digits: int = 0) -> str:
             f"({s['min']:.{digits}f}–{s['max']:.{digits}f})")
 
 
+# T830's stated targets: (time to first screen in ms, memory in MiB); None
+# where the task states no target for that measure.
+TARGETS = {
+    "empty workspace": (100.0, None),
+    "10k-line .rs": (None, None),
+    "100 MB .log, buffer": (None, 50.0),
+    "100 MB .log, viewer": (None, 50.0),
+}
+# The last row Vix draws in an empty workspace (the status line) and a word
+# from its first row, so the whole first frame is on screen.
+EMPTY_MARKERS = (b"Explorer", b"Ln 1:Col 1")
+LARGE_FILE_PROMPT = b"Open it anyway?"
+
+
+def targets(args: argparse.Namespace) -> int:
+    """Vix alone against T830's targets: an empty workspace, the 10k-line
+    file, and the 100 MB log both as a buffer (large_file_mb raised, as in
+    the comparison) and in the Large File Viewer (the default question
+    answered with v)."""
+    if not Path(vix_bin()).exists():
+        print(f"no Vix binary at {vix_bin()}; build it with "
+              "cargo build --release -p vix-tui", file=sys.stderr)
+        return 1
+    info = machine()
+    print("Machine:", ", ".join(f"{k}: {v}" for k, v in info.items()))
+    print("  vix:", version("vix"))
+    results: dict = {"machine": info, "date": time.strftime("%Y-%m-%d"),
+                     "version": version("vix"), "runs": {}}
+    with tempfile.TemporaryDirectory(prefix="vix-bench-targets.") as tmp:
+        work = Path(tmp) / "work"
+        work.mkdir()
+        empty = Path(tmp) / "empty"
+        empty.mkdir()
+        files = make_files(work)
+        raised = Path(tmp) / "home-raised"
+        prepare_home("vix", raised, work)
+        default = Path(tmp) / "home-default"
+        default.mkdir()
+        # First launch writes the default config and shows the welcome
+        # screen; the warm-up runs below absorb it.
+        run_once([vix_bin()], editor_env(default), empty, EMPTY_MARKERS)
+        big = str(files["100 MB .log"])
+        cases = [
+            ("empty workspace", [vix_bin()], default, empty, EMPTY_MARKERS, (),
+             args.runs),
+            ("10k-line .rs", [vix_bin(), str(files["10k-line .rs"])], default,
+             work, (TOP, MID), (), args.runs),
+            ("100 MB .log, buffer", [vix_bin(), big], raised, work, (TOP, MID),
+             (), args.big_runs),
+            ("100 MB .log, viewer", [vix_bin(), big], default, work, (TOP, MID),
+             ((LARGE_FILE_PROMPT, b"v"),), args.big_runs),
+        ]
+        for label, argv, home, cwd, markers, answers, n in cases:
+            runs = []
+            for i in range(WARMUP + n):
+                r = run_once(argv, editor_env(home), cwd, markers, answers)
+                if i >= WARMUP:
+                    runs.append(r)
+                shown = r["first_screen_ms"]
+                tag = "warm-up" if i < WARMUP else f"run {i + 1 - WARMUP}"
+                print(f"  {label:20} {tag:>8}: "
+                      f"{'no screen' if shown is None else f'{shown:.1f} ms'}, "
+                      f"tree {r['tree_rss_mib']:.1f} MiB", flush=True)
+            results["runs"][label] = runs
+
+    def verdict(s: dict, target: float | None) -> str:
+        if target is None:
+            return "no target"
+        if not s["n"]:
+            return "not measured"
+        return "met" if s["max"] < target else (
+            "median met" if s["median"] < target else "not met")
+
+    print()
+    print("| Case | Time to first screen, ms | Target | "
+          "Resident, whole process tree, MiB | Target | Idle CPU, % |")
+    print("| ---- | ------------------------ | ------ | "
+          "--------------------------------- | ------ | ----------- |")
+    for label, runs in results["runs"].items():
+        t_target, m_target = TARGETS[label]
+        t = summarize([r["first_screen_ms"] for r in runs])
+        tr = summarize([r["tree_rss_mib"] for r in runs])
+        c = summarize([r["idle_cpu_pct"] for r in runs])
+        t_cell = "—" if t_target is None else f"< {t_target:.0f}: {verdict(t, t_target)}"
+        m_cell = "—" if m_target is None else f"< {m_target:.0f}: {verdict(tr, m_target)}"
+        print(f"| {label} | {fmt(t, 1)} | {t_cell} | {fmt(tr, 1)} | {m_cell} "
+              f"| {fmt(c, 1)} |")
+    if args.json:
+        Path(args.json).write_text(json.dumps(results, indent=2))
+    return 0
+
+
 def main() -> int:
     """Run the benchmark and print a Markdown table."""
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
@@ -427,8 +541,13 @@ def main() -> int:
     ap.add_argument("--big-runs", type=int, default=5,
                     help="measured runs per editor on the 100 MB file")
     ap.add_argument("--json", help="also write every raw run here")
+    ap.add_argument("--targets", action="store_true",
+                    help="measure Vix alone against T830's startup and memory "
+                         "targets instead of comparing editors")
     ap.add_argument("editors", nargs="*", help="limit to these editors")
     args = ap.parse_args()
+    if args.targets:
+        return targets(args)
 
     names = args.editors or list(EDITORS)
     installed, missing = [], []
