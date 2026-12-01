@@ -183,42 +183,94 @@ inline) picks the view a review opens in.
 A comment is anchored to a file, a **side** and a line number on that side: a
 removed line counts on the old file, every other line on the new one. It keeps
 the line's text (`code`) so an export reads without the diff. One comment per
-line; commenting again replaces it.
+line; commenting again replaces it. On a comment row (or an outdated
+comment's excerpt row) **Comment on Review Line…** edits that comment, found
+by its index (`BoundReview::edit_comment`); empty text removes it.
+
+### Bound to the reviewed revision (T820)
+
+The host keeps a `BoundReview`: the `Review` (which it reads through
+`Deref`) plus the **revision** the diff was taken at and, per comment, an
+`Anchor`. The revision is what `vix_git::review_revision` reports for the
+range: `git rev-parse` of it, the object ids joined by spaces (`b ^a` for
+`a..b`, one id for a commit or a stash), `None` when it does not resolve. It
+is taken when the review opens and again on every re-diff.
+
+An `Anchor` holds the revision the comment was written at, an **excerpt** (up
+to `EXCERPT_LINES` = 3 diff lines of its hunk ending with the commented line,
+each with its `+`, `-` or space marker) and an **outdated** flag.
+
+Every time comments are loaded or the diff is replaced, each comment is placed
+again (`reanchor`):
+
+1. Written at this same revision and its line still holds its code: it stays.
+2. Otherwise, the one line of its file and side that holds its code.
+3. When several lines hold it, the one of them with the excerpt's lines right
+   above it (compared as far as the hunk reaches, markers ignored).
+4. No such line, or still more than one: the comment is **outdated**. It keeps
+   its old line number and its revision.
+
+So advancing a branch moves a comment with its line, and a comment whose
+line changed, vanished or became ambiguous (a `}` among several) is kept
+rather than shown at a wrong line. Outdated comments are not shown at a line:
+the buffer lists them right under the title, each as
+`    >> (outdated) path:line: text` followed by its excerpt (or its code) as
+`       | +line` rows, all `Target::Comment` rows; the two-pane view shows the
+same rows as comment rows. Opening a review with outdated comments says how
+many in the status line (`status.git_review_opened_outdated`). A comment that
+the diff places again (going back to the revision it was written at, say) is
+current again.
+
+Why not trust the line number: a review of `main..feature` is reopened after
+`feature` gained commits, and the same number then names another line.
+Why the excerpt only breaks ties: lines inserted right above a comment would
+otherwise orphan a comment whose code is still unique.
 
 ### Storage
 
 `.vix/review/<name>.json` under the workspace root, where `<name>` is
-`store_name(range)`: every character other than a letter, digit, `.`, `-` or
-`_` becomes `_`, and leading dots are dropped (so `main..feature/x` is
-`main..feature_x`). The file holds the range and the comments. It is written
-on every change through the filesystem authority, and loaded when the same
-range is reviewed again. Line numbers belong to the diff as it was when the
-comment was written; comments whose line is no longer in the diff are kept in
-the file and the export, but are not shown in the buffer.
+`store_name(range)`: `legacy_store_name(range)` (every character other than a
+letter, digit, `.`, `-` or `_` becomes `_`, leading dots dropped) followed
+by `-` and the 16-hex-digit FNV-1a hash of the exact range, so
+`main..feature/api` and `main..feature_api` never share a file. The file
+holds the range, the review's revision and the comments, each with its
+`revision`, `excerpt` and `outdated` fields (left out when empty). It is
+written on every change through the filesystem authority, and loaded when the
+same range is reviewed again. Loading checks the stored range: a file saved
+for another range never loads. A file from before the hash (found by
+`legacy_store_name`) still loads when its range matches or it has none, and
+plain `Comment`s without anchor fields load with empty anchors.
 
 ### Export
 
 `to_markdown` groups the comments by file, ordered by line, as
-`- **Line 12**: text` (`(old)` after the line number for the old side), each
-followed by its code line in a fenced block, so it can be pasted into a pull
-request or an agent prompt. `to_json` is `{"range": .., "comments": [..]}`,
-the same shape as the storage file.
+`- **Line 12**: text` (`(old)` after the line number for the old side), so it
+can be pasted into a pull request or an agent prompt. The review's revision is
+named under the title. Each comment is followed by its excerpt in a `diff`
+fenced block (or, for an older comment with none, its code line in a plain
+one). An outdated comment's line number is followed by `, outdated, written on`
+and the revision it was written at (in backticks). `to_json` is the storage shape. `Review::to_markdown`/`to_json` keep
+their earlier plain shape.
 
 ## As implemented in Vix
 
 - `crates/vix-review/src/lib.rs`: `parse` (unified diff to `FileDiff`/`Hunk`/
   `DiffLine`), `Review` (`render`, `set_comment`, `comment_text`,
-  `line_text`, `to_markdown`, `to_json`, `load_json`), `Rendered`
-  (`next_hunk`, `prev_hunk`, `hunk_at`), `Review::hunk_patch`/`full_patch`/`patch_counts`, `Review::select_rows`/`lines_patch` (`LineSelection`, `LineMode`, `SelectError`), `Review::side_by_side` (`SideBySide`, `PaneRow`, `PaneKind`, `Cell`), `store_name`. Pure; no I/O.
+  `line_text`, `to_markdown`, `to_json`, `load_json`), `BoundReview` (`set_comment`,
+  `edit_comment`, `comment_text`, `replace_diff`, `load_json`, `to_json`,
+  `to_markdown`, `render`, `side_by_side`, `outdated_count`; `Anchor`,
+  `EXCERPT_LINES`), `Rendered`
+  (`next_hunk`, `prev_hunk`, `hunk_at`), `Review::hunk_patch`/`full_patch`/`patch_counts`, `Review::select_rows`/`lines_patch` (`LineSelection`, `LineMode`, `SelectError`), `Review::side_by_side` (`SideBySide`, `PaneRow`, `PaneKind`, `Cell`), `store_name`, `legacy_store_name`. Pure; no I/O.
 - `Cargo.toml` depends on `vix-diff-view` for the word marks.
-- `crates/vix-git/src/lib.rs`: `review_diff`, `apply_patch`/`ApplyTarget`.
+- `crates/vix-git/src/lib.rs`: `review_diff`, `review_revision`, `apply_patch`/`ApplyTarget`.
 - Stash chooser: `r` closes it and reviews `stash@{N}` (`tui/src/app/git_stash_worktree.rs`). Both git calls go through the workspace authority like every other `vix-git` runner.
 - `tui/src/ui/review_panes.rs`: paints `SideBySide` (old left, new right).
 - `tui/src/app/git_review.rs`: the review actions, the `PromptKind::GitReview`
   and `GitReviewComment` handlers, and the `ReviewState` kept in `App::review`.
 - Tests: the unit tests in `vix-review`, and `tui/tests/integration/git.rs`
-  (comments saved, exported and reloaded; hunk navigation; real git ranges,
-  ignored by default).
+  (comments saved, exported and reloaded; hunk navigation; real git ranges;
+  `review_comments_stay_with_their_range_and_revision`: two ranges that
+  sanitize alike, then a branch that moves on).
 
 ## Checked arithmetic
 

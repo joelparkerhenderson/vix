@@ -10773,7 +10773,7 @@ were not exercised.
   all-success (marker, exit status, child name); two packages with identically
   named scripts, repeat while editing the other — same package, diagnostics and
   jump. `crates/vix-tasks/src/run_config.rs`, `tui/src/app.rs`, `tui/src/app/ide_parity.rs`
-- [ ] **T818 — Stable test identity and suite outcome.** Verified: two Cargo
+- [x] **T818 — Stable test identity and suite outcome.** Verified: two Cargo
   targets both emitting `tests::round_trip` (one fail, one pass) collapse to a
   single passing row because results key on display name; a pytest line ending
   `PASSED [100%]` yields no row; a nonzero exit with zero parsed failures can
@@ -10786,11 +10786,14 @@ were not exercised.
   target+case; pytest progress suffix; collection/compile failure; a runner
   that discovers zero tests; keyboard path from failed row to source to rerun.
   `crates/vix-test-runner/src/lib.rs`, `crates/vix-tasks/src/test_at_point.rs`
-  **Partly done (branch `fix/t811-test-identity`):** results keyed by
-  (target, name) from cargo's `Running`/`Doc-tests` headers, pytest progress
-  suffix stripped, nonzero exit with no parsed failure is a failed suite. Still
-  open: stable ids for rerun-only-that-case, raw-output link, test-at-point and
-  code-lens integration, cancelled/unrecognized outcomes.
+  (Done: `vix-test-runner` keys cases by `TestId` {runner, target, package,
+  case} and gives the run a `SuiteOutcome` (passed, failed, no tests, process
+  failed, unrecognized, cancelled); each case links to its raw-output line and
+  builds a rerun of only that target+case (cargo selectors, pytest node ids);
+  reruns, test-at-point and the Run-test lens merge into the panel; Tools →
+  Next Failed Test / Rerun Selected Test / Show Test Output give the keyboard
+  path. Unit tests in the crate and `tui/src/app/test_panel.rs`, e2e in
+  `tui/tests/integration/editing.rs`.)
 - [x] **T819 — Report the real outcome of a previewed multi-file edit.** (Done: `tui/src/app/workspace_edit.rs` keeps a previewed edit pending behind its diff tab (Enter applies, Esc cancels, `lsp.apply_previewed_edit` / `lsp.cancel_previewed_edit`), checks every affected file against the previewed text, names changed and skipped files, and `lsp.revert_workspace_edit` restores buffers (with their earlier unsaved work and flag) and files; `LspEvent::ApplyEditRequest` + `Lsp::answer_apply_edit` answer a server with the real `applied`/`failureReason`; e2e `tui/tests/integration/workspace_edit.rs` against a mock UTF-16 server covers cancel, changed-after-preview, write failure + revert, clean apply and both server replies. Left: server `documentChanges` versions are not checked against synced versions, and server edits are not previewed.)
   The refactor preview diff clears the code-action chooser; applying a
   workspace edit separately writes closed files in a loop and may skip an
@@ -10805,7 +10808,19 @@ were not exercised.
   buffers, disk, visible outcome and server reply; include a rename after a
   non-ASCII character (negotiated position encoding).
   `tui/src/app/ide_parity.rs`, `tui/src/app/lsp_dap.rs`, `crates/vix-lsp/src/lib.rs`
-- [ ] **T820 — Review comments tied to the right range and revision.**
+- [x] **T820 — Review comments tied to the right range and revision.**
+  (Done, branch `task/t820`: `vix_review::BoundReview` keeps the revision the
+  diff was taken at (`vix_git::review_revision`, `git rev-parse` ids) and, per
+  comment, an `Anchor` with the revision it was written at, a three-line diff
+  excerpt and an outdated flag. On load and on every re-diff each comment is
+  placed again by its code, ties broken by the excerpt; none or several →
+  outdated, listed with its excerpt under the review's title, editable there,
+  and exported with `outdated, written on <rev>`. `Review`/`Comment` are
+  unchanged (semver). Tests: unit tests in `vix-review`, `review_revision` in
+  `vix-git`, and `review_comments_stay_with_their_range_and_revision` (real
+  git: two ranges that sanitize alike survive reopen and export separately;
+  advancing the branch moves one comment and keeps the other as outdated with
+  its context).)
   Verified: `main..feature/api` and `main..feature_api` share a storage name,
   and the loader ignores the stored range, so one range's comments load into
   the other. Use a collision-resistant key, validate the stored range on load

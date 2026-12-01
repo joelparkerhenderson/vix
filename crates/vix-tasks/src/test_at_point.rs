@@ -246,7 +246,7 @@ fn python_test_at_point(path: &str, lines: &[&str], cursor_line: usize) -> Optio
     let (_, caps) = scan_upward(lines, cursor_line, &PYTHON_TEST_DEF)?;
     let name = caps[1].to_string();
     Some(TestMatch {
-        command: format!("python -m pytest {path}::{name}"),
+        command: format!("python -m pytest -v {path}::{name}"),
         name,
     })
 }
@@ -327,8 +327,9 @@ fn elixir_test_at_point(path: &str, lines: &[&str], cursor_line: usize) -> Optio
 ///   crate: the file's module (from `src/…`) and any enclosing inline
 ///   `mod NAME {` blocks, then `NAME`.
 /// - **Python** (`py`): nearest enclosing/preceding `def test_NAME(`.
-///   `python -m pytest FILE::NAME` (`NAME` includes the `test_` prefix, as
-///   pytest node ids require).
+///   `python -m pytest -v FILE::NAME` (`NAME` includes the `test_` prefix, as
+///   pytest node ids require; `-v` prints the per-test result line the Test
+///   panel parses).
 /// - **Go** (`go`): nearest preceding `func TestXxx(`.
 ///   `go test -run '^NAME$' ./DIR`, `DIR` being `project_relative_path`'s
 ///   directory portion (`"."` if the file is at the project root).
@@ -529,7 +530,7 @@ mod tests {
         assert_eq!(m.name, "test_addition");
         assert_eq!(
             m.command,
-            "python -m pytest tests/test_math.py::test_addition"
+            "python -m pytest -v tests/test_math.py::test_addition"
         );
     }
 

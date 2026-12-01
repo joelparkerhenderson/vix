@@ -1477,6 +1477,13 @@ const TOOLS: &[Item] = &[
     Item::leaf("menu.item.tools.tasks", "tools.tasks", ""),
     Item::leaf("menu.item.tools.test", "tools.test", ""),
     Item::leaf("menu.item.tools.test_panel", "tools.test_panel", ""),
+    Item::leaf(
+        "menu.item.tools.test_next_failure",
+        "tools.test_next_failure",
+        "",
+    ),
+    Item::leaf("menu.item.tools.test_rerun", "tools.test_rerun", ""),
+    Item::leaf("menu.item.tools.test_output", "tools.test_output", ""),
     Item::sub("menu.item.tools.terminal", TOOLS_TERMINAL),
     Item::sub("menu.item.tools.compare", TOOLS_COMPARE),
     SEP,

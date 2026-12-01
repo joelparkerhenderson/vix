@@ -11,7 +11,7 @@ use ratatui::layout::Rect;
 use super::{draw_messages, draw_outline_dock, draw_test_panel};
 use crate::app::App;
 use crate::app::cov4::{app_at, temp};
-use crate::test_runner::{Status, TestResult};
+use crate::test_runner::parse_suite;
 
 fn render(app: &mut App, w: u16, h: u16, f: fn(&mut App, &mut Frame, Rect)) -> Buffer {
     let mut terminal = Terminal::new(TestBackend::new(w, h)).unwrap();
@@ -38,12 +38,15 @@ fn text(buf: &Buffer) -> String {
     rows(buf).join("\n")
 }
 
-fn result(name: &str, status: Status) -> TestResult {
-    TestResult {
-        name: name.into(),
-        status,
-        location: None,
+/// A suite parsed from libtest lines, one per `(name, verdict)`.
+fn suite(rows: &[(&str, &str)]) -> Option<crate::test_runner::Suite> {
+    let mut out = String::new();
+    for (name, verdict) in rows {
+        for part in ["test ", name, " ... ", verdict, "\n"] {
+            out.push_str(part);
+        }
     }
+    Some(parse_suite(&out, 0, false)).filter(|s| !s.cases.is_empty())
 }
 
 #[test]
@@ -53,11 +56,11 @@ fn the_test_panel_hints_when_idle_and_lists_results_with_a_tally() {
     assert!(idle.contains(&t!("ui.tests_idle").to_string()), "{idle}");
     assert!(idle.contains("0/0/0"));
 
-    app.test_results = vec![
-        result("mod::passes", Status::Pass),
-        result("mod::fails", Status::Fail),
-        result("mod::skipped", Status::Ignore),
-    ];
+    app.test_suite = suite(&[
+        ("mod::passes", "ok"),
+        ("mod::fails", "FAILED"),
+        ("mod::skipped", "ignored"),
+    ]);
     app.test_selected = 1;
     let buf = render(&mut app, 50, 8, draw_test_panel);
     let shown = text(&buf);
@@ -71,11 +74,23 @@ fn the_test_panel_hints_when_idle_and_lists_results_with_a_tally() {
         "the panel records where it drew"
     );
     // More results than rows: only the visible ones are drawn.
-    app.test_results = (0..30)
-        .map(|i| result(&format!("t{i}"), Status::Pass))
-        .collect();
+    let names: Vec<String> = (0..30).map(|i| format!("t{i:02}")).collect();
+    let rows: Vec<(&str, &str)> = names.iter().map(|n| (n.as_str(), "ok")).collect();
+    app.test_suite = suite(&rows);
     let shown = text(&render(&mut app, 50, 5, draw_test_panel));
-    assert!(shown.contains("t0") && !shown.contains("t29"));
+    assert!(shown.contains("t00") && !shown.contains("t29"));
+    // A suite with no cases says what happened instead of the idle hint, and
+    // the title names the outcome.
+    app.test_suite = Some(parse_suite("running 0 tests\n", 0, false));
+    let shown = text(&render(&mut app, 60, 6, draw_test_panel));
+    assert!(
+        shown.contains(&t!("status.tests_none_found").to_string()),
+        "{shown}"
+    );
+    assert!(
+        shown.contains(&t!("ui.tests_outcome_no_tests").to_string()),
+        "{shown}"
+    );
 }
 
 #[test]

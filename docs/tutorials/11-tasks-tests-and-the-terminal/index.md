@@ -289,8 +289,10 @@ test_width = 40              # width of the Test panel
 
 The panel understands libtest output (`cargo test`) and the
 `name PASSED` / `FAILED` / `SKIPPED` lines that `pytest -v` and similar
-runners print. Only libtest output includes failure locations, so only
-cargo rows can be clicked through to a line.
+runners print. Cargo rows click through to the line that panicked, pytest
+rows to the line its traceback names. **Tools → Next Failed Test** does the
+same from the keyboard, **Tools → Rerun Selected Test** runs only that test
+again, and **Tools → Show Test Output** opens the run's output at it.
 
 ### Test at point
 

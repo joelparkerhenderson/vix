@@ -28,7 +28,9 @@ caller outside this crate is the Rhai plugin installer
 [`parse_log`]) list commits into a [`LogPanel`]; [`show_commit`]/
 [`show_file_at`]/[`resolve_short_sha`] read a commit's diff or a file's
 content at a revision. See [git-history](git-history/index.md).
-- **Review** (T665): [`review_diff`] gives the unified diff of a revision
+- **Review** (T665): [`review_revision`] (T820) gives the object ids a range
+  stands for now (`git rev-parse`, ids only, joined by spaces), which a
+  review's comments record. [`review_diff`] gives the unified diff of a revision
 range for **Git → Review Range…**; the multi-file model, comments and export
 are in the `vix-review` crate (see
 [its spec](../../vix-review/spec/index.md)).
