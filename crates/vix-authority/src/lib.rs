@@ -239,6 +239,23 @@ pub trait Authority: Send + Sync + std::fmt::Debug {
     /// When `dir` itself can't be listed.
     fn read_dir(&self, dir: &Path) -> io::Result<Vec<DirEntry>>;
 
+    /// At most `limit` entries directly inside `dir`, in the order the
+    /// platform returns them, and whether `dir` holds more. A huge directory
+    /// costs at most `limit` entries' work instead of a listing of all of it
+    /// (the file explorer lists through this).
+    ///
+    /// The default lists the whole directory with [`Authority::read_dir`] and
+    /// keeps the first `limit`; [`LocalAuthority`] stops reading at the limit.
+    ///
+    /// # Errors
+    /// When `dir` itself can't be listed.
+    fn read_dir_limited(&self, dir: &Path, limit: usize) -> io::Result<(Vec<DirEntry>, bool)> {
+        let mut entries = self.read_dir(dir)?;
+        let more = entries.len() > limit;
+        entries.truncate(limit);
+        Ok((entries, more))
+    }
+
     /// Create `dir` and every missing parent (`std::fs::create_dir_all`).
     ///
     /// # Errors

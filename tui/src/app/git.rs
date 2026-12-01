@@ -1495,15 +1495,30 @@ impl App {
         if !self.require_git_repo() {
             return;
         }
-        let Ok(tmp) = crate::fileops::write_private_temp("vix-branchdesc", desc.as_bytes()) else {
+        // Checked first so the file below is attached to this command, not
+        // one already running.
+        if self.running_command.is_some() {
+            self.status = t!("status.command_busy").to_string();
+            return;
+        }
+        let Ok(tmp) = crate::fileops::PrivateTempFile::create("vix-branchdesc", desc.as_bytes())
+        else {
             self.status = t!("status.git_not_repo").into();
             return;
         };
-        let quoted_path = format!("'{}'", tmp.display().to_string().replace('\'', "'\\''"));
+        let quoted_path = format!(
+            "'{}'",
+            tmp.path().display().to_string().replace('\'', "'\\''")
+        );
         self.git_panel = None;
         self.run_command(&format!(
             "VIX_BRANCH_DESC={quoted_path} GIT_EDITOR='cp -- \"$VIX_BRANCH_DESC\"' git branch --edit-description"
         ));
+        // The running command owns the file, which goes when it finishes or
+        // is cancelled; a command that did not start drops it here.
+        if let Some(rc) = self.running_command.as_mut() {
+            rc.temp = Some(tmp);
+        }
     }
 
     /// Delete the named branch (`git branch --delete`), streaming the result to

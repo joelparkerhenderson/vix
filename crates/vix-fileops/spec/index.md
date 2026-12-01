@@ -226,7 +226,13 @@ symlink rather than following it into some other file:
   desktop config files, not shared or network-exposed ones.
 - `write_private_temp(prefix, data)` — a one-off scratch file in the OS
   temp directory (secrets briefly in transit, e.g. an AI-request payload),
-  0600 and `O_EXCL` from creation, unrelated to any of the above.
+  0600 and `O_EXCL` from creation, unrelated to any of the above. The
+  caller deletes it when done. `PrivateTempFile::create(prefix, data)` is the
+  same file as a guard that deletes it on `remove()` or when dropped, at most
+  once; callers hand it to whatever outlives the call (the thread reading a
+  child's output, the running command), so the file goes when the child
+  finishes, fails to start, or is cancelled, and `App::on_exit` removes one
+  still in use.
 
 ### When a save fails (T865)
 

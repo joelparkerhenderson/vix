@@ -6624,6 +6624,7 @@ version = "3.1.0"
 dependencies = [
  "regex",
  "vix-authority",
+ "vix-fileops",
  "vix-list-state",
 ]
 

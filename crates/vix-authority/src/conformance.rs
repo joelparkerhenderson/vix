@@ -247,6 +247,18 @@ fn listing(auth: &dyn Authority, scratch: &Path, r: &mut Report) {
             "read_dir marks directories",
         );
     }
+    if let Some((first, more)) = r.ok(auth.read_dir_limited(scratch, 1), "read_dir_limited") {
+        r.check(
+            first.len() == 1 && more,
+            "read_dir_limited stops at the limit and says there is more",
+        );
+    }
+    if let Some((all, more)) = r.ok(auth.read_dir_limited(scratch, 2), "read_dir_limited") {
+        r.check(
+            all.len() == 2 && !more,
+            "read_dir_limited lists a directory that fits",
+        );
+    }
     let walked = auth.walk_files(scratch, &WalkOptions::file_index(100));
     let mut names: Vec<_> = walked
         .iter()

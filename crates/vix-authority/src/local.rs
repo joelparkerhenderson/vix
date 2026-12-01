@@ -21,6 +21,20 @@ use crate::{
 #[derive(Clone, Copy, Debug, Default)]
 pub struct LocalAuthority;
 
+/// One listed entry as a [`DirEntry`]. `is_dir` follows symlinks so a link
+/// to a directory still reads as one, while `kind` stays the entry's own
+/// (non-followed) kind.
+fn local_entry(e: &std::fs::DirEntry) -> DirEntry {
+    let path = e.path();
+    let kind = e.file_type().map_or(FileKind::Other, FileKind::from_std);
+    let is_dir = match kind {
+        FileKind::Dir => true,
+        FileKind::Symlink => path.is_dir(),
+        _ => false,
+    };
+    DirEntry::new(path, kind, is_dir)
+}
+
 impl Authority for LocalAuthority {
     fn name(&self) -> &'static str {
         "local"
@@ -102,17 +116,21 @@ impl Authority for LocalAuthority {
         // entry's own (non-followed) kind.
         Ok(std::fs::read_dir(dir)?
             .flatten()
-            .map(|e| {
-                let path = e.path();
-                let kind = e.file_type().map_or(FileKind::Other, FileKind::from_std);
-                let is_dir = match kind {
-                    FileKind::Dir => true,
-                    FileKind::Symlink => path.is_dir(),
-                    _ => false,
-                };
-                DirEntry::new(path, kind, is_dir)
-            })
+            .map(|e| local_entry(&e))
             .collect())
+    }
+
+    fn read_dir_limited(&self, dir: &Path, limit: usize) -> io::Result<(Vec<DirEntry>, bool)> {
+        // Stops reading at the limit: the rest of a huge directory is never
+        // listed, let alone stat-ed.
+        let mut entries = Vec::new();
+        for e in std::fs::read_dir(dir)?.flatten() {
+            if entries.len() >= limit {
+                return Ok((entries, true));
+            }
+            entries.push(local_entry(&e));
+        }
+        Ok((entries, false))
     }
 
     fn create_dir_all(&self, dir: &Path) -> io::Result<()> {

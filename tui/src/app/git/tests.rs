@@ -1057,6 +1057,68 @@ fn edit_description_feeds_text_through_a_throwaway_editor() {
     app.cancel_command();
 }
 
+/// Poll the running command until it has finished (at most 30 s).
+fn finish_command(app: &mut App) {
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
+    while app.running_command.is_some() {
+        assert!(
+            std::time::Instant::now() < deadline,
+            "the command did not finish"
+        );
+        app.poll_command();
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+}
+
+/// The temp file the running command owns.
+fn command_temp(app: &App) -> PathBuf {
+    app.running_command
+        .as_ref()
+        .and_then(|rc| rc.temp.as_ref())
+        .expect("the command owns a temp file")
+        .path()
+        .to_path_buf()
+}
+
+#[test]
+fn the_branch_description_file_goes_when_its_command_ends() {
+    let (d, mut app) = app_with("desc-temp", &[("a.txt", "x\n")]);
+    app.git_edit_description("described");
+    let path = command_temp(&app);
+    assert!(path.exists(), "git reads it while it runs");
+    finish_command(&mut app);
+    assert!(!path.exists(), "removed once the command finished");
+    assert_eq!(
+        git(&d, &["config", "branch.main.description"]).trim(),
+        "described"
+    );
+
+    // Cancelled: removed once the killed command is reaped.
+    app.git_edit_description("cancelled");
+    let path = command_temp(&app);
+    app.cancel_command();
+    finish_command(&mut app);
+    assert!(!path.exists(), "removed after a cancel");
+
+    // Busy: nothing is written for a command that cannot start.
+    app.run_command("exec sleep 30");
+    app.git_edit_description("busy");
+    assert_eq!(app.status, t!("status.command_busy").to_string());
+    assert!(
+        app.running_command
+            .as_ref()
+            .is_some_and(|rc| rc.temp.is_none())
+    );
+    app.cancel_command();
+    finish_command(&mut app);
+
+    // Quitting while the command still runs removes it too.
+    app.git_edit_description("on exit");
+    let path = command_temp(&app);
+    app.on_exit();
+    assert!(!path.exists(), "removed on exit");
+}
+
 // ----- blame ---------------------------------------------------------------------------
 
 #[test]
