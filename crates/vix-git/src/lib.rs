@@ -1596,6 +1596,31 @@ pub fn review_diff(dir: &Path, range: &str) -> Option<String> {
 }
 
 #[cfg(feature = "process")]
+/// The commits a Review range stands for right now (T820): what
+/// `git rev-parse` prints for it, one object id per line joined by spaces
+/// (`b ^a` for `a..b`, one id for a single revision), so a review's comments
+/// can record the revision they were written against and notice when a branch
+/// has moved. `None` when it does not resolve or `range` fails the same
+/// validation [`review_diff`] applies.
+#[must_use]
+pub fn review_revision(dir: &Path, range: &str) -> Option<String> {
+    if !valid_ref_name(range) {
+        return None;
+    }
+    let ids = git_stdout(dir, &["rev-parse", "--end-of-options", range])?;
+    // Outside `--verify`, rev-parse echoes the arguments that are not
+    // revisions (`--end-of-options` itself); keep only object ids.
+    let ids: Vec<&str> = ids
+        .split_whitespace()
+        .filter(|id| {
+            let hex = id.strip_prefix('^').unwrap_or(id);
+            !hex.is_empty() && hex.bytes().all(|b| b.is_ascii_hexdigit())
+        })
+        .collect();
+    (!ids.is_empty()).then(|| ids.join(" "))
+}
+
+#[cfg(feature = "process")]
 /// `rel_path`'s content at `revision` (`git show <revision>:<rel_path>`, e.g.
 /// **Git → Open File at Revision…**). `None` when `revision` doesn't resolve,
 /// the path isn't in that tree, or `revision` fails the same validation
@@ -1847,6 +1872,7 @@ mod tests {
         assert!(show_file_at(&dir, "--upload-pack=evil", "a.rs").is_none());
         assert!(resolve_short_sha(&dir, "--upload-pack=evil").is_none());
         assert!(review_diff(&dir, "--output=x..y").is_none());
+        assert!(review_revision(&dir, "--output=x..y").is_none());
     }
 
     #[cfg(feature = "process")]

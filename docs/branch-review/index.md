@@ -41,14 +41,25 @@ printed them; each comment sits on its own `>> text` row under its line.
 ## Comments
 
 A comment is tied to a file, a side (removed lines count on the old file) and
-a line number, and keeps the line's text. One comment per line; commenting
-again replaces it. They are stored in `.vix/review/<range>.json` under the
-workspace root and reload when you review the same range again. If the diff
-changes so a comment's line is gone, the comment stays in the file and the
-export but is not shown.
+a line number, and keeps the line's text and the few diff lines above it. One
+comment per line; commenting again replaces it. They are stored under
+`.vix/review/` in the workspace root, one file per range (two ranges never
+share one, even `main..feature/api` and `main..feature_api`), and reload when
+you review the same range again.
 
-The Markdown export groups comments by file, ordered by line, each followed
-by its code line, ready to paste into a pull request or an agent prompt.
+Each comment remembers the commit it was written on. When you review the range
+again after the branch moved on, a comment follows its line (found by its text,
+and by the lines above it when the text appears more than once). If its line
+changed, went away or can no longer be told apart from another, the comment is
+**outdated**: it is listed right under the review's title, with the code it was
+written on, instead of at a line, and the status line says how many there are.
+Put the cursor on it and use **Comment on Review Line…** to edit it, or clear
+the text to remove it.
+
+The Markdown export names the reviewed commit and groups comments by file,
+ordered by line, each followed by the diff lines it was written on, ready to
+paste into a pull request or an agent prompt. Outdated comments are exported
+too, marked as outdated with the commit they were written on.
 
 ## Discard all
 

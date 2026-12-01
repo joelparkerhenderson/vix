@@ -487,17 +487,22 @@ impl Review {
             .count()
     }
 
-    /// Comments on `file` at `side`/`line`, with their indexes.
+    /// Comments on `file` at `side`/`line`, with their indexes, leaving
+    /// out the ones `hidden` marks (outdated comments, which are not shown at
+    /// a line).
     fn comments_at<'a>(
         &'a self,
         file: &'a str,
         side: Side,
         line: usize,
+        hidden: &'a [bool],
     ) -> impl Iterator<Item = (usize, &'a Comment)> {
-        self.comments
-            .iter()
-            .enumerate()
-            .filter(move |(_, c)| c.file == file && c.side == side && c.line == line)
+        self.comments.iter().enumerate().filter(move |(i, c)| {
+            c.file == file
+                && c.side == side
+                && c.line == line
+                && !hidden.get(*i).copied().unwrap_or(false)
+        })
     }
 
     /// Set the comment on a diff line: a non-empty `text` replaces any comment
@@ -540,6 +545,13 @@ impl Review {
     /// right under its line.
     #[must_use]
     pub fn render(&self) -> Rendered {
+        self.render_with(&[], &[])
+    }
+
+    /// [`Self::render`], leaving out of their lines the comments `hidden`
+    /// marks and putting the `extra` rows (text, comment index) right after
+    /// the title, each as a [`Target::Comment`].
+    fn render_with(&self, hidden: &[bool], extra: &[(String, usize)]) -> Rendered {
         let mut text = String::new();
         let mut targets = Vec::new();
         let mut push = |s: &str, t: Target| {
@@ -557,6 +569,9 @@ impl Review {
             ),
             Target::None,
         );
+        for (row, index) in extra {
+            push(row, Target::Comment(*index));
+        }
         for (fi, f) in self.files.iter().enumerate() {
             push("", Target::None);
             push(&format!("=== {}", f.path), Target::File(fi));
@@ -583,7 +598,7 @@ impl Review {
                     if l.no_newline {
                         push(NO_NEWLINE, Target::None);
                     }
-                    for (ci, c) in self.comments_at(&f.path, side, n) {
+                    for (ci, c) in self.comments_at(&f.path, side, n, hidden) {
                         push(
                             &format!("    >> {}", c.text.replace('\n', " ")),
                             Target::Comment(ci),
@@ -603,6 +618,12 @@ impl Review {
     /// every row's `first`/`last` indexes the inline buffer.
     #[must_use]
     pub fn side_by_side(&self) -> SideBySide {
+        self.side_by_side_with(&[], &[])
+    }
+
+    /// [`Self::side_by_side`] for [`Self::render_with`]'s buffer: the
+    /// `extra` rows follow the title as comment rows.
+    fn side_by_side_with(&self, hidden: &[bool], extra: &[(String, usize)]) -> SideBySide {
         let mut rows: Vec<PaneRow> = Vec::new();
         let mut row = 0usize; // next inline row
         let heading = |rows: &mut Vec<PaneRow>, row: &mut usize, text: String| {
@@ -625,6 +646,15 @@ impl Review {
                 self.comments.len()
             ),
         );
+        for (text, _) in extra {
+            rows.push(PaneRow {
+                kind: PaneKind::Comment,
+                text: text.clone(),
+                first: row,
+                last: row,
+            });
+            row = add_or(row, 1, usize::MAX);
+        }
         for f in &self.files {
             row = add_or(row, 1, usize::MAX); // the blank row before the file heading
             heading(&mut rows, &mut row, format!("=== {}", f.path));
@@ -633,14 +663,21 @@ impl Review {
             }
             for h in &f.hunks {
                 heading(&mut rows, &mut row, h.header.clone());
-                self.pane_hunk(f, h, &mut row, &mut rows);
+                self.pane_hunk(f, h, &mut row, &mut rows, hidden);
             }
         }
         SideBySide { rows }
     }
 
     /// Append the rows of one hunk (see [`Self::side_by_side`]).
-    fn pane_hunk(&self, f: &FileDiff, h: &Hunk, row: &mut usize, rows: &mut Vec<PaneRow>) {
+    fn pane_hunk(
+        &self,
+        f: &FileDiff,
+        h: &Hunk,
+        row: &mut usize,
+        rows: &mut Vec<PaneRow>,
+        hidden: &[bool],
+    ) {
         // A pending change group: removed and added lines with their inline
         // rows, plus the comments that follow them.
         let mut removed: Vec<(Cell, usize)> = Vec::new();
@@ -662,7 +699,7 @@ impl Review {
             };
             // Inline, a line's comments sit right under it (and its marker).
             let mut here = Vec::new();
-            for (_, c) in self.comments_at(&f.path, side, n) {
+            for (_, c) in self.comments_at(&f.path, side, n, hidden) {
                 here.push((format!("    >> {}", c.text.replace('\n', " ")), *row));
                 *row = add_or(*row, 1, usize::MAX);
             }
@@ -852,6 +889,526 @@ impl Review {
             }
             Err(_) => false,
         }
+    }
+}
+
+/// How many diff lines a comment's excerpt keeps: the commented line and the
+/// hunk lines right above it ([`Anchor::excerpt`]).
+pub const EXCERPT_LINES: usize = 3;
+
+/// What ties one comment of a [`BoundReview`] to the revision it was written
+/// against (T820).
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+#[non_exhaustive]
+pub struct Anchor {
+    /// The reviewed revision when the comment was written (what
+    /// `git rev-parse` says the range is); `None` for a comment saved before
+    /// revisions were recorded, or when the range did not resolve.
+    pub revision: Option<String>,
+    /// Up to [`EXCERPT_LINES`] diff lines ending with the commented one, each
+    /// with its `+`, `-` or space marker, so the comment keeps its context
+    /// after the diff has moved on. Empty for an older comment.
+    pub excerpt: Vec<String>,
+    /// The comment's line could not be found, or not unambiguously, in the
+    /// diff now shown. It is kept, listed under the title and exported, but
+    /// not shown at a line.
+    pub outdated: bool,
+}
+
+/// A [`Review`] bound to the revision it shows (T820): every comment records
+/// the revision it was written against and a short excerpt of the diff
+/// around it, and when the review is reopened or re-diffed on another
+/// revision each comment is placed again by its code and excerpt, or marked
+/// outdated when its place is gone or ambiguous.
+///
+/// It reads as its [`Review`] (`Deref`); comments change only through its
+/// own methods, which keep each comment's [`Anchor`] beside it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BoundReview {
+    /// The range, its diff and its comments.
+    review: Review,
+    /// The revision the diff was taken from.
+    revision: Option<String>,
+    /// One anchor per comment, in the same order.
+    anchors: Vec<Anchor>,
+}
+
+impl std::ops::Deref for BoundReview {
+    type Target = Review;
+
+    fn deref(&self) -> &Review {
+        &self.review
+    }
+}
+
+/// One comment as a bound review stores it: the [`Comment`] fields plus its
+/// anchor. A [`Review::load_json`] ignores the extra fields.
+#[derive(Serialize)]
+struct StoredOut<'a> {
+    #[serde(flatten)]
+    comment: &'a Comment,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    revision: Option<&'a str>,
+    #[serde(skip_serializing_if = "<[String]>::is_empty")]
+    excerpt: &'a [String],
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    outdated: bool,
+}
+
+/// [`StoredOut`] read back; every anchor field is optional, so an older file
+/// (plain [`Comment`]s) loads.
+#[derive(Deserialize)]
+struct StoredIn {
+    #[serde(flatten)]
+    comment: Comment,
+    #[serde(default)]
+    revision: Option<String>,
+    #[serde(default)]
+    excerpt: Vec<String>,
+    #[serde(default)]
+    outdated: bool,
+}
+
+/// The line number `l` has on `side`, when it is a line of that side (a
+/// removed line is on the old side, every other line on the new one).
+fn on_side(l: &DiffLine, side: Side) -> Option<usize> {
+    match side {
+        Side::New if l.kind != LineKind::Removed => l.new,
+        Side::Old if l.kind == LineKind::Removed => l.old,
+        _ => None,
+    }
+}
+
+/// A diff line as the buffer shows it: its marker, then its text.
+fn marked(l: &DiffLine) -> String {
+    let mark = match l.kind {
+        LineKind::Context => ' ',
+        LineKind::Added => '+',
+        LineKind::Removed => '-',
+    };
+    format!("{mark}{}", l.text)
+}
+
+impl BoundReview {
+    /// A review of `range` from its unified `diff`, taken at `revision`
+    /// (`None` when the range could not be resolved).
+    #[must_use]
+    pub fn new(range: &str, diff: &str, revision: Option<&str>) -> Self {
+        Self {
+            review: Review::new(range, diff),
+            revision: revision.map(str::to_string),
+            anchors: Vec::new(),
+        }
+    }
+
+    /// The plain review.
+    #[must_use]
+    pub fn review(&self) -> &Review {
+        &self.review
+    }
+
+    /// The revision the diff was taken from.
+    #[must_use]
+    pub fn revision(&self) -> Option<&str> {
+        self.revision.as_deref()
+    }
+
+    /// The anchor of comment `index`.
+    #[must_use]
+    pub fn anchor(&self, index: usize) -> Option<&Anchor> {
+        self.anchors.get(index)
+    }
+
+    /// How many comments are outdated.
+    #[must_use]
+    pub fn outdated_count(&self) -> usize {
+        self.anchors.iter().filter(|a| a.outdated).count()
+    }
+
+    /// One anchor per comment, whatever happened before.
+    fn pad(&mut self) {
+        self.anchors
+            .resize_with(self.review.comments.len(), Anchor::default);
+    }
+
+    /// Which comments are outdated, by index.
+    fn hidden(&self) -> Vec<bool> {
+        self.anchors.iter().map(|a| a.outdated).collect()
+    }
+
+    /// The excerpt of the diff line `side`/`line` of `file`: up to
+    /// [`EXCERPT_LINES`] lines of its hunk ending with it.
+    fn excerpt(&self, file: &str, side: Side, line: usize) -> Vec<String> {
+        let Some(f) = self.review.files.iter().find(|f| f.path == file) else {
+            return Vec::new();
+        };
+        for h in &f.hunks {
+            if let Some(k) = h.lines.iter().position(|l| on_side(l, side) == Some(line)) {
+                let start = sub_or(k, sub_or(EXCERPT_LINES, 1, 0), 0);
+                return h
+                    .lines
+                    .get(start..=k)
+                    .unwrap_or(&[])
+                    .iter()
+                    .map(marked)
+                    .collect();
+            }
+        }
+        Vec::new()
+    }
+
+    /// Set the comment on a diff line, as [`Review::set_comment`] does, taking
+    /// the line's code and excerpt from the diff and binding it to this
+    /// review's revision. An outdated comment that happens to name the same
+    /// line is left alone. Returns `true` when a comment now exists there.
+    pub fn set_comment(&mut self, file: &str, side: Side, line: usize, text: &str) -> bool {
+        self.pad();
+        let keep: Vec<bool> = self
+            .review
+            .comments
+            .iter()
+            .zip(&self.anchors)
+            .map(|(c, a)| a.outdated || !(c.file == file && c.side == side && c.line == line))
+            .collect();
+        let mut flags = keep.iter();
+        self.review
+            .comments
+            .retain(|_| flags.next().copied().unwrap_or(true));
+        let mut flags = keep.iter();
+        self.anchors
+            .retain(|_| flags.next().copied().unwrap_or(true));
+        let text = text.trim();
+        if text.is_empty() {
+            return false;
+        }
+        let code = self
+            .review
+            .files
+            .iter()
+            .position(|f| f.path == file)
+            .and_then(|fi| self.review.line_text(fi, side, line))
+            .unwrap_or_default()
+            .to_string();
+        let excerpt = self.excerpt(file, side, line);
+        self.review.comments.push(Comment {
+            file: file.to_string(),
+            side,
+            line,
+            code,
+            text: text.to_string(),
+        });
+        self.anchors.push(Anchor {
+            revision: self.revision.clone(),
+            excerpt,
+            outdated: false,
+        });
+        true
+    }
+
+    /// Change the text of comment `index` (current or outdated); empty text
+    /// removes it. Returns `true` when the comment still exists.
+    pub fn edit_comment(&mut self, index: usize, text: &str) -> bool {
+        self.pad();
+        if index >= self.review.comments.len() {
+            return false;
+        }
+        let text = text.trim();
+        if text.is_empty() {
+            self.review.comments.remove(index);
+            if index < self.anchors.len() {
+                self.anchors.remove(index);
+            }
+            return false;
+        }
+        if let Some(c) = self.review.comments.get_mut(index) {
+            c.text = text.to_string();
+        }
+        true
+    }
+
+    /// The text of the current (not outdated) comment on a diff line, for
+    /// pre-filling an edit.
+    #[must_use]
+    pub fn comment_text(&self, file: &str, side: Side, line: usize) -> Option<&str> {
+        self.review
+            .comments
+            .iter()
+            .enumerate()
+            .find(|(i, c)| {
+                c.file == file
+                    && c.side == side
+                    && c.line == line
+                    && !self.anchors.get(*i).is_some_and(|a| a.outdated)
+            })
+            .map(|(_, c)| c.text.as_str())
+    }
+
+    /// Replace the diff with a fresh one of the same range, now at
+    /// `revision`, and place every comment again.
+    pub fn replace_diff(&mut self, diff: &str, revision: Option<&str>) {
+        self.review.replace_diff(diff);
+        self.revision = revision.map(str::to_string);
+        self.reanchor();
+    }
+
+    /// Place every comment in the diff now shown. A comment written at this
+    /// very revision whose line still holds its code stays where it is.
+    /// Otherwise it goes to the one line of its file and side that holds its
+    /// code; when several do, to the one of them with the excerpt's lines
+    /// right above it (as far as the hunk reaches). With no such line, or more
+    /// than one, it is outdated and keeps its old line number.
+    fn reanchor(&mut self) {
+        self.pad();
+        let places: Vec<Option<usize>> = self
+            .review
+            .comments
+            .iter()
+            .zip(&self.anchors)
+            .map(|(c, a)| self.place(c, a))
+            .collect();
+        for ((c, a), place) in self
+            .review
+            .comments
+            .iter_mut()
+            .zip(self.anchors.iter_mut())
+            .zip(places)
+        {
+            match place {
+                Some(line) => {
+                    c.line = line;
+                    a.outdated = false;
+                }
+                None => a.outdated = true,
+            }
+        }
+    }
+
+    /// Where comment `c` belongs in the diff now shown (see
+    /// [`Self::reanchor`]).
+    fn place(&self, c: &Comment, a: &Anchor) -> Option<usize> {
+        let f = self.review.files.iter().find(|f| f.path == c.file)?;
+        let here = f
+            .hunks
+            .iter()
+            .flat_map(|h| &h.lines)
+            .find(|l| on_side(l, c.side) == Some(c.line));
+        if a.revision == self.revision && here.is_some_and(|l| l.text == c.code) {
+            return Some(c.line);
+        }
+        // The excerpt's lines above the commented one, nearest last.
+        let above: Vec<&str> = a
+            .excerpt
+            .split_last()
+            .map_or(&[][..], |(_, rest)| rest)
+            .iter()
+            .map(|s| s.get(1..).unwrap_or(""))
+            .collect();
+        // Every line holding the code, and whether the excerpt's lines sit
+        // right above it.
+        let found: Vec<(usize, bool)> = f
+            .hunks
+            .iter()
+            .flat_map(|h| {
+                h.lines.iter().enumerate().filter_map(|(k, l)| {
+                    let n = on_side(l, c.side)?;
+                    if l.text != c.code {
+                        return None;
+                    }
+                    let prev = h.lines.get(..k).unwrap_or(&[]);
+                    let fits = prev
+                        .iter()
+                        .rev()
+                        .zip(above.iter().rev())
+                        .all(|(p, want)| p.text == *want);
+                    Some((n, fits))
+                })
+            })
+            .collect();
+        let only = |list: Vec<usize>| match list.as_slice() {
+            [one] => Some(*one),
+            _ => None,
+        };
+        only(found.iter().map(|(n, _)| *n).collect()).or_else(|| {
+            only(
+                found
+                    .iter()
+                    .filter(|(_, fits)| *fits)
+                    .map(|(n, _)| *n)
+                    .collect(),
+            )
+        })
+    }
+
+    /// The rows shown under the title for the outdated comments: each
+    /// comment, then its excerpt (or its code), as (text, comment index).
+    fn outdated_rows(&self) -> Vec<(String, usize)> {
+        let mut rows = Vec::new();
+        for (i, (c, a)) in self.review.comments.iter().zip(&self.anchors).enumerate() {
+            if !a.outdated {
+                continue;
+            }
+            let old = if c.side == Side::Old { " (old)" } else { "" };
+            rows.push((
+                format!(
+                    "    >> (outdated) {}:{}{old}: {}",
+                    c.file,
+                    c.line,
+                    c.text.replace('\n', " ")
+                ),
+                i,
+            ));
+            if a.excerpt.is_empty() {
+                if !c.code.trim().is_empty() {
+                    rows.push((format!("       | {}", c.code), i));
+                }
+            } else {
+                for l in &a.excerpt {
+                    rows.push((format!("       | {l}"), i));
+                }
+            }
+        }
+        rows
+    }
+
+    /// Render the review as [`Review::render`] does, with outdated comments
+    /// listed (with their excerpts) right under the title instead of at a
+    /// line.
+    #[must_use]
+    pub fn render(&self) -> Rendered {
+        self.review
+            .render_with(&self.hidden(), &self.outdated_rows())
+    }
+
+    /// The two-pane layout of [`Self::render`]'s buffer.
+    #[must_use]
+    pub fn side_by_side(&self) -> SideBySide {
+        self.review
+            .side_by_side_with(&self.hidden(), &self.outdated_rows())
+    }
+
+    /// The comments as JSON: [`Review::to_json`]'s shape plus the review's
+    /// `revision` and, per comment, its `revision`, `excerpt` and
+    /// `outdated` flag.
+    #[must_use]
+    pub fn to_json(&self) -> String {
+        #[derive(Serialize)]
+        struct Out<'a> {
+            range: &'a str,
+            #[serde(skip_serializing_if = "Option::is_none")]
+            revision: Option<&'a str>,
+            comments: Vec<StoredOut<'a>>,
+        }
+        let comments = self
+            .review
+            .comments
+            .iter()
+            .enumerate()
+            .map(|(i, comment)| {
+                let a = self.anchors.get(i);
+                StoredOut {
+                    comment,
+                    revision: a.and_then(|a| a.revision.as_deref()),
+                    excerpt: a.map_or(&[][..], |a| a.excerpt.as_slice()),
+                    outdated: a.is_some_and(|a| a.outdated),
+                }
+            })
+            .collect();
+        // Plain strings always serialize; were it ever not, there is no text.
+        serde_json::to_string_pretty(&Out {
+            range: &self.review.range,
+            revision: self.revision.as_deref(),
+            comments,
+        })
+        .unwrap_or_default()
+    }
+
+    /// Load comments saved by [`Self::to_json`] (or by [`Review::to_json`])
+    /// and place them in this diff. A file saved for another range, or text
+    /// that does not parse, leaves the review unchanged and returns `false`.
+    pub fn load_json(&mut self, json: &str) -> bool {
+        #[derive(Deserialize)]
+        struct In {
+            #[serde(default)]
+            range: Option<String>,
+            #[serde(default)]
+            comments: Vec<StoredIn>,
+        }
+        match serde_json::from_str::<In>(json) {
+            Ok(v) if v.range.as_deref().is_some_and(|r| r != self.review.range) => false,
+            Ok(v) => {
+                let (comments, anchors) = v
+                    .comments
+                    .into_iter()
+                    .map(|s| {
+                        (
+                            s.comment,
+                            Anchor {
+                                revision: s.revision,
+                                excerpt: s.excerpt,
+                                outdated: s.outdated,
+                            },
+                        )
+                    })
+                    .unzip();
+                self.review.comments = comments;
+                self.anchors = anchors;
+                self.reanchor();
+                true
+            }
+            Err(_) => false,
+        }
+    }
+
+    /// The comments as Markdown, as [`Review::to_markdown`] lays them out,
+    /// with the review's revision under the title, each comment's excerpt as
+    /// a `diff` block, and an outdated comment marked as such with the
+    /// revision it was written against.
+    #[must_use]
+    pub fn to_markdown(&self) -> String {
+        let mut out = format!("# Review of `{}`\n", self.review.range);
+        if let Some(rev) = &self.revision {
+            let _ = write!(out, "\nRevision: `{rev}`\n");
+        }
+        if self.review.comments.is_empty() {
+            out.push_str("\nNo comments.\n");
+            return out;
+        }
+        let none = Anchor::default();
+        let mut sorted: Vec<(&Comment, &Anchor)> = self
+            .review
+            .comments
+            .iter()
+            .enumerate()
+            .map(|(i, c)| (c, self.anchors.get(i).unwrap_or(&none)))
+            .collect();
+        sorted.sort_by(|(a, _), (b, _)| (&a.file, a.line, a.side).cmp(&(&b.file, b.line, b.side)));
+        let mut current = "";
+        for (c, a) in sorted {
+            if c.file != current {
+                let _ = write!(out, "\n## `{}`\n", c.file);
+                current = &c.file;
+            }
+            let side = match c.side {
+                Side::Old => " (old)",
+                Side::New => "",
+            };
+            let state = match (a.outdated, &a.revision) {
+                (true, Some(rev)) => format!(", outdated, written on `{rev}`"),
+                (true, None) => ", outdated".to_string(),
+                (false, _) => String::new(),
+            };
+            let _ = write!(out, "\n- **Line {}{side}{state}**: {}\n", c.line, c.text);
+            if !a.excerpt.is_empty() {
+                out.push_str("  ```diff\n");
+                for l in &a.excerpt {
+                    let _ = writeln!(out, "  {l}");
+                }
+                out.push_str("  ```\n");
+            } else if !c.code.trim().is_empty() {
+                let _ = write!(out, "  ```\n  {}\n  ```\n", c.code);
+            }
+        }
+        out
     }
 }
 
@@ -1336,6 +1893,139 @@ mod tests {
         assert_eq!(
             Review::new("x", "").to_markdown(),
             "# Review of `x`\n\nNo comments.\n"
+        );
+    }
+
+    /// A diff of `f` whose new side is `lines` (all added, one hunk).
+    fn added(lines: &[&str]) -> String {
+        let mut d = format!(
+            "diff --git a/f b/f\n--- /dev/null\n+++ b/f\n@@ -0,0 +1,{} @@\n",
+            lines.len()
+        );
+        for l in lines {
+            d.push('+');
+            d.push_str(l);
+            d.push('\n');
+        }
+        d
+    }
+
+    #[test]
+    fn bound_comments_record_revision_and_excerpt_and_round_trip() {
+        let mut r = BoundReview::new("main..feat", &added(&["a", "b", "c", "d"]), Some("r1"));
+        assert!(r.set_comment("f", Side::New, 4, "why d?"));
+        assert_eq!(r.comments[0].code, "d");
+        let a = r.anchor(0).unwrap();
+        assert_eq!(a.revision.as_deref(), Some("r1"));
+        assert_eq!(a.excerpt, vec!["+b", "+c", "+d"]);
+        assert!(!a.outdated);
+        let json = r.to_json();
+        assert!(json.contains("\"revision\": \"r1\"") && json.contains("\"+c\""));
+        let mut back = BoundReview::new("main..feat", &added(&["a", "b", "c", "d"]), Some("r1"));
+        assert!(back.load_json(&json));
+        assert_eq!(back.comments, r.comments);
+        assert_eq!(back.anchor(0), r.anchor(0));
+        // Another range's file never loads; the plain Review still reads it.
+        let mut other = BoundReview::new("main..feat2", "", None);
+        assert!(!other.load_json(&json));
+        let mut plain = Review::new("main..feat", "");
+        assert!(plain.load_json(&json) && plain.comments.len() == 1);
+        // An older plain file loads, with empty anchors.
+        let mut old = Review::new("main..feat", &added(&["a", "b", "c", "d"]));
+        old.set_comment("f", Side::New, 2, "b", "legacy");
+        let mut b = BoundReview::new("main..feat", &added(&["a", "b", "c", "d"]), None);
+        assert!(b.load_json(&old.to_json()));
+        assert_eq!(b.comment_text("f", Side::New, 2), Some("legacy"));
+        assert_eq!(b.anchor(0), Some(&Anchor::default()));
+    }
+
+    #[test]
+    fn advancing_the_branch_moves_a_comment_with_its_line() {
+        let mut r = BoundReview::new("main..feat", &added(&["a", "b", "c", "d"]), Some("r1"));
+        r.set_comment("f", Side::New, 3, "about c");
+        let saved = r.to_json();
+        // Two lines were inserted above: the comment follows `c` to line 5.
+        let mut next = BoundReview::new(
+            "main..feat",
+            &added(&["x", "y", "a", "b", "c", "d"]),
+            Some("r2"),
+        );
+        assert!(next.load_json(&saved));
+        assert_eq!(next.comments[0].line, 5);
+        assert_eq!(next.outdated_count(), 0);
+        assert_eq!(next.anchor(0).unwrap().revision.as_deref(), Some("r1"));
+        assert!(next.render().text.contains("+c\n    >> about c\n"));
+    }
+
+    #[test]
+    fn a_changed_or_ambiguous_line_makes_the_comment_outdated_but_kept() {
+        let mut r = BoundReview::new("main..feat", &added(&["a", "}", "b", "}"]), Some("r1"));
+        r.set_comment("f", Side::New, 3, "about b");
+        r.set_comment("f", Side::New, 4, "closing");
+        // The second `}` now has the same context as another: ambiguous.
+        // `b` is still unique (as far as its hunk reaches) and moves to 2.
+        r.replace_diff(&added(&["}", "b", "}", "}", "b", "}"]), Some("r2"));
+        assert_eq!(r.outdated_count(), 1, "{:?}", r.comments);
+        assert_eq!(r.comments[0].line, 2);
+        assert!(r.anchor(1).unwrap().outdated);
+        // Then `b` changes too.
+        r.replace_diff(&added(&["a", "}", "B", "}", "B", "}"]), Some("r3"));
+        assert_eq!(r.outdated_count(), 2);
+        let out = r.render();
+        let lines: Vec<&str> = out.text.lines().collect();
+        // Listed under the title with their excerpts, not at any line.
+        assert_eq!(lines[1], "    >> (outdated) f:2: about b");
+        assert_eq!(&lines[2..5], &["       | +a", "       | +}", "       | +b"]);
+        assert!(matches!(out.targets[1], Target::Comment(0)));
+        assert!(matches!(out.targets[2], Target::Comment(0)));
+        assert_eq!(out.text.matches(">> ").count(), 2);
+        assert!(out.text.contains("(outdated) f:4: closing"));
+        // The two-pane layout counts the same rows.
+        let sbs = r.side_by_side();
+        for row in &sbs.rows {
+            assert!(row.last < out.targets.len());
+            if row.kind == PaneKind::Comment {
+                assert_eq!(out.text.lines().nth(row.first), Some(row.text.as_str()));
+            }
+        }
+        // Exported with their state, revision and context.
+        let md = r.to_markdown();
+        assert!(md.contains("Revision: `r3`"));
+        assert!(md.contains("- **Line 2, outdated, written on `r1`**: about b"));
+        assert!(md.contains("  ```diff\n  +a\n  +}\n  +b\n  ```"));
+        assert!(r.to_json().contains("\"outdated\": true"));
+        // A new comment on the same line number leaves the outdated one alone.
+        assert_eq!(r.comment_text("f", Side::New, 3), None);
+        r.set_comment("f", Side::New, 3, "new note");
+        assert_eq!(r.comments.len(), 3);
+        // Outdated comments are edited and removed by index.
+        assert!(r.edit_comment(0, "still about b"));
+        assert_eq!(r.comments[0].text, "still about b");
+        assert!(!r.edit_comment(0, "  "));
+        assert_eq!(r.comments.len(), 2);
+        assert!(!r.edit_comment(99, "x"));
+        // Back on the first revision `closing` is current again, and the
+        // note written on `B` is the outdated one.
+        r.replace_diff(&added(&["a", "}", "b", "}"]), Some("r1"));
+        assert_eq!(r.outdated_count(), 1);
+        assert!(!r.anchor(0).unwrap().outdated && r.anchor(1).unwrap().outdated);
+        assert_eq!(r.revision(), Some("r1"));
+        assert_eq!(r.review().range, "main..feat");
+    }
+
+    #[test]
+    fn a_comment_whose_file_left_the_diff_is_outdated() {
+        let mut r = BoundReview::new("a..b", DIFF, None);
+        r.set_comment("src/a.rs", Side::Old, 2, "gone?");
+        r.replace_diff(&added(&["x"]), None);
+        assert_eq!(r.outdated_count(), 1);
+        let md = r.to_markdown();
+        assert!(md.contains("- **Line 2 (old), outdated**: gone?"), "{md}");
+        // Empty review, no revision: the plain layout.
+        assert!(
+            BoundReview::new("a..b", "", None)
+                .to_markdown()
+                .contains("No comments.")
         );
     }
 

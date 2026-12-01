@@ -10808,7 +10808,19 @@ were not exercised.
   buffers, disk, visible outcome and server reply; include a rename after a
   non-ASCII character (negotiated position encoding).
   `tui/src/app/ide_parity.rs`, `tui/src/app/lsp_dap.rs`, `crates/vix-lsp/src/lib.rs`
-- [ ] **T820 — Review comments tied to the right range and revision.**
+- [x] **T820 — Review comments tied to the right range and revision.**
+  (Done, branch `task/t820`: `vix_review::BoundReview` keeps the revision the
+  diff was taken at (`vix_git::review_revision`, `git rev-parse` ids) and, per
+  comment, an `Anchor` with the revision it was written at, a three-line diff
+  excerpt and an outdated flag. On load and on every re-diff each comment is
+  placed again by its code, ties broken by the excerpt; none or several →
+  outdated, listed with its excerpt under the review's title, editable there,
+  and exported with `outdated, written on <rev>`. `Review`/`Comment` are
+  unchanged (semver). Tests: unit tests in `vix-review`, `review_revision` in
+  `vix-git`, and `review_comments_stay_with_their_range_and_revision` (real
+  git: two ranges that sanitize alike survive reopen and export separately;
+  advancing the branch moves one comment and keeps the other as outdated with
+  its context).)
   Verified: `main..feature/api` and `main..feature_api` share a storage name,
   and the loader ignores the stored range, so one range's comments load into
   the other. Use a collision-resistant key, validate the stored range on load
