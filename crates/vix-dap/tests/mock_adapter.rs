@@ -44,6 +44,9 @@ def fail(req, why):
           'command':req['command'],'message':why})
 
 log = open(sys.argv[1], 'a')
+# 'late': send `initialized` only once `launch`/`attach` arrives, as
+# lldb-dap and debugpy do.
+late = len(sys.argv) > 2 and sys.argv[2] == 'late'
 while True:
     req = read()
     if req is None:
@@ -58,7 +61,12 @@ while True:
                  'exceptionBreakpointFilters': [
                      {'filter':'raised','label':'Raised Exceptions','default':False},
                      {'filter':'uncaught','label':'Uncaught Exceptions','default':True}]})
-        send({'type':'event','event':'initialized'})
+        if not late:
+            send({'type':'event','event':'initialized'})
+    elif cmd in ('launch', 'attach'):
+        ok(req)
+        if late:
+            send({'type':'event','event':'initialized'})
     elif cmd == 'configurationDone':
         ok(req)
         send({'type':'event','event':'output','body':{'output':'hello\n'}})
@@ -311,21 +319,48 @@ fn mock_adapter_drives_a_full_debug_session() {
     assert!(dap.is_stopped());
     assert_eq!((dap.thread_id(), dap.frame_id()), (Some(7), Some(11)));
 
-    // Request order on the wire: the handshake, breakpoints before launch.
+    // Request order on the wire: the handshake; launch goes with the
+    // initialize response, the configuration after `initialized`.
     let cmds = logged_commands(&log);
     let pos = |c: &str| cmds.iter().position(|x| x == c).unwrap_or(usize::MAX);
     assert_eq!(cmds[0], "initialize");
-    assert!(pos("setBreakpoints") < pos("launch"));
-    assert!(pos("launch") < pos("configurationDone"));
+    assert_eq!(cmds[1], "launch");
+    assert!(pos("setBreakpoints") < pos("configurationDone"));
     assert!(pos("stackTrace") < pos("scopes") && pos("scopes") < pos("variables"));
     assert!(pos("threads") < pos("stackTrace"));
-    assert!(pos("setExceptionBreakpoints") < pos("launch"));
+    assert!(pos("setExceptionBreakpoints") < pos("configurationDone"));
     assert_eq!(cmds.iter().filter(|c| *c == "attach").count(), 0);
 
     check_evaluate(&mut dap);
     check_rejected_step(&mut dap);
     check_terminated(&mut dap);
 
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+/// An adapter that sends `initialized` only after `launch` (lldb-dap,
+/// debugpy) still gets its breakpoints and `configurationDone` and stops:
+/// `launch` must not wait for `initialized`, or neither ever comes.
+#[test]
+fn mock_adapter_that_waits_for_launch_before_initialized() {
+    if !python_available() {
+        eprintln!("python3 not available; skipping");
+        return;
+    }
+    let (root, log, mut adapter) = mock_setup("late");
+    adapter.command.push("late".into());
+    let mut dap = Dap::new();
+    let bps = HashMap::from([("/tmp/a.rs".to_string(), vec![SourceBreakpoint::new(3)])]);
+    assert!(dap.start(&adapter, "/tmp/a.rs", bps, StartMode::Launch));
+    let mut events = Vec::new();
+    poll_until(&mut dap, &mut events, |e| has_variables(e, 5));
+    assert!(dap.is_stopped());
+    let cmds = logged_commands(&log);
+    let pos = |c: &str| cmds.iter().position(|x| x == c).unwrap_or(usize::MAX);
+    assert_eq!(&cmds[..2], ["initialize", "launch"]);
+    assert!(pos("launch") < pos("setBreakpoints"));
+    assert!(pos("setBreakpoints") < pos("configurationDone"));
+    dap.stop();
     let _ = std::fs::remove_dir_all(&root);
 }
 

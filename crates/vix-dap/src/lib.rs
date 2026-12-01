@@ -13,10 +13,12 @@
 //!
 //! # Session flow
 //!
-//! [`Dap::start`] spawns the adapter and sends `initialize`. When the adapter
-//! emits `initialized`, `Dap::configure` (private) sends the breakpoints,
-//! exception filters and function breakpoints, then `launch`/`attach`, then
-//! `configurationDone` -- the order DAP requires. A `stopped` event triggers
+//! [`Dap::start`] spawns the adapter and sends `initialize`; its response
+//! sends `launch`/`attach` at once (adapters such as lldb-dap and debugpy
+//! emit `initialized` only after that request). When the adapter emits
+//! `initialized`, `Dap::configure` (private) sends the breakpoints,
+//! exception filters and function breakpoints, then `configurationDone` --
+//! the order DAP requires. A `stopped` event triggers
 //! `threads` + `stackTrace`; the stack response chains into `scopes`, whose
 //! response chains into `variables` for the first cheap scope, so the host gets
 //! a full snapshot from one event. Every request is tracked in a private
@@ -620,8 +622,9 @@ struct Session {
     /// In-flight requests by `seq`, so a response (`request_seq`) can be
     /// matched to what it answers.
     pending: HashMap<i64, Pending>,
-    /// The request (`launch` or `attach`) and its arguments, sent once the
-    /// adapter emits `initialized`.
+    /// The request (`launch` or `attach`) and its arguments, sent with the
+    /// `initialize` response (before `initialized`, which many adapters
+    /// send only after it).
     start_request: (&'static str, Value),
     /// Breakpoints to set on `initialized`: path → breakpoints.
     breakpoints: HashMap<String, Vec<SourceBreakpoint>>,
@@ -631,7 +634,8 @@ struct Session {
     instruction_breakpoints: Vec<InstructionBreakpoint>,
     /// Data breakpoints (T617): this session only, as their ids are.
     data_breakpoints: Vec<DataBreakpoint>,
-    /// Whether we have sent the launch (after the `initialized` event).
+    /// Whether the configuration (breakpoints, `configurationDone`) went,
+    /// on the `initialized` event.
     configured: bool,
     /// The selected thread: the most recent stopped one unless the user
     /// picked another.
@@ -781,8 +785,9 @@ impl Dap {
             stopped: false,
             capabilities: Capabilities::default(),
         };
-        // The handshake begins with `initialize`; `launch` follows the
-        // `initialized` event (see `poll`).
+        // The handshake begins with `initialize`; its response sends
+        // `launch`/`attach`, and the `initialized` event the configuration
+        // (see `poll`).
         let init = json!({
             "clientID": "vix",
             "adapterID": adapter.adapter_id,
@@ -1197,10 +1202,7 @@ impl Dap {
             return;
         }
         match kind {
-            Pending::Initialize => {
-                s.capabilities = Capabilities::from_json(&body);
-                events.push(DapEvent::Capabilities(s.capabilities.clone()));
-            }
+            Pending::Initialize => events.push(s.initialized_response(&body)),
             Pending::Threads => events.push(DapEvent::Threads(parse_threads(&body))),
             Pending::StackTrace => {
                 let frames = parse_frames(&body);
@@ -1314,9 +1316,20 @@ impl Session {
         );
     }
 
+    /// The `initialize` response: keep the adapter's capabilities and send
+    /// `launch`/`attach` at once, not after `initialized` -- many adapters
+    /// (lldb-dap, debugpy) send that event only once they have the request,
+    /// so waiting for it first stalls the session before the program starts.
+    fn initialized_response(&mut self, body: &Value) -> DapEvent {
+        self.capabilities = Capabilities::from_json(body);
+        let (command, args) = self.start_request.clone();
+        self.request(command, &args, Pending::Other(command.to_string()));
+        DapEvent::Capabilities(self.capabilities.clone())
+    }
+
     /// After the `initialized` event: set breakpoints and exception
-    /// `filters`, mark configured, send the launch (or attach) request and
-    /// `configurationDone`.
+    /// `filters`, mark configured and send `configurationDone`. The launch
+    /// (or attach) request already went with the `initialize` response.
     fn configure(&mut self, filters: &[String]) {
         let paths: Vec<(String, Vec<SourceBreakpoint>)> = self
             .breakpoints
@@ -1330,8 +1343,6 @@ impl Session {
         self.send_function_breakpoints();
         self.send_instruction_breakpoints();
         self.configured = true;
-        let (command, args) = self.start_request.clone();
-        self.request(command, &args, Pending::Other(command.to_string()));
         self.request(
             "configurationDone",
             &json!({}),

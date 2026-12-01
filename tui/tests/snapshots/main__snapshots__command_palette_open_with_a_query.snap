@@ -25,8 +25,8 @@ expression: screen
 (no output yet)│> Go › Go to Declaration                                            │
                │> Go to Symbol in Workspace                                         │
                │> Go › Jump to Line (labels)                                        │
-               │> LSP: Go to Implementation                                         │
-               │prefixes:  (none) files   > commands   # buffers   : line   @ symbol│
+               │prefixes:   (none) files   > commands   # buffers   : line          │
+               │@ symbols   Tab accept   Esc close                                  │
                ╰────────────────────────────────────────────────────────────────────╯
 
 

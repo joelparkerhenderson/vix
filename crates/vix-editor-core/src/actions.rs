@@ -284,9 +284,10 @@ impl Action for InsertNewline {
         let code = editor.code_mut();
         let (row, col) = code.point(cursor);
 
-        // 2. Compute indentation for the new line
-        let indent_level = code.indentation_level(row, col);
-        let indent_text = code.indent().repeat(indent_level);
+        // 2. The new line keeps this line's own leading whitespace (up to
+        // the cursor), tabs or spaces as they are: rebuilding it from indent
+        // units dropped a tab-indented line's indent when the unit is spaces.
+        let indent_text = code.leading_indent(row, col);
 
         // 3. Prepare the text to insert
         let text_to_insert = format!("\n{indent_text}");
@@ -1063,6 +1064,22 @@ mod action_tests {
         e.undo();
         assert_eq!(text(&e), "abcdef");
         assert_eq!(sel(&mut e), Some((1, 4)));
+    }
+
+    #[test]
+    fn insert_newline_keeps_a_tab_indent_when_the_unit_is_spaces() {
+        // A Go file: tab-indented, while the configured unit is 4 spaces.
+        let mut e = ed("\tnums := 1", 10);
+        e.code_mut().set_indent(Some("    ".into()));
+        e.apply(InsertNewline);
+        assert_eq!(text(&e), "\tnums := 1\n\t");
+        // Mixed leading whitespace is copied as written, up to the cursor.
+        let mut e = ed("\t  x", 4);
+        e.apply(InsertNewline);
+        assert_eq!(text(&e), "\t  x\n\t  ");
+        let mut e = ed("    a", 2);
+        e.apply(InsertNewline);
+        assert_eq!(text(&e), "  \n    a");
     }
 
     #[test]

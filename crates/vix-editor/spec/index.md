@@ -320,6 +320,11 @@ is open. The App counts a file as newly opened by whether its path was already
 open (not by the tab count), so crash-backup offers and persistent undo still
 apply to it.
 
+The status line's "Opened …" names a file inside the workspace by its path
+relative to the workspace root (`App::root_relative`), as typed on the
+command line, also when a jump (Go to Definition, a search result) opened it
+by absolute path; a file outside the workspace keeps its full path.
+
 ## Save-conflict check (T713)
 
 `Flags::CHECK_CONFLICTS` (off by default; the App turns it on for a remote

@@ -110,12 +110,22 @@ pub(super) fn draw_palette(app: &mut App, frame: &mut Frame, area: Rect) {
     let inner = block.inner(rect);
     frame.render_widget(block, rect);
 
+    // An incomplete file index says so in place of the prefix hint (T845);
+    // the hint wraps between its groups on a narrow screen rather than
+    // losing its end (Tab accept, Esc close) off the right edge.
+    let (hint, hint_rows) = match app.file_index_notice() {
+        Some(note) => (
+            Paragraph::new(Line::from(Span::styled(note, theme::title(true)))),
+            1,
+        ),
+        None => super::hint_paragraph(&t!("ui.palette_prefixes"), inner.width),
+    };
     let rows = Layout::default()
         .direction(Direction::Vertical)
         .constraints([
             Constraint::Length(1),
             Constraint::Min(1),
-            Constraint::Length(1),
+            Constraint::Length(hint_rows),
         ])
         .split(inner);
 
@@ -145,12 +155,7 @@ pub(super) fn draw_palette(app: &mut App, frame: &mut Frame, area: Rect) {
         draw_preview(frame, pane, preview.flatten().as_ref());
     }
 
-    // An incomplete file index says so in place of the prefix hint (T845).
-    let hint = match app.file_index_notice() {
-        Some(note) => Line::from(Span::styled(note, theme::title(true))),
-        None => Line::from(Span::styled(t!("ui.palette_prefixes"), theme::dim())),
-    };
-    frame.render_widget(Paragraph::new(hint), chunk(&rows, 2));
+    frame.render_widget(hint, chunk(&rows, 2));
 }
 
 /// Draw the workspace-search overlay, with a result preview when the screen is

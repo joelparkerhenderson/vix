@@ -9,6 +9,11 @@ Top menu bar with keyboard-navigable dropdowns (a dropdown plus two nested subme
   Mnemonics **toggle**: they work from inside an open dropdown or submenu too,
   where the open menu's own letter closes it and another menu's letter switches
   to that menu.
+- Every top-level title stays on screen: each is drawn as ` Title ` (two
+  columns of padding) when the whole bar fits beside the dock toggles, and as
+  ` Title` (one) when it would not, so at 80 columns Help is still there and
+  clickable instead of cut off (`ui::menu_title_pad`; the drawing, the mouse
+  hit-test and the dropdown position share it).
 - Arrows navigate, `Enter` runs, `Esc` closes. In a dropdown, `Up` from the first
   item moves to the **menu title** (nothing highlighted); `Down` from there
   re-enters the first item.

@@ -6,6 +6,24 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+- Fixed: the debugger now starts with lldb-dap, debugpy and the other adapters that send `initialized` only after `launch`. Vix waited for that event before sending `launch`, so with those adapters Run → Start said "Debugger started" and nothing ever ran; `launch`/`attach` now goes with the `initialize` response, and breakpoints and `configurationDone` follow `initialized`. [DAP spec](crates/vix-dap/spec/index.md).
+
+- Fixed: typing the words of a command in the palette finds that command first. `>server log` ranked "Tools › Insert › Org › Verbatim =" (whose scattered letters came earlier) above "Show Server Log", so Enter typed `==` into the buffer; a term that occurs whole now scores as that run, and the whole query found as written earns a bonus. [Palette spec](crates/vix-palette/spec/index.md).
+
+- Fixed: Run → Continue, Step and Pause with no debug session say "Not debugging. Run → Start." instead of doing nothing, and Run → Stop no longer reports "Debugger stopped" when nothing was running. [DAP spec](crates/vix-dap/spec/index.md).
+
+- Fixed: Ctrl chords no longer type into prompts or the palette query: Ctrl+U in the seeded Rename Symbol prompt used to append a literal `u` to the new name. [Overlay spec](spec/overlay-priority/index.md).
+
+- Fixed: Enter on a tab-indented line (Go, a Makefile) keeps its tab. The new line's indent was rebuilt from the configured four-space unit, which counted no indent there and started the line at column 0. [Editor-core spec](crates/vix-editor-core/spec/index.md).
+
+- Fixed: the hover tooltip no longer shows markdown code-fence lines (```` ```go ````) around the signature gopls and rust-analyzer send. [LSP spec](crates/vix-lsp/spec/index.md).
+
+- Fixed: at 80 columns the menu bar keeps every menu (Help was cut off) by dropping one padding column per title when the bar would not fit, and the command palette, Keyboard Shortcuts and Keybindings overlays wrap their key hint instead of losing "Tab accept   Esc close" off the edge. [Menu spec](crates/vix-menu/spec/index.md).
+
+- Fixed: "Opened …" on the status line names a workspace file by its relative path also after Go to Definition or a search jump (it showed the whole absolute path, pushing the file name off a narrow status bar). [Editor spec](crates/vix-editor/spec/index.md).
+
+- Fixed: a language server that is not installed or crashed for good now says so on the status line too, whole; the Messages dock cut "The rust language server is not installed. Run `rustup component add rust-analyzer` …" to its first 24 columns. [LSP spec](crates/vix-lsp/spec/index.md).
+
 - Fixed: a workspace folder with hundreds of thousands of direct entries no longer freezes Vix on startup or on every explorer refresh. The file explorer reads at most 150,000 entries of one directory (the file finder index's cap; the local authority stops reading there, through the new `Authority::read_dir_limited`) and shows the first 5,000 in its usual order, then one dimmed "… N more not shown" row (every locale), which opens, renames and deletes nothing. [Left dock spec](crates/vix-left-dock/spec/index.md).
 
 - Fixed: the AI command's prompt file and the branch-description file no longer pile up in the temporary directory. Each is now a `vix_fileops::PrivateTempFile`, deleted when the command that reads it finishes, fails to start or is cancelled, and on quit; the branch description's was never deleted, and the AI's stayed behind when Vix quit while the command ran. [File-ops spec](crates/vix-fileops/spec/index.md).

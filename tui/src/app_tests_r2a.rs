@@ -2630,6 +2630,17 @@ fn language_server_down_events_become_error_messages() {
         language_id: "go".to_string(),
         install: "go install gopls".to_string(),
     });
+    // The status line says it too, in full: the Messages dock is too narrow
+    // to show the install command.
+    assert_eq!(
+        a.status,
+        t!(
+            "msg.lsp_server_not_installed",
+            language = "go",
+            install = "go install gopls"
+        )
+        .to_string()
+    );
     // Any other event is not a "server down" notice.
     let before = a.messages.items.len();
     a.report_lsp_server_down(&crate::lsp::LspEvent::CodeLensRefresh);

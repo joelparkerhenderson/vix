@@ -146,6 +146,13 @@ behaves the same with one caret or several, in one undo step:
   is a no-op, never a backspace.
 - Undo restores the text and the cursor from before the delete.
 
+## New line
+
+`insert_newline` (Enter) opens a line that keeps the current line's leading
+whitespace up to the cursor exactly as written, tabs or spaces, whatever the
+configured indent unit is: a tab-indented line (Go, a Makefile) keeps its tab
+when the unit is four spaces. A buffer of unknown language gets no indent.
+
 ## Multiple carets (T622)
 
 `multicursor.rs` keeps a primary caret (`cursor` + `selection`) and zero or

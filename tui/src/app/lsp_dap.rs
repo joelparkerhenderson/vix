@@ -102,6 +102,16 @@ fn lsp_index(n: u32) -> usize {
 impl App {
     /// Dispatch a `run.*` debugger action. Returns `true` if `action` was handled.
     pub(super) fn run_dap_action(&mut self, action: &str) -> bool {
+        // Stepping needs a session; without one these used to do nothing
+        // at all, leaving the last status message up.
+        if matches!(
+            action,
+            "run.continue" | "run.step_over" | "run.step_into" | "run.step_out" | "run.pause"
+        ) && !self.dap.is_active()
+        {
+            self.status = t!("ui.debug_idle").to_string();
+            return true;
+        }
         match action {
             "run.start" => self.start_debugger(crate::dap::StartMode::Launch),
             "run.attach" => self.start_debugger(crate::dap::StartMode::Attach),
@@ -397,6 +407,7 @@ impl App {
 
     /// Stop the active debug session and clear its state.
     pub(super) fn stop_debugger(&mut self) {
+        let was_running = self.dap.is_active();
         self.dap.stop();
         self.dap_stopped = None;
         self.dap_view.clear();
@@ -404,7 +415,14 @@ impl App {
             self.focus = Focus::Editor;
         }
         self.refresh_debug_markers();
-        self.status = t!("status.debug_stopped").to_string();
+        // Without a session there was nothing to stop: say so rather than
+        // claim "Debugger stopped".
+        self.status = if was_running {
+            t!("status.debug_stopped")
+        } else {
+            t!("ui.debug_idle")
+        }
+        .to_string();
     }
 
     /// Push the current breakpoints and stopped line into the active tab's editor
@@ -1407,7 +1425,19 @@ mod tests {
         app.run_dap_action("run.stop");
         assert!(app.dap_stopped.is_none());
         assert_eq!(app.focus, Focus::Editor);
-        assert_eq!(app.status, t!("status.debug_stopped").to_string());
+        // No session was running, so nothing claims to have stopped one.
+        assert_eq!(app.status, t!("ui.debug_idle").to_string());
+        for action in [
+            "run.continue",
+            "run.step_over",
+            "run.step_into",
+            "run.step_out",
+            "run.pause",
+        ] {
+            app.status.clear();
+            assert!(app.run_dap_action(action));
+            assert_eq!(app.status, t!("ui.debug_idle").to_string(), "{action}");
+        }
     }
 
     #[test]

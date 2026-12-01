@@ -83,6 +83,9 @@ numeric ids and ports. `launch` values stay strings.
   breakpoints, but not saved to disk: addresses change from one run of a
   program to the next.
 - **Continue**, **Step Over**, **Step Into**, **Step Out**, **Pause**.
+  Without a session these, and **Stop**, put "Not debugging. Run → Start."
+  (`ui.debug_idle`) on the status line; they used to do nothing visible, and
+  Stop claimed "Debugger stopped".
 - **Add Watch…** — evaluate an expression each time execution stops.
 - **Evaluate…** — a one-off expression (REPL); the result prints to the bottom
   dock.
@@ -142,9 +145,12 @@ execution continues or the session ends.
 
 ## Behavior
 
-- The handshake is `initialize` → (on the `initialized` event) `setBreakpoints`
-  + `setExceptionBreakpoints` (when the adapter advertised filters) + `launch`
-  (or `attach`) + `configurationDone`. The `initialize` response's
+- The handshake is `initialize` → (on its response) `launch` (or `attach`) →
+  (on the `initialized` event) `setBreakpoints` + `setExceptionBreakpoints`
+  (when the adapter advertised filters) + `configurationDone`. `launch` does
+  not wait for `initialized`: adapters such as lldb-dap and debugpy send that
+  event only after they receive `launch`/`attach`, so waiting for it first
+  left the session stuck before the program started. The `initialize` response's
   capabilities that Vix uses (exception filters, `supportsSetVariable`, `supportsFunctionBreakpoints`,
   `supportsDataBreakpoints`, `supportsInstructionBreakpoints`) are
   kept for the session.

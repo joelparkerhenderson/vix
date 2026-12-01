@@ -367,7 +367,7 @@ fn a_source_file_too_large_for_tree_sitter_says_so_on_open() {
         a.status,
         t!(
             "status.opened_syntax_off",
-            path = big.display(),
+            path = "big.rs",
             mb = limit >> 20
         )
         .to_string()
@@ -376,9 +376,14 @@ fn a_source_file_too_large_for_tree_sitter_says_so_on_open() {
     std::fs::write(&small, "fn main() {}\n").unwrap();
     a.open_path(&small, false);
     assert!(!a.editor.active_tab().unwrap().editor.syntax_off_for_size());
+    assert_eq!(a.status, t!("status.opened", path = "small.rs").to_string());
+    // A file outside the workspace keeps its full path.
+    let outside = temp("r3-syntax-off-outside").join("far.rs");
+    std::fs::write(&outside, "fn f() {}\n").unwrap();
+    a.open_path(&outside, false);
     assert_eq!(
         a.status,
-        t!("status.opened", path = small.display()).to_string()
+        t!("status.opened", path = outside.display()).to_string()
     );
 }
 
@@ -1835,6 +1840,28 @@ fn prompt_keys_edit_cancel_and_toggle_options() {
     a.prompt_key(k(KeyCode::Backspace));
     a.prompt_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::ALT));
     a.accept_prompt();
+}
+
+/// A Ctrl chord never types into a prompt or the palette query: Ctrl+U in
+/// the seeded Rename Symbol prompt used to append a literal "u" to the name.
+/// Ctrl+Alt (`AltGr`) still types in the palette.
+#[test]
+fn ctrl_chords_do_not_type_into_prompts_or_the_palette() {
+    let mut a = app_at(&temp("r3-prompt-ctrl"));
+    a.prompt = Some(Prompt::new(PromptKind::RunCommand, "p".into()));
+    a.prompt_key(k(KeyCode::Char('a')));
+    a.prompt_key(KeyEvent::new(KeyCode::Char('u'), KeyModifiers::CONTROL));
+    a.prompt_key(KeyEvent::new(KeyCode::Char(' '), KeyModifiers::CONTROL));
+    assert_eq!(a.prompt.as_ref().unwrap().input, "a");
+    a.prompt = None;
+    a.open_palette();
+    a.palette_key(k(KeyCode::Char('>')));
+    a.palette_key(KeyEvent::new(KeyCode::Char('u'), KeyModifiers::CONTROL));
+    a.palette_key(KeyEvent::new(
+        KeyCode::Char('@'),
+        KeyModifiers::CONTROL | KeyModifiers::ALT,
+    ));
+    assert_eq!(a.palette.as_ref().unwrap().input, ">@");
 }
 
 #[cfg(all(feature = "tasks", unix))]

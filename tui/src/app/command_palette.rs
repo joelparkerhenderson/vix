@@ -518,6 +518,9 @@ impl App {
                 self.accept_palette();
             }
             KeyCode::Enter => self.accept_palette(),
+            // A Ctrl chord is a command, never query text (Ctrl+Alt is
+            // AltGr on some layouts, which types).
+            KeyCode::Char(_) if Self::ctrl(&key) && !Self::alt(&key) => {}
             KeyCode::Backspace => {
                 self.palette_history.reset();
                 if let Some(p) = self.palette.as_mut() {

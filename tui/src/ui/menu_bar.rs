@@ -45,15 +45,18 @@ pub(super) fn draw_menu_bar(app: &App, frame: &mut Frame, area: Rect) {
             Style::default().fg(theme::region_fg(theme::Region::MenuBar))
         };
         let rect = Rect {
-            x: super::menu_title_x(defs, area, i, mirrored),
-            width: super::menu_title_width(defs, i),
+            x: super::menu_title_x_in(defs, area, i, mirrored),
+            width: super::menu_title_width_in(defs, area, i),
             ..area
         }
         .intersection(area);
-        frame.render_widget(
-            Paragraph::new(Span::styled(format!(" {} ", m.title()), style)),
-            rect,
-        );
+        // Narrow bars drop the trailing pad column (`menu_title_pad`).
+        let label = if super::menu_title_pad(defs, area) >= 2 {
+            format!(" {} ", m.title())
+        } else {
+            format!(" {}", m.title())
+        };
+        frame.render_widget(Paragraph::new(Span::styled(label, style)), rect);
     }
 
     // Right-aligned dock open/close toggles: bright when open, dim when closed.
