@@ -253,8 +253,9 @@ impl App {
                 return;
             }
         }
-        // Modal layers, in priority order.
-        if self.route_overlay_key(key) {
+        // Modal layers, in priority order; then Enter / Esc in the diff tab
+        // of a previewed multi-file edit (T819).
+        if self.route_overlay_key(key) || self.pending_preview_key(key) {
             return;
         }
         // The IM panel takes plain keys while it has focus; chords fall

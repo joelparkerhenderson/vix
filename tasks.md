@@ -10795,7 +10795,7 @@ were not exercised.
   suffix stripped, nonzero exit with no parsed failure is a failed suite. Still
   open: stable ids for rerun-only-that-case, raw-output link, test-at-point and
   code-lens integration, cancelled/unrecognized outcomes.
-- [ ] **T819 — Report the real outcome of a previewed multi-file edit.**
+- [x] **T819 — Report the real outcome of a previewed multi-file edit.** (Done: `tui/src/app/workspace_edit.rs` keeps a previewed edit pending behind its diff tab (Enter applies, Esc cancels, `lsp.apply_previewed_edit` / `lsp.cancel_previewed_edit`), checks every affected file against the previewed text, names changed and skipped files, and `lsp.revert_workspace_edit` restores buffers (with their earlier unsaved work and flag) and files; `LspEvent::ApplyEditRequest` + `Lsp::answer_apply_edit` answer a server with the real `applied`/`failureReason`; e2e `tui/tests/integration/workspace_edit.rs` against a mock UTF-16 server covers cancel, changed-after-preview, write failure + revert, clean apply and both server replies. Left: server `documentChanges` versions are not checked against synced versions, and server edits are not previewed.)
   The refactor preview diff clears the code-action chooser; applying a
   workspace edit separately writes closed files in a loop and may skip an
   unwritable one; for a server `workspace/applyEdit` the client replies

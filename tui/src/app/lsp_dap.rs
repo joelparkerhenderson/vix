@@ -31,10 +31,7 @@ use std::path::{Path, PathBuf};
 
 use vix_input::{KeyCode, KeyEvent};
 
-use super::{
-    App, Focus, Prompt, PromptKind, apply_edits_to_text, char_to_lsp_pos, lsp_pos_to_char,
-    severity_color,
-};
+use super::{App, Focus, Prompt, PromptKind, char_to_lsp_pos, lsp_pos_to_char, severity_color};
 use crate::editor::SEARCH_MARK;
 use crate::workspace_search::{Flags as WorkspaceFlags, Hit, WorkspaceSearch};
 
@@ -1056,43 +1053,6 @@ impl App {
         );
     }
 
-    /// Apply a rename `WorkspaceEdit`: edit open buffers in place (marking them
-    /// dirty) and rewrite closed files on disk.
-    pub(super) fn apply_workspace_edit(&mut self, edits: &[crate::lsp::FileEdits]) {
-        let mut files = 0usize;
-        let auth = crate::authority::current();
-        for (path, file_edits) in edits {
-            if file_edits.is_empty() {
-                continue;
-            }
-            let enc = self.lsp.encoding_for(path);
-            if let Some(tab) = self
-                .editor
-                .tabs
-                .iter_mut()
-                .find(|t| t.path.as_deref() == Some(path.as_path()))
-            {
-                let text = tab.editor.get_content();
-                let new = apply_edits_to_text(&text, enc, file_edits);
-                if new != text {
-                    let caret = tab.editor.get_cursor().min(new.chars().count());
-                    tab.editor.set_content(&new);
-                    tab.editor.set_cursor(caret);
-                    tab.dirty = true;
-                    tab.preview = false;
-                    files = files.plus(1);
-                }
-            } else if let Ok(text) = auth.read_to_string(path) {
-                let new = apply_edits_to_text(&text, enc, file_edits);
-                if new != text && auth.write(path, new.as_bytes()).is_ok() {
-                    files = files.plus(1);
-                }
-            }
-        }
-        self.request_git_refresh();
-        self.status = t!("status.renamed_in", n = files).to_string();
-    }
-
     /// Tell language servers about workspace manifests and open files that
     /// changed on disk (T623, `workspace/didChangeWatchedFiles`). `changed`
     /// holds open files whose mtime moved; manifests are stat'ed here whether
@@ -1827,7 +1787,12 @@ mod tests {
             "nothing here\n"
         );
         assert!(!missing.exists());
-        assert_eq!(app.status, t!("status.renamed_in", n = 2).to_string());
+        // T819: the missing file is named as skipped, beside the two changed.
+        assert!(
+            app.status.contains("gone.rs") && app.status.contains("b.rs"),
+            "{}",
+            app.status
+        );
         let _ = std::fs::remove_dir_all(&dir);
     }
 

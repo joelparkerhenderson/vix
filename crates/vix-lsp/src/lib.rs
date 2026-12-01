@@ -205,6 +205,26 @@ pub type FileEdits = (PathBuf, Vec<(vix_lsp_core::Range, String)>);
 /// One offered code action with its edit: `(title, [per-file edits])`.
 pub type CodeAction = (String, Vec<FileEdits>);
 
+/// A server's outstanding `workspace/applyEdit` request (T819): the server
+/// that asked and the request id. Handed to the host in
+/// [`LspEvent::ApplyEditRequest`] and given back to
+/// [`Lsp::answer_apply_edit`] once the edit has been attempted.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ApplyEditTicket {
+    /// The language id of the server that sent the request.
+    lang: String,
+    /// The JSON-RPC id to answer.
+    id: Value,
+}
+
+impl ApplyEditTicket {
+    /// The language id of the server that sent the request.
+    #[must_use]
+    pub fn language(&self) -> &str {
+        &self.lang
+    }
+}
+
 /// Something a server told us, surfaced to the host from [`Lsp::poll`].
 #[non_exhaustive]
 pub enum LspEvent {
@@ -251,6 +271,19 @@ pub enum LspEvent {
     SignatureHelp(String),
     /// A rename response: per-file edits to apply.
     WorkspaceEdit(Vec<FileEdits>),
+    /// A server's `workspace/applyEdit` request (T819): per-file edits the
+    /// server asks the host to apply. The host applies them and must answer
+    /// with [`Lsp::answer_apply_edit`], reporting the real outcome (the
+    /// server is not told `applied: true` before the edit is attempted).
+    ApplyEditRequest {
+        /// Which server asked and the request id to answer.
+        ticket: ApplyEditTicket,
+        /// The server's optional label for the edit (shown in undo history
+        /// by some clients).
+        label: Option<String>,
+        /// Per-file edits to apply.
+        edits: Vec<FileEdits>,
+    },
     /// One server's answer to a `workspace/will{Create,Rename,Delete}Files`
     /// request (T623): the edits (e.g. import updates) to apply before the
     /// file operation, empty when it had none or failed. `last` is true once
@@ -1596,6 +1629,26 @@ impl Lsp {
         false
     }
 
+    /// Answer a server's `workspace/applyEdit` request (T819) with the real
+    /// outcome: `applied` is `true` only when every file was changed, and
+    /// `failure_reason` (sent as `failureReason`) names what was skipped or
+    /// left changed. Does nothing when that server is gone.
+    pub fn answer_apply_edit(
+        &mut self,
+        ticket: &ApplyEditTicket,
+        applied: bool,
+        failure_reason: Option<&str>,
+    ) {
+        let Some(server) = self.servers.get_mut(&ticket.lang) else {
+            return;
+        };
+        let result = match failure_reason {
+            Some(reason) => json!({ "applied": applied, "failureReason": reason }),
+            None => json!({ "applied": applied }),
+        };
+        server.write_now(&json!({ "jsonrpc": "2.0", "id": ticket.id, "result": result }));
+    }
+
     /// Whether a server handling `path` advertised `command` in its
     /// `executeCommandProvider.commands` (T726), i.e. runs it via
     /// [`Lsp::execute_command`]. A lens whose command no server advertises is
@@ -2304,21 +2357,35 @@ impl Lsp {
                 return;
             }
             if method == "workspace/applyEdit" {
-                // Apply the edit on the host and acknowledge optimistically.
-                if let Some(params) = msg.get("params") {
-                    let edits: Vec<FileEdits> = message::parse_apply_edit(params)
-                        .into_iter()
-                        .map(|(uri, e)| (uri_to_path(&uri), e))
-                        .collect();
-                    if !edits.is_empty() {
-                        events.push(LspEvent::WorkspaceEdit(edits));
+                // T819: hand the edit to the host, which answers with the real
+                // outcome through `answer_apply_edit`. An edit with nothing in
+                // it is answered here: there is nothing to apply.
+                let id = msg.get("id").cloned().unwrap_or(Value::Null);
+                let params = msg.get("params");
+                let edits: Vec<FileEdits> = params
+                    .map_or_else(Vec::new, message::parse_apply_edit)
+                    .into_iter()
+                    .map(|(uri, e)| (uri_to_path(&uri), e))
+                    .collect();
+                if edits.is_empty() {
+                    if let Some(server) = self.servers.get_mut(lang) {
+                        server.write_now(
+                            &json!({ "jsonrpc": "2.0", "id": id, "result": { "applied": true } }),
+                        );
                     }
-                }
-                if let Some(server) = self.servers.get_mut(lang) {
-                    let id = msg.get("id").cloned().unwrap_or(Value::Null);
-                    server.write_now(
-                        &json!({ "jsonrpc": "2.0", "id": id, "result": { "applied": true } }),
-                    );
+                } else {
+                    let label = params
+                        .and_then(|p| p.get("label"))
+                        .and_then(Value::as_str)
+                        .map(str::to_string);
+                    events.push(LspEvent::ApplyEditRequest {
+                        ticket: ApplyEditTicket {
+                            lang: lang.to_string(),
+                            id,
+                        },
+                        label,
+                        edits,
+                    });
                 }
                 return;
             }
