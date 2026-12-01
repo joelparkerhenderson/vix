@@ -82,3 +82,5 @@ mod undo_tree;
 mod vim_exercise;
 mod vim_parity;
 mod workspace;
+#[cfg(feature = "lsp")]
+mod workspace_edit;

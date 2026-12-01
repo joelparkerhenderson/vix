@@ -1626,6 +1626,21 @@ const TOOLS_LSP: &[Item] = &[
     SEP,
     Item::leaf("menu.item.lsp.code_action", "lsp.code_action", ""),
     Item::leaf("menu.item.lsp.refactor", "lsp.refactor", ""),
+    Item::leaf(
+        "menu.item.lsp.apply_previewed_edit",
+        "lsp.apply_previewed_edit",
+        "",
+    ),
+    Item::leaf(
+        "menu.item.lsp.cancel_previewed_edit",
+        "lsp.cancel_previewed_edit",
+        "",
+    ),
+    Item::leaf(
+        "menu.item.lsp.revert_workspace_edit",
+        "lsp.revert_workspace_edit",
+        "",
+    ),
     Item::leaf("menu.item.lsp.organize_imports", "lsp.organize_imports", ""),
     Item::leaf("menu.item.lsp.code_lens", "lsp.code_lens", ""),
     Item::leaf("menu.item.lsp.code_lens_run", "lsp.code_lens_run", ""),

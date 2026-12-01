@@ -646,41 +646,6 @@ impl App {
         }
     }
 
-    /// Preview the highlighted code action as a unified diff in a read-only tab.
-    pub(super) fn preview_selected_code_action(&mut self) {
-        use std::fmt::Write as _;
-        let Some(menu) = self.code_actions.as_ref() else {
-            return;
-        };
-        let Some((title, edits)) = menu.actions.get(menu.selected).cloned() else {
-            return;
-        };
-        if edits.is_empty() {
-            self.status = t!("status.code_action_no_edit", title = title).to_string();
-            return;
-        }
-        let mut body = String::new();
-        for (path, file_edits) in &edits {
-            let enc = self.lsp.encoding_for(path);
-            let old = self
-                .active_text_of(path)
-                .or_else(|| {
-                    self.editor
-                        .tabs
-                        .iter()
-                        .find(|t| t.path.as_deref() == Some(path.as_path()))
-                        .map(crate::editor::Tab::text)
-                })
-                .or_else(|| crate::authority::current().read_to_string(path).ok())
-                .unwrap_or_default();
-            let new = super::apply_edits_to_text(&old, enc, file_edits);
-            let _ = writeln!(body, "--- {0}\n+++ {0}", path.display());
-            body.push_str(&local_history::unified_diff(&old, &new));
-        }
-        self.open_readonly_text_tab(&t!("ui.refactor_preview_title", title = title), &body);
-        self.code_actions = None;
-    }
-
     // ----- T724 run configurations ------------------------------------------
 
     /// Project -> Run Configuration...: pick a saved configuration and run it.

@@ -93,7 +93,7 @@ a keybinding, or an automatic trigger), not just present unused in
 | Signature Help | `lsp.signature_help`, or automatically right after typing `(`/`,` inside a call | Popup with the active parameter highlighted. |
 | Find References | `lsp.references` (Tools → Language Server) | Every reference across the workspace, not just the current file. |
 | Rename | `lsp.rename` | Sends `textDocument/prepareRename` first (T134): a server-validated "not renameable here" shows a status message instead of opening a prompt that would only fail, and a server-supplied placeholder seeds the prompt when one is given. A server with no `prepareRename` support falls back to the pre-T134 behavior (host's own word-under-cursor guess) rather than erroring. Applies the resulting `workspace/applyEdit` across every affected file. |
-| Code Actions | `lsp.code_action` | Quick-fixes and refactors offered at the cursor/selection; a command-only action executes via `workspace/executeCommand`. |
+| Code Actions | `lsp.code_action` | Quick-fixes and refactors offered at the cursor/selection; a command-only action executes via `workspace/executeCommand`. `p` previews the edit as a diff with the edit pending behind it; see "Workspace edits (T819)". |
 | Code Lens | automatic; `lsp.code_lens_run` runs the cursor line's lens, `lsp.code_lens` lists them all | T726. Drawn by the host as a dimmed virtual row above the line. `Lsp::refresh_code_lens` re-requests a file's lenses in the background (only from servers that advertise `codeLensProvider`; an error is silent) and the reply comes back as `LspEvent::CodeLensUpdate` naming the file, dropped if the document changed meanwhile. A lens sent without a command is resolved on demand with `Lsp::resolve_code_lens` (`codeLens/resolve`, when `resolveProvider` is set) as `LspEvent::CodeLensResolved`. The client declares `workspace.codeLens.refreshSupport`; a server's `workspace/codeLens/refresh` request is acknowledged and surfaced as `LspEvent::CodeLensRefresh`. `Lsp::executes_command` says whether a server advertised a command in `executeCommandProvider.commands`, so the host sends only those back as `workspace/executeCommand` and maps or refuses client-side ones (e.g. rust-analyzer's `runSingle`). |
 | On-type formatting (T624) | typing a trigger character, with `format_on_type` on | `textDocument/onTypeFormatting` after a character the server lists in `documentOnTypeFormattingProvider` (`firstTriggerCharacter` plus `moreTriggerCharacter`; Enter counts as `\n`). See § On-type formatting. |
 | Formatting / Range Formatting | `lsp.format`, and format-on-save | Whole-document when there's no selection, `textDocument/rangeFormatting` when there is. Unrelated to `vix-format-tool` (that's data-format normalization — JSON/YAML/TOML — not source-code style). |
@@ -675,6 +675,51 @@ before sending these requests, so the version the reply is checked against
 is the text the user sees. Rename, code-action and `workspace/applyEdit`
 edits already name their files (`FileEdits`) and are applied by path, so a
 tab switch cannot misroute them.
+
+## Workspace edits (T819)
+
+A multi-file edit (a rename, a code action's edit, a server's
+`workspace/applyEdit`) is applied by path: a file open in a tab is edited in
+its buffer, which is left unsaved (the edit lands on top of any unsaved work
+already there); a closed file is read and rewritten on disk through the
+workspace authority. The App reports the real outcome:
+
+- **Every file changed:** "Renamed in N files" as before.
+- **Some files skipped:** a closed file that cannot be read (missing,
+  permission) or written is skipped. The status line names the files that
+  changed and the files skipped; the Messages panel gets one line per skipped
+  file with the reason. Nothing is rolled back automatically.
+- **Recovery:** LSP → Revert Last Multi-File Edit (`lsp.revert_workspace_edit`)
+  undoes the last multi-file edit that changed anything: each buffer gets back
+  its text and unsaved flag from just before the edit (so unsaved work that
+  was there survives), each closed file its old contents. A file changed again
+  since the edit is left alone and named.
+
+**Preview before applying.** `p` in the code-action chooser opens the
+highlighted action's edit as a unified diff in a read-only tab and keeps the
+edit pending behind it, with the text of every affected file as the diff
+showed it. In that tab Enter applies the edit and Esc cancels it (also LSP →
+Apply Previewed Edit / Cancel Previewed Edit, `lsp.apply_previewed_edit` /
+`lsp.cancel_previewed_edit`, from anywhere). Applying first checks each
+affected file (its open buffer, else the disk) against what was previewed; if
+any changed, nothing is applied and the status line names the changed files,
+so the user previews again. Either way the preview tab closes. A new preview
+replaces a pending one.
+
+**A server's `workspace/applyEdit`.** The client no longer answers
+`applied: true` as soon as the request arrives. `Lsp::poll` surfaces it as
+`LspEvent::ApplyEditRequest { ticket, label, edits }`; the host applies the
+edit and answers with `Lsp::answer_apply_edit(ticket, applied, reason)`:
+`applied: true` only when no file was skipped, otherwise `applied: false` with
+a `failureReason` naming each skipped file and its reason and, after
+`; changed`, the files that did change (which the user can revert). A request
+with no edits is still answered `applied: true` at once. Server edits are not
+previewed, and `documentChanges` versions are not checked against the synced
+document versions yet.
+
+Positions in every one of these edits are in the server's negotiated position
+encoding (see "Position encoding"), so an edit after a non-ASCII character
+lands on the right character.
 
 ## Remote workspaces (T710, T716)
 
