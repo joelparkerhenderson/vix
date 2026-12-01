@@ -268,7 +268,8 @@ impl App {
         }
     }
 
-    /// [`App::land_git_fetch`] without blocking, once per loop iteration.
+    /// Install the fetching command in flight if it has finished, without
+    /// blocking; once per loop iteration.
     pub fn poll_git_fetch(&mut self) {
         self.land_git_fetch(false);
     }
