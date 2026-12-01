@@ -271,6 +271,7 @@ mod tests {
         app.finish_test_run(exit);
     }
 
+    #[cfg(feature = "tasks")]
     const TWO: &str = "Running unittests src/lib.rs (target/debug/deps/my_pkg-1)\n\
                        test tests::round_trip ... FAILED\n\
                        \n---- tests::round_trip stdout ----\n\
@@ -308,6 +309,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(feature = "tasks")]
     fn keyboard_path_from_a_failed_row_to_source_rerun_and_output() {
         let dir = temp("t818-path");
         std::fs::create_dir_all(dir.join("src")).unwrap();
@@ -354,6 +356,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(feature = "tasks")]
     fn a_runner_without_a_rerun_says_so() {
         let mut app = app_at(&temp("t818-other"));
         app.test_suite = Some(parse_suite("spec_one FAILED\n", 1, false));
@@ -380,6 +383,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(feature = "tasks")]
     fn cancelling_a_test_run_marks_it_cancelled() {
         let dir = temp("t818-cancel");
         let mut app = app_at(&dir);
