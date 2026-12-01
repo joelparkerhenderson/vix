@@ -6,8 +6,8 @@ go-to-definition, rename, and more — from the same language servers other edit
 use. Install a server (e.g. `rust-analyzer`, `pyright`, `gopls`,
 `typescript-language-server`) and, once you trust the workspace, Vix finds it
 on your `PATH` and starts it the first time you open a matching file; the
-trust prompt names the server first, because a server can run the project's
-build code. Add an `lsp_servers` entry to use a different server, or one Vix
+trust prompt names the server first, because a server may run the project's
+own code or tools. Add an `lsp_servers` entry to use a different server, or one Vix
 does not know.
 
 The protocol core lives in the `vix-lsp-core` crate (JSON-RPC framing, request

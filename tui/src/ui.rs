@@ -678,9 +678,17 @@ fn menu_offsets_padded(defs: &[MenuDef], pad: u16) -> Vec<u16> {
     let mut pos: u16 = 0;
     for m in defs {
         offsets.push(pos);
-        pos = pos.plus((u16::try_from(m.title().chars().count()).unwrap_or(u16::MAX)).plus(pad));
+        pos = pos.plus(menu_title_cells(m).plus(pad));
     }
     offsets
+}
+
+/// Screen cells the title of `def` takes as the terminal draws it: a wide
+/// (CJK) character is two cells. The menu bar's drawing, its mouse hit-test
+/// and the dropdown position all measure titles with this, so a translated
+/// title is clicked where it is drawn.
+fn menu_title_cells(def: &MenuDef) -> u16 {
+    u16::try_from(unicode_width::UnicodeWidthStr::width(def.title().as_str())).unwrap_or(u16::MAX)
 }
 
 /// Columns the right-aligned dock toggles take at the end of the menu bar,
@@ -706,9 +714,7 @@ pub fn menu_title_pad(defs: &[MenuDef], bar: Rect) -> u16 {
 /// [`menu_title_pad`]).
 #[must_use]
 pub fn menu_title_width_in(defs: &[MenuDef], bar: Rect, index: usize) -> u16 {
-    let title_w = defs.get(index).map_or(0, |d| {
-        u16::try_from(d.title().chars().count()).unwrap_or(u16::MAX)
-    });
+    let title_w = defs.get(index).map_or(0, menu_title_cells);
     title_w.plus(menu_title_pad(defs, bar))
 }
 
@@ -733,9 +739,7 @@ pub fn menu_title_x_in(defs: &[MenuDef], bar: Rect, index: usize, mirrored: bool
 /// menu bar as shown, [`crate::menu::Menu::defs`]), padding included.
 #[must_use]
 pub fn menu_title_width(defs: &[MenuDef], index: usize) -> u16 {
-    let title_w = defs.get(index).map_or(0, |d| {
-        u16::try_from(d.title().chars().count()).unwrap_or(u16::MAX)
-    });
+    let title_w = defs.get(index).map_or(0, menu_title_cells);
     title_w.plus(2)
 }
 

@@ -6,6 +6,12 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+- Fixed: in a CJK locale a click on the menu bar opens the menu drawn under the pointer. Titles such as 文件 take two screen cells per character, but the layout and the click hit-test counted characters, so titles overlapped and clicks landed on the wrong menu; titles and dropdown entries are now measured in screen cells everywhere. [Menu spec](crates/vix-menu/spec/index.md).
+
+- Fixed: the crash-backup recovery prompt names a workspace file by its workspace-relative path (absolute only for a file outside the workspace), as the status line does; an interrupted save's file too. [Hot exit spec](crates/vix-undo-store/spec/hot-exit/index.md).
+
+- Fixed: the workspace trust prompt for a language server no longer says every server runs "build scripts, macros" (rust-analyzer's mechanisms) — for gopls, pyright and the rest it now says the server may run the project's own code or tools (all 15 locales). [LSP spec](crates/vix-lsp/spec/index.md).
+
 - Fixed: the debugger now starts with lldb-dap, debugpy and the other adapters that send `initialized` only after `launch`. Vix waited for that event before sending `launch`, so with those adapters Run → Start said "Debugger started" and nothing ever ran; `launch`/`attach` now goes with the `initialize` response, and breakpoints and `configurationDone` follow `initialized`. [DAP spec](crates/vix-dap/spec/index.md).
 
 - Fixed: typing the words of a command in the palette finds that command first. `>server log` ranked "Tools › Insert › Org › Verbatim =" (whose scattered letters came earlier) above "Show Server Log", so Enter typed `==` into the buffer; a term that occurs whole now scores as that run, and the whole query found as written earns a bonus. [Palette spec](crates/vix-palette/spec/index.md).

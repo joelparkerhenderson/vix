@@ -776,4 +776,39 @@ mod tests {
         assert!(line.contains(&t!("ui.sr_label").to_string()));
         assert!(line.contains(&t!("ui.qr_replaced", count = 2).to_string()));
     }
+
+    #[test]
+    fn the_language_server_trust_message_fits_every_server() {
+        // It used to say "build scripts, macros" — rust-analyzer's mechanisms —
+        // for gopls, pyright and every other server too.
+        for server in ["gopls", "pyright", "rust-analyzer"] {
+            for key in [
+                "ui.workspace_trust_lsp_message",
+                "ui.workspace_trust_lsp_also",
+            ] {
+                let text = t!(key, server = server, locale = "en").to_string();
+                assert!(text.contains(server), "{text}");
+                for rust_only in ["build script", "macro"] {
+                    assert!(!text.contains(rust_only), "{text}");
+                }
+            }
+        }
+        // No locale lists one server's mechanisms in parentheses.
+        for locale in [
+            "en", "es", "fr", "de", "cy", "ga", "gd", "pl", "pt", "ru", "ar", "hi", "bn", "zh",
+            "ja",
+        ] {
+            let text = t!(
+                "ui.workspace_trust_lsp_message",
+                server = "gopls",
+                locale = locale
+            )
+            .to_string();
+            assert!(text.contains("gopls"), "{locale}: {text}");
+            assert!(
+                !text.contains('(') && !text.contains('（'),
+                "{locale}: {text}"
+            );
+        }
+    }
 }

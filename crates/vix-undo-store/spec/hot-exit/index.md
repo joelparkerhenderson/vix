@@ -99,6 +99,9 @@ owner-only, since unsaved text may be secret.
   a later edit of the buffer replaces it.
 - Several offers queue and are shown one at a time, after any other open
   confirmation.
+- The prompt names a file inside the workspace by its workspace-relative
+  path (`App::root_relative`, as the status line and tabs do), and a file
+  outside it by its absolute path; an interrupted save's original file too.
 - **Interrupted saves** (T663, T865) share this prompt: at startup each
   record `vix-fileops` left from an in-place save that never finished is
   queued, and `r` restores the copy to its file, `d` diffs the file on disk
