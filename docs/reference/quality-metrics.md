@@ -26,7 +26,7 @@ Every other number (crates, tests, keys, allowlist entries) is exact.
 | Lines of Rust in `src/` | 364,000 |
 | Lines of Rust in `tests/` | 64,000 |
 | Lines of Rust elsewhere (`benches/`, `examples/`, `build.rs`) | 5,000 |
-| Test functions (`#[test]`, `#[tokio::test]`) | 7,433 |
+| Test functions (`#[test]`, `#[tokio::test]`) | 7,436 |
 | Property tests (`#[test]` in `proptest!`) | 134 in 60 blocks |
 | Fuzz targets (`fuzz/fuzz_targets/`) | 28 |
 | Criterion benchmark files (`benches/`) | 7 |
@@ -158,8 +158,8 @@ file of the crate, property tests included.
 | `vix-edit-sql` | 1,100 | 100 | 29 | 3 | 0 |
 | `vix-edit-table` | 800 | 300 | 26 | 0 | 0 |
 | `vix-edit-value` | 2,000 | 0 | 51 | 4 | 0 |
-| `vix-editor` | 3,200 | 1,600 | 92 | 4 | 0 |
-| `vix-editor-core` | 18,600 | 400 | 376 | 10 | 0 |
+| `vix-editor` | 3,200 | 1,700 | 93 | 4 | 0 |
+| `vix-editor-core` | 18,600 | 400 | 377 | 10 | 0 |
 | `vix-editorconfig` | 900 | 200 | 36 | 4 | 0 |
 | `vix-emmet` | 400 | 0 | 10 | 2 | 0 |
 | `vix-encoding` | 500 | 0 | 9 | 0 | 0 |
@@ -236,10 +236,10 @@ file of the crate, property tests included.
 | `vix-textops` | 2,000 | 0 | 51 | 4 | 0 |
 | `vix-theme` | 600 | 0 | 14 | 0 | 0 |
 | `vix-theme-editor-panel` | 400 | 0 | 7 | 0 | 0 |
-| `vix-theme-model` | 1,100 | 0 | 13 | 0 | 0 |
+| `vix-theme-model` | 1,200 | 0 | 13 | 0 | 0 |
 | `vix-time-zone-model` | 2,700 | 0 | 4 | 0 | 0 |
 | `vix-todo-tree` | 500 | 0 | 8 | 0 | 0 |
-| `vix-tui` | 126,800 | 45,300 | 2,828 | 0 | 7 |
+| `vix-tui` | 126,800 | 45,300 | 2,829 | 0 | 7 |
 | `vix-tutor` | 500 | 0 | 14 | 0 | 0 |
 | `vix-undo-store` | 1,100 | 0 | 17 | 0 | 0 |
 | `vix-undo-tree-panel` | 500 | 0 | 7 | 0 | 0 |
