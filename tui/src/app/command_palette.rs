@@ -760,11 +760,7 @@ impl App {
         line: usize,
     ) -> Option<(String, Preview)> {
         let title = match &source {
-            PreviewSource::File(path) => path
-                .strip_prefix(&self.root)
-                .unwrap_or(path)
-                .to_string_lossy()
-                .into_owned(),
+            PreviewSource::File(path) => self.root_relative(path),
             PreviewSource::ActiveBuffer => self
                 .editor
                 .active_tab()
