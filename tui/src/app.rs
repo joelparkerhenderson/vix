@@ -61,6 +61,8 @@ mod file_browser_input;
 #[cfg(feature = "git")]
 mod git;
 #[cfg(feature = "git")]
+mod git_fetch;
+#[cfg(feature = "git")]
 mod git_graph;
 #[cfg(not(feature = "git"))]
 mod git_off;
@@ -2433,6 +2435,10 @@ pub struct App {
     /// The last FHIR response body, held in memory only (never written to
     /// disk) so the Bundle viewer can open on it.
     fhir_last: Option<String>,
+    /// The rows of the last Bundle reply, read once when it arrived and keyed
+    /// to the tab it opened in, so opening the viewer on that tab does not
+    /// read the Bundle again (T814). Used once, then dropped.
+    fhir_rows: Option<fhir::FhirRows>,
     /// Receiver of an in-flight FHIR exchange (background thread).
     #[cfg(feature = "http")]
     fhir_rx: Option<std::sync::mpsc::Receiver<Result<fhir_http::Reply, crate::fhir::FhirError>>>,
@@ -2541,6 +2547,10 @@ pub struct App {
     /// worker, and the notes already found.
     #[cfg(feature = "git")]
     inline_blame: inline_blame::InlineBlame,
+    /// Git commands that may fetch in a partial clone (T800f): the one
+    /// running on a worker, and which repositories are partial clones.
+    #[cfg(feature = "git")]
+    git_fetch: git_fetch::GitFetch,
     /// What the status line last showed for the cursor's diagnostic (T614), so
     /// it updates only when the cursor's line or its diagnostic changes.
     diag_status: inline_diagnostics::DiagStatus,
@@ -3228,6 +3238,7 @@ impl App {
             local_history_root: None,
             hot_exit: hot_exit::HotExitState::default(),
             fhir_last: None,
+            fhir_rows: None,
             #[cfg(feature = "http")]
             fhir_rx: None,
             #[cfg(feature = "http")]
@@ -3267,6 +3278,8 @@ impl App {
             lsp_row_origins: Vec::new(),
             #[cfg(feature = "git")]
             inline_blame: inline_blame::InlineBlame::default(),
+            #[cfg(feature = "git")]
+            git_fetch: git_fetch::GitFetch::default(),
             diag_status: None,
             dap: crate::dap::Dap::new(),
             breakpoints: std::collections::HashMap::new(),

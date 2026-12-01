@@ -8,7 +8,9 @@
 //! reading `std::env` directly, which keeps credential resolution testable and
 //! lets the host decide what is visible. Spec: `crates/vix-fhir/spec/index.md`.
 
-use vix_http_client::{Request, Response, rest, send_response};
+use vix_http_client::{Request, Response, Timeouts, rest, send_response, send_response_capped};
+
+pub use vix_http_client::{BodyState, CappedResponse};
 
 use crate::{BuiltRequest, FhirError, Profile, Secret, parse_token_response};
 
@@ -64,6 +66,34 @@ pub fn execute(
     built: &BuiltRequest,
     env: &dyn Fn(&str) -> Option<String>,
 ) -> Result<Response, FhirError> {
+    let req = authorized(profile, built, env)?;
+    send_response(&req).map_err(|_| FhirError::Transport)
+}
+
+/// [`execute`], reading at most `max_body` bytes of the reply and saying
+/// whether the body is whole (T814): a reply that is too large, cut short or
+/// not UTF-8 comes back as `Ok` with that [`vix_http_client::BodyState`], so
+/// the host can show it as its own result instead of a parse failure. The App
+/// passes [`crate::MAX_REPLY_BYTES`].
+///
+/// # Errors
+/// As [`execute`].
+pub fn execute_capped(
+    profile: &Profile,
+    built: &BuiltRequest,
+    env: &dyn Fn(&str) -> Option<String>,
+    max_body: u64,
+) -> Result<CappedResponse, FhirError> {
+    let req = authorized(profile, built, env)?;
+    send_response_capped(&req, Timeouts::DEFAULT, max_body).map_err(|_| FhirError::Transport)
+}
+
+/// `built` as a wire request, with the profile's credential attached.
+fn authorized(
+    profile: &Profile,
+    built: &BuiltRequest,
+    env: &dyn Fn(&str) -> Option<String>,
+) -> Result<Request, FhirError> {
     // A statically configured bearer token wins; otherwise fall back to the
     // client-credentials grant (which is `None` for schemes needing no token).
     let token = match profile.bearer(env)? {
@@ -83,11 +113,10 @@ pub fn execute(
             format!("Bearer {}", t.expose()),
         ));
     }
-    let req = Request {
+    Ok(Request {
         method: built.method.to_string(),
         url: built.url.clone(),
         headers,
         body: built.body.clone(),
-    };
-    send_response(&req).map_err(|_| FhirError::Transport)
+    })
 }

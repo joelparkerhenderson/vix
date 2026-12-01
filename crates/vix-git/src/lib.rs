@@ -1654,6 +1654,48 @@ pub fn resolve_short_sha(dir: &Path, revision: &str) -> Option<String> {
 }
 
 #[cfg(feature = "process")]
+/// Whether the repository holding `dir` is a **partial clone** (T800f): one
+/// cloned with `--filter` (say `blob:none`), whose missing objects git
+/// fetches from a promisor remote on demand. Blame, `log --follow` and
+/// `show <rev>:<path>` then wait on the network, so the App runs them off the
+/// UI thread. One `git config --get-regexp`; `false` outside a repository.
+#[must_use]
+pub fn is_partial_clone(dir: &Path) -> bool {
+    git_stdout(
+        dir,
+        &[
+            "config",
+            "--get-regexp",
+            r"^(remote\..*\.promisor|extensions\.partialclone)$",
+        ],
+    )
+    .is_some_and(|out| parse_partial_clone(&out))
+}
+
+/// Read [`is_partial_clone`]'s `git config --get-regexp` output: a
+/// `remote.<name>.promisor` set to true, or an `extensions.partialClone`
+/// naming a remote, marks a partial clone.
+#[must_use]
+pub fn parse_partial_clone(config: &str) -> bool {
+    config.lines().any(|line| {
+        let (key, value) = line.split_once(' ').unwrap_or((line, ""));
+        let key = key.to_ascii_lowercase();
+        let value = value.trim();
+        if key == "extensions.partialclone" {
+            !value.is_empty()
+        } else if key.starts_with("remote.") && key.ends_with(".promisor") {
+            // A bare key (`promisor` with no `=`) is true in git's config.
+            value.is_empty()
+                || ["true", "yes", "on", "1"]
+                    .iter()
+                    .any(|t| value.eq_ignore_ascii_case(t))
+        } else {
+            false
+        }
+    })
+}
+
+#[cfg(feature = "process")]
 /// Restore the most recent stash (`git stash pop`).
 ///
 /// # Errors
@@ -1861,6 +1903,23 @@ mod tests {
         assert!(checkout(&dir, "--detach").is_err());
         assert!(create_branch(&dir, "-c").is_err());
         assert!(create_branch(&dir, "--orphan").is_err());
+    }
+
+    #[test]
+    fn partial_clone_is_read_from_the_promisor_config() {
+        assert!(parse_partial_clone(
+            "remote.origin.promisor true\nremote.origin.partialclonefilter blob:none"
+        ));
+        assert!(parse_partial_clone("remote.Origin.Promisor yes"));
+        assert!(
+            parse_partial_clone("remote.origin.promisor"),
+            "a bare key is true"
+        );
+        assert!(parse_partial_clone("extensions.partialClone origin"));
+        assert!(!parse_partial_clone("remote.origin.promisor false"));
+        assert!(!parse_partial_clone("extensions.partialclone "));
+        assert!(!parse_partial_clone("remote.origin.url file:///x"));
+        assert!(!parse_partial_clone(""));
     }
 
     #[cfg(feature = "process")]

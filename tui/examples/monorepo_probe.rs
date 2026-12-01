@@ -12,10 +12,17 @@
 //! With `--blame FILE` it instead holds `j` down in FILE with inline blame
 //! on (T800e) and times each key, then how long the note takes to appear
 //! once the key is released.
+//! With `--fetch FILE LINE REVISION COMMAND` it runs one command that may
+//! fetch in a partial clone (T800f): `blame` (**Git → Blame Line** on the
+//! 1-based LINE), `history` (**File History**) or `revision` (**Open File at
+//! Revision…** REVISION), and times how long the action takes to return
+//! (what the next key waits for) and how long until its answer is shown.
+//! Each command fetches what it needs once, so run each on a fresh copy of
+//! the partial clone.
 //!
 //! Run with:
 //! `cargo run --profile bench --example monorepo_probe -p vix-tui -- DIR [samples] [FILE]`
-//! or `… -- --blame FILE [presses]`
+//! or `… -- --blame FILE [presses]` or `… -- --fetch FILE LINE REVISION COMMAND`
 //!
 //! `DIR` is any checkout (the T800 numbers come from a generated
 //! 100,000-file, 40-subproject repository; `spec/git-monorepos` says how to
@@ -142,11 +149,61 @@ fn held_j(file: &std::path::Path, presses: usize) -> Vec<Duration> {
     took
 }
 
-fn main() {
-    let mut args = std::env::args().skip(1);
-    let first = args
-        .next()
-        .expect("usage: monorepo_probe DIR [samples] [FILE] | --blame FILE [presses]");
+/// T800f: one command that may fetch in a partial clone, through the real
+/// action: how long the action returns after, and how long until its answer
+/// is installed, ticking as the event loop does.
+fn fetching(file: &std::path::Path, line: usize, revision: &str, command: &str) {
+    let root = file.parent().unwrap().to_path_buf();
+    let mut settings = Settings::default();
+    settings.editor_behavior.local_history_keep = 0;
+    settings.editor_behavior.persistent_undo = false;
+    let mut app = App::new(root, settings);
+    app.open_initial(file);
+    app.refresh_git();
+    if let Some(t) = app.editor.active_tab_mut() {
+        t.editor.set_cursor_line(line.saturating_sub(1));
+    }
+    let key = |c| KeyEvent::new(c, KeyModifiers::NONE);
+    let start = Instant::now();
+    match command {
+        "blame" => app.run_action("git.blame"),
+        "history" => app.run_action("git.file_history"),
+        "revision" => {
+            app.run_action("git.open_at_revision");
+            for c in revision.chars() {
+                app.on_key(key(KeyCode::Char(c)));
+            }
+            // Only the Enter that runs the command is timed.
+            let enter = Instant::now();
+            app.on_key(key(KeyCode::Enter));
+            println!("  Enter returns after {:.1} ms", ms(enter.elapsed()));
+        }
+        other => panic!("unknown command {other}: blame, history or revision"),
+    }
+    let returned = start.elapsed();
+    let status = app.status.clone();
+    while app.git_fetch_busy() {
+        std::thread::sleep(app.poll_interval());
+        app.tick();
+    }
+    println!(
+        "{command}: action returns {:.1} ms ({status:?}), answer shown {:.1} ms",
+        ms(returned),
+        ms(start.elapsed())
+    );
+}
+
+/// Run the `--fetch` or `--blame` mode `first` names; `false` for neither.
+fn other_mode(first: &str, args: &mut impl Iterator<Item = String>) -> bool {
+    if first == "--fetch" {
+        let usage = "usage: monorepo_probe --fetch FILE LINE REVISION COMMAND";
+        let file = PathBuf::from(args.next().expect(usage));
+        let line: usize = args.next().and_then(|a| a.parse().ok()).expect(usage);
+        let revision = args.next().expect(usage);
+        let command = args.next().expect(usage);
+        fetching(&file, line, &revision, &command);
+        return true;
+    }
     if first == "--blame" {
         let file = PathBuf::from(
             args.next()
@@ -154,6 +211,18 @@ fn main() {
         );
         let presses: usize = args.next().and_then(|a| a.parse().ok()).unwrap_or(200);
         line("held j, key returns (UI thread)", held_j(&file, presses));
+        return true;
+    }
+    false
+}
+
+fn main() {
+    let mut args = std::env::args().skip(1);
+    let first = args.next().expect(
+        "usage: monorepo_probe DIR [samples] [FILE] | --blame FILE [presses] \
+             | --fetch FILE LINE REVISION COMMAND",
+    );
+    if other_mode(&first, &mut args) {
         return;
     }
     let root = PathBuf::from(first);

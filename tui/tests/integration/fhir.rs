@@ -62,6 +62,16 @@ fn bundle_viewer_lists_entries_and_opens_one_in_a_tab() {
 }
 
 #[test]
+fn a_buffer_whose_bundle_stops_early_says_so() {
+    let mut app = app_at(Path::new("."));
+    let full = BUNDLE.replace("NEXT", "https://x/next");
+    buffer_with(&mut app, full.get(..full.len() / 2).unwrap(), 0);
+    app.run_action("tools.http_fhir_bundle");
+    assert!(app.fhir_bundle.is_none());
+    assert_eq!(app.status, t!("status.fhir_bundle_incomplete").to_string());
+}
+
+#[test]
 fn bundle_viewer_without_a_bundle_says_so() {
     let mut app = app_at(Path::new("."));
     buffer_with(&mut app, "just prose", 0);
@@ -228,6 +238,120 @@ mod net {
             text.contains("\"OperationOutcome\""),
             "JSON follows the lines"
         );
+        server.join().unwrap();
+    }
+
+    /// One reply whose `Content-Length` claims `claimed` bytes while only
+    /// `body` is written before the connection closes.
+    fn serve_raw(claimed: usize, body: String) -> String {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let base = format!("http://{}", listener.local_addr().unwrap());
+        std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            let mut buf = [0_u8; 8192];
+            let _ = stream.read(&mut buf);
+            let _ = write!(
+                stream,
+                "HTTP/1.1 200 OK\r\nContent-Length: {claimed}\r\nConnection: close\r\n\r\n"
+            );
+            let _ = stream.write_all(body.as_bytes());
+        });
+        base
+    }
+
+    /// T814: a reply cut short by the connection is its own result, not a
+    /// Bundle and not a parse error: the status says incomplete, what arrived
+    /// is shown as text, and the viewer has nothing to open.
+    #[test]
+    fn a_reply_cut_short_is_reported_as_incomplete() {
+        let full = BUNDLE.replace("NEXT", "https://x/next");
+        let half = full.get(..full.len() / 2).unwrap().to_string();
+        let base = serve_raw(full.len(), half.clone());
+        let dir = workspace(&base);
+        let mut app = app_at(&dir);
+        app.run_action("tools.http_fhir_request");
+        type_str(&mut app, "search Patient\n");
+        finish(&mut app);
+        assert_eq!(
+            app.status,
+            t!("status.fhir_incomplete", status = 200, bytes = half.len()).to_string()
+        );
+        assert_eq!(active_text(&app), half);
+        app.run_action("tools.http_fhir_bundle");
+        assert!(
+            app.fhir_bundle.is_none(),
+            "an incomplete reply is not a Bundle"
+        );
+    }
+
+    /// T814: a reply over `MAX_REPLY_BYTES` is refused whole: nothing opens,
+    /// nothing is kept, and the status names the cap.
+    #[test]
+    fn a_reply_over_the_cap_is_too_large_and_opens_nothing() {
+        let cap = usize::try_from(vix::fhir::MAX_REPLY_BYTES).unwrap();
+        let body = format!(
+            r#"{{"resourceType":"Bundle","type":"searchset","note":"{}"}}"#,
+            "x".repeat(cap)
+        );
+        let base = serve_raw(body.len(), body);
+        let dir = workspace(&base);
+        let mut app = app_at(&dir);
+        let tabs = app.editor.tabs.len();
+        app.run_action("tools.http_fhir_request");
+        type_str(&mut app, "search Patient\n");
+        finish(&mut app);
+        let mib = vix::fhir::MAX_REPLY_BYTES / (1024 * 1024);
+        assert_eq!(
+            app.status,
+            t!("status.fhir_too_large", status = 200, limit = mib).to_string()
+        );
+        assert_eq!(app.editor.tabs.len(), tabs, "nothing opened");
+    }
+
+    /// T814: a large Bundle reply is read once; the viewer opens on the reply
+    /// tab without reading it again, every row is there, and the last entry
+    /// opens with its decimal intact.
+    #[test]
+    fn a_large_bundle_reply_opens_in_the_viewer_with_every_row() {
+        const N: usize = 5_000;
+        let entries: Vec<String> = (0..N)
+            .map(|i| {
+                format!(
+                    r#"{{"resource":{{"resourceType":"Observation","id":"o{i}","code":{{"text":"Glucose"}},"valueQuantity":{{"value":5.10,"unit":"mmol/L"}}}},"search":{{"mode":"match"}}}}"#
+                )
+            })
+            .collect();
+        let body = format!(
+            r#"{{"resourceType":"Bundle","type":"searchset","entry":[{}]}}"#,
+            entries.join(",")
+        );
+        let (base, server) = serve(vec![(200, body)]);
+        let dir = workspace(&base);
+        let mut app = app_at(&dir);
+        app.run_action("tools.http_fhir_request");
+        type_str(&mut app, "search Observation\n");
+        finish(&mut app);
+        assert_eq!(app.status, t!("status.fhir_bundle", count = N).to_string());
+        app.run_action("tools.http_fhir_bundle");
+        let panel = app.fhir_bundle.as_ref().expect("the viewer opens");
+        assert_eq!(panel.len(), N);
+        assert!(
+            panel.bundle.entries[0].resource.is_null(),
+            "rows only: resources stay text"
+        );
+        let screen = draw_frame(&mut app, 100, 30);
+        assert!(screen.contains("Observation/o0"), "{screen}");
+        app.on_key(keycode(KeyCode::End));
+        assert_eq!(app.fhir_bundle.as_ref().unwrap().selected, N - 1);
+        let screen = draw_frame(&mut app, 100, 30);
+        assert!(
+            screen.contains(&format!("Observation/o{}", N - 1)),
+            "{screen}"
+        );
+        app.on_key(keycode(KeyCode::Enter));
+        let text = active_text(&app);
+        assert!(text.contains(&format!("\"id\": \"o{}\"", N - 1)), "{text}");
+        assert!(text.contains("\"value\": 5.10"), "{text}");
         server.join().unwrap();
     }
 }

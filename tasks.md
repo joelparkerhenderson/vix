@@ -10511,7 +10511,7 @@ every task does; none is started.
   150 ms), drop an answer for a line the cursor has left, and cache per
   (file, revision, line). Measure the key-to-return time of `j` held down,
   before and after.
-- [ ] **T800f — Partial clones: measure, then keep blob fetches off the UI thread.**
+- [x] **T800f — Partial clones: measure, then keep blob fetches off the UI thread.** (Done: measured against a local `uploadpack.allowFilter` remote with `GIT_TRACE2_PERF`: blaming an old line made 297 separate lazy fetches (43.9 s), a recent one 12 (1.1 s); `log --follow`, `show rev:path` and a commit diff one batched fetch each (64–139 ms); numbers in `spec/git-monorepos`. In a partial clone (`vix_git::is_partial_clone`, asked once per directory) Blame Line, File History, its and the Git log/graph commit diffs, and Open File at Revision run on a worker (`tui/src/app/git_fetch.rs`) with a *Fetching…* status; the action returns in about 14 ms; full clones unchanged; 7 tests in `git_fetch_tests.rs` incl. a real `--filter=blob:none` clone; `monorepo_probe --fetch`.)
   T800 finding 6, unmeasured: in a `--filter=blob:none` clone, blame, File
   History (`--follow`) and Open File at Revision fetch missing blobs on
   demand. Measure each against a local filtering remote
@@ -10725,7 +10725,7 @@ evaluation and a site safety assessment). FHIR R4 is the comparison point.
   verification command (`SECURITY.md` calls release artifacts unsigned while
   `scripts/release-local` signs and verifies a manifest); check it against a
   sample downloaded artifact per claimed route.
-- [ ] **T814 — Large-Bundle reliability.** The App parses/formats whole Bundles
+- [x] **T814 — Large-Bundle reliability.** (Done: measured with the new `fhir/large_bundle` exercise in `tui/benches/startup.rs` on an Apple M4 Max, numbers in `docs/performance/index.md` § Large FHIR Bundles. Found: replies over 10 MiB silently became `<failed to read body>` tabs (ureq's default read cap), and a Bundle was parsed into `Value` three times (~250 MiB for 6.5 MiB). Chosen: lazy rows (`vix_fhir::parse_bundle_lazy`, resources kept as text until opened, read once and kept with the reply tab) plus a 32 MiB cap (`MAX_REPLY_BYTES`), paging via `next` for more. `vix_http_client::send_response_capped` / `BodyState` and `vix_fhir::net::execute_capped` report too large / interrupted / not UTF-8; the App shows too large, incomplete (also JSON that stops early, `FhirError::Incomplete`) and unreadable as their own status/Messages results, never as a Bundle; Home/End in the viewer. Tests: `crates/vix-http-client/tests/capped.rs`, `crates/vix-fhir` unit + loopback, `tui/src/app/fhir_http_tests_r4.rs`, e2e `tui/tests/integration/fhir.rs`; fuzz `fhir_parse` checks the lazy rows.) The App parses/formats whole Bundles
   and keeps the last response. Using the existing startup/frame benches, measure
   time to first usable row, peak memory and keyboard response on synthetic
   Bundles of increasing size on a named machine, then choose paging, lazy row
