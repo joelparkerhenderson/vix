@@ -73,6 +73,11 @@ line through the same pipeline as **Run Command**, so output streams to the
 bottom dock and only one runs at a time. On Windows the members of a compound
 run one after another.
 
+A stage that fails stops the run: when a `before` step or a compound member
+exits with an error, nothing that depends on it starts, the run ends with a
+failure status, and the bottom dock names the member that failed (`vix: api
+failed (7): …`). A `cwd` applies only to its own configuration.
+
 ## Peek Definition
 
 **Tools → LSP → Peek Definition** shows the definition of the symbol under the

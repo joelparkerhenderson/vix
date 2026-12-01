@@ -225,7 +225,8 @@ impl App {
         let (_, _, r) = self.cmake_state();
         let command = make(&r, shell());
         self.run_command(&command);
-        self.project_last_command = Some(command);
+        let root = self.root.clone();
+        self.remember_last_project_run(command, &root, None);
     }
 
     /// `project.cmake.configure`: write the File API queries, then configure.
@@ -462,7 +463,8 @@ impl App {
         } else {
             let command = r.run_command(&target, &program, &launch, &self.root, shell());
             self.run_command(&command);
-            self.project_last_command = Some(command);
+            let root = self.root.clone();
+            self.remember_last_project_run(command, &root, None);
         }
     }
 

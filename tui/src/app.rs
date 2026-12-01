@@ -1256,6 +1256,19 @@ struct ProjectHistory {
     run: Vec<String>,
 }
 
+/// How the last project command ran (T817): Repeat Last Task runs it again
+/// in the same directory (a subproject's, say) with the same problem matcher,
+/// so its diagnostics resolve and jump the same way.
+#[derive(Clone, Debug)]
+struct LastProjectRun {
+    /// The command line, as in `App::project_last_command`.
+    command: String,
+    /// The directory it ran in.
+    dir: PathBuf,
+    /// Its problem matcher; `None` is `auto`.
+    matcher: Option<crate::tasks::matcher::MatcherSpec>,
+}
+
 /// Context for a pending [`PromptKind::ProjectCommand`] prompt: which slot,
 /// and (for `project.subproject.*`) the subproject's absolute directory to
 /// run the command in instead of the workspace root.
@@ -2844,6 +2857,11 @@ pub struct App {
     /// The most recently run project command of any kind (a lifecycle
     /// command or a named task), for `project.repeat_last_task`.
     project_last_command: Option<String>,
+    /// Where and with which problem matcher `project_last_command` ran
+    /// (T817), so Repeat Last Task runs it the same way. Not persisted: a
+    /// command restored from the session store runs at the workspace root
+    /// with `auto`.
+    project_last_run: Option<LastProjectRun>,
     /// Context for a pending [`PromptKind::ProjectCommand`] prompt.
     pending_project_command: Option<PendingProjectCommand>,
     /// The CMake status-bar segment (T799), recomputed when the CMake
@@ -3345,6 +3363,7 @@ impl App {
             project_command_cache: crate::tasks::lifecycle::LifecycleCommands::default(),
             project_history: ProjectHistory::default(),
             project_last_command: None,
+            project_last_run: None,
             pending_project_command: None,
             cmake_segment: String::new(),
             cmake_debug_after_build: None,
@@ -6358,6 +6377,7 @@ impl App {
         if let Some(task) = c.tasks.get(c.selected) {
             let command = task.command.clone();
             self.set_next_matcher(&task.name, task.matcher.as_deref());
+            let matcher = self.pending_matcher.clone();
             self.run_command(&command);
             self.ensure_project_session_loaded();
             crate::tasks::history::push_history(
@@ -6365,7 +6385,8 @@ impl App {
                 command.clone(),
                 crate::tasks::history::DuplicatePolicy::IgnoreConsecutive,
             );
-            self.project_last_command = Some(command);
+            let root = self.root.clone();
+            self.remember_last_project_run(command, &root, matcher);
         }
     }
 
@@ -6929,10 +6950,8 @@ impl App {
         if cmd.is_empty() {
             return;
         }
-        match &pending.dir {
-            Some(dir) => self.run_command_in(dir, cmd),
-            None => self.run_command(cmd),
-        }
+        let dir = pending.dir.clone().unwrap_or_else(|| self.root.clone());
+        self.run_command_in(&dir, cmd);
         pending
             .slot
             .set(&mut self.project_command_cache, Some(cmd.to_string()));
@@ -6941,18 +6960,45 @@ impl App {
             cmd.to_string(),
             crate::tasks::history::DuplicatePolicy::IgnoreConsecutive,
         );
-        self.project_last_command = Some(cmd.to_string());
+        self.remember_last_project_run(cmd.to_string(), &dir, None);
+    }
+
+    /// Record `command` as the last project command of any kind, with the
+    /// directory it ran in and its problem matcher (`None` is `auto`), for
+    /// Repeat Last Task (T817).
+    pub(super) fn remember_last_project_run(
+        &mut self,
+        command: String,
+        dir: &Path,
+        matcher: Option<crate::tasks::matcher::MatcherSpec>,
+    ) {
+        self.project_last_run = Some(LastProjectRun {
+            command: command.clone(),
+            dir: dir.to_path_buf(),
+            matcher,
+        });
+        self.project_last_command = Some(command);
     }
 
     /// Re-run the most recently run project command of any kind (a lifecycle
-    /// command or a named task) — `project.repeat_last_task`.
+    /// command or a named task) — `project.repeat_last_task` — in the
+    /// directory and with the problem matcher it first ran with, whichever
+    /// file is active now (T817). A command known only from the session
+    /// store runs at the workspace root with `auto`.
     fn repeat_last_project_task(&mut self) {
         self.ensure_project_session_loaded();
         let Some(cmd) = self.project_last_command.clone() else {
             self.status = t!("status.project_no_last_command").to_string();
             return;
         };
-        self.run_command(&cmd);
+        let (dir, matcher) = match &self.project_last_run {
+            Some(run) if run.command == cmd && run.dir.starts_with(&self.root) => {
+                (run.dir.clone(), run.matcher.clone())
+            }
+            _ => (self.root.clone(), None),
+        };
+        self.pending_matcher = matcher;
+        self.run_command_in(&dir, &cmd);
     }
 
     /// Clear the session's cached lifecycle commands for this workspace root

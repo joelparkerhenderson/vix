@@ -745,7 +745,7 @@ impl App {
         let root = self.root.clone();
         self.run_command_in(&root, &command);
         self.status = t!("status.run_config_started", name = name).to_string();
-        self.project_last_command = Some(command);
+        self.remember_last_project_run(command, &root, None);
     }
 
     /// Open `.vix/run.toml`, creating a starter file first when absent.
