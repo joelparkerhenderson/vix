@@ -3,6 +3,9 @@ target/
 # scripts/check's parallel `cargo doc` target (CARGO_TARGET_DIR + .par-doc),
 # inside the worktree when the gate builds in ./target (T878)
 target.par-doc/
+# scripts/check's semver target (cargo-semver-checks baselines), private to the
+# worktree so concurrent gates never share it
+target.semver/
 **/*.rs.bk
 *.pdb
 

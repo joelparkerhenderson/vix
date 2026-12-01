@@ -149,6 +149,24 @@ has "the main group stays in the main target" "$work/log.par" "^test target=$wor
 has "every group prints a header" "$work/out.par" "==> group doc"
 has "the semver group header" "$work/out.par" "==> group semver"
 
+# With no VIX_SEMVER_TARGET the semver target is private to the worktree.
+st=$(run semdef VIX_SEMVER_TARGET= -- --tier full --scope all)
+[ "$st" = 0 ] && ok "default semver target run succeeds" || bad "default semver target run exit $st"
+has "semver defaults to the worktree's target.semver" "$work/log.semdef" "^semver-checks target=[^ ]*/repo/target.semver "
+hasnt "semver no longer uses a shared cache" "$work/log.semdef" "^semver-checks target=[^ ]*/.cache/"
+
+# Seeding is atomic: a leftover seed name from a dead run is not mistaken for
+# the target, and no seed temporaries are left behind.
+rm -rf "$work/main-target.par-doc"
+mkdir -p "$work/main-target.par-doc.seed.1"
+st=$(run seed -- --tier full --scope all)
+[ "$st" = 0 ] && ok "seeding run succeeds" || bad "seeding run exit $st"
+if [ -f "$work/main-target.par-doc/marker" ] && [ -z "$(find "$work" -maxdepth 2 -name '*.seed.*' ! -name '*.seed.1' 2>/dev/null)" ]; then
+	ok "the doc target is seeded in place with no temporaries left"
+else
+	bad "doc target not seeded atomically"
+fi
+
 st=$(run seq VIX_PARALLEL=0 -- --tier full --scope all)
 [ "$st" = 0 ] && ok "sequential run succeeds" || bad "sequential run exit $st"
 has "sequential doc uses the main target" "$work/log.seq" "^doc target=$work/main-target "
