@@ -10761,7 +10761,7 @@ simultaneous debug sessions should evaluate those explicitly. No timed
 comparison against VS Code was run; the full gate, a live SSH host and Windows
 were not exercised.
 
-- [ ] **T817 — Task stages must stop on failure.** Verified on macOS: a run
+- [x] **T817 — Task stages must stop on failure.** (Done: POSIX stages keep each child's pid/status and name the failed child as `vix: <name> failed (<status>): <command>`; `cmd.exe` stages wrap each member as `(step) || (echo vix: <name> failed 1>&2 & exit 1)`, so a failure skips the rest of the stage and every later stage; a step's `cwd` is scoped to it (POSIX subshell, `pushd`/`popd`); `tests/run_config_exec.rs` runs first/last-child failure and all-success under `sh` and, on Windows CI only, under `cmd.exe` (not run on macOS); Repeat Last Task keeps the run's directory and matcher in memory (`LastProjectRun`), the session still stores only the string, which runs at the root with `auto`; two-package and matcher tests in `tui/src/app_tests_r2a.rs`.) Verified on macOS: a run
   configuration whose child exits 7 beside a successful sibling still ran the
   dependent stage and exited 0 — the POSIX renderer backgrounds children and
   uses one argument-free `wait`. Preserve each child's status, wait for all,
@@ -10773,10 +10773,6 @@ were not exercised.
   all-success (marker, exit status, child name); two packages with identically
   named scripts, repeat while editing the other — same package, diagnostics and
   jump. `crates/vix-tasks/src/run_config.rs`, `tui/src/app.rs`, `tui/src/app/ide_parity.rs`
-  **Partly done (branch `fix/t810-stage-failure`):** POSIX stages keep each
-  child's pid/status, name the failed child on stderr and block dependents,
-  tested by running the rendered plan under `sh`. Still open: Repeat Last Task
-  cwd/matcher, and the Windows renderer's acceptance case.
 - [x] **T818 — Stable test identity and suite outcome.** Verified: two Cargo
   targets both emitting `tests::round_trip` (one fail, one pass) collapse to a
   single passing row because results key on display name; a pytest line ending
@@ -10798,7 +10794,7 @@ were not exercised.
   Next Failed Test / Rerun Selected Test / Show Test Output give the keyboard
   path. Unit tests in the crate and `tui/src/app/test_panel.rs`, e2e in
   `tui/tests/integration/editing.rs`.)
-- [ ] **T819 — Report the real outcome of a previewed multi-file edit.**
+- [x] **T819 — Report the real outcome of a previewed multi-file edit.** (Done: `tui/src/app/workspace_edit.rs` keeps a previewed edit pending behind its diff tab (Enter applies, Esc cancels, `lsp.apply_previewed_edit` / `lsp.cancel_previewed_edit`), checks every affected file against the previewed text, names changed and skipped files, and `lsp.revert_workspace_edit` restores buffers (with their earlier unsaved work and flag) and files; `LspEvent::ApplyEditRequest` + `Lsp::answer_apply_edit` answer a server with the real `applied`/`failureReason`; e2e `tui/tests/integration/workspace_edit.rs` against a mock UTF-16 server covers cancel, changed-after-preview, write failure + revert, clean apply and both server replies. Left: server `documentChanges` versions are not checked against synced versions, and server edits are not previewed.)
   The refactor preview diff clears the code-action chooser; applying a
   workspace edit separately writes closed files in a loop and may skip an
   unwritable one; for a server `workspace/applyEdit` the client replies

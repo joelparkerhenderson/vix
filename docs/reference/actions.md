@@ -411,8 +411,10 @@ A handful of ids are dynamically suffixed (`view.theme:Dark`, `script:my_script`
 | `keybindings.reload` | Reload Keybindings | Menu |
 | `last_split` | Last Split | Catalog |
 | `last_tab` | Last Tab | Catalog |
+| `lsp.apply_previewed_edit` | Apply Previewed Edit | Menu |
 | `lsp.call_hierarchy` | Call Hierarchy (Callers) | Menu |
 | `lsp.call_hierarchy_outgoing` | Call Hierarchy (Callees) | Menu |
+| `lsp.cancel_previewed_edit` | Cancel Previewed Edit | Menu |
 | `lsp.code_action` | Code Action… | Menu |
 | `lsp.code_lens` | Code Lens… | Menu |
 | `lsp.code_lens_run` | Run Code Lens on Line | Menu |
@@ -431,6 +433,7 @@ A handful of ids are dynamically suffixed (`view.theme:Dark`, `script:my_script`
 | `lsp.references` | Go to References | Menu |
 | `lsp.rename` | Rename Symbol | Menu |
 | `lsp.restart` | Restart Server | Menu |
+| `lsp.revert_workspace_edit` | Revert Last Multi-File Edit | Menu |
 | `lsp.show_log` | Show Server Log | Menu |
 | `lsp.shrink_selection` | Shrink Selection | Catalog |
 | `lsp.signature_help` | Signature Help | Menu |
@@ -1033,4 +1036,4 @@ A handful of ids are dynamically suffixed (`view.theme:Dark`, `script:my_script`
 | `workspace.open` | Open Workspace from File… | Menu |
 | `workspace.save` | Save Workspace into File… | Menu |
 
-**1026 actions.**
+**1029 actions.**

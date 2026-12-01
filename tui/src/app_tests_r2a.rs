@@ -5374,3 +5374,102 @@ fn selecting_an_html_entity_with_nothing_open_does_nothing() {
     a.insert_selected_html();
     assert_eq!(active_text(&a), "");
 }
+
+/// Run `a`'s command to its end.
+#[cfg(feature = "tasks")]
+fn t817_finish(a: &mut App) {
+    let start = std::time::Instant::now();
+    while a.running_command.is_some() && start.elapsed().as_secs() < 20 {
+        a.poll_command();
+        std::thread::yield_now();
+    }
+    assert!(a.running_command.is_none(), "the command finished");
+}
+
+/// T817: two packages with the same script and the same file names. A
+/// subproject command run from package `a`, repeated while a file of package
+/// `b` is active, runs in `a` again: its problems resolve to `a`'s file and
+/// Next Error jumps there.
+#[cfg(all(feature = "tasks", unix))]
+#[test]
+fn repeat_last_task_keeps_the_subproject_directory() {
+    let dir = tmp("t817-repeat-dir");
+    std::fs::write(dir.join("package.json"), "{}\n").unwrap();
+    for pkg in ["a", "b"] {
+        let p = dir.join("packages").join(pkg);
+        std::fs::create_dir_all(p.join("src")).unwrap();
+        std::fs::write(
+            p.join("package.json"),
+            "{\"scripts\":{\"test\":\"node t.js\"}}\n",
+        )
+        .unwrap();
+        std::fs::write(p.join("src/x.js"), "one\ntwo\nthree\n").unwrap();
+    }
+    let a_dir = dir.join("packages/a");
+    let mut a = app_in(&dir);
+    a.open_path(&a_dir.join("src/x.js"), false);
+    a.run_action("project.subproject.test");
+    assert_eq!(
+        a.pending_project_command
+            .as_ref()
+            .and_then(|p| p.dir.clone()),
+        Some(a_dir.clone()),
+        "status: {}",
+        a.status
+    );
+    a.prompt = None;
+    a.accept_project_command_prompt("pwd; echo 'src/x.js:3:2: error: boom'");
+    t817_finish(&mut a);
+    assert_eq!(
+        a.task_problems.len(),
+        1,
+        "{}",
+        a.bottom_dock.lines.join("\n")
+    );
+    assert_eq!(a.task_problems.cwd(), a_dir.as_path());
+    // Edit the other package, then repeat.
+    a.open_path(&dir.join("packages/b/src/x.js"), false);
+    a.bottom_dock.lines.clear();
+    a.run_action("project.repeat_last_task");
+    t817_finish(&mut a);
+    let dock = a.bottom_dock.lines.join("\n");
+    assert!(dock.contains(&a_dir.display().to_string()), "{dock}");
+    assert_eq!(a.task_problems.cwd(), a_dir.as_path());
+    assert_eq!(a.task_problems.len(), 1, "{dock}");
+    a.goto_task_problem(true);
+    assert_eq!(
+        a.active_path().as_deref(),
+        Some(a_dir.join("src/x.js").as_path())
+    );
+    assert_eq!(a.editor.active_tab().unwrap().editor.cursor_line(), 2);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// T817: Repeat Last Task keeps a `tasks.toml` task's `matcher`; a command
+/// known only from the session store runs at the root with `auto`.
+#[cfg(all(feature = "tasks", unix))]
+#[test]
+fn repeat_last_task_keeps_the_matcher_and_a_stored_command_falls_back_to_the_root() {
+    let dir = tmp("t817-repeat-matcher");
+    std::fs::write(
+        dir.join("tasks.toml"),
+        "[[task]]\nname = \"quiet\"\ncommand = \"echo 'x.txt:1:1: error: boom'\"\nmatcher = \"none\"\n",
+    )
+    .unwrap();
+    std::fs::write(dir.join("x.txt"), "x\n").unwrap();
+    let mut a = app_in(&dir);
+    a.open_tasks();
+    a.run_selected_task();
+    t817_finish(&mut a);
+    assert_eq!(a.task_problems.len(), 0, "matcher none finds nothing");
+    a.run_action("project.repeat_last_task");
+    t817_finish(&mut a);
+    assert_eq!(a.task_problems.len(), 0, "the repeat kept matcher none");
+    // What a restored session knows: the string alone.
+    a.project_last_run = None;
+    a.run_action("project.repeat_last_task");
+    t817_finish(&mut a);
+    assert_eq!(a.task_problems.cwd(), dir.as_path());
+    assert_eq!(a.task_problems.len(), 1, "a bare command runs with auto");
+    let _ = std::fs::remove_dir_all(&dir);
+}
