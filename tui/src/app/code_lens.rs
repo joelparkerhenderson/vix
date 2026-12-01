@@ -539,7 +539,7 @@ impl App {
         }
         match &lens.action {
             LensAction::Test { command } => {
-                self.run_command(command);
+                self.start_test_run(command, super::test_panel::TestRunMode::Merge);
                 self.status = t!("status.lens_run", title = lens.title).to_string();
             }
             LensAction::Lsp { command, arguments } => {

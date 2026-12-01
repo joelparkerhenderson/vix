@@ -999,3 +999,4 @@ PYTHONSTARTUP
 RUBYOPT
 DECSCUSR
 gitgutter
+subshell

@@ -112,9 +112,15 @@ Two more top-level actions round out the menu:
   above, scoped to the workspace root. **Tools → Tasks…** (`tools.tasks`)
   lists only the `tasks.toml` tier.
 - **Repeat Last Task** (`project.repeat_last_task`, `C-c p c X`) — re-runs
-  whichever project command (a lifecycle slot or a named task) ran most
-  recently, or reports `status.project_no_last_command` if nothing has run
-  yet this session.
+  whichever project command (a lifecycle slot, a named task, a run
+  configuration or a CMake command) ran most recently, or reports
+  `status.project_no_last_command` if nothing has run yet this session. It
+  runs in the directory the command first ran in (a subproject's, for
+  `project.subproject.*`) with the problem matcher it first ran with,
+  whichever file is active now, so its diagnostics resolve and Next Error
+  jumps to the same package's file (T817). Only the command string is
+  persisted, so a command restored from the session store runs at the
+  workspace root with `auto`.
 
 Every accepted lifecycle command also pushes onto that slot's run history
 (`vix_tasks::history::push_history`, `DuplicatePolicy::IgnoreConsecutive` — a
@@ -220,11 +226,19 @@ understand real block nesting. Supported: Rust, Python, Go,
 JavaScript/TypeScript, Ruby (RSpec and Minitest), and Elixir. Not
 implemented: Java, Erlang, F#.
 
+The command runs with its output captured for the Test panel and its results
+merged into the panel's suite (T818, `crates/vix-test-runner/spec`), so the
+row it produces has the same identity as one from a full run and can be
+rerun from the panel. The Python command passes `-v`
+(`python -m pytest -v FILE::NAME`) so pytest prints the per-test line the
+panel parses.
+
 `vix_tasks::test_at_point::tests_in_file` (T726) applies the same rules to a
 whole file and lists every test in file order as `(line, TestMatch)`, the line
 being the one that names the test (Rust: the `fn` line after `#[test]`). The
 host draws a local **Run test** code lens on each of those lines where the
-language server put no lens of its own (see `spec/ide-parity`).
+language server put no lens of its own (see `spec/ide-parity`); running one
+goes through the same Test panel capture as test-at-point.
 `knows_tests_in(ext)` says whether either function knows a test syntax for a
 file extension, so the host skips copying a buffer's text for a file in which
 they would find nothing — a 100 MB log, say (T749).
@@ -340,8 +354,9 @@ when the run ends the status line reports the count.
   one-line problems, in order, from mixed output; neither panics on arbitrary
   text.
 
-Repeat Last Task re-runs the command string with `auto`, since only the command
-is remembered.
+Repeat Last Task re-runs a command with the matcher it first ran with (T817); a
+command restored from the session store, where only the string is kept, runs
+with `auto`.
 
 ## As implemented in Vix
 
@@ -367,9 +382,21 @@ flattens a configuration into ordered stages — `before` entries first (a name
 that is not a configuration may be a `tasks.toml` task, and a shared
 dependency runs once), a compound's members together in one stage — and
 reports `Unknown`, `Cycle` or `NotFound`. `Plan::shell_command(Shell)` renders
-one line for the host's single command pipeline: stages joined by `&&`, a
-stage's members run as background jobs and `wait` on POSIX, in order on
-`cmd.exe`; `cwd` and `env` are applied with quoting. Pure: no I/O besides
+one line for the host's single command pipeline: stages joined by `&&`, so a
+stage starts only when the one before it succeeded. On POSIX a stage's members
+run as background jobs, each pid kept and waited for with `wait <pid>` (a bare
+`wait` discards their statuses); a member that failed is named on stderr, which
+the output dock shows, as `vix: <name> failed (<status>): <command>`, and the
+stage fails when any member did. On `cmd.exe` (no job control) the members run
+in order; a failed member prints `vix: <name> failed` (metacharacters in the
+name become `_`) and ends the line with status 1, so the rest of its stage and
+every later stage are skipped (T817). `cwd` and `env` are applied with
+quoting, and a step's `cwd` is scoped to that step (a POSIX subshell,
+`pushd`/`popd` on `cmd.exe`), so later steps still start in the project
+root. Acceptance (`crates/vix-tasks/tests/run_config_exec.rs`, under `sh` and
+under `cmd.exe`): a first-member failure, a last-member failure and all
+members succeeding — the dependent's marker, the exit status and the failed
+member's name. Pure: no I/O besides
 `load`. Documented in `docs/ide-parity/index.md`.
 
 ## CMake projects (T799)

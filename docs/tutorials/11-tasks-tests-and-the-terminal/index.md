@@ -131,7 +131,10 @@ tasks; it does not hide the others.
 Run `make:hello`, then open **Project → Repeat Last Task**
 (`project.repeat_last_task`; `C-c p c X` in the Emacs keymap). It runs the
 same command again. Repeat Last Task remembers the last project command of
-any kind, whether a task or one of the lifecycle commands in the next step.
+any kind, whether a task or one of the lifecycle commands in the next step,
+and runs it in the folder it first ran in with the same problem matcher, even
+when you have since opened a file from another package. After a restart only
+the command is remembered, and it runs in the workspace folder.
 
 Delete the `Makefile` when you are done (`rm Makefile`).
 
@@ -286,8 +289,10 @@ test_width = 40              # width of the Test panel
 
 The panel understands libtest output (`cargo test`) and the
 `name PASSED` / `FAILED` / `SKIPPED` lines that `pytest -v` and similar
-runners print. Only libtest output includes failure locations, so only
-cargo rows can be clicked through to a line.
+runners print. Cargo rows click through to the line that panicked, pytest
+rows to the line its traceback names. **Tools → Next Failed Test** does the
+same from the keyboard, **Tools → Rerun Selected Test** runs only that test
+again, and **Tools → Show Test Output** opens the run's output at it.
 
 ### Test at point
 

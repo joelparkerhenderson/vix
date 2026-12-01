@@ -3407,6 +3407,72 @@ fn test_panel_toggles_and_parser_builds_results() {
 }
 
 #[test]
+#[cfg(all(feature = "tasks", unix))]
+fn test_panel_keyboard_path_from_failed_row_to_source_rerun_and_output() {
+    // T818, end to end through the real command pipeline: a pytest-style run
+    // with a failure, then Next Failed Test → source → Show Test Output →
+    // Rerun Selected Test, all from actions (menu, palette or a binding).
+    let dir = unique_dir("t818-test-panel");
+    fs::create_dir_all(dir.join("tests")).unwrap();
+    fs::write(
+        dir.join("tests/test_x.py"),
+        "import os\n\n\ndef test_bad():\n    assert 1 == 2\n",
+    )
+    .unwrap();
+    fs::write(
+        dir.join("out.txt"),
+        "tests/test_x.py::test_ok PASSED [ 50%]\n\
+         tests/test_x.py::test_bad FAILED [100%]\n\
+         ____ test_bad ____\n\
+         tests/test_x.py:5: AssertionError\n",
+    )
+    .unwrap();
+    let mut app = app_at(&dir);
+    app.settings.test_command = "cat out.txt; exit 1".to_string();
+    app.run_action("tools.test");
+    wait_until(
+        &mut app,
+        App::poll_command,
+        |a| !a.command_running(),
+        std::time::Duration::from_secs(10),
+    );
+    assert_eq!(
+        app.status,
+        t!("status.tests_done", pass = 1, fail = 1, ignore = 0).to_string()
+    );
+
+    app.run_action("tools.test_next_failure");
+    let tab = app.editor.active_tab().unwrap();
+    assert!(
+        tab.path.as_ref().unwrap().ends_with("tests/test_x.py"),
+        "the failed row opens its source"
+    );
+    assert_eq!(app.editor.cursor_line(), 4, "at the line pytest reported");
+
+    app.run_action("tools.test_output");
+    assert!(app.editor.active_tab().unwrap().read_only);
+    assert_eq!(app.editor.cursor_line(), 2, "at the failure's section");
+
+    app.run_action("tools.test_rerun");
+    assert_eq!(
+        app.status,
+        t!("status.tests_rerunning", name = "tests/test_x.py::test_bad").to_string()
+    );
+    wait_until(
+        &mut app,
+        App::poll_command,
+        |a| !a.command_running(),
+        std::time::Duration::from_secs(60),
+    );
+    let out = app.bottom_dock.lines.join("\n");
+    assert!(
+        out.contains("python -m pytest -v tests/test_x.py::test_bad"),
+        "only that case of only that file is rerun: {out}"
+    );
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
 #[cfg(feature = "dap")]
 fn debug_breakpoints_toggle_on_the_cursor_line() {
     let dir = unique_dir("breakpoints");

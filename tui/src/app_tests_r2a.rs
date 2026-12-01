@@ -2543,16 +2543,16 @@ test result: FAILED. 1 passed; 1 failed; 1 ignored;
     .collect();
     a.finish_test_run(101);
     assert!(!a.flags.contains(AppFlags::TEST_CAPTURE));
-    assert_eq!(a.test_results.len(), 3);
+    assert_eq!(a.test_cases().len(), 3);
     assert_eq!(
         a.status,
         t!("status.tests_done", pass = 1, fail = 1, ignore = 1).to_string()
     );
     assert!(a.messages.items.iter().any(|m| m.text == a.status));
     let idx = a
-        .test_results
+        .test_cases()
         .iter()
-        .position(|r| r.name == "mod_b::breaks")
+        .position(|r| r.label == "mod_b::breaks")
         .unwrap();
     a.jump_to_test(idx);
     assert_eq!(a.test_selected, idx);
@@ -2562,7 +2562,7 @@ test result: FAILED. 1 passed; 1 failed; 1 ignored;
     let tabs = a.editor.tabs.len();
     a.jump_to_test(0);
     assert_eq!(a.editor.tabs.len(), tabs);
-    a.test_results[idx].location = Some(("nope.rs".to_string(), 1));
+    a.test_suite.as_mut().unwrap().cases[idx].location = Some(("nope.rs".to_string(), 1));
     a.jump_to_test(idx);
     assert_eq!(a.editor.tabs.len(), tabs);
     // An all-passing run reports through an info message.
@@ -3754,10 +3754,12 @@ fn test_panel_and_outline_dock_clicks_jump_to_their_targets() {
     a.visible.set(Visible::TEST_PANEL, true);
     a.layout.editor = Rect::new(0, 3, 50, 10);
     a.layout.test_panel = Rect::new(0, 20, 40, 4);
-    a.test_results = crate::test_runner::parse(
+    a.test_suite = Some(crate::test_runner::parse_suite(
         "test t::a ... FAILED\n\nfailures:\n\n---- t::a stdout ----\nthread 't::a' panicked at t.rs:3:1:\nboom\n",
-    );
-    assert_eq!(a.test_results.len(), 1);
+        101,
+        false,
+    ));
+    assert_eq!(a.test_cases().len(), 1);
     a.on_mouse(left_click(2, 20));
     assert_eq!(a.test_selected, 0);
     assert_eq!(a.editor.cursor_line(), 2);
@@ -5371,4 +5373,103 @@ fn selecting_an_html_entity_with_nothing_open_does_nothing() {
     a.html_panel.as_mut().unwrap().selected = usize::MAX / 2;
     a.insert_selected_html();
     assert_eq!(active_text(&a), "");
+}
+
+/// Run `a`'s command to its end.
+#[cfg(feature = "tasks")]
+fn t817_finish(a: &mut App) {
+    let start = std::time::Instant::now();
+    while a.running_command.is_some() && start.elapsed().as_secs() < 20 {
+        a.poll_command();
+        std::thread::yield_now();
+    }
+    assert!(a.running_command.is_none(), "the command finished");
+}
+
+/// T817: two packages with the same script and the same file names. A
+/// subproject command run from package `a`, repeated while a file of package
+/// `b` is active, runs in `a` again: its problems resolve to `a`'s file and
+/// Next Error jumps there.
+#[cfg(all(feature = "tasks", unix))]
+#[test]
+fn repeat_last_task_keeps_the_subproject_directory() {
+    let dir = tmp("t817-repeat-dir");
+    std::fs::write(dir.join("package.json"), "{}\n").unwrap();
+    for pkg in ["a", "b"] {
+        let p = dir.join("packages").join(pkg);
+        std::fs::create_dir_all(p.join("src")).unwrap();
+        std::fs::write(
+            p.join("package.json"),
+            "{\"scripts\":{\"test\":\"node t.js\"}}\n",
+        )
+        .unwrap();
+        std::fs::write(p.join("src/x.js"), "one\ntwo\nthree\n").unwrap();
+    }
+    let a_dir = dir.join("packages/a");
+    let mut a = app_in(&dir);
+    a.open_path(&a_dir.join("src/x.js"), false);
+    a.run_action("project.subproject.test");
+    assert_eq!(
+        a.pending_project_command
+            .as_ref()
+            .and_then(|p| p.dir.clone()),
+        Some(a_dir.clone()),
+        "status: {}",
+        a.status
+    );
+    a.prompt = None;
+    a.accept_project_command_prompt("pwd; echo 'src/x.js:3:2: error: boom'");
+    t817_finish(&mut a);
+    assert_eq!(
+        a.task_problems.len(),
+        1,
+        "{}",
+        a.bottom_dock.lines.join("\n")
+    );
+    assert_eq!(a.task_problems.cwd(), a_dir.as_path());
+    // Edit the other package, then repeat.
+    a.open_path(&dir.join("packages/b/src/x.js"), false);
+    a.bottom_dock.lines.clear();
+    a.run_action("project.repeat_last_task");
+    t817_finish(&mut a);
+    let dock = a.bottom_dock.lines.join("\n");
+    assert!(dock.contains(&a_dir.display().to_string()), "{dock}");
+    assert_eq!(a.task_problems.cwd(), a_dir.as_path());
+    assert_eq!(a.task_problems.len(), 1, "{dock}");
+    a.goto_task_problem(true);
+    assert_eq!(
+        a.active_path().as_deref(),
+        Some(a_dir.join("src/x.js").as_path())
+    );
+    assert_eq!(a.editor.active_tab().unwrap().editor.cursor_line(), 2);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// T817: Repeat Last Task keeps a `tasks.toml` task's `matcher`; a command
+/// known only from the session store runs at the root with `auto`.
+#[cfg(all(feature = "tasks", unix))]
+#[test]
+fn repeat_last_task_keeps_the_matcher_and_a_stored_command_falls_back_to_the_root() {
+    let dir = tmp("t817-repeat-matcher");
+    std::fs::write(
+        dir.join("tasks.toml"),
+        "[[task]]\nname = \"quiet\"\ncommand = \"echo 'x.txt:1:1: error: boom'\"\nmatcher = \"none\"\n",
+    )
+    .unwrap();
+    std::fs::write(dir.join("x.txt"), "x\n").unwrap();
+    let mut a = app_in(&dir);
+    a.open_tasks();
+    a.run_selected_task();
+    t817_finish(&mut a);
+    assert_eq!(a.task_problems.len(), 0, "matcher none finds nothing");
+    a.run_action("project.repeat_last_task");
+    t817_finish(&mut a);
+    assert_eq!(a.task_problems.len(), 0, "the repeat kept matcher none");
+    // What a restored session knows: the string alone.
+    a.project_last_run = None;
+    a.run_action("project.repeat_last_task");
+    t817_finish(&mut a);
+    assert_eq!(a.task_problems.cwd(), dir.as_path());
+    assert_eq!(a.task_problems.len(), 1, "a bare command runs with auto");
+    let _ = std::fs::remove_dir_all(&dir);
 }
