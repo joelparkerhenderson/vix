@@ -40,13 +40,13 @@ weekly group.
 - **Scheduled update PRs**: [`.github/dependabot.yml`](../../.github/dependabot.yml),
   weekly, one entry for the root `cargo` graph (with an `ignore` for
   `evalexpr` past 12.0.0 — AGPL-relicensed, incompatible with the license Vix
-  offers, see the comment beside it in `Cargo.toml` — plus `vt100` past
-  0.16, whose API break would touch `vix-terminal` and the Cowork terminal
-  mirror; unlike `evalexpr` that isn't a permanent policy, just unmigrated —
-  lift once someone updates those call sites. `getrandom` and `ureq` carried
-  the same kind of ignore after the first grouped update PR (#6) broke
-  `vix-editor-core` and `vix-http-client`; both have since been migrated
-  (`ureq` 3, `getrandom` 0.4) and their ignores removed) plus
+  offers, see the comment beside it in `Cargo.toml`. `vt100`, `getrandom`
+  and `ureq` carried a temporary ignore after the first grouped update PR
+  (#6) broke `vix-terminal`, `vix-editor-core` and `vix-http-client`; all
+  three have since been migrated (`vt100` 0.18, `ureq` 3, `getrandom` 0.4)
+  and their ignores removed, `vt100`'s by the 2026-12-01 quarterly audit,
+  which found it still blocking every update past 0.16 although the
+  workspace was already on 0.18) plus
   `github-actions` for the workflow files. GitHub-only: Dependabot reads
   `.github/dependabot.yml`
   from the repository as GitHub sees it, so GitLab's and Codeberg's mirrors do

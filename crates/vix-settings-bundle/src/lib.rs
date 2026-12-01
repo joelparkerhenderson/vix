@@ -226,7 +226,8 @@ fn preserve_command_fields(current: &Settings, mut incoming: Settings) -> (Setti
         || incoming.im.accounts != current.im.accounts
         || incoming.jupyter_confirm_evaluate != current.jupyter_confirm_evaluate
         || incoming.save.format_on_save != current.save.format_on_save
-        || incoming.save.prettier_languages != current.save.prettier_languages;
+        || incoming.save.prettier_languages != current.save.prettier_languages
+        || language_format_on_save(&incoming) != language_format_on_save(current);
     if differs {
         incoming.ai_command.clone_from(&current.ai_command);
         incoming
@@ -255,8 +256,38 @@ fn preserve_command_fields(current: &Settings, mut incoming: Settings) -> (Setti
             .save
             .prettier_languages
             .clone_from(&current.save.prettier_languages);
+        for table in incoming.languages.values_mut() {
+            table.remove(FORMAT_ON_SAVE);
+        }
+        for (id, value) in language_format_on_save(current) {
+            incoming
+                .languages
+                .entry(id)
+                .or_default()
+                .insert(FORMAT_ON_SAVE.to_string(), value);
+        }
     }
     (incoming, differs)
+}
+
+/// The per-language key that turns format-on-save on for one language
+/// (`[languages.<id>] format_on_save = true`, `vix_settings::LANGUAGE_KEYS`),
+/// the same switch as `save.format_on_save`.
+const FORMAT_ON_SAVE: &str = "format_on_save";
+
+/// Every `[languages.<id>]` table's `format_on_save` override, in language
+/// order, so an import cannot turn format-on-save on for one language while
+/// `save.format_on_save` is held back.
+fn language_format_on_save(settings: &Settings) -> Vec<(String, toml::Value)> {
+    settings
+        .languages
+        .iter()
+        .filter_map(|(id, table)| {
+            table
+                .get(FORMAT_ON_SAVE)
+                .map(|value| (id.clone(), value.clone()))
+        })
+        .collect()
 }
 
 /// Narrow `path` to owner-only permissions (`0o600`) on Unix, matching
@@ -472,6 +503,46 @@ mod tests {
         let (result, preserved) = preserve_command_fields(&current, incoming.clone());
         assert!(!preserved, "nothing actually differed");
         assert_eq!(result.ai_command, incoming.ai_command);
+    }
+
+    #[test]
+    fn a_per_language_format_on_save_is_held_back_like_the_global_one() {
+        // `[languages.<id>] format_on_save = true` turns format-on-save on
+        // for that language just as `save.format_on_save` does, so an import
+        // must not slip it through while the global switch is held back.
+        let mut current = Settings::default();
+        current
+            .languages
+            .entry("rust".to_string())
+            .or_default()
+            .insert("format_on_save".to_string(), toml::Value::Boolean(false));
+        let mut incoming = current.clone();
+        for id in ["rust", "javascript"] {
+            let table = incoming.languages.entry(id.to_string()).or_default();
+            table.insert("format_on_save".to_string(), toml::Value::Boolean(true));
+            table.insert("tab_width".to_string(), toml::Value::Integer(2));
+        }
+        let (result, preserved) = preserve_command_fields(&current, incoming);
+        assert!(preserved, "the difference is reported");
+        let format_on_save = |id: &str| {
+            result
+                .languages
+                .get(id)
+                .and_then(|t| t.get("format_on_save"))
+                .cloned()
+        };
+        assert_eq!(format_on_save("rust"), Some(toml::Value::Boolean(false)));
+        assert_eq!(format_on_save("javascript"), None);
+        // Other per-language keys still import.
+        let tab_width = |id: &str| {
+            result
+                .languages
+                .get(id)
+                .and_then(|t| t.get("tab_width"))
+                .cloned()
+        };
+        assert_eq!(tab_width("javascript"), Some(toml::Value::Integer(2)));
+        assert_eq!(tab_width("rust"), Some(toml::Value::Integer(2)));
     }
 
     #[test]

@@ -530,9 +530,11 @@ pub struct Prompt {
     pub case_sensitive: bool,
     /// Regex matching (`Alt+R`); only used by `SearchToDock`.
     pub regex: bool,
-    /// A read-only preview shown above the input (only `OrgCaptureField`): the
+    /// A read-only preview shown above the input. `OrgCaptureField`: the
     /// capture template in progress, with answered fields substituted, the
     /// field about to be answered marked `‹Label›`, and later ones `[Label]`.
+    /// `AcpPermission` for an agent's terminal request: the whole command
+    /// line, wrapped to the box, since the title is cut off at its width.
     pub preview: Option<String>,
 }
 

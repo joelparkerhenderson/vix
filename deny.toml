@@ -9,17 +9,6 @@
 # its id here with a dated note rather than lowering the bar globally.
 yanked = "deny"
 ignore = [
-    # 2026-11-30: curve25519-dalek < 5.1.0 can compute wrong scalar
-    # multiplications in its AVX-512 backend (RUSTSEC-2026-0620). Reached only
-    # through the Cowork transport's Noise library:
-    #   vix-cowork-net -> snow 0.10.0 -> curve25519-dalek 4.1.3
-    # and snow 0.10.0, the latest release, requires curve25519-dalek 4. The
-    # 4.x AVX-512 backend is selected only on a nightly compiler or with
-    # --cfg curve25519_dalek_backend="unstable_avx512"; Vix builds on stable
-    # (rust-toolchain.toml) and sets no such cfg, so its builds use the
-    # unaffected serial/AVX2 backends. Remove this entry once snow allows
-    # curve25519-dalek >= 5.1.0.
-    "RUSTSEC-2026-0620",
     # 2026-09-02: `smartstring` is unmaintained (no vulnerability; repo
     # archived 2026-05-03). It's a mandatory, non-optional dependency of
     # `rhai` (crates/vix-script's scripting engine, tasks.md T102) — not

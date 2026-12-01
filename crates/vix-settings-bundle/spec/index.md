@@ -78,7 +78,9 @@ against a real crafted malicious bundle, not just reasoned about:
   (which carry `password_command`), `db_mcp_shared`, `ai_agents`,
   `debug_adapters`, `remote_agent`, `ai`, `ai_provider`, `ai_endpoint`,
   `im.matrix_helper`, `im.accounts`, `jupyter_confirm_evaluate`, and
-  `save.format_on_save` / `save.prettier_languages` can trigger code
+  `save.format_on_save` / `save.prettier_languages` (and the per-language
+  `format_on_save` in each `[languages.<id>]` table, the same switch for one
+  language) can trigger code
   execution, redirect API keys, or weaken trust boundaries — exactly the class
   of risk this spec already reasoned through for `.rhai` scripts above. On
   import, if any of these differ from the *current* settings, they're reset

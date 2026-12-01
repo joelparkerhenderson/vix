@@ -26,7 +26,7 @@ Every other number (crates, tests, keys, allowlist entries) is exact.
 | Lines of Rust in `src/` | 365,000 |
 | Lines of Rust in `tests/` | 64,000 |
 | Lines of Rust elsewhere (`benches/`, `examples/`, `build.rs`) | 5,000 |
-| Test functions (`#[test]`, `#[tokio::test]`) | 7,445 |
+| Test functions (`#[test]`, `#[tokio::test]`) | 7,449 |
 | Property tests (`#[test]` in `proptest!`) | 134 in 60 blocks |
 | Fuzz targets (`fuzz/fuzz_targets/`) | 28 |
 | Criterion benchmark files (`benches/`) | 7 |
@@ -94,7 +94,7 @@ count is worth a look.
 | Untranslated message-sink literals | 0 | `SINK_ALLOWED` in `tui/tests/code_lints.rs` |
 | Files that may hold secret-shaped text | 0 | `allow` lines in `scripts/secret-patterns` |
 | Equivalent mutants | 14 | `exclude_re` in `.cargo/mutants.toml` |
-| Ignored security advisories | 3 | `[advisories] ignore` in `deny.toml` |
+| Ignored security advisories | 2 | `[advisories] ignore` in `deny.toml` |
 
 ## Per crate
 
@@ -221,7 +221,7 @@ file of the crate, property tests included.
 | `vix-script` | 2,200 | 1,100 | 52 | 0 | 0 |
 | `vix-session` | 900 | 0 | 19 | 0 | 0 |
 | `vix-settings` | 2,700 | 0 | 29 | 0 | 0 |
-| `vix-settings-bundle` | 700 | 0 | 16 | 0 | 0 |
+| `vix-settings-bundle` | 800 | 0 | 17 | 0 | 0 |
 | `vix-snippet-tool` | 1,300 | 0 | 18 | 0 | 0 |
 | `vix-snippets` | 1,100 | 0 | 34 | 0 | 0 |
 | `vix-spellcheck` | 800 | <50 | 23 | 0 | 1 |
@@ -239,7 +239,7 @@ file of the crate, property tests included.
 | `vix-theme-model` | 1,200 | 0 | 13 | 0 | 0 |
 | `vix-time-zone-model` | 2,700 | 0 | 4 | 0 | 0 |
 | `vix-todo-tree` | 500 | 0 | 8 | 0 | 0 |
-| `vix-tui` | 127,000 | 45,400 | 2,834 | 0 | 7 |
+| `vix-tui` | 127,200 | 45,400 | 2,837 | 0 | 7 |
 | `vix-tutor` | 500 | 0 | 14 | 0 | 0 |
 | `vix-undo-store` | 1,100 | 0 | 17 | 0 | 0 |
 | `vix-undo-tree-panel` | 500 | 0 | 7 | 0 | 0 |
