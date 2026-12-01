@@ -117,7 +117,7 @@ impl App {
         let Some(report) = &self.coverage else {
             return;
         };
-        let marks: Vec<(usize, &str)> = self
+        let signs: Vec<(usize, std::borrow::Cow<'static, str>, &'static str)> = self
             .editor
             .active_tab()
             .filter(|t| !t.is_image())
@@ -126,23 +126,35 @@ impl App {
             .map_or_default(|lines| {
                 lines
                     .iter()
-                    .filter_map(|(&line, &hit)| line.checked_sub(1).map(|i| (i, coverage_hex(hit))))
+                    .filter_map(|(&line, &hit)| {
+                        let (hex, glyph) = coverage_sign(hit);
+                        line.checked_sub(1).map(|i| (i, hex, glyph))
+                    })
                     .collect()
             });
         if let Some(t) = self.editor.active_tab_mut() {
-            t.editor.set_gutter_marks(marks);
+            t.editor.set_gutter_signs(
+                signs
+                    .iter()
+                    .map(|(line, hex, glyph)| (*line, hex.as_ref(), *glyph))
+                    .collect(),
+            );
         }
     }
 }
 
-/// Hex color for a coverage-gutter line hit (green covered, red uncovered,
-/// yellow partial) -- the same hex values the git diff gutter uses for
-/// added/deleted/modified, so the two gutters share one palette.
-fn coverage_hex(hit: vix_coverage::Hit) -> &'static str {
+/// The gutter sign for a coverage-gutter line hit: its color (green
+/// covered, red uncovered, yellow partial -- the git diff gutter's
+/// added/deleted/modified colors, theme state colors included, so the two
+/// gutters share one palette) and a glyph that tells the hits apart without
+/// color: the plain bar covered, `~` partial, `!` uncovered
+/// (`spec/accessibility`).
+fn coverage_sign(hit: vix_coverage::Hit) -> (std::borrow::Cow<'static, str>, &'static str) {
+    use crate::theme::Semantic;
     match hit {
-        vix_coverage::Hit::Covered => "#3fb950",
-        vix_coverage::Hit::Uncovered => "#f85149",
-        vix_coverage::Hit::Partial => "#d29922",
+        vix_coverage::Hit::Covered => (super::state_hex(Semantic::Added, "#3fb950"), "\u{258e}"),
+        vix_coverage::Hit::Uncovered => (super::state_hex(Semantic::Deleted, "#f85149"), "!"),
+        vix_coverage::Hit::Partial => (super::state_hex(Semantic::Modified, "#d29922"), "~"),
     }
 }
 
@@ -153,7 +165,13 @@ mod k4_coverage_tests {
 
     #[test]
     fn k4_coverage_edge_branches() {
-        assert_eq!(coverage_hex(vix_coverage::Hit::Partial), "#d29922");
+        let glyphs = [
+            vix_coverage::Hit::Covered,
+            vix_coverage::Hit::Partial,
+            vix_coverage::Hit::Uncovered,
+        ]
+        .map(|h| coverage_sign(h).1);
+        assert_eq!(glyphs, ["\u{258e}", "~", "!"], "told apart without color");
 
         let dir = temp("k4-cov");
         let mut app = app_at(&dir);

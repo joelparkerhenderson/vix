@@ -1,0 +1,98 @@
+# Accessibility
+
+What Vix does so that people who use a screen reader, a magnifier, a
+high-contrast palette, reduced motion or only a keyboard can use it. The
+background, and what a terminal can and cannot do for a screen reader, is in
+[`docs/accessibility`](../../docs/accessibility/index.md); this spec states
+the rules the code keeps.
+
+## 1. The terminal cursor follows the focus
+
+Terminal screen readers (VoiceOver, Orca, NVDA in a console) and magnifiers
+track the terminal's own (hardware) cursor, not the reversed cell Vix paints
+as its caret. ratatui hides that cursor on every frame that does not place
+it, so every frame places it at the **logical focus**, decided in this order
+(`tui/src/ui/focus_cursor.rs`):
+
+1. A surface that knows its caret places it: the editor's drawn caret
+   (`Editor::drawn_caret`, soft wrap included), the end of the focused
+   find / replace / workspace-search field, the integrated terminal's own
+   cursor, a database field.
+2. The **topmost overlay that takes the focus** replaces whatever the layers
+   under it placed. When it places nothing itself, the cells it drew this
+   frame are scanned: its drawn text caret (`█` or `▏`); else the first cell
+   of its reversed-video selection (the one selection style every list, menu
+   and chooser uses); else the top-left of its content, inside the border.
+   Popups that only annotate the editor while the user keeps typing in it --
+   hover, completion, jump labels, the which-key hint -- do not take the
+   focus.
+3. With no overlay open, the focused pane decides: the editor's caret, or the
+   same scan over the focused dock (explorer, messages, bottom dock, IM,
+   debugger).
+
+`accessibility.terminal_cursor` (top-level key `terminal_cursor`) is
+`"follow"` (the default), `"steady"` (follow, and ask the terminal for a
+non-blinking cursor with `DECSCUSR`; the user's own shape is restored on exit,
+on suspend and on a panic) or `"hidden"` (the cursor stays hidden, as before
+this rule; surfaces whose content is a cursor -- the terminal, the database
+fields -- still show theirs).
+
+## 2. No information by color alone
+
+Every state Vix shows in color also differs in shape or text:
+
+- **Change gutters** (git, coverage, compare): `+` added, `~` modified, `_`
+  deleted (vim-gitgutter's signs); coverage `▎` covered, `~` partial, `!`
+  uncovered (`Editor::set_gutter_signs`).
+- **Explorer git badges** are letters (`A`, `M`, `D`, …) as well as colors.
+- **Diagnostics** are underlined and the cursor line's message is in the
+  status line with its severity as a word.
+- **Selection and focus** are reversed video, and a focused panel's title is
+  full intensity (dimmed when not).
+
+**Screen-reader mode** (`accessibility.screen_reader`, key `screen_reader`,
+off by default) adds words where an indicator is an icon alone: the status
+bar's unsaved mark reads "modified" and the git dot reads "changes" (both
+translated). The unsaved mark is never dropped from a narrow status bar.
+
+## 3. Contrast
+
+The bundled **High Contrast** theme meets WCAG AAA (7:1) for every color pair
+it defines: each region's text on its background, the editor text, every
+syntax color and every state color on the editor and on every region
+background, and the glyph under the cursor on the cursor color. Colors no
+theme can set yet are outside that promise: the debugger's gutter signs (red
+`●`, yellow `▶`), opt-in rainbow brackets and the scroll bar's markers. A theme's optional
+`"semantic"` section (`dim`, `error`, `warning`, `info`, `hint`, `added`,
+`modified`, `deleted`, `renamed`, `conflicted`) replaces Vix's built-in
+state colors; its `dim` color replaces the terminal's dim attribute, whose real
+color (and so contrast) each terminal picks. High Contrast sets them all.
+`tui/tests/integration/themes.rs` checks the ratios with
+`vix_theme_model::contrast_ratio`. Dark and Light are held to AA (4.5:1).
+
+## 4. Motion
+
+Vix draws no animation: no spinner, no smooth scroll, no blinking text. The
+one moving thing is the terminal's blinking cursor, which
+`terminal_cursor = "steady"` turns off.
+
+## 5. Keyboard reachability
+
+Everything the mouse does has a keyboard path: menus (`F10`, `Alt`+letter),
+the palette, focus moves between panes, and View → **Grow Panel** / **Shrink
+Panel** (`view.grow_panel`, `view.shrink_panel`) for the dock resizing a drag
+on an edge does (the focused explorer or messages dock by two columns, the
+bottom dock by one row, with the drag's limits).
+
+## 6. Messages are kept
+
+The status line shows only its latest message and never times out. In
+screen-reader mode each new status message is also kept in the Messages dock,
+once, so one replaced before it was read can still be found there.
+
+## Open decisions
+
+- Whether `screen_reader` should switch to a linear rendering (no box
+  borders, no Nerd Font icons) as the audit doc proposes.
+- Whether the editor split divider and the tab strip's unsaved mark need
+  keyboard / text equivalents too (see the docs page).

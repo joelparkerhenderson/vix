@@ -12,6 +12,7 @@
     )
 )]
 
+mod accessibility;
 #[cfg(feature = "ai")]
 mod acp;
 #[cfg(feature = "ai")]
@@ -2760,6 +2761,9 @@ pub struct App {
     pending_rebind_action_id: Option<String>,
     /// Status-bar text.
     pub status: String,
+    /// The status text screen-reader mode last copied into the Messages
+    /// dock (`App::keep_status_message`), so each message is kept once.
+    kept_status: String,
     /// Pane rectangles recorded during the last render.
     pub layout: Layout,
     /// What the terminal can show (T628): the color depth every frame is
@@ -3311,6 +3315,7 @@ impl App {
             pending_rebind_action_id: None,
             focus: Focus::Editor,
             status: t!("status.ready").to_string(),
+            kept_status: String::new(),
             layout: Layout::default(),
             terminal_caps: crate::term_caps::TerminalCaps::default(),
             settings,
@@ -3761,6 +3766,8 @@ impl App {
             "view.status_bar" => self.toggle_status_bar(),
             "view.zen" => self.toggle_zen(),
             "view.outline_dock" => self.toggle_outline_dock(),
+            "view.grow_panel" => self.resize_focused_panel(true),
+            "view.shrink_panel" => self.resize_focused_panel(false),
             a if self.run_view_settings_toggle(a) => {}
             "view.menu_tooltips" => self.toggle_menu_tooltips(),
             "view.scrollbar" => self.toggle_scrollbar(),
@@ -15407,12 +15414,13 @@ fn severity_number(sev: crate::lsp_core::Severity) -> u8 {
 
 /// The underline color for a diagnostic severity.
 fn severity_color(sev: crate::lsp_core::Severity) -> ratatui::style::Color {
+    use crate::theme::Semantic;
     use ratatui::style::Color;
     match sev {
-        crate::lsp_core::Severity::Error => Color::Red,
-        crate::lsp_core::Severity::Warning => Color::Yellow,
-        crate::lsp_core::Severity::Information => Color::Cyan,
-        crate::lsp_core::Severity::Hint => Color::Blue,
+        crate::lsp_core::Severity::Error => state_color(Semantic::Error, Color::Red),
+        crate::lsp_core::Severity::Warning => state_color(Semantic::Warning, Color::Yellow),
+        crate::lsp_core::Severity::Information => state_color(Semantic::Info, Color::Cyan),
+        crate::lsp_core::Severity::Hint => state_color(Semantic::Hint, Color::Blue),
     }
 }
 
@@ -15554,14 +15562,37 @@ fn repo_commit_count(_root: &Path) -> u64 {
     0
 }
 
-/// The gutter color, as a hex string, for a line's git change mark (added, modified, deleted).
+/// The gutter sign for a line's git change mark: its color as a hex string
+/// (the theme's state color, else Vix's own) and a glyph that tells the kind
+/// apart without color -- `+` added, `~` modified, `_` deleted, as
+/// vim-gitgutter draws them (`spec/accessibility`).
 #[cfg(feature = "git")]
-fn gutter_hex(mark: crate::git::LineMark) -> &'static str {
+fn gutter_sign(mark: crate::git::LineMark) -> (std::borrow::Cow<'static, str>, &'static str) {
+    use crate::theme::Semantic;
     match mark {
-        crate::git::LineMark::Added => "#3fb950",
-        crate::git::LineMark::Modified => "#d29922",
-        crate::git::LineMark::Deleted => "#f85149",
+        crate::git::LineMark::Added => (state_hex(Semantic::Added, "#3fb950"), "+"),
+        crate::git::LineMark::Modified => (state_hex(Semantic::Modified, "#d29922"), "~"),
+        crate::git::LineMark::Deleted => (state_hex(Semantic::Deleted, "#f85149"), "_"),
     }
+}
+
+/// `state`'s color in the active theme as `#rrggbb`, else `fallback`.
+pub(crate) fn state_hex(
+    state: crate::theme::Semantic,
+    fallback: &'static str,
+) -> std::borrow::Cow<'static, str> {
+    match crate::theme::semantic(state) {
+        Some(ratatui::style::Color::Rgb(r, g, b)) => format!("#{r:02x}{g:02x}{b:02x}").into(),
+        _ => fallback.into(),
+    }
+}
+
+/// `state`'s color in the active theme, else `fallback`.
+pub(crate) fn state_color(
+    state: crate::theme::Semantic,
+    fallback: ratatui::style::Color,
+) -> ratatui::style::Color {
+    crate::theme::semantic(state).unwrap_or(fallback)
 }
 
 /// Replace the char range `[span.0, span.1)` with `replacement` (whole-buffer

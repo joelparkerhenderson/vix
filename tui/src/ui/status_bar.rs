@@ -30,19 +30,27 @@ pub(super) fn draw_status_bar(app: &mut App, frame: &mut Frame, area: Rect) {
         .active_tab()
         .map_or_default(crate::editor::Tab::display_path);
     let dirty = app.editor.active_tab().is_some_and(|t| t.dirty);
-    let dirty_flag = if dirty {
-        format!(" {}", icon::FILE_DIRTY)
-    } else {
-        String::new()
+    // Screen-reader mode adds a word to the icon-only marks (spec/accessibility).
+    let labels = app.text_labels();
+    let dirty_flag = match (dirty, labels) {
+        (false, _) => String::new(),
+        (true, false) => format!(" {}", icon::FILE_DIRTY),
+        (true, true) => format!(" {} {}", icon::FILE_DIRTY, t!("ui.a11y_modified")),
     };
 
     let mode = app.mode_indicator().map_or_default(|m| format!("{m}   "));
     let info = editor_info(app);
 
-    let git = crate::status_bar_panel::git_segment(
+    let changes_label = if labels {
+        t!("ui.a11y_changes").to_string()
+    } else {
+        String::new()
+    };
+    let git = crate::status_bar_panel::git_segment_labelled(
         app.git_branch.as_deref(),
         icon::BRANCH,
         app.git_dirty(),
+        &changes_label,
     );
     // Language-server progress (T732) and Cowork participants, then git,
     // then IM's unread count and mention marker (T754).

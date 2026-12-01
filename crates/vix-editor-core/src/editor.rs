@@ -282,6 +282,10 @@ pub struct Editor {
     /// Git diff gutter marks: `(line index, color)`, drawn as a colored bar in
     /// the line-number gutter.
     pub(crate) gutter_marks: Option<Vec<(usize, Color)>>,
+    /// The glyph per gutter-marked line when it is not the plain `▎` bar
+    /// (`(line index, glyph)`), so a change kind is told by shape, not only
+    /// by color. Set with [`Editor::set_gutter_signs`].
+    pub(crate) gutter_glyphs: Vec<(usize, &'static str)>,
 
     /// Comment-thread marks: `(line index, mark)`. They share the
     /// gutter-sign column with the diff/coverage bar and the debugger
@@ -328,6 +332,11 @@ pub struct Editor {
     /// buffer revision it was measured for), and when it was last measured
     /// by a whole-buffer pass.
     pub(crate) max_width_cache: Cell<Option<(crate::code::WidestLineAt, Instant)>>,
+    /// The screen cell the primary caret was drawn at by the last render, or
+    /// `None` when it was scrolled out of view (or no cursor is drawn). The
+    /// host puts the terminal's own cursor there, so a screen reader follows
+    /// the caret (`spec/accessibility`).
+    pub(crate) drawn_caret: Cell<Option<(u16, u16)>>,
 
     /// Independent display/editing toggles (line numbers, whitespace, soft
     /// wrap, auto-pair, rainbow brackets) — see [`Flags`] for what each bit
@@ -453,6 +462,7 @@ impl Editor {
             diagnostic_marks: None,
             word_marks: None,
             gutter_marks: None,
+            gutter_glyphs: Vec::new(),
             comment_marks: Vec::new(),
             fillers: Vec::new(),
             fold_ranges: Vec::new(),
@@ -462,6 +472,7 @@ impl Editor {
             code_lenses: Vec::new(),
             highlights_cache,
             max_width_cache: Cell::new(None),
+            drawn_caret: Cell::new(None),
             flags: Flags::SHOW_LINE_NUMBERS | Flags::AUTO_PAIR,
             eol_note: None,
             eol_texts: Vec::new(),
@@ -1228,8 +1239,37 @@ impl Editor {
         self.diagnostic_marks.as_ref()
     }
 
-    /// Set the git diff gutter marks: `(line index, hex color)` per changed line.
+    /// Set the gutter marks with a glyph each: `(line index, hex color,
+    /// glyph)` per marked line. The glyph tells the kind of mark apart
+    /// without its color (a color-blind reader, a single-color theme); see
+    /// [`Editor::set_gutter_marks`] for marks that are all the plain bar.
+    pub fn set_gutter_signs(&mut self, marks: Vec<(usize, &str, &'static str)>) {
+        let glyphs = marks
+            .iter()
+            .map(|&(line, _, glyph)| (line, glyph))
+            .collect();
+        self.set_gutter_marks(
+            marks
+                .into_iter()
+                .map(|(line, color, _)| (line, color))
+                .collect(),
+        );
+        self.gutter_glyphs = glyphs;
+    }
+
+    /// The glyph [`Editor::set_gutter_signs`] gave `line`, else the plain bar.
+    #[must_use]
+    pub fn gutter_glyph(&self, line: usize) -> &'static str {
+        self.gutter_glyphs
+            .iter()
+            .find(|&&(l, _)| l == line)
+            .map_or("\u{258e}", |&(_, g)| g)
+    }
+
+    /// Set the git diff gutter marks: `(line index, hex color)` per changed
+    /// line, each drawn as the plain `▎` bar.
     pub fn set_gutter_marks(&mut self, marks: Vec<(usize, &str)>) {
+        self.gutter_glyphs.clear();
         self.gutter_marks = if marks.is_empty() {
             None
         } else {
@@ -1316,6 +1356,7 @@ impl Editor {
     /// Clear all git diff gutter marks.
     pub fn clear_gutter_marks(&mut self) {
         self.gutter_marks = None;
+        self.gutter_glyphs.clear();
     }
 
     /// The current git diff gutter marks (`line index`, color), if any.
@@ -1634,6 +1675,16 @@ impl Editor {
     /// Clear the cached syntax highlights so they are recomputed on next render.
     pub fn reset_highlight_cache(&self) {
         self.highlights_cache.borrow_mut().clear();
+    }
+
+    /// The screen cell the primary caret was drawn at by the most recent
+    /// render, in soft-wrap and unwrapped layouts alike; `None` when the
+    /// caret was out of view, no cursor style is set, or nothing has been
+    /// rendered yet. Hosts put the terminal's own cursor here so a screen
+    /// reader or magnifier follows the caret.
+    #[must_use]
+    pub fn drawn_caret(&self) -> Option<(u16, u16)> {
+        self.drawn_caret.get()
     }
 
     /// Compute the cursor's visible `(x, y)` cell within `area`, or `None` when

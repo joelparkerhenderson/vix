@@ -744,6 +744,10 @@ const VIEW_LAYOUT: &[Item] = &[
     Item::leaf("menu.item.view.breadcrumbs", "view.breadcrumbs", ""),
     Item::leaf("menu.item.view.outline_dock", "view.outline_dock", ""),
     Item::leaf("menu.item.view.zen", "view.zen", ""),
+    SEP,
+    // Keyboard paths for the dock resizing a mouse drag does (spec/accessibility).
+    Item::leaf("menu.item.view.grow_panel", "view.grow_panel", ""),
+    Item::leaf("menu.item.view.shrink_panel", "view.shrink_panel", ""),
 ];
 
 /// Terminal font-zoom commands, grouped under View → Zoom. Best-effort: works on

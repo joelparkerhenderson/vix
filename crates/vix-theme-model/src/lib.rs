@@ -96,14 +96,24 @@ pub fn base() -> Style {
 }
 
 /// Style for panel titles/borders. A focused title is plain (full intensity) and
-/// an unfocused one is dimmed.
+/// an unfocused one is dimmed (see [`dim`]).
 #[must_use]
 pub fn title(focused: bool) -> Style {
-    let base = Style::default().fg(fg());
     if focused {
-        base
+        Style::default().fg(fg())
     } else {
-        base.add_modifier(Modifier::DIM)
+        dimmed(fg())
+    }
+}
+
+/// `color` de-emphasized: the theme's own [`Semantic::Dim`] color when it
+/// sets one (a high-contrast theme does, so the result has a known,
+/// checkable contrast), else `color` with the terminal's dim attribute,
+/// whose real color each terminal picks.
+fn dimmed(color: Color) -> Style {
+    match semantic(Semantic::Dim) {
+        Some(dim) => Style::default().fg(dim),
+        None => Style::default().fg(color).add_modifier(Modifier::DIM),
     }
 }
 
@@ -112,11 +122,10 @@ pub fn title(focused: bool) -> Style {
 /// editor's.
 #[must_use]
 pub fn region_title(region: Region, focused: bool) -> Style {
-    let base = Style::default().fg(region_fg(region));
     if focused {
-        base
+        Style::default().fg(region_fg(region))
     } else {
-        base.add_modifier(Modifier::DIM)
+        dimmed(region_fg(region))
     }
 }
 
@@ -127,10 +136,12 @@ pub fn selected() -> Style {
     Style::default().add_modifier(Modifier::REVERSED)
 }
 
-/// Dimmed foreground for secondary/hint text.
+/// Dimmed foreground for secondary/hint text: the theme's
+/// [`Semantic::Dim`] color when it sets one, else the foreground with the
+/// terminal's dim attribute.
 #[must_use]
 pub fn dim() -> Style {
-    Style::default().fg(fg()).add_modifier(Modifier::DIM)
+    dimmed(fg())
 }
 
 // ===========================================================================
@@ -229,6 +240,121 @@ pub struct SyntaxColors {
     pub number: Option<Rgb>,
 }
 
+/// Colors for states the UI shows (dimmed text, diagnostics, version-control
+/// changes), each optional: an unset one keeps Vix's built-in color (or, for
+/// `dim`, the terminal's dim attribute). A high-contrast theme sets them all
+/// so every color it shows has a known contrast against its background.
+#[derive(Deserialize, Serialize, Clone, Default)]
+#[non_exhaustive]
+pub struct SemanticColors {
+    /// De-emphasized text: hints, line numbers, unfocused borders.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub dim: Option<Rgb>,
+    /// Error diagnostics.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub error: Option<Rgb>,
+    /// Warning diagnostics.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub warning: Option<Rgb>,
+    /// Information diagnostics.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub info: Option<Rgb>,
+    /// Hint diagnostics.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub hint: Option<Rgb>,
+    /// Added lines and files (also covered lines in the coverage gutter).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub added: Option<Rgb>,
+    /// Modified lines and files (also partly covered lines).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub modified: Option<Rgb>,
+    /// Deleted lines and files (also uncovered lines).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub deleted: Option<Rgb>,
+    /// Renamed files.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub renamed: Option<Rgb>,
+    /// Files with merge conflicts.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub conflicted: Option<Rgb>,
+}
+
+/// One of the states [`SemanticColors`] colors.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[non_exhaustive]
+pub enum Semantic {
+    /// De-emphasized text.
+    Dim,
+    /// An error diagnostic.
+    Error,
+    /// A warning diagnostic.
+    Warning,
+    /// An information diagnostic.
+    Info,
+    /// A hint diagnostic.
+    Hint,
+    /// An added line or file.
+    Added,
+    /// A modified line or file.
+    Modified,
+    /// A deleted line or file.
+    Deleted,
+    /// A renamed file.
+    Renamed,
+    /// A file with merge conflicts.
+    Conflicted,
+}
+
+impl SemanticColors {
+    /// The color this theme sets for `state`, if any.
+    #[must_use]
+    pub fn get(&self, state: Semantic) -> Option<Rgb> {
+        match state {
+            Semantic::Dim => self.dim,
+            Semantic::Error => self.error,
+            Semantic::Warning => self.warning,
+            Semantic::Info => self.info,
+            Semantic::Hint => self.hint,
+            Semantic::Added => self.added,
+            Semantic::Modified => self.modified,
+            Semantic::Deleted => self.deleted,
+            Semantic::Renamed => self.renamed,
+            Semantic::Conflicted => self.conflicted,
+        }
+    }
+}
+
+/// The active theme's color for `state`, or `None` when no theme is active
+/// or it leaves the state unset (the caller then uses its built-in color).
+#[must_use]
+pub fn semantic(state: Semantic) -> Option<Color> {
+    read().as_ref().and_then(|c| c.semantic.get(state)).map(rgb)
+}
+
+/// The WCAG 2 contrast ratio of two colors, from 1 (none) to 21 (black on
+/// white): the relative luminances' `(lighter + 0.05) / (darker + 0.05)`.
+/// WCAG AAA asks for 7 for normal text, AA for 4.5.
+#[must_use]
+pub fn contrast_ratio(a: Rgb, b: Rgb) -> f64 {
+    let (la, lb) = (relative_luminance(a), relative_luminance(b));
+    let (hi, lo) = if la >= lb { (la, lb) } else { (lb, la) };
+    (hi + 0.05) / (lo + 0.05)
+}
+
+/// The WCAG 2 relative luminance of an sRGB color, 0 (black) to 1 (white).
+fn relative_luminance(c: Rgb) -> f64 {
+    let channel = |v: u8| {
+        let s = f64::from(v) / 255.0;
+        if s <= 0.040_45 {
+            s / 12.92
+        } else {
+            ((s + 0.055) / 1.055).powf(2.4)
+        }
+    };
+    let [r, g, b] = c;
+    0.2126 * channel(r) + 0.7152 * channel(g) + 0.0722 * channel(b)
+}
+
 /// A theme loaded from a JSON file (bundled in the binary or installed in
 /// `~/.config/vix/themes/`).
 #[derive(Deserialize, Serialize, Clone)]
@@ -254,6 +380,30 @@ pub struct CustomTheme {
     /// Syntax colors.
     #[serde(default)]
     pub syntax: SyntaxColors,
+    /// Colors for UI states (dimmed text, diagnostics, version control).
+    #[serde(default, skip_serializing_if = "SemanticColors::is_empty")]
+    pub semantic: SemanticColors,
+}
+
+impl SemanticColors {
+    /// Whether no state color is set (the section is then not written).
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        [
+            Semantic::Dim,
+            Semantic::Error,
+            Semantic::Warning,
+            Semantic::Info,
+            Semantic::Hint,
+            Semantic::Added,
+            Semantic::Modified,
+            Semantic::Deleted,
+            Semantic::Renamed,
+            Semantic::Conflicted,
+        ]
+        .into_iter()
+        .all(|s| self.get(s).is_none())
+    }
 }
 
 impl CustomTheme {
@@ -464,6 +614,29 @@ pub fn theme_names(themes: &[CustomTheme]) -> Vec<String> {
 mod tests {
     use super::*;
 
+    #[test]
+    fn contrast_ratios_match_the_wcag_reference_values() {
+        assert!((contrast_ratio([0, 0, 0], [255, 255, 255]) - 21.0).abs() < 1e-9);
+        assert!((contrast_ratio([255, 255, 255], [0, 0, 0]) - 21.0).abs() < 1e-9);
+        assert!((contrast_ratio([9, 9, 9], [9, 9, 9]) - 1.0).abs() < 1e-9);
+        // #767676 on white: the well-known 4.54:1 AA threshold gray.
+        assert!((contrast_ratio([118, 118, 118], [255, 255, 255]) - 4.54).abs() < 0.01);
+    }
+
+    #[test]
+    fn semantic_colors_round_trip_and_skip_when_empty() {
+        let t = theme(r#"{ "name": "x", "semantic": { "added": [1, 2, 3] } }"#);
+        assert_eq!(t.semantic.get(Semantic::Added), Some([1, 2, 3]));
+        assert!(!t.semantic.is_empty());
+        let json = to_json(&t).unwrap();
+        assert!(json.contains("\"semantic\""), "{json}");
+        let plain = to_json(&theme(r#"{ "name": "y" }"#)).unwrap();
+        assert!(
+            !plain.contains("semantic"),
+            "an empty section is not written"
+        );
+    }
+
     fn theme(json: &str) -> CustomTheme {
         serde_json::from_str(json).unwrap()
     }
@@ -520,6 +693,28 @@ mod tests {
             pairs.contains(&("number", "#040404".to_string())),
             "{pairs:?}"
         );
+
+        // State colors: unset ones are None, and with no `dim` the dim
+        // styles use the terminal's dim attribute...
+        assert_eq!(semantic(Semantic::Error), None);
+        assert!(dim().add_modifier.contains(Modifier::DIM));
+        assert!(title(false).add_modifier.contains(Modifier::DIM));
+        // ...while a theme's own `dim` color replaces the attribute, so its
+        // contrast is the theme's to set (spec/accessibility).
+        apply(&theme(
+            r#"{
+                "name": "HC",
+                "editor": { "foreground": [255, 255, 255] },
+                "semantic": { "dim": [190, 190, 190], "error": [255, 102, 102] }
+            }"#,
+        ));
+        assert_eq!(semantic(Semantic::Error), Some(Color::Rgb(255, 102, 102)));
+        assert_eq!(semantic(Semantic::Hint), None, "unset state");
+        for style in [dim(), title(false), region_title(Region::StatusBar, false)] {
+            assert_eq!(style.fg, Some(Color::Rgb(190, 190, 190)));
+            assert!(!style.add_modifier.contains(Modifier::DIM), "{style:?}");
+        }
+        assert_eq!(title(true).fg, Some(Color::Rgb(255, 255, 255)));
 
         // T534 (Run H): a panic while another thread holds the lock must not
         // poison it for good — before the fix (a bare `.expect("theme

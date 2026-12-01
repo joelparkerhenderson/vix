@@ -98,6 +98,7 @@ impl Widget for &Editor {
     fn render(self, area: Rect, buf: &mut Buffer) {
         // A caller's rect can overhang a tiny terminal; never paint outside the buffer.
         let area = area.intersection(buf.area);
+        self.drawn_caret.set(None);
         if area.is_empty() {
             return;
         }
@@ -595,7 +596,7 @@ impl Editor {
             && let Some(&(_, color)) = gmarks.iter().find(|&&(l, _)| l == line_idx)
         {
             buf[(sign_x, draw_y)]
-                .set_symbol("\u{258e}")
+                .set_symbol(self.gutter_glyph(line_idx))
                 .set_style(Style::default().fg(color));
         }
     }
@@ -1082,6 +1083,9 @@ impl Editor {
             .plus(visual_x);
         if draw_x < area.right() && draw_y < area.bottom() {
             buf[(draw_x, draw_y)].set_style(style);
+            if !exclusive_end && pos == self.cursor {
+                self.drawn_caret.set(Some((draw_x, draw_y)));
+            }
         }
     }
 }
@@ -2090,5 +2094,89 @@ mod layer_tests {
             b.content.iter().all(|c| c.fg != Color::Red),
             "token drawn off its line"
         );
+    }
+}
+
+#[cfg(test)]
+mod a11y_tests {
+    use crate::editor::Editor;
+    use ratatui_core::buffer::Buffer;
+    use ratatui_core::layout::Rect;
+    use ratatui_core::style::{Color, Style};
+    use ratatui_core::widgets::Widget;
+
+    /// Render `ed` into `area` and return the cell the caret was drawn at.
+    fn caret_after_render(ed: &Editor, area: Rect) -> Option<(u16, u16)> {
+        let mut buf = Buffer::empty(area);
+        ed.render(area, &mut buf);
+        ed.drawn_caret()
+    }
+
+    #[test]
+    fn the_drawn_caret_matches_the_visible_cursor_unwrapped() {
+        let mut ed = Editor::new("text", "alpha\nbeta\n", Vec::new()).unwrap();
+        ed.set_cursor_style(Some(Style::default().bg(Color::Red)));
+        let area = Rect::new(2, 1, 30, 5);
+        ed.set_cursor(8); // "be|ta"
+        assert_eq!(caret_after_render(&ed, area), ed.get_visible_cursor(&area));
+        assert!(ed.drawn_caret().is_some());
+    }
+
+    #[test]
+    fn the_drawn_caret_follows_soft_wrap_rows() {
+        let mut ed = Editor::new("text", "abcdefghijklmnopqrstuvwxyz", Vec::new()).unwrap();
+        ed.set_cursor_style(Some(Style::default().bg(Color::Red)));
+        ed.show_line_numbers(false);
+        ed.set_soft_wrap(true);
+        let area = Rect::new(0, 0, 10, 5);
+        ed.set_cursor(12); // third char of the second visual row
+        let (x, y) = caret_after_render(&ed, area).expect("caret drawn");
+        assert_eq!(y, 1, "the caret is on the wrapped row");
+        let mut buf = Buffer::empty(area);
+        ed.render(area, &mut buf);
+        assert_eq!(
+            buf[(x, y)].bg,
+            Color::Red,
+            "it is where the block is painted"
+        );
+    }
+
+    #[test]
+    fn gutter_signs_draw_their_own_glyph_and_plain_marks_the_bar() {
+        let mut ed = Editor::new("text", "a\nb\nc\n", Vec::new()).unwrap();
+        ed.show_line_numbers(false);
+        ed.set_gutter_signs(vec![(0, "#00ff00", "+"), (1, "#ffff00", "~")]);
+        let area = Rect::new(0, 0, 10, 3);
+        let mut buf = Buffer::empty(area);
+        ed.render(area, &mut buf);
+        assert_eq!(buf[(0, 0)].symbol(), "+");
+        assert_eq!(buf[(0, 1)].symbol(), "~");
+        assert_eq!(buf[(0, 0)].fg, Color::Rgb(0, 255, 0));
+        assert_eq!(
+            ed.gutter_glyph(2),
+            "\u{258e}",
+            "unmarked lines fall back to the bar"
+        );
+        ed.set_gutter_marks(vec![(0, "#00ff00")]);
+        assert_eq!(
+            ed.gutter_glyph(0),
+            "\u{258e}",
+            "plain marks forget the glyphs"
+        );
+        ed.set_gutter_signs(vec![(2, "#ff0000", "_")]);
+        ed.clear_gutter_marks();
+        assert_eq!(ed.gutter_glyph(2), "\u{258e}");
+    }
+
+    #[test]
+    fn no_caret_is_reported_without_a_cursor_style_or_out_of_view() {
+        let mut ed = Editor::new("text", "one\ntwo\nthree\n", Vec::new()).unwrap();
+        let area = Rect::new(0, 0, 20, 1);
+        ed.set_cursor(0);
+        assert_eq!(caret_after_render(&ed, area), None, "no cursor style");
+        ed.set_cursor_style(Some(Style::default().bg(Color::Red)));
+        assert!(caret_after_render(&ed, area).is_some());
+        ed.set_cursor(9); // line 3, below a one-row viewport that was not scrolled
+        assert_eq!(caret_after_render(&ed, area), None);
     }
 }

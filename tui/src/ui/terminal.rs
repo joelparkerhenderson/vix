@@ -13,6 +13,7 @@
     )
 )]
 
+use super::focus_cursor::FocusAt;
 use crate::geo::Geo;
 use ratatui::prelude::*;
 use ratatui::widgets::{Block, BorderType, Borders, Clear, Paragraph};
@@ -105,7 +106,7 @@ fn draw_screen(
     if cursor && !screen.hide_cursor() {
         let (crow, ccol) = screen.cursor_position();
         if crow < inner.height && ccol < inner.width {
-            frame.set_cursor_position((inner.x.plus(ccol), inner.y.plus(crow)));
+            frame.focus_at((inner.x.plus(ccol), inner.y.plus(crow)));
         }
     }
 }

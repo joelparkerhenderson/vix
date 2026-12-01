@@ -673,7 +673,7 @@ impl Default for MiscSettings {
 /// `docs/accessibility/index.md`) — a starting point, not a finished
 /// feature: see the audit doc for what else was considered and why most of
 /// it isn't a small-settings-field fix.
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
 #[non_exhaustive]
 pub struct AccessibilitySettings {
@@ -684,6 +684,33 @@ pub struct AccessibilitySettings {
     /// happens, sighted or not. Off by default: opt-in, so it never
     /// surprises someone who didn't ask for it.
     pub bell_on_command_done: bool,
+    /// Where the terminal's own (hardware) cursor goes (`spec/accessibility`).
+    /// `"follow"` (the default) puts it at the logical focus every frame:
+    /// the editor caret, the caret of a focused text field, the selected row
+    /// of a list, menu or chooser, or else the top-left of the focused panel.
+    /// Terminal screen readers and magnifiers follow that cursor, so with it
+    /// hidden they lose their place. `"steady"` does the same and also asks
+    /// the terminal not to blink it (Vix draws no animations of its own, so
+    /// this is the one motion it can turn off; the user's own cursor shape
+    /// comes back on exit). `"hidden"` hides it, leaving only Vix's drawn
+    /// block caret.
+    pub terminal_cursor: TerminalCursor,
+    /// Screen-reader mode: every status-bar message is also kept in the
+    /// Messages dock (the status line shows only the latest one), and
+    /// indicators otherwise shown only as an icon or a color also show a
+    /// word -- the unsaved-changes mark reads "modified", the git
+    /// working-tree dot reads "changes". Off by default.
+    pub screen_reader: bool,
+}
+
+impl Default for AccessibilitySettings {
+    fn default() -> Self {
+        AccessibilitySettings {
+            bell_on_command_done: false,
+            terminal_cursor: TerminalCursor::Follow,
+            screen_reader: false,
+        }
+    }
 }
 
 /// What happens to a file's content on save, before it's written (T149).
@@ -713,6 +740,30 @@ impl Default for SaveSettings {
             format_on_save: false,
             prettier_languages: Vec::new(),
         }
+    }
+}
+
+/// Where the terminal's own cursor goes (the `accessibility.terminal_cursor`
+/// setting; `spec/accessibility`). Written as a string: `"follow"`,
+/// `"steady"` or `"hidden"`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+#[non_exhaustive]
+pub enum TerminalCursor {
+    /// At the logical focus, blinking as the terminal is set to.
+    #[default]
+    Follow,
+    /// At the logical focus, and asked not to blink.
+    Steady,
+    /// Hidden; only Vix's drawn caret shows.
+    Hidden,
+}
+
+impl TerminalCursor {
+    /// Whether the cursor is placed at the focus (not hidden).
+    #[must_use]
+    pub fn follows_focus(self) -> bool {
+        self != TerminalCursor::Hidden
     }
 }
 
@@ -1389,6 +1440,31 @@ mod tests {
         ViewportSettings, cmd_double_quote, sh_single_quote, unquote_placeholders,
     };
     use crate::EntryType;
+
+    /// The accessibility keys: an old config (none of them) gets the terminal
+    /// cursor following the focus and screen-reader mode off; each cursor
+    /// mode survives a save and reload.
+    #[test]
+    fn accessibility_defaults_and_cursor_modes_round_trip() {
+        use super::TerminalCursor;
+        let old: Settings = toml::from_str("time_zone = \"UTC\"\n").unwrap();
+        assert_eq!(old.accessibility.terminal_cursor, TerminalCursor::Follow);
+        assert!(old.accessibility.terminal_cursor.follows_focus());
+        assert!(!old.accessibility.screen_reader);
+        for (name, mode) in [
+            ("follow", TerminalCursor::Follow),
+            ("steady", TerminalCursor::Steady),
+            ("hidden", TerminalCursor::Hidden),
+        ] {
+            let src = format!("terminal_cursor = \"{name}\"\nscreen_reader = true\n");
+            let s: Settings = toml::from_str(&src).unwrap();
+            assert_eq!(s.accessibility.terminal_cursor, mode);
+            assert!(s.accessibility.screen_reader);
+            let again: Settings = toml::from_str(&toml::to_string(&s).unwrap()).unwrap();
+            assert_eq!(again.accessibility.terminal_cursor, mode);
+        }
+        assert!(!TerminalCursor::Hidden.follows_focus());
+    }
 
     /// T797: a config written before the first-weekday setting keeps the
     /// Monday start, and a chosen day survives a save and reload.

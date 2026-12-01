@@ -20,7 +20,7 @@ owns its spec at `crates/<crate>/spec/index.md` (multi-topic crates add
 together. This repo-root `spec/` holds only the cross-cutting / app-level and
 build/meta specs that no single crate owns — this overview, `navigation`,
 `comparisons`, `emacs-menus`, `tools`, `license`, `licenses`, `trademarks`,
-`rust-clippy-pedantic`, `rust-cargo-fmt`, `test`, `ci`, `debian`, `brew`, and the like.
+`rust-clippy-pedantic`, `rust-cargo-fmt`, `test`, `ci`, `debian`, `brew`, `accessibility`, and the like.
 A spec that describes one crate's behavior belongs with that crate; `scripts/check-docs`
 enforces that every crate owns a `spec/index.md`.
 See [`AGENTS.md`](../../AGENTS.md) and

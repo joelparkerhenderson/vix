@@ -166,6 +166,8 @@ impl App {
         self.poll_git_refresh();
         // Hits of the background workspace search (T869).
         self.poll_workspace_search();
+        // Screen-reader mode: keep the status message just shown.
+        self.keep_status_message();
     }
 
     /// How long the loop may wait for input before ticking again: short

@@ -644,7 +644,10 @@ fn view_layout_submenu_rolls_up_the_dock_toggles() {
             "view.status_bar",
             "view.breadcrumbs",
             "view.outline_dock",
-            "view.zen"
+            "view.zen",
+            "menu.separator",
+            "view.grow_panel",
+            "view.shrink_panel"
         ]
     );
 }

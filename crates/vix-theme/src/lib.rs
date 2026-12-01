@@ -26,9 +26,9 @@ pub mod color_depth;
 
 pub use color_depth::{ColorDepth, TermEnv, downsample};
 pub use vix_theme_model::{
-    CustomTheme, Region, base, bg, custom_name, dim, editor_cursor, fg, region_base, region_bg,
-    region_fg, region_modifiers, region_title, selected, set_custom, syntax_color, syntax_theme,
-    title,
+    CustomTheme, Region, Semantic, SemanticColors, base, bg, contrast_ratio, custom_name, dim,
+    editor_cursor, fg, region_base, region_bg, region_fg, region_modifiers, region_title, selected,
+    semantic, set_custom, syntax_color, syntax_theme, title,
 };
 
 /// Nerd Font glyphs (monospace). They render best with a patched "Nerd Font"

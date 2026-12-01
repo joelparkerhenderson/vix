@@ -35,12 +35,15 @@ pub(super) struct CompareState {
     revisions: Option<(u64, u64)>,
 }
 
-/// Gutter colors for each [`Mark`]: the git gutter's modified/added/removed.
-fn mark_hex(mark: Mark) -> &'static str {
+/// The gutter sign for each [`Mark`]: the git gutter's modified / added /
+/// removed color (the theme's state color when it sets one) and glyph, so
+/// the kinds differ in shape as well as color (`spec/accessibility`).
+fn mark_sign(mark: Mark) -> (std::borrow::Cow<'static, str>, &'static str) {
+    use crate::theme::Semantic;
     match mark {
-        Mark::Changed => "#e5c07b",
-        Mark::Only => "#98c379",
-        Mark::Gap => "#e06c75",
+        Mark::Changed => (super::state_hex(Semantic::Modified, "#e5c07b"), "~"),
+        Mark::Only => (super::state_hex(Semantic::Added, "#98c379"), "+"),
+        Mark::Gap => (super::state_hex(Semantic::Deleted, "#e06c75"), "_"),
     }
 }
 
@@ -147,13 +150,20 @@ impl App {
             c.hunks = compare::hunks(&lt.editor.get_content(), &rt.editor.get_content());
             c.revisions = Some(revisions);
             for (side, i) in [(Side::Left, l), (Side::Right, r)] {
-                let marks: Vec<(usize, &str)> = compare::marks(&c.hunks, side)
+                let signs: Vec<_> = compare::marks(&c.hunks, side)
                     .into_iter()
-                    .map(|(line, m)| (line, mark_hex(m)))
+                    .map(|(line, m)| {
+                        let (hex, glyph) = mark_sign(m);
+                        (line, hex, glyph)
+                    })
+                    .collect();
+                let marks: Vec<(usize, &str, &'static str)> = signs
+                    .iter()
+                    .map(|(line, hex, glyph)| (*line, hex.as_ref(), *glyph))
                     .collect();
                 let fillers = compare::fillers(&c.hunks, side);
                 if let Some(tab) = self.editor.tabs.get_mut(i) {
-                    tab.editor.set_gutter_marks(marks);
+                    tab.editor.set_gutter_signs(marks);
                     // Filler rows (T671) keep the shorter side of each change
                     // row-aligned with the longer one.
                     tab.editor.set_filler_rows(fillers);
