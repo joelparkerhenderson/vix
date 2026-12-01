@@ -54,12 +54,37 @@ mod url;
 #[cfg(feature = "net")]
 pub mod net;
 
-pub use bundle::{Bundle, Entry, parse_bundle};
+pub use bundle::{Bundle, Entry, parse_bundle, parse_bundle_lazy};
 pub use outcome::{Issue, OperationOutcome, parse_operation_outcome};
 pub use panel::BundlePanel;
 pub use profile::{Auth, Profile, TokenRequest, parse_token_response};
 pub use request::{BuiltRequest, Interaction, Spec, pretty};
 pub use secret::Secret;
+
+/// The largest reply body the App reads, in bytes: 32 MiB (T814).
+///
+/// About 50,000 laboratory results in a searchset Bundle, which the App
+/// shows in under half a second and about 300 MiB of memory on the measured
+/// machine; a larger reply is a distinct "too large" result, and the answer is
+/// paging (`_count` and the Bundle's `next` link), not a bigger buffer.
+/// Measured in `docs/performance/index.md` (§ Large FHIR Bundles, T814).
+pub const MAX_REPLY_BYTES: u64 = 32 * 1024 * 1024;
+
+/// The members of the top-level JSON object of `text`, unparsed.
+///
+/// # Errors
+/// [`FhirError::Incomplete`] when the JSON stops before its end,
+/// [`FhirError::NotJson`] when it is not JSON, and [`FhirError::NotFhir`]
+/// when it is JSON but not an object.
+fn top_members(
+    text: &str,
+) -> Result<std::collections::HashMap<String, &serde_json::value::RawValue>, FhirError> {
+    serde_json::from_str(text).map_err(|e| match e.classify() {
+        serde_json::error::Category::Eof => FhirError::Incomplete,
+        serde_json::error::Category::Data => FhirError::NotFhir,
+        serde_json::error::Category::Io | serde_json::error::Category::Syntax => FhirError::NotJson,
+    })
+}
 
 /// What a FHIR response body holds, by its `resourceType`.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -111,6 +136,10 @@ pub enum FhirError {
     BodyIdMismatch,
     /// The text is not JSON.
     NotJson,
+    /// The text is JSON that stops before it is complete: a reply cut short
+    /// (T814). Distinct from [`FhirError::NotJson`] so a partial response is
+    /// never mistaken for an unreadable or empty one.
+    Incomplete,
     /// The text is JSON but not a FHIR resource (no `resourceType`).
     NotFhir,
     /// The text is a FHIR resource but not a `Bundle`.
@@ -154,6 +183,7 @@ impl std::fmt::Display for FhirError {
             }
             Self::BodyIdMismatch => f.write_str("the body's id differs from the request URL"),
             Self::NotJson => f.write_str("not valid JSON"),
+            Self::Incomplete => f.write_str("the JSON stops before its end (an incomplete reply)"),
             Self::NotFhir => f.write_str("not a FHIR resource (no resourceType)"),
             Self::NotBundle => f.write_str("not a FHIR Bundle"),
             Self::NotOperationOutcome => f.write_str("not a FHIR OperationOutcome"),
@@ -168,14 +198,19 @@ impl std::error::Error for FhirError {}
 
 /// Classify a response body by its `resourceType`.
 ///
+/// Only the top level is parsed (members are left as text), so classifying a
+/// large Bundle costs one scan, not a full parse (T814).
+///
 /// # Errors
-/// [`FhirError::NotJson`] when `text` is not JSON and [`FhirError::NotFhir`]
-/// when it has no string `resourceType`.
+/// [`FhirError::NotJson`] when `text` is not JSON, [`FhirError::Incomplete`]
+/// when it is JSON that stops before its end, and [`FhirError::NotFhir`] when
+/// it has no string `resourceType`.
 pub fn classify(text: &str) -> Result<Content, FhirError> {
-    let value: serde_json::Value = serde_json::from_str(text).map_err(|_| FhirError::NotJson)?;
-    match value
+    let top = top_members(text)?;
+    match top
         .get("resourceType")
-        .and_then(serde_json::Value::as_str)
+        .and_then(|r| serde_json::from_str::<String>(r.get()).ok())
+        .as_deref()
     {
         Some("Bundle") => Ok(Content::Bundle),
         Some("OperationOutcome") => Ok(Content::OperationOutcome),
@@ -203,7 +238,14 @@ mod tests {
             Ok(Content::Resource("Patient".into()))
         );
         assert_eq!(classify("{}"), Err(FhirError::NotFhir));
+        assert_eq!(classify("[]"), Err(FhirError::NotFhir));
+        assert_eq!(classify(r#"{"resourceType":7}"#), Err(FhirError::NotFhir));
         assert_eq!(classify("nope"), Err(FhirError::NotJson));
+        assert_eq!(classify(""), Err(FhirError::Incomplete));
+        assert_eq!(
+            classify(r#"{"resourceType":"Bundle","entry":[{"#),
+            Err(FhirError::Incomplete)
+        );
     }
 
     #[test]
@@ -225,6 +267,7 @@ mod tests {
             FhirError::BodyTypeMismatch,
             FhirError::BodyIdMismatch,
             FhirError::NotJson,
+            FhirError::Incomplete,
             FhirError::NotFhir,
             FhirError::NotBundle,
             FhirError::NotOperationOutcome,

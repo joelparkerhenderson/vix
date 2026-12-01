@@ -23,6 +23,12 @@
 //!   and a working `rust-analyzer` is found; the default run starts no
 //!   server (language servers are switched off in its settings).
 //!
+//! - **The large-Bundle exercise** (T814, feature `http`): FHIR Bundle
+//!   replies of increasing size served from a loopback socket, timed to the
+//!   first usable Bundle viewer row, with peak memory and key response; see
+//!   `startup/fhir_bundle.rs` and `docs/performance/index.md` (§ Large FHIR
+//!   Bundles). `cargo bench --bench startup -- fhir/`.
+//!
 //! Where every interval starts and ends is spelled out on each measuring
 //! function below and in `docs/performance/index.md` (§ Opening a large
 //! checkout), which also holds the numbers this produced.
@@ -53,6 +59,10 @@ use vix::authority::{Authority, FakeAuthority};
 use vix::cli::Cli;
 use vix::settings::{LspServer, Settings};
 use vix_input::{KeyCode, KeyEvent, KeyModifiers};
+
+#[cfg(feature = "http")]
+#[path = "startup/fhir_bundle.rs"]
+mod fhir_bundle;
 
 /// A fresh, empty fixture directory — cleared first so a leftover `.git`
 /// from a prior run never leaks between benchmark runs.
@@ -752,5 +762,9 @@ fn main() {
     }
     if wants("lsp/large_checkout") {
         lsp_report();
+    }
+    #[cfg(feature = "http")]
+    if wants("fhir/large_bundle") {
+        fhir_bundle::bundle_report();
     }
 }

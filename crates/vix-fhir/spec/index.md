@@ -29,9 +29,20 @@ Security rules enforced at parse time:
 
 ## Responses
 
-- `classify(text)` -> `Content::{Bundle, OperationOutcome, Resource(type)}`; `pretty(text)` pretty-prints JSON.
+- `classify(text)` -> `Content::{Bundle, OperationOutcome, Resource(type)}`; `pretty(text)` pretty-prints JSON. `classify` reads only the top level (members stay unparsed text).
 - `parse_bundle` -> `Bundle { bundle_type, total, entries, next, previous }`; each `Entry` has `reference()` (`Type/id`), a `summary` label (name, `code.text`, title, …), `status` (transaction responses), `search_mode` and the resource.
+- `parse_bundle_lazy` (T814) gives the same rows with each resource left as text: `Entry::resource` is `Value::Null`, `resource_raw` holds the text, and `resource_value()` / `resource_pretty()` read it when the entry is opened (`has_resource()` says whether there is one). Both parsers read the text once, splitting the Bundle and each entry into borrowed raw members and parsing only what a row needs. A parsed `Value` takes about 13 times its text's memory, so the App browses with the lazy form.
+- JSON that stops before its end is `FhirError::Incomplete` (from `classify` and both parsers), distinct from `NotJson`, so a reply cut short is never mistaken for an unreadable or empty one.
 - `BundlePanel` is the viewer's list state (`selected`/`scroll`, `vix_list_state` navigation, `selected_entry`, `next_link`).
+
+## Large Bundles and incomplete replies (T814)
+
+Measured in [the performance guide](../../../docs/performance/index.md) (§ Large FHIR Bundles): before T814 a reply over 10 MiB became an error message in a text tab that looked like a finished exchange, and a 6.5 MiB Bundle took about 250 MiB. The choice was lazy rows plus a size cap, with paging (the `next` link) as the way to more:
+
+- `MAX_REPLY_BYTES` = 32 MiB is the largest reply the App reads (about 50,000 laboratory results; under half a second and about 300 MiB on the measured machine).
+- `net::execute_capped(profile, request, env, max_body)` reads at most `max_body` bytes and returns `vix_http_client::CappedResponse { response, state }` (re-exported as `net::CappedResponse` / `net::BodyState`): `Complete`, `TooLarge { limit }` (nothing kept), `Interrupted { received }` (what arrived, lossy UTF-8) or `NotUtf8`. `net::execute` is unchanged.
+- The App treats each non-result as its own state, on the status line and in Messages, and never feeds it to the Bundle viewer or the remembered last response: **too large** (nothing opens; narrow the search or page with `_count`), **incomplete** (the connection dropped, or the JSON stops early: what arrived opens as plain text), **unreadable** (not UTF-8 or not JSON: shown as plain text). A paging reply that is incomplete leaves the open page in place. A buffer whose Bundle stops early says so instead of falling back to an older response.
+- The rows read when a Bundle reply arrives (for the count) are kept with that reply's tab (its position, edit revision and length) and used once when the viewer opens on it, so a Bundle is read once. The viewer moves with arrows, Page Up/Down and Home/End; each key redraws only the visible rows, so it costs the same at every size.
 - `parse_operation_outcome` -> `OperationOutcome { issues }`, each `Issue` with `severity`, `code`, `detail` (diagnostics, else `details.text`, else a coding display) and `expression`s. The host formats them for display.
 
 ## Network (`net` feature)
@@ -40,7 +51,7 @@ Security rules enforced at parse time:
 
 ## Privacy
 
-Nothing is logged, cached to disk or written to the session. Responses open in unsaved tabs; the last response is held in memory only, for the Bundle viewer.
+Nothing is logged, cached to disk or written to the session. Responses open in unsaved tabs; the last response (and, until the viewer opens, its rows) is held in memory only, for the Bundle viewer. A reply over the cap is not kept at all.
 
 ## Checked arithmetic
 

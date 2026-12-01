@@ -284,6 +284,14 @@ pub fn send_response(req: &Request) -> Result<Response, HttpError> {
 /// and [`HttpError::Timeout`] when a timeout runs out. An HTTP error
 /// *status* is not an error here: the error response is returned as `Ok`.
 pub fn send_response_with(req: &Request, timeouts: Timeouts) -> Result<Response, HttpError> {
+    run_request(req, timeouts).map(read_response)
+}
+
+/// Send `req` and wait for the response head; the body is still unread.
+fn run_request(
+    req: &Request,
+    timeouts: Timeouts,
+) -> Result<ureq::http::Response<ureq::Body>, HttpError> {
     // Only http(s) may be requested. A `.http` buffer can be an opened file, so
     // restricting the scheme keeps a crafted request from reaching other URL
     // handlers (e.g. `file://`); ureq itself doesn't implement such schemes, but
@@ -328,9 +336,101 @@ pub fn send_response_with(req: &Request, timeouts: Timeouts) -> Result<Response,
         .body(req.body.clone())
         .map_err(|e| HttpError::InvalidRequest(e.to_string()))?;
     match agent.run(request) {
-        Ok(resp) => Ok(read_response(resp)),
+        Ok(resp) => Ok(resp),
         Err(ureq::Error::Timeout(stage)) => Err(HttpError::Timeout(stage.to_string())),
         Err(e) => Err(HttpError::Transport(e.to_string())),
+    }
+}
+
+/// How much of a response body [`send_response_capped`] read (T814).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum BodyState {
+    /// The whole body arrived and is UTF-8 text.
+    Complete,
+    /// The body is longer than the cap. Reading stopped one byte past
+    /// `limit` and nothing of it is kept: the response's `body` is empty.
+    TooLarge {
+        /// The cap that was exceeded, in bytes.
+        limit: u64,
+    },
+    /// The stream failed or ended before the body was complete (a dropped
+    /// connection, a body shorter than its `Content-Length`, a broken chunk).
+    /// The response's `body` holds what arrived, as lossy UTF-8.
+    Interrupted {
+        /// Bytes received before the failure.
+        received: u64,
+    },
+    /// The whole body arrived but is not UTF-8; the response's `body` is a
+    /// lossy conversion (invalid sequences become U+FFFD).
+    NotUtf8,
+}
+
+/// A response read under a size cap, with how much of its body arrived (T814).
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct CappedResponse {
+    /// Status, headers and the body text (see [`BodyState`] for what it holds).
+    pub response: Response,
+    /// Whether the body is whole.
+    pub state: BodyState,
+}
+
+/// Perform `req` (blocking) like [`send_response_with`], but read at most
+/// `max_body` bytes of the body and say how the read ended, instead of
+/// folding a failure into the body text (T814).
+///
+/// [`send_response_with`] reads through `ureq`'s convenience reader, which
+/// stops at 10 MiB and puts `<failed to read body: …>` in the body; a caller
+/// that parses the body (the FHIR client) needs to know the body is not whole.
+///
+/// # Errors
+/// As [`send_response_with`]: no reply at all is an `Err`; a reply whose body
+/// is too large, cut short or not UTF-8 is an `Ok` with that [`BodyState`].
+pub fn send_response_capped(
+    req: &Request,
+    timeouts: Timeouts,
+    max_body: u64,
+) -> Result<CappedResponse, HttpError> {
+    let resp = run_request(req, timeouts)?;
+    Ok(read_capped(resp, max_body))
+}
+
+/// Read `resp`'s body up to `max_body` bytes into a [`CappedResponse`].
+fn read_capped(resp: ureq::http::Response<ureq::Body>, max_body: u64) -> CappedResponse {
+    use std::io::Read as _;
+    let (status, reason, version, headers) = head_of(&resp);
+    let reader = resp.into_body().into_with_config().limit(u64::MAX).reader();
+    let mut bytes = Vec::new();
+    let read = reader
+        .take(max_body.saturating_add(1))
+        .read_to_end(&mut bytes);
+    let received = u64::try_from(bytes.len()).unwrap_or(u64::MAX);
+    let (body, state) = if received > max_body {
+        (String::new(), BodyState::TooLarge { limit: max_body })
+    } else if read.is_err() {
+        (
+            String::from_utf8_lossy(&bytes).into_owned(),
+            BodyState::Interrupted { received },
+        )
+    } else {
+        match String::from_utf8(bytes) {
+            Ok(text) => (text, BodyState::Complete),
+            Err(e) => (
+                String::from_utf8_lossy(e.as_bytes()).into_owned(),
+                BodyState::NotUtf8,
+            ),
+        }
+    };
+    CappedResponse {
+        response: Response {
+            status,
+            reason,
+            version,
+            headers,
+            body,
+        },
+        state,
     }
 }
 
@@ -342,6 +442,26 @@ fn scheme_is_http(url: &str) -> bool {
 
 /// Read a `ureq` response into a [`Response`]. Consumes `resp` to read its body.
 fn read_response(resp: ureq::http::Response<ureq::Body>) -> Response {
+    let (status, reason, version, headers) = head_of(&resp);
+    let body = match resp.into_body().read_to_string() {
+        Ok(body) => body,
+        // A body read failure (bad encoding, truncated stream) still yields the
+        // status and headers; the failure is shown in place of the body.
+        Err(e) => format!("<failed to read body: {e}>"),
+    };
+    Response {
+        status,
+        reason,
+        version,
+        headers,
+        body,
+    }
+}
+
+/// Status code, reason phrase, protocol version and headers of `resp`.
+fn head_of(
+    resp: &ureq::http::Response<ureq::Body>,
+) -> (u16, String, String, Vec<(String, String)>) {
     let status = resp.status();
     // `Debug` of `http::Version` renders as `HTTP/1.1`, the status-line form.
     let version = format!("{:?}", resp.version());
@@ -352,19 +472,12 @@ fn read_response(resp: ureq::http::Response<ureq::Body>) -> Response {
         // lossily converted.
         .filter_map(|(n, v)| Some((n.to_string(), v.to_str().ok()?.to_string())))
         .collect();
-    let body = match resp.into_body().read_to_string() {
-        Ok(body) => body,
-        // A body read failure (bad encoding, truncated stream) still yields the
-        // status and headers; the failure is shown in place of the body.
-        Err(e) => format!("<failed to read body: {e}>"),
-    };
-    Response {
-        status: status.as_u16(),
-        reason: status.canonical_reason().unwrap_or("").to_string(),
+    (
+        status.as_u16(),
+        status.canonical_reason().unwrap_or("").to_string(),
         version,
         headers,
-        body,
-    }
+    )
 }
 
 #[cfg(test)]
