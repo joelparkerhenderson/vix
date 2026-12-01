@@ -33,13 +33,16 @@ local workspace, the **built-in servers** below for languages your
 one per language whose extensions no `lsp_servers` entry handles, using its
 first candidate on `PATH`, so your own entries always win.
 
-A server like rust-analyzer runs the project's build scripts and macros, so
-built-ins wait for **workspace trust**: they start only in a local workspace
+A language server may run the project's own code or tools to analyze it
+(rust-analyzer runs build scripts and proc macros, gopls runs `go list` and
+the Go toolchain), so built-ins wait for **workspace trust**: they start only in a local workspace
 whose trust decision is yes (`App::add_builtin_lsp_servers`, at start-up and
 when the prompt is accepted; `Lsp::add_configs` adds them without restarting
 running servers). Opening a file a built-in would serve in a workspace with
 no decision yet shows the trust prompt, naming the server
-(`ui.workspace_trust_lsp_message`); a no is remembered. Never in a remote
+(`ui.workspace_trust_lsp_message`) in words true of every server ("may run
+this project's own code or tools"), not one server's mechanisms; a no is
+remembered. Never in a remote
 workspace, and only in an `App` that was started (`App::start` sets the
 `PATH` probe), so tests and the desktop GUIs, which do not call `start`, get
 none.

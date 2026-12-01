@@ -14,6 +14,11 @@ Top menu bar with keyboard-navigable dropdowns (a dropdown plus two nested subme
   ` Title` (one) when it would not, so at 80 columns Help is still there and
   clickable instead of cut off (`ui::menu_title_pad`; the drawing, the mouse
   hit-test and the dropdown position share it).
+- Titles and dropdown entries are measured in **screen cells**, as the
+  terminal draws them, not in characters: a translated CJK title such as 文件
+  takes four cells. The drawing, the mouse hit-test and the dropdown position
+  all use the one measure (`ui::menu_title_cells`), so a click lands on the
+  menu drawn under the pointer in every locale.
 - Arrows navigate, `Enter` runs, `Esc` closes. In a dropdown, `Up` from the first
   item moves to the **menu title** (nothing highlighted); `Down` from there
   re-enters the first item.

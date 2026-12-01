@@ -649,7 +649,12 @@ impl App {
                         self.hot_exit.pending.pop_front();
                         continue;
                     }
-                    t!("confirm.hot_exit_file", path = path.display()).to_string()
+                    // Workspace-relative inside the workspace, absolute outside.
+                    t!(
+                        "confirm.hot_exit_file",
+                        path = printable(&self.root_relative(path))
+                    )
+                    .to_string()
                 }
                 Recovery::Untitled(ids) => {
                     t!("confirm.hot_exit_untitled", count = ids.len()).to_string()
@@ -663,7 +668,7 @@ impl App {
                     match &record.original {
                         Some(path) => t!(
                             "confirm.interrupted_save",
-                            path = printable(&path.display().to_string())
+                            path = printable(&self.root_relative(path))
                         )
                         .to_string(),
                         None => t!(

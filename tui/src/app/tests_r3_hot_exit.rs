@@ -452,3 +452,47 @@ fn send_to_backup_worker_resets_state_when_worker_channel_closes() {
     assert!(app.hot_exit.worker.is_none());
     assert!(app.hot_exit.in_flight.is_empty());
 }
+
+#[test]
+fn a_file_offer_names_a_workspace_file_by_its_relative_path() {
+    // The prompt names the file as the rest of Vix does (`App::root_relative`):
+    // relative inside the workspace, absolute only outside it.
+    let dir = temp("he-relative");
+    let mut app = app_in(&dir);
+    let inside = dir.join("src").join("lib.rs");
+    let outside = PathBuf::from("/elsewhere/notes.txt");
+    for path in [&inside, &outside] {
+        app.editor.new_tab_with_content("x");
+        app.editor.active_tab_mut().unwrap().path = Some(path.clone());
+    }
+    app.hot_exit.pending.push_back(Recovery::File {
+        path: inside,
+        identity: "in".into(),
+    });
+    app.poll_hot_exit();
+    let relative = Path::new("src").join("lib.rs");
+    assert_eq!(
+        app.confirm.as_ref().unwrap().message,
+        t!("confirm.hot_exit_file", path = relative.display()).to_string()
+    );
+    assert!(
+        !app.confirm
+            .as_ref()
+            .unwrap()
+            .message
+            .contains(&dir.display().to_string()),
+        "no absolute workspace path"
+    );
+    assert!(app.hot_exit_confirm_key(key('n')));
+    app.hot_exit.pending.clear();
+
+    app.hot_exit.pending.push_back(Recovery::File {
+        path: outside.clone(),
+        identity: "out".into(),
+    });
+    app.poll_hot_exit();
+    assert_eq!(
+        app.confirm.as_ref().unwrap().message,
+        t!("confirm.hot_exit_file", path = outside.display()).to_string()
+    );
+}
