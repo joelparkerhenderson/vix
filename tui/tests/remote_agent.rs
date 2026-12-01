@@ -80,6 +80,17 @@ fn options(dir: &Path, mode: AgentMode) -> SshOptions {
         .with_agent_binary(VIX)
 }
 
+/// The screen, drawn at 160×30.
+fn screen(app: &mut App) -> String {
+    let mut term = ratatui::Terminal::new(ratatui::backend::TestBackend::new(160, 30)).unwrap();
+    term.draw(|f| vix::ui::draw(app, f)).unwrap();
+    let buf = term.backend().buffer();
+    (0..30)
+        .map(|y| (0..160).map(|x| buf[(x, y)].symbol()).collect::<String>())
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
 fn target() -> SshTarget {
     SshTarget::parse("ssh://me@example.invalid/srv").unwrap()
 }
@@ -183,8 +194,16 @@ fn the_remote_agent_is_uploaded_verified_and_used() {
     );
     drop(auth);
 
-    // The App: the change poll is one batch, so no ssh run with the agent
-    // and exactly one without it, however many files are open.
+    app_polls_in_one_round_trip_and_shows_its_mode(&scratch);
+
+    vix_authority::install(Arc::new(vix_authority::LocalAuthority));
+    let _ = std::fs::remove_dir_all(&scratch);
+}
+
+/// The App: the change poll is one batch, so no `ssh` run with the agent
+/// and exactly one without it, however many files are open; and the status
+/// bar names the mode (T801).
+fn app_polls_in_one_round_trip_and_shows_its_mode(scratch: &Path) {
     let proj = scratch.join("proj");
     std::fs::create_dir_all(&proj).unwrap();
     let open: Vec<PathBuf> = (0..5).map(|i| proj.join(format!("m{i}.rs"))).collect();
@@ -192,21 +211,26 @@ fn the_remote_agent_is_uploaded_verified_and_used() {
         std::fs::write(f, "fn main() {}\n").unwrap();
     }
     for (mode, want) in [(AgentMode::Installed, 0), (AgentMode::Off, 1)] {
-        let mut app = App::new(scratch.clone(), Settings::default())
+        let mut app = App::new(scratch.to_path_buf(), Settings::default())
             .with_session_path(scratch.join("session.toml"))
-            .with_ssh_options(options(&scratch, mode));
+            .with_ssh_options(options(scratch, mode));
         app.open_remote(&format!("ssh://me@example.invalid{}", proj.display()));
         settle(&mut app);
         assert_eq!(vix_authority::current().name(), "ssh");
+        // T801: the status bar names the mode the host is in.
+        let shown = screen(&mut app);
+        let label = if mode == AgentMode::Off {
+            "· shell"
+        } else {
+            "· agent"
+        };
+        assert!(shown.contains(label), "{label}\n{shown}");
         for f in &open {
             app.open_initial(f);
         }
         std::thread::sleep(Duration::from_millis(1100));
-        let before = runs(&scratch);
+        let before = runs(scratch);
         app.poll_file_changes();
-        assert_eq!(runs(&scratch) - before, want, "{mode:?}");
+        assert_eq!(runs(scratch) - before, want, "{mode:?}");
     }
-
-    vix_authority::install(Arc::new(vix_authority::LocalAuthority));
-    let _ = std::fs::remove_dir_all(&scratch);
 }

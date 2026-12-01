@@ -1,7 +1,10 @@
 # The SSH authority against a real sshd (T719, tasks.md): `scripts/test-ssh-local`
 # starts a throwaway, non-root sshd on 127.0.0.1 with generated keys and its own
 # client config (host-key checking on), then runs the `a_real_host_conforms`
-# conformance test over it. The per-push gate (ci.yml) covers the same
+# conformance test over it. The `alpine-sshd` job (T801) builds the static
+# musl binary and runs `scripts/test-ssh-alpine`: an Alpine container's sshd,
+# the shell scripts on BusyBox, then the remote agent uploaded from a local
+# agent store and used. The per-push gate (ci.yml) covers the same
 # authority against a fake `ssh`; this job proves it against OpenSSH itself.
 #
 # Opt-in: it runs only when the SSH authority, the script or this file changes,
@@ -16,11 +19,13 @@ on:
     paths:
       - "crates/vix-authority/**"
       - "scripts/test-ssh-local"
+      - "scripts/test-ssh-alpine"
       - ".github/workflows/ssh.yml"
   pull_request:
     paths:
       - "crates/vix-authority/**"
       - "scripts/test-ssh-local"
+      - "scripts/test-ssh-alpine"
       - ".github/workflows/ssh.yml"
   workflow_dispatch:
 
@@ -56,3 +61,31 @@ jobs:
         run: cargo test -p vix-authority --features ssh --test ssh --no-run
       - name: run the conformance suite over sshd
         run: scripts/test-ssh-local
+
+  alpine-sshd:
+    name: musl host over a real sshd (Alpine container, T801)
+    runs-on: ubuntu-latest   # x86_64, glibc: the client the static build is for
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-unknown-linux-musl
+      - uses: Swatinem/rust-cache@v2
+      - name: install musl tools (as dist's build setup does)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y musl-tools openssh-client
+          echo "AR_x86_64-unknown-linux-musl=ar" >> "$GITHUB_ENV"
+      # No RUSTFLAGS here, so the static-linking rustflags in
+      # .cargo/config.toml apply, as in the release.
+      - name: build the static agent (musl, dist profile)
+        run: |
+          cargo build --profile dist --locked -p vix-tui --target x86_64-unknown-linux-musl
+          sh scripts/check-static-binary target/x86_64-unknown-linux-musl/dist/vix
+      - name: build the test
+        run: cargo test -p vix-authority --features ssh --test ssh --no-run
+      - name: shell scripts and the uploaded agent on Alpine
+        run: scripts/test-ssh-alpine target/x86_64-unknown-linux-musl/dist/vix

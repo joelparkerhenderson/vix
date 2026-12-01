@@ -65,9 +65,8 @@ as a lost connection (**File → Reconnect Remote** once it runs again), a new
 container workspace is untrusted until you trust it, and **Tools →
 Terminal** opens a login shell inside (`$SHELL`, else `bash`, else `sh`).
 Language servers, tasks and git run inside the container. The `remote_agent`
-setting applies too: with `"upload"`, Vix copies itself in when the
-container runs the same operating system and architecture, checked the same
-way.
+setting applies too: with `"upload"`, Vix copies itself in, or the static
+Linux build from your agent store, by the same rules as over SSH (below).
 
 Environment variables for tasks and servers reach Docker and Podman by name
 (`-e NAME`, the value read from Vix's side), never on the command line.
@@ -173,7 +172,8 @@ each: opening, saving, listing, the file finder's walk, and the
 once-a-second check for files changed on disk (all open files in one
 request). Anything it can't do (a file over 64 MiB, running a program)
 still uses the shell commands, and if it stops, Vix carries on with them.
-The Messages drawer says when the agent is in use, or why it isn't.
+The Messages drawer says when the agent is in use, or why it isn't, and the
+status bar shows the mode: `⇄ host · agent` or `⇄ host · shell`.
 
 Vix looks for it in `~/.cache/vix/agent/<version>/vix` (or under
 `$XDG_CACHE_HOME`) and on the remote `PATH`. The `remote_agent` setting
@@ -185,9 +185,18 @@ remote_agent = "upload"      # ...and copy this vix there if there is none
 remote_agent = "off"         # shell commands only
 ```
 
-With `"upload"`, and only when the remote machine runs the same operating
-system on the same processor architecture, Vix copies its own binary into
-that cache folder (private to you, mode 0700). The remote side computes the
+With `"upload"`, Vix copies a binary that runs there into that cache
+folder (private to you, mode 0700): its own when the remote machine runs
+the same operating system on the same processor architecture (and, on
+Linux, a C library it runs on); otherwise, for a Linux machine, the
+**statically linked musl build** of the same Vix version, which runs on
+Alpine and every other Linux of its architecture. Vix does not download
+that build: put it in your local agent store, at
+`~/.local/share/vix/agents/<version>/<target>/vix` (for example
+`x86_64-unknown-linux-musl/vix`, unpacked from the release's
+`vix-tui-x86_64-unknown-linux-musl.tar.xz` after you have checked that
+archive). With nothing that runs there, the shell commands are used; the
+Messages drawer says which file was missing. The remote side computes the
 copy's SHA-256 (`sha256sum`, `shasum` or `openssl`) and compares it with
 yours before the file is made executable, then runs it once to check its
 version; on any mismatch the copy is deleted and nothing is installed. The

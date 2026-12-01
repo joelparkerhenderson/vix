@@ -830,6 +830,54 @@ fn a_real_host_conforms() {
     assert_eq!(failures, Vec::<String>::new());
 }
 
+/// Opt-in only (T801): `VIX_TEST_SSH_ALPINE_HOST` names an Alpine (musl,
+/// `BusyBox`, login shell `ash`) host, and `VIX_TEST_STATIC_AGENTS` a local
+/// agent store holding this version's static musl build for it
+/// (`<store>/<target>/vix`). The shell scripts pass the conformance suite
+/// there, then the agent is uploaded from the store, verified, started, and
+/// passes the suite too. `scripts/test-ssh-alpine` (and the GitHub-only
+/// `alpine-sshd` job of `.github/workflows/ssh.yml`) sets both up.
+#[test]
+fn a_real_musl_host_takes_the_agent() {
+    let (Some(host), Some(store)) = (
+        std::env::var_os("VIX_TEST_SSH_ALPINE_HOST"),
+        std::env::var_os("VIX_TEST_STATIC_AGENTS"),
+    ) else {
+        return;
+    };
+    let target = SshTarget::parse(&format!("ssh://{}", host.to_string_lossy())).unwrap();
+    let scratch = PathBuf::from(format!("/tmp/vix-t801-ssh-{}", std::process::id()));
+
+    let shell = SshAuthority::new(target.clone()).unwrap();
+    shell.connect(false).unwrap();
+    assert_eq!(shell.access_mode(), vix_authority::AccessMode::Scripts);
+    let failures = conformance::run(&shell, &scratch.join("shell"));
+    shell.disconnect();
+    assert_eq!(
+        failures,
+        Vec::<String>::new(),
+        "the shell scripts on BusyBox"
+    );
+
+    let options = SshOptions::default()
+        .with_agent(AgentMode::Upload)
+        .with_static_agents(PathBuf::from(store));
+    let auth = SshAuthority::with_options(target, options).unwrap();
+    auth.connect(false).unwrap();
+    assert!(
+        matches!(
+            auth.agent_status(),
+            AgentStatus::Running { uploaded: true, .. }
+        ),
+        "{:?}",
+        auth.agent_status()
+    );
+    assert_eq!(auth.access_mode(), vix_authority::AccessMode::Agent);
+    let failures = conformance::run(&auth, &scratch.join("agent"));
+    auth.disconnect();
+    assert_eq!(failures, Vec::<String>::new(), "the agent on musl");
+}
+
 /// Run `script` through `/bin/sh -c`, returning its stdout.
 fn sh(script: &[u8]) -> Vec<u8> {
     use std::os::unix::ffi::OsStrExt as _;
