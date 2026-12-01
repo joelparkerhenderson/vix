@@ -188,7 +188,11 @@ read in a file.
   Reads refuse the same secret files as MCP (`acp_path_is_secret` in
   `tui/src/app/acp.rs`). Every permission defaults to deny, the helpers only
   ever pick a one-shot allow, and every write becomes a diff you accept or
-  reject. ACP agents start only in a trusted workspace.
+  reject. ACP agents start only in a trusted workspace. A `terminal/create`
+  runs argv-only and only on a `y`; its prompt shows the whole command line,
+  each argument quoted as needed and invisible characters spelled out, wrapped
+  to the screen (`Ask::preview` in `tui/src/app/acp.rs`), so a long command
+  cannot hide its tail past the prompt's width (fixed by the 2026-12-01 audit).
 - **Open risks.** As with MCP, the secret list is by file name. An agent's
   own tools (outside ACP) are the agent's business, not Vix's. A path is
   checked when the agent asks and saved when you save, so an agent that can
@@ -332,7 +336,8 @@ read in a file.
 - **Open risks.** Only the listed token shapes are recognized, and the hooks
   are opt-in (`make hooks`): a push from a clone without them, or with
   `--no-verify`, is checked only by `tui/tests/secret_scan.rs` on the tree.
-  A full-history run on 2026-11-27 found nothing (2,672 commits).
+  Full-history runs on 2026-11-27 (2,672 commits) and 2026-12-01 (2,864
+  commits) found nothing.
 
 ## File-system audit (T832)
 
@@ -446,3 +451,4 @@ maintainer's to do.
 | Date | Result |
 | --- | --- |
 | 2026-11-27 | Checklist written (T832). `scripts/secret-scan-history` over all 2,672 commits of every ref: nothing found. The rest of the list starts with the first quarterly audit. |
+| 2026-12-01 | First full pass (branch `security/audit-2026-12`). **Advisories:** `snow` 0.10.0 had RUSTSEC-2026-0626 (handshake rollback left the cipher state, an unauthenticated DoS on the Cowork transport); moved to 0.10.3 in the root and `fuzz/` lockfiles, which also brings `curve25519-dalek` 5.1.0, so the RUSTSEC-2026-0620 ignore is gone from `deny.toml`, and from `matrix/deny.toml` too (`matrix/Cargo.lock` now resolves 5.1.0). `gui/Cargo.lock` takes `cookie` 0.18.3 (RUSTSEC-2026-0594) and `heapless` 0.9.4 (unsound notices), which only `cargo audit` reported. Every remaining ignore in the three `deny.toml` files still matches and has a dated reason that holds; `matrix/deny.toml`'s RUSTSEC-2026-0459 note no longer claims the root ignores it. `fuzz/` had no license field, so a licenses check over it failed; it now declares the workspace's. `cargo audit` also lists `heapless` 0.7/0.8 (through `loro`), `lru` (GUI toolkits) and `derivative` (`matrix-sdk`) as unsound or unmaintained transitive crates that `cargo deny` scopes out; none is called by Vix, left for upstream. **Dependencies:** since a9b8803c the only new direct dependencies are workspace crates (`vix-ai-agents`, the `gui/vix` umbrella) and existing workspace dependencies reused by more crates (`nix`, `zeroize`, `regex`, `unicode-width`, `getrandom`, `rust-i18n`); `cargo tree -d` shows 93 duplicated crates, mostly the `windows-*`, `rand`/`getrandom` and `thiserror` majors. `.github/dependabot.yml` ignored `vt100` past 0.16 although the workspace is on 0.18, which blocked every `vt100` update; removed. Dependabot PRs and alerts and the weekly fuzz and mutation runs live on GitHub and were not read (the audit stays local and read-only); they are the maintainer's to check. **Secrets:** `scripts/secret-scan-history` over all 2,864 commits: nothing found. **Threat model and hardening claims:** every code path, constant and test the boundaries and the file-system table name still exists with the stated value; two gaps fixed: an ACP agent's `terminal/create` prompt cut the command off at the box width (now shown whole, quoted, invisible characters spelled out), and a settings bundle could turn format-on-save on through `[languages.<id>] format_on_save` while `save.format_on_save` was held back (now held back too). **Open, for a decision:** (1) a terminal command too long for the screen even wrapped (about 500 characters at 80×24) still ends in `…`: refuse such a request, or add a scrollable review? (2) A shared database's MCP `db_query` is held to one read statement in a read-only transaction, but PostgreSQL functions with side effects outside table data (`pg_terminate_backend`, `pg_cancel_backend`, `pg_advisory_lock`, `set_config`) pass both checks; document a least-privilege role for shared connections, or deny such functions by name? (3) `snow` 0.10.3 was taken 13 hours after publication, under `CARGO_RESOLVER_INCOMPATIBLE_PUBLISH_AGE=allow`; 0.10.2 is the oldest fixed release. |

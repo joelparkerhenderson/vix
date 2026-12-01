@@ -116,7 +116,15 @@ Agents can write files and run commands, so:
   prompt shows every override and the working directory, so the user decides.
   Otherwise it opens the same prompt as a permission request,
   naming the full command line with its `NAME=value` overrides and working
-  directory (`prompt.acp_terminal`); only `y`/`yes` starts
+  directory (`prompt.acp_terminal`). The prompt box cuts that one-line title
+  off at its width, so the box also shows the whole command line below it,
+  wrapped to the box and given every row the screen has (a cut that remains
+  ends in `…`): each override and argument written as one shell word, quoted
+  when it is empty or holds anything but letters, digits and `_-./:=@%+,`
+  (so `sh -c 'ls; rm -rf ~'` cannot pass for `sh -c ls`), and every control
+  character and invisible formatting character (bidirectional overrides and
+  isolates, zero-width characters, the byte-order mark) written `<U+XXXX>`.
+  Only `y`/`yes` starts
   it, and Esc, anything else, or the agent stopping answers with an error and
   starts nothing. The command is the program plus its arguments, executed as
   argv with no shell and no stdin; stdout and stderr merge into one buffer kept
