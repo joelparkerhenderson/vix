@@ -9,7 +9,7 @@
 use std::io::{Read, Write};
 use std::net::TcpListener;
 
-use vix_fhir::net::{execute, fetch_token};
+use vix_fhir::net::{BodyState, execute, execute_capped, fetch_token};
 use vix_fhir::{Profile, Spec, parse_bundle};
 
 /// Read one full HTTP request (headers, then `Content-Length` body bytes).
@@ -195,4 +195,22 @@ fn unreachable_server_is_a_transport_error() {
         execute(&profile, &built, &no_env).unwrap_err(),
         vix_fhir::FhirError::Transport
     );
+}
+
+#[test]
+fn a_capped_reply_says_whether_its_body_is_whole() {
+    let bundle = r#"{"resourceType":"Bundle","type":"searchset","entry":[]}"#.to_string();
+    let (base, handle) = serve(vec![("200 OK", bundle.clone()), ("200 OK", bundle.clone())]);
+    let profile = Profile::parse(&format!(r#"{{"base_url":"{base}/fhir"}}"#)).unwrap();
+    let built = Spec::parse_command("search Observation")
+        .unwrap()
+        .build(&profile)
+        .unwrap();
+    let whole = execute_capped(&profile, &built, &no_env, 1024).unwrap();
+    assert_eq!(whole.state, BodyState::Complete);
+    assert_eq!(whole.response.body, bundle);
+    let over = execute_capped(&profile, &built, &no_env, 10).unwrap();
+    assert_eq!(over.state, BodyState::TooLarge { limit: 10 });
+    assert_eq!(over.response.body, "", "nothing past the cap is kept");
+    handle.join().unwrap();
 }

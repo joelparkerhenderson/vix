@@ -16,11 +16,23 @@ const OUTCOME: &str = r#"{"resourceType":"OperationOutcome","issue":[
     {"severity":"warning","code":"informational"}]}"#;
 
 fn reply(status: u16, body: &str, paging: bool) -> Reply {
+    with_state(status, body, paging, BodyState::Complete)
+}
+
+fn with_state(status: u16, body: &str, paging: bool, state: BodyState) -> Reply {
     Reply {
         status,
         body: body.to_string(),
         paging,
+        state,
     }
+}
+
+fn warned(app: &App, text: &str) -> bool {
+    app.messages
+        .items
+        .iter()
+        .any(|m| m.level == Level::Warn && m.text == text)
 }
 
 /// A workspace whose `.vix/fhir.json` holds `profile`.
@@ -245,6 +257,105 @@ fn a_paging_reply_replaces_the_viewer_or_reports_a_bad_bundle() {
     a.fhir_show(reply(200, "not a bundle", true));
     assert!(a.fhir_bundle.is_none());
     assert_eq!(errors(&a), before + 1);
+}
+
+#[test]
+fn incomplete_too_large_and_unreadable_replies_are_their_own_results() {
+    // T814: none of these is a result: never the viewer, never `fhir_last`.
+    let mut a = app_at(&temp("r4-fhir-states"));
+    let tabs = a.editor.tabs.len();
+
+    // Over the cap: nothing kept, nothing opened, the limit named.
+    a.fhir_show(with_state(
+        200,
+        "",
+        false,
+        BodyState::TooLarge {
+            limit: MAX_REPLY_BYTES,
+        },
+    ));
+    let too_large = t!("status.fhir_too_large", status = 200, limit = 32).to_string();
+    assert_eq!(a.status, too_large);
+    assert!(warned(&a, &too_large), "kept in the message log");
+    assert_eq!(a.editor.tabs.len(), tabs, "nothing opened");
+
+    // The connection dropped mid-body: what arrived, as text, named partial.
+    let cut = BUNDLE.get(..40).unwrap();
+    a.fhir_show(with_state(
+        200,
+        cut,
+        false,
+        BodyState::Interrupted { received: 40 },
+    ));
+    assert_eq!(
+        a.status,
+        t!("status.fhir_incomplete", status = 200, bytes = 40).to_string()
+    );
+    assert_eq!(a.editor.active_tab().unwrap().text(), cut);
+    assert!(
+        a.editor.active_tab().unwrap().path.is_none(),
+        "never a file"
+    );
+
+    // A whole body whose JSON stops early (the server cut it): the same state.
+    a.fhir_show(reply(200, cut, false));
+    assert_eq!(
+        a.status,
+        t!("status.fhir_incomplete", status = 200, bytes = 40).to_string()
+    );
+
+    // Not UTF-8, or not JSON at all: unreadable, shown as text.
+    a.fhir_show(with_state(200, "a\u{fffd}b", false, BodyState::NotUtf8));
+    assert_eq!(
+        a.status,
+        t!("status.fhir_unreadable", status = 200).to_string()
+    );
+    a.fhir_show(reply(502, "<html>bad gateway</html>", false));
+    assert_eq!(
+        a.status,
+        t!("status.fhir_unreadable", status = 502).to_string()
+    );
+    assert_eq!(
+        a.editor.active_tab().unwrap().text(),
+        "<html>bad gateway</html>"
+    );
+    assert!(a.fhir_last.is_none() && a.fhir_bundle.is_none());
+
+    // A paging reply cut short leaves the open page in place.
+    a.fhir_show(reply(200, BUNDLE, true));
+    let open = a.fhir_bundle.clone();
+    a.fhir_show(reply(200, cut, true));
+    assert_eq!(a.fhir_bundle, open, "the earlier page stays");
+    assert_eq!(a.fhir_last.as_deref(), Some(BUNDLE));
+    assert_eq!(
+        a.status,
+        t!("status.fhir_incomplete", status = 200, bytes = 40).to_string()
+    );
+}
+
+#[test]
+fn a_bundle_reply_is_read_once_and_its_rows_belong_to_its_tab() {
+    let mut a = app_at(&temp("r4-fhir-rows"));
+    a.fhir_show(reply(200, BUNDLE, false));
+    assert!(a.fhir_rows.is_some(), "rows kept with the reply tab");
+    a.run_action("tools.http_fhir_bundle");
+    assert_eq!(
+        a.fhir_bundle.as_ref().map(crate::fhir::BundlePanel::len),
+        Some(2)
+    );
+    assert!(a.fhir_rows.is_none(), "used once");
+
+    // On another tab the kept rows do not apply: the buffer is read, and
+    // without a Bundle there the last response is.
+    a.fhir_bundle = None;
+    a.fhir_show(reply(200, BUNDLE, false));
+    buffer_with(&mut a, "prose", 0);
+    a.run_action("tools.http_fhir_bundle");
+    assert!(a.fhir_rows.is_some(), "not used for a different tab");
+    assert_eq!(
+        a.fhir_bundle.as_ref().map(crate::fhir::BundlePanel::len),
+        Some(2)
+    );
 }
 
 #[test]

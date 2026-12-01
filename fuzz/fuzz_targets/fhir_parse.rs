@@ -25,8 +25,17 @@ fuzz_target!(|data: &[u8]| {
                 bundle.total,
                 v.get("total").and_then(serde_json::Value::as_u64)
             );
+            // The lazy read (T814) gives the same rows, resources left as text.
+            let lazy = vix_fhir::parse_bundle_lazy(text).expect("lazy agrees");
+            assert_eq!(lazy.entries.len(), n);
+            for (l, e) in lazy.entries.iter().zip(&bundle.entries) {
+                assert_eq!(l.reference(), e.reference());
+                assert_eq!(l.summary, e.summary);
+                assert!(l.resource.is_null());
+            }
         }
-        Err(FhirError::NotJson) => assert!(json.is_none()),
+        // Not JSON, or JSON that stops early (T814): never a parsed value.
+        Err(FhirError::NotJson | FhirError::Incomplete) => assert!(json.is_none()),
         Err(_) => assert!(json.is_some()),
     }
     if json.is_none() {
