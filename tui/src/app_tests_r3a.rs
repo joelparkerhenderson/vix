@@ -2331,10 +2331,13 @@ fn large_files_warn_then_degrade_to_the_viewer() {
 
 #[cfg(feature = "git")]
 #[test]
-fn gutter_marks_have_distinct_colors() {
+fn gutter_marks_have_distinct_colors_and_glyphs() {
     use crate::git::LineMark;
-    let colors = [LineMark::Added, LineMark::Modified, LineMark::Deleted].map(gutter_hex);
-    assert_eq!(colors, ["#3fb950", "#d29922", "#f85149"]);
+    let signs = [LineMark::Added, LineMark::Modified, LineMark::Deleted].map(gutter_sign);
+    // The glyphs tell the kinds apart without color (spec/accessibility).
+    assert_eq!(signs.clone().map(|s| s.1), ["+", "~", "_"]);
+    let [a, m, d] = signs.map(|s| s.0);
+    assert!(a != m && m != d && a != d, "{a} {m} {d}");
 }
 
 #[cfg(feature = "image")]

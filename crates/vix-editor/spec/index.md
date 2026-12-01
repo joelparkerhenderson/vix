@@ -311,7 +311,12 @@ paste, undo, redo, comment toggle, select-all, and duplicate are applied as
 
 ## The starting untitled tab
 
-Vix starts with one empty, untitled tab. The first file opened takes it over
+Vix starts with one empty, untitled tab. A tab with no file is titled (and
+`Tab::display_path` reads) with the translated word `ui.untitled`, in every
+locale, never a hard-coded English "untitled". The tab strip and its click
+hit-testing both measure a title in display cells (`unicode-width`), not
+characters, so a wide title (a CJK file name, or a translated "untitled" such
+as 未命名) is clicked where it is drawn. The first file opened takes it over
 instead of opening beside it, as in other editors: `Editor::open` replaces the
 active tab when it is the only tab and `Tab::is_pristine_scratch` (no path, not
 dirty, no text, and no edit ever made). An untitled tab someone typed in, even

@@ -978,6 +978,7 @@ A handful of ids are dynamically suffixed (`view.theme:Dark`, `script:my_script`
 | `view.focus_other_pane` | Other Pane | Menu |
 | `view.format_on_save` | Format on Save | Menu |
 | `view.format_on_type` | Format on Type | Menu |
+| `view.grow_panel` | Grow Panel | Menu |
 | `view.highlight_word` | Highlight Word Occurrences | Menu |
 | `view.inlay_hints` | Inlay Hints | Menu |
 | `view.left_dock` | Show/Hide Left Dock | Menu |
@@ -991,6 +992,7 @@ A handful of ids are dynamically suffixed (`view.theme:Dark`, `script:my_script`
 | `view.relative_line_numbers` | Relative Line Numbers | Menu |
 | `view.right_dock` | Show/Hide Right Dock | Menu |
 | `view.scrollbar` | Show/Hide Scroll Bar | Menu |
+| `view.shrink_panel` | Shrink Panel | Menu |
 | `view.soft_wrap` | Show/Hide Soft Wrap | Menu |
 | `view.spellcheck` | Toggle Spellcheck | Menu |
 | `view.split_horizontal` | Horizontal | Menu |
@@ -1028,4 +1030,4 @@ A handful of ids are dynamically suffixed (`view.theme:Dark`, `script:my_script`
 | `workspace.open` | Open Workspace from File… | Menu |
 | `workspace.save` | Save Workspace into File… | Menu |
 
-**1021 actions.**
+**1023 actions.**

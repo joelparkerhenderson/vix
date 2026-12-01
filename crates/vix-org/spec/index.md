@@ -37,7 +37,11 @@ keyword (`TODO`, `NEXT`, `WAIT`, `WAITING`, `HOLD`) and a dim DONE keyword
 underlined in the theme's string color, with the brackets and the target dim
 (a bare `[[target]]` underlines its target); and dim `#+keyword` and `#`
 comment lines. Links are styled, not hidden: the full `[[…]]` text stays
-editable in place.
+editable in place. "Dim" here (the link brackets and target, and the keyword
+and comment lines, all `org.markup`) is the theme's semantic `dim` color when
+it sets one, as High Contrast does, so that markup keeps the theme's 7:1;
+otherwise the comment color with the terminal's dim attribute
+(`vix_theme_model::syntax_theme` passes the color as `org.markup`).
 
 ## Drawer folding
 

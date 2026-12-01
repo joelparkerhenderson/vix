@@ -61,7 +61,7 @@ pub fn tabs_origin(app: &App, area: Rect) -> u16 {
         .editor
         .tabs
         .iter()
-        .map(|t| t.title().chars().count())
+        .map(|t| unicode_width::UnicodeWidthStr::width(t.title().as_str()))
         .sum();
     // Each title is padded by one cell either side; dividers sit between.
     let total = titles.plus(n.minus(1).times(3)).plus(2);

@@ -247,6 +247,9 @@ The **Layout** submenu:
 | Show/Hide Right Dock             | Show/hide the message drawer                  |
 | Show/Hide Bottom Dock            | Show/hide the bottom dock (logs/output/data)  |
 | Show/Hide Bottom Status          | Show/hide the bottom status bar               |
+| *— separator —*                  |                                               |
+| Grow Panel                       | Widen/heighten the focused dock (`view.grow_panel`; keyboard path for an edge drag, `spec/accessibility`) |
+| Shrink Panel                     | Narrow/shorten the focused dock (`view.shrink_panel`) |
 
 The **Editor** submenu:
 

@@ -201,42 +201,7 @@ pub(super) fn draw_workspace_search(app: &mut App, frame: &mut Frame, area: Rect
         ])
         .split(inner);
 
-    let mut header = Vec::new();
-    let q_focus = !replacing || ps.field == Field::Query;
-    header.push(field_line(&t!("ui.field_find"), &ps.query, q_focus));
-    if replacing {
-        header.push(field_line(
-            &t!("ui.field_replace"),
-            &ps.replace,
-            ps.field == Field::Replace,
-        ));
-    }
-    header.push(field_line(
-        &t!("ui.field_include"),
-        &ps.include_path,
-        ps.field == Field::IncludePath,
-    ));
-    header.push(field_line(
-        &t!("ui.field_exclude"),
-        &ps.exclude_path,
-        ps.field == Field::ExcludePath,
-    ));
-    let toggle = |on: bool, label: &str| {
-        let style = if on { theme::selected() } else { theme::dim() };
-        Span::styled(format!(" {label} "), style)
-    };
-    header.push(Line::from(vec![
-        toggle(
-            ps.flags.contains(WorkspaceFlags::CASE_SENSITIVE),
-            &t!("ui.toggle_case"),
-        ),
-        Span::raw(" "),
-        toggle(
-            ps.flags.contains(WorkspaceFlags::REGEX),
-            &t!("ui.toggle_regex"),
-        ),
-    ]));
-    header.push(Line::from(Span::styled(ps.status.clone(), theme::dim())));
+    let header = workspace_search_header(ps, replacing, chunk(&rows, 0));
     frame.render_widget(Paragraph::new(header), chunk(&rows, 0));
 
     let items: Vec<ListItem> = ps
@@ -349,10 +314,11 @@ pub(super) fn draw_search(app: &mut App, frame: &mut Frame, area: Rect) {
         .split(inner);
 
     let q_focus = !replacing || s.field == Field::Query;
-    frame.render_widget(
-        Paragraph::new(field_line(&t!("ui.field_find"), &s.query, q_focus)),
-        chunk(&rows, 0),
-    );
+    let query_line = field_line(&t!("ui.field_find"), &s.query, q_focus);
+    if q_focus {
+        place_field_caret(chunk(&rows, 0), 0, &query_line);
+    }
+    frame.render_widget(Paragraph::new(query_line), chunk(&rows, 0));
 
     let options = vec![
         (
@@ -388,14 +354,11 @@ pub(super) fn draw_search(app: &mut App, frame: &mut Frame, area: Rect) {
     draw_search_options(app, frame, chunk(&rows, 1), &options);
 
     if replacing {
-        frame.render_widget(
-            Paragraph::new(field_line(
-                &t!("ui.field_replace"),
-                &replace_text,
-                on_replace_field,
-            )),
-            chunk(&rows, 2),
-        );
+        let replace_line = field_line(&t!("ui.field_replace"), &replace_text, on_replace_field);
+        if on_replace_field {
+            place_field_caret(chunk(&rows, 2), 0, &replace_line);
+        }
+        frame.render_widget(Paragraph::new(replace_line), chunk(&rows, 2));
         // Once / Ask / All replace buttons (reverse-video, like pressable buttons).
         let actions = vec![
             (t!("ui.btn_once").to_string(), theme::selected()),
@@ -478,6 +441,73 @@ fn draw_search_options(app: &mut App, frame: &mut Frame, row: Rect, options: &[(
     app.layout.search_regex = chunk(&rects, 3);
     app.layout.search_replace_toggle = chunk(&rects, 4);
     app.layout.search_scope = chunk(&rects, 5);
+}
+
+/// The workspace-search header rows drawn into `area`: the find (+ replace),
+/// include and exclude fields, the case/regex toggles, and the status. The
+/// focused field's end gets the terminal cursor.
+fn workspace_search_header(
+    ps: &crate::workspace_search::WorkspaceSearch,
+    replacing: bool,
+    area: Rect,
+) -> Vec<Line<'static>> {
+    let q_focus = !replacing || ps.field == Field::Query;
+    let mut fields = vec![(t!("ui.field_find"), ps.query.as_str(), q_focus)];
+    if replacing {
+        fields.push((
+            t!("ui.field_replace"),
+            ps.replace.as_str(),
+            ps.field == Field::Replace,
+        ));
+    }
+    fields.push((
+        t!("ui.field_include"),
+        ps.include_path.as_str(),
+        ps.field == Field::IncludePath,
+    ));
+    fields.push((
+        t!("ui.field_exclude"),
+        ps.exclude_path.as_str(),
+        ps.field == Field::ExcludePath,
+    ));
+    let mut header = Vec::new();
+    for (i, (label, value, focused)) in fields.into_iter().enumerate() {
+        let line = field_line(&label, value, focused);
+        if focused {
+            place_field_caret(area, i, &line);
+        }
+        header.push(line);
+    }
+    let toggle = |on: bool, label: &str| {
+        let style = if on { theme::selected() } else { theme::dim() };
+        Span::styled(format!(" {label} "), style)
+    };
+    header.push(Line::from(vec![
+        toggle(
+            ps.flags.contains(WorkspaceFlags::CASE_SENSITIVE),
+            &t!("ui.toggle_case"),
+        ),
+        Span::raw(" "),
+        toggle(
+            ps.flags.contains(WorkspaceFlags::REGEX),
+            &t!("ui.toggle_regex"),
+        ),
+    ]));
+    header.push(Line::from(Span::styled(ps.status.clone(), theme::dim())));
+    header
+}
+
+/// Put the terminal cursor at the end of `line` (a focused input field
+/// drawn on row `row` of `area`): the field's caret, which these bars do
+/// not draw (`super::focus_cursor`).
+fn place_field_caret(area: Rect, row: usize, line: &Line) {
+    let Ok(row) = u16::try_from(row) else { return };
+    if row >= area.height || area.width == 0 {
+        return;
+    }
+    let width = u16::try_from(line.width()).unwrap_or(u16::MAX);
+    let x = area.x.plus(width.min(area.width.minus(1)));
+    super::focus_cursor::place(x, area.y.plus(row));
 }
 
 /// One labelled input row of the find bar; the focused field gets a marker

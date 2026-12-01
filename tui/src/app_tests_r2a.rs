@@ -3690,6 +3690,39 @@ fn tab_strip_click_activates_the_clicked_tab() {
 }
 
 #[test]
+fn tab_strip_click_measures_wide_titles_in_display_cells() {
+    // A CJK title (a file name, or a translated "untitled" such as 未命名)
+    // takes two cells per character: hit-testing must count cells, as the
+    // tab strip draws them, or a click on the next tab lands on the wide one.
+    let mut a = app_with("one");
+    a.editor.new_tab_with_content("two");
+    a.editor.tabs[0].path = Some(std::path::PathBuf::from("/x/未命名.txt"));
+    // Draw the real UI, so the tab strip's row and cells are what a user sees.
+    let mut term = ratatui::Terminal::new(ratatui::backend::TestBackend::new(100, 30)).unwrap();
+    term.draw(|f| crate::ui::draw(&mut a, f)).unwrap();
+    let row = a.layout.tabs.y;
+    let origin = crate::ui::tabs_origin(&a, a.layout.tabs);
+    let title = a.editor.tabs[0].title();
+    let cells = u16::try_from(unicode_width::UnicodeWidthStr::width(title.as_str())).unwrap();
+    assert!(usize::from(cells) > title.chars().count(), "{title}");
+    // The last cell of the wide title is still the first tab.
+    // The draw puts the second title's first glyph after the wide title and
+    // its " │ " divider.
+    let second_title = a.editor.tabs[1].title();
+    let first = second_title.chars().next().unwrap().to_string();
+    assert_eq!(
+        term.backend().buffer()[(origin + cells + 3, row)].symbol(),
+        first
+    );
+    // The last cell of the wide title is still the first tab...
+    a.on_mouse(left_click(origin + cells - 1, row));
+    assert_eq!(a.editor.active, 0);
+    // ...and that first cell of the second title is the second tab.
+    a.on_mouse(left_click(origin + cells + 3, row));
+    assert_eq!(a.editor.active, 1);
+}
+
+#[test]
 fn clicking_the_editor_moves_the_cursor_and_the_side_panes_route_their_own_clicks() {
     let dir = tmp("mouse-routes");
     std::fs::write(dir.join("a.txt"), "A").unwrap();

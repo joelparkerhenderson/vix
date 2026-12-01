@@ -250,6 +250,7 @@ impl Editor {
             let cx = add_u16(text_x0, cvx);
             if cx < right && draw_y < area.bottom() {
                 buf[(cx, draw_y)].set_style(cursor_style);
+                self.drawn_caret.set(Some((cx, draw_y)));
             }
         }
     }

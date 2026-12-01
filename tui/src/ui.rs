@@ -29,6 +29,7 @@ mod editor_region;
 mod explorer;
 mod fhir;
 mod file_browser;
+mod focus_cursor;
 mod ghost;
 mod git_graph;
 mod help;
@@ -244,6 +245,7 @@ fn body_columns(app: &App, body: Rect) -> BodyColumns {
 /// Render the whole frame: lay out panes, record their rectangles for mouse
 /// hit-testing, draw each pane, then draw any active overlay on top.
 pub fn draw(app: &mut App, frame: &mut Frame) {
+    focus_cursor::begin();
     // Refresh misspelled-word underlines before painting. Frames also fire on
     // idle ticks and while a task is busy, so this only re-scans the buffer when
     // the active tab or its content changed (T597).
@@ -353,8 +355,40 @@ pub fn draw(app: &mut App, frame: &mut Frame) {
         draw_status_bar(app, frame, r);
     }
 
+    place_pane_focus(app, frame);
     draw_overlays(app, frame, area, chunk(&rows, 0));
     end_of_frame_passes(app, frame);
+    focus_cursor::finish(
+        frame,
+        app.settings.accessibility.terminal_cursor.follows_focus(),
+    );
+}
+
+/// Record the focused pane's position for the terminal cursor (see
+/// [`focus_cursor`]): the editor's drawn caret, else the focused dock's
+/// selected row or top-left. A surface that already placed one this frame
+/// (the editor's review panes, a docked terminal) keeps it.
+fn place_pane_focus(app: &App, frame: &mut Frame) {
+    let rect = match app.focus {
+        Focus::Editor => {
+            if let Some((x, y)) = app.editor.active_tab().and_then(|t| t.editor.drawn_caret()) {
+                focus_cursor::place(x, y);
+                return;
+            }
+            app.layout.editor
+        }
+        Focus::Explorer => app.layout.explorer,
+        Focus::Messages => app.layout.messages,
+        Focus::BottomDock => app.layout.bottom_dock,
+        Focus::Im => app.layout.im,
+        Focus::Debug => app.layout.debug_panel,
+    };
+    if focus_cursor::current().is_some() {
+        return;
+    }
+    if let Some(p) = focus_cursor::locate(frame.buffer_mut(), rect) {
+        focus_cursor::place(p.x, p.y);
+    }
 }
 
 /// The passes over the finished frame, in order: right-to-left text, the
@@ -458,9 +492,34 @@ fn draw_overlays(app: &mut App, frame: &mut Frame, area: Rect, menu_bar: Rect) {
     // Collected first: drawing takes `&mut App`, and a layer may close or open
     // others, which the old per-layer `is_some()` cascade also tolerated.
     let open: Vec<OverlayId> = app.open_overlays().map(|o| o.id).collect();
-    for id in open {
-        draw_overlay(app, frame, area, menu_bar, id);
+    // The topmost layer that takes the focus decides where the terminal
+    // cursor goes (`focus_cursor`); passive popups over the editor leave the
+    // caret where it is.
+    let top = open.iter().rposition(|&id| takes_focus(id));
+    for (i, id) in open.into_iter().enumerate() {
+        if Some(i) == top {
+            focus_cursor::clear();
+            let before = frame.buffer_mut().clone();
+            draw_overlay(app, frame, area, menu_bar, id);
+            if focus_cursor::current().is_none()
+                && let Some(p) = focus_cursor::locate_drawn(&before, frame.buffer_mut())
+            {
+                focus_cursor::place(p.x, p.y);
+            }
+        } else {
+            draw_overlay(app, frame, area, menu_bar, id);
+        }
     }
+}
+
+/// Whether an open overlay takes the focus for the terminal cursor. Popups
+/// that only annotate the editor while the user keeps typing in it (hover,
+/// completion, jump labels, the which-key hint) do not.
+fn takes_focus(id: OverlayId) -> bool {
+    !matches!(
+        id,
+        OverlayId::Hover | OverlayId::Completion | OverlayId::Jump | OverlayId::WhichKey
+    )
 }
 
 /// The menu bar's open dropdown: place it, then draw it.
@@ -771,13 +830,15 @@ pub fn dropdown_scroll(selected: Option<usize>, inner_h: usize, len: usize) -> u
 /// The badge color for a git change in the file explorer.
 fn git_change_color(change: crate::git::Change) -> Color {
     use crate::git::Change;
-    match change {
-        Change::Added | Change::Untracked => Color::Green,
-        Change::Modified => Color::Yellow,
-        Change::Deleted => Color::Red,
-        Change::Renamed => Color::Cyan,
-        Change::Conflicted => Color::Magenta,
-    }
+    use crate::theme::Semantic;
+    let (state, fallback) = match change {
+        Change::Added | Change::Untracked => (Semantic::Added, Color::Green),
+        Change::Modified => (Semantic::Modified, Color::Yellow),
+        Change::Deleted => (Semantic::Deleted, Color::Red),
+        Change::Renamed => (Semantic::Renamed, Color::Cyan),
+        Change::Conflicted => (Semantic::Conflicted, Color::Magenta),
+    };
+    crate::theme::semantic(state).unwrap_or(fallback)
 }
 
 /// The text column the editor ruler guide marks.
