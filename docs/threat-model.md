@@ -407,10 +407,11 @@ advisory, a release, a repository setting) goes through
 maintainer's to do.
 
 - [ ] **Advisories and licenses.** `cargo deny check` in the root, in
-      `matrix/` (its own `deny.toml`) and with `--manifest-path
-      gui/Cargo.toml`; `cargo audit` as a second opinion where it is
-      installed. Every `ignore` in `deny.toml` still has a dated reason that
-      holds; remove the ones whose advisory no longer applies.
+      `matrix/` (its own `deny.toml`), and `cargo deny --config
+      gui/deny.toml --manifest-path gui/Cargo.toml check advisories`; `cargo audit` as a second opinion where it is
+      installed. Every `ignore` in `deny.toml`, `gui/deny.toml` and
+      `matrix/deny.toml` still has a dated reason that holds; remove the
+      ones whose advisory no longer applies.
 - [ ] **Dependency review.** The Dependabot PRs and alerts since the last
       audit are merged or closed with a reason ([`spec/dependabot`](../spec/dependabot/index.md));
       each `ignore` in `.github/dependabot.yml` still needs to be there;

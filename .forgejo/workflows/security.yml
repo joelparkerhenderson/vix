@@ -86,5 +86,5 @@ jobs:
         run: cargo deny --workspace --all-features check
       - name: cargo deny advisories (gui & matrix workspaces)
         run: |
-          cargo deny --config deny.toml --manifest-path gui/Cargo.toml --workspace check advisories
-          cargo deny --config deny.toml --manifest-path matrix/Cargo.toml --workspace check advisories
+          cargo deny --config gui/deny.toml --manifest-path gui/Cargo.toml --workspace check advisories
+          cargo deny --config matrix/deny.toml --manifest-path matrix/Cargo.toml --workspace check advisories

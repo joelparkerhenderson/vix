@@ -539,6 +539,7 @@ rollups
 rsplit
 runneradmin
 RUSTSEC
+rustybuzz
 sandboxed
 saphyr
 SAVEPOINT
@@ -840,8 +841,10 @@ nosuch
 nosuchctx
 
 # zgui desktop GUI (gui/vix-zgui)
+zbus
 zgui
 zortax
+zvariant
 Stylo
 vello
 readback

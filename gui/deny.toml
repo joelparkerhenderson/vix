@@ -1,0 +1,68 @@
+# Advisory policy for the `gui/` workspace (the seven desktop GUIs and the
+# `vix` crate): the repo root's `deny.toml` `[advisories]` section (tasks.md
+# T003), kept in step with it, plus the GUI toolkits' own transitive notices.
+# Like `matrix/deny.toml`, it carries only the root ignores that match this
+# graph (the curve25519-dalek and loro ones do not), so `cargo deny` does not
+# warn about unmatched ignores.
+#
+# Checked by `cargo deny --config gui/deny.toml --manifest-path gui/Cargo.toml
+# --workspace check advisories` in the Security workflow on all three forges
+# (spec/ci/index.md). Only advisories are checked here: licenses are checked
+# per binary by scripts/check-binary-licenses (vix-slint and vix-bui are
+# GPL-3.0-only by design), so there is no [licenses] section.
+#
+# Every entry below is an "unmaintained" notice (no vulnerability) on a crate a
+# GUI toolkit pulls in, with no maintained release to move to; the way out is
+# upstream. Revisit each with the toolkit's next release. A real vulnerability
+# is fixed in gui/Cargo.lock, never ignored here.
+
+[advisories]
+yanked = "deny"
+ignore = [
+    # 2026-09-02 (root deny.toml): `smartstring` is unmaintained. Reached
+    # through the editor every GUI embeds:
+    #   vix-tui -> vix-script -> rhai -> smartstring
+    "RUSTSEC-2026-0249",
+    # 2026-12-01: `instant` is unmaintained. vix-gpui only:
+    #   vix-gpui -> gpui-kit 0.8 -> gpui-base 0.8 -> instant 0.1
+    "RUSTSEC-2024-0384",
+    # 2026-12-01: `pin-utils` is unmaintained. vix-slint only:
+    #   vix-slint -> slint 1.18 (i-slint-renderer-skia, slint-macros)
+    #     -> spin_on -> pin-utils
+    "RUSTSEC-2026-0441",
+    # 2026-12-01: `rustybuzz` is unmaintained. The SVG renderer:
+    #   vix-gpui -> gpui-pre 0.3 / resvg 0.46 -> usvg 0.46 -> rustybuzz 0.20
+    #   vix-zgui -> zgui-svg -> usvg 0.46 -> rustybuzz 0.20
+    "RUSTSEC-2026-0206",
+    # 2026-12-01: `ttf-parser` is unmaintained. Font parsing in most GUIs:
+    #   fontdb / usvg / rustybuzz / owned_ttf_parser (ab_glyph) / cosmic-text
+    #   (iced, slint, egui, zgui, gpui) -> ttf-parser 0.25
+    #   vix-bui -> ttf-parser 0.25 (direct, src/fonts.rs font metrics)
+    # vix-bui's own use would move with the toolkits' (to skrifa/read-fonts).
+    "RUSTSEC-2026-0192",
+    # 2026-12-01: `zbus_names`, `zvariant` and `zvariant_derive` are no
+    # longer maintained as standalone crates (folded into zbus 6). Linux-only
+    # D-Bus, reached through zbus 5:
+    #   accesskit_winit -> accesskit_unix -> atspi / zbus 5 (vix-egui via
+    #     eframe, vix-slint via i-slint-backend-winit, vix-zgui via
+    #     zgui-platform-winit)
+    #   vix-gpui -> gpui-pre-linux -> ashpd / oo7 -> zbus 5
+    #   vix-iced -> iced_winit -> mundy -> zbus 5; vix-slint -> ksni -> zbus 5
+    # Goes away once those crates move to zbus 6.
+    "RUSTSEC-2026-0371",
+    "RUSTSEC-2026-0370",
+    "RUSTSEC-2026-0372",
+    # 2026-12-01: `bincode` is unmaintained. vix-zgui only, in its shader
+    # pipeline:
+    #   vix-zgui -> zgui -> zgui-render-wgpu / zgui-shader-macro -> bincode 1.3
+    "RUSTSEC-2025-0141",
+    # 2026-12-01: `chrono` is unmaintained (as in matrix/deny.toml):
+    #   vix-gpui -> gpui-kit -> gpui-base / gpui-pre / gpui-pre-scheduler -> chrono
+    #   vix-slint -> slint -> i-slint-core -> chrono
+    "RUSTSEC-2026-0543",
+    # 2026-12-01: `paste` is unmaintained (the root dropped it in 2026-11):
+    #   vix-gpui -> gpui-pre-apple -> metal; wgpu-hal -> metal (macOS)
+    #   vix-bui -> blenderui -> paste
+    #   vix-zgui -> zgui-reactive -> reactive_graph / reactive_stores -> paste
+    "RUSTSEC-2024-0436",
+]
