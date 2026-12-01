@@ -49,6 +49,36 @@ this crate and its App glue:
   and value, and a highlight/scroll over the filtered rows via `vix-list-state`.
   `Panel::open(msg, cursor_line)` starts on the segment at the cursor.
 
+## Character sets (`charset`, pure)
+
+The editor holds text and the socket carries bytes; `MSH-18` (HL7 table 0211)
+says which character set the bytes are in. Nothing is guessed silently
+(T809, [HL7 v2.5.1 ch. 2](https://hl7.eu/HL7v2x/v251/std251/ch02.html)).
+
+- `Charset` is the set of character sets encoded and decoded *exactly*:
+  `ASCII`, `UNICODE UTF-8` (also read as `UTF-8`), `8859/1` (Latin-1) and
+  `8859/15` (Latin-9, which differs from Latin-1 in eight bytes). Names are
+  matched case-insensitively. `SUPPORTED` lists them.
+- `Declared::of(msg)` reads the first repetition of `MSH-18` (later
+  repetitions name sets switched to by escape sequences, not the default):
+  `Undeclared` when empty, `Supported(Charset)` or `Unsupported(name)`.
+  `Declared::sniff(bytes)` reads it from raw bytes, whose header is ASCII in
+  every supported set. `effective()` is the declared set, or UTF-8 when there
+  is none or it is unsupported.
+- `encode_message(text)` normalizes segments as `mllp::to_wire` does
+  (`mllp::normalize` is the text form) and encodes them in the declared set; an
+  undeclared message goes out as UTF-8. It refuses, and sends nothing, with
+  `WireError::Unsupported(name)` for an unsupported declaration or
+  `WireError::Unencodable` (0-based line and column in the editor text, never
+  the character itself, which may be PHI) for a character the set cannot
+  write.
+- `decode_message(bytes) -> Reply` decodes by the reply's own `MSH-18`, or
+  UTF-8 when it declares none or an unsupported set. `Decoded::replaced` counts
+  bytes that became U+FFFD; `Reply::is_exact` is false for an unsupported
+  declaration or any replaced byte.
+- `hex_dump(bytes)` renders the original bytes (offset, 16 hex bytes, printable
+  ASCII) for inspection.
+
 ## MLLP (`mllp`, pure)
 
 `frame(payload)` wraps in `0x0B ... 0x1C 0x0D`; `to_wire(text)` normalizes
@@ -80,19 +110,38 @@ stable `code()` the App maps to a translated message.
   one); on Enter validate the endpoint, then send on a background thread. The
   outcome comes back over a channel polled each event-loop tick (`poll_hl7`, the
   same shape as `poll_http`). A reply opens in a **read-only** tab titled with
-  the endpoint, holding an acknowledgement summary line and the numbered view of
-  the reply; the status line shows the ack code. A failure shows a translated
-  error and opens no tab.
+  the endpoint, holding an acknowledgement summary line, a character-set line
+  (the reply's `MSH-18`, or that none was declared, plus the count of
+  undecodable bytes when there are any), the numbered view of the reply and its
+  original bytes as a hex dump; the status line shows the ack code. A failure
+  shows a translated error and opens no tab.
+- **Character sets** (T809): the message is encoded in the set its `MSH-18`
+  declares (`encode_message`). An unsupported declaration is refused before
+  anything is sent, with a status line naming it and the supported sets; a
+  character the declared set cannot write is refused the same way, naming its
+  line, column and the set, and the cursor is put on it. A reply declaring an
+  unsupported set is shown as UTF-8 with a line saying so, a warning in
+  Messages, and its original bytes.
 
 ## Tests
 
 Unit tests in each module; `crates/vix-hl7/tests/robustness.rs` (proptest: parse/escape/path
 never panic, ER7 and MLLP round-trip); `crates/vix-hl7/tests/loopback.rs` (feature `net`: an
 in-test server thread on `127.0.0.1` acknowledges, rejects, hangs up and stalls);
+`crates/vix-hl7/tests/wire_fixtures.rs` (hand-written wire fixtures in UTF-8,
+8859/1, 8859/15 and ASCII, checked against `encode_message`/`decode_message`
+and against a second, independent reference codec in the test file; every byte
+of the one-byte sets; a proptest that the two codecs agree on any text);
 `tui/tests/integration/hl7.rs` (the overlay and the whole send flow through the
 real `App`).
 
 ## Not done
+
+Character sets beyond the four above (the multi-byte `ISO IR87`, `GB 18030-2000`,
+`KS X 1001`, `BIG-5`, `UNICODE UTF-16`/`UTF-32`, the other 8859 parts) are
+refused rather than guessed; `\Xhh\` escapes still decode their bytes as UTF-8
+whatever `MSH-18` says; and a file opened in the editor is read as UTF-8, so a
+legacy-encoded file should be converted before viewing or sending.
 
 TLS-wrapped MLLP, a long-lived listener (receiving messages), batch (`FHS/BHS`)
 files, per-version segment/field dictionaries (the view shows numbers, not

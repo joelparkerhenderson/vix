@@ -160,9 +160,16 @@ impl App {
             return;
         }
         self.hl7_endpoint = ep.to_string();
+        // Encode in the set MSH-18 declares; never guess (T809).
+        let payload = match crate::hl7::encode_message(&text) {
+            Ok(p) => p,
+            Err(e) => {
+                self.refuse_hl7_encoding(&e);
+                return;
+            }
+        };
         self.status = t!("status.hl7_sending", endpoint = ep.to_string()).to_string();
         let control_id = crate::hl7::control_id_of(&crate::hl7::Message::parse(&text));
-        let payload = crate::hl7::mllp::to_wire(&text);
         let (tx, rx) = std::sync::mpsc::channel();
         let target = ep.clone();
         std::thread::spawn(move || {
@@ -174,6 +181,46 @@ impl App {
             control_id,
             rx,
         });
+    }
+
+    /// Say why the active message cannot be put into bytes, and nothing is
+    /// sent. An unencodable character also moves the cursor onto it.
+    fn refuse_hl7_encoding(&mut self, e: &crate::hl7::WireError) {
+        let supported = crate::hl7::charset::SUPPORTED
+            .iter()
+            .map(|c| c.hl7_name())
+            .collect::<Vec<_>>()
+            .join(", ");
+        match e {
+            crate::hl7::WireError::Unencodable(u) => {
+                let area = self.layout.editor;
+                self.editor
+                    .goto(u.line.plus(1), Some(u.column.plus(1)), area);
+                self.status = t!(
+                    "status.hl7_charset_unencodable",
+                    line = u.line.plus(1),
+                    column = u.column.plus(1),
+                    charset = u.charset.hl7_name()
+                )
+                .to_string();
+            }
+            crate::hl7::WireError::Unsupported(name) => {
+                self.status = t!(
+                    "status.hl7_charset_unsupported",
+                    charset = name.as_str(),
+                    supported = supported
+                )
+                .to_string();
+            }
+            _ => {
+                self.status = t!(
+                    "status.hl7_charset_unsupported",
+                    charset = "?",
+                    supported = supported
+                )
+                .to_string();
+            }
+        }
     }
 
     /// Whether an HL7 send is in flight (keeps the event loop polling fast).
@@ -218,10 +265,11 @@ impl App {
     }
 
     /// Open the reply as a read-only tab: an acknowledgement summary line,
-    /// then the numbered field view of the reply.
+    /// the character set it was read in, the numbered field view of the
+    /// reply, and its original bytes as a hex dump (T809).
     fn show_hl7_reply(&mut self, endpoint: &str, sent_id: Option<&str>, bytes: &[u8]) {
-        let reply = String::from_utf8_lossy(bytes).into_owned();
-        let msg = crate::hl7::Message::parse(&reply);
+        let reply = crate::hl7::decode_message(bytes);
+        let msg = crate::hl7::Message::parse(&reply.decoded.text);
         let ack = crate::hl7::Ack::from_message(&msg);
         let summary = match &ack {
             Some(a) => t!(
@@ -232,7 +280,17 @@ impl App {
             .to_string(),
             None => t!("ui.hl7_ack_none").to_string(),
         };
-        let content = format!("{summary}\n\n{}\n", crate::hl7::pretty(&msg));
+        let charset = hl7_charset_line(&reply);
+        if let crate::hl7::Declared::Unsupported(name) = &reply.declared {
+            self.messages
+                .warn(t!("msg.hl7_reply_charset_unsupported", charset = name.as_str()).to_string());
+        }
+        let content = format!(
+            "{summary}\n{charset}\n\n{}\n\n{}\n{}",
+            crate::hl7::pretty(&msg),
+            t!("ui.hl7_reply_bytes", count = bytes.len()),
+            crate::hl7::hex_dump(bytes)
+        );
         let title = t!("ui.hl7_ack_title", endpoint = endpoint).to_string();
         self.open_readonly_text_tab(&title, &content);
         self.status = match ack {
@@ -256,6 +314,26 @@ impl App {
             None => t!("ui.hl7_ack_none").to_string(),
         };
     }
+}
+
+/// The reply tab's character-set line: what `MSH-18` declared, how the
+/// bytes were read, and how many could not be decoded.
+#[cfg(feature = "http")]
+fn hl7_charset_line(reply: &crate::hl7::Reply) -> String {
+    let mut line = match &reply.declared {
+        crate::hl7::Declared::Supported(cs) => {
+            t!("ui.hl7_reply_charset", charset = cs.hl7_name()).to_string()
+        }
+        crate::hl7::Declared::Unsupported(name) => {
+            t!("ui.hl7_reply_charset_unsupported", charset = name.as_str()).to_string()
+        }
+        _ => t!("ui.hl7_reply_charset_undeclared").to_string(),
+    };
+    if reply.decoded.replaced > 0 {
+        line.push(' ');
+        line.push_str(&t!("ui.hl7_reply_replaced", count = reply.decoded.replaced));
+    }
+    line
 }
 
 #[cfg(not(feature = "http"))]
