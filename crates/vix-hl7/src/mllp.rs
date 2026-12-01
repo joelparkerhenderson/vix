@@ -34,16 +34,23 @@ impl std::error::Error for MllpError {}
 /// segment, including the last, ends with `\r` (HL7 v2 segment terminator).
 #[must_use]
 pub fn to_wire(text: &str) -> Vec<u8> {
+    normalize(text).into_bytes()
+}
+
+/// [`to_wire`] before it becomes bytes: the `\r`-separated (and
+/// `\r`-terminated) segments as text, so a caller can encode them in the
+/// character set the message declares (see `crate::encode_message`).
+#[must_use]
+pub fn normalize(text: &str) -> String {
     let mut wire = text
         .replace("\r\n", "\n")
         .split(['\n', '\r'])
         .map(|l| l.trim_matches(|c| c == '\u{0B}' || c == '\u{1C}'))
         .filter(|l| !l.trim().is_empty())
         .collect::<Vec<_>>()
-        .join("\r")
-        .into_bytes();
+        .join("\r");
     if !wire.is_empty() {
-        wire.push(CR);
+        wire.push('\r');
     }
     wire
 }

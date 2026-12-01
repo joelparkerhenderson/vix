@@ -10540,7 +10540,7 @@ every task does; none is started.
   owners. A pure parser with unit tests and a fuzz target (it reads repository
   text), and an integration test on a nested match.
 
-- [ ] **T801 — Remote SSH on Alpine and other musl hosts: give them the agent.**
+- [x] **T801 — Remote SSH on Alpine and other musl hosts: give them the agent.** (Done: `agent_sources` picks this binary or the static musl build per the agent spec's table, from the find round trip's new C-library field; the static build comes from the local agent store `<data dir>/vix/agents/<version>/<target>/vix`, trusted by path, or refused when the build pins another SHA-256 (`VIX_AGENT_SHA256_<TARGET>`, none set yet); remote SHA-256 and version checks kept; status bar `· agent`/`· shell` via `Authority::access_mode`; BusyBox sweep in `spec/ssh` (`stat %W` prints `W`); tests: unit table, four fake-`ssh` musl/glibc cases, `remote_agent.rs` status bar, opt-in `VIX_TEST_STATIC_AGENTS` docker run and `a_real_musl_host_takes_the_agent` with `scripts/test-ssh-alpine` + GitHub `alpine-sshd` job. Left, needing release decisions: Vix does not fetch the release asset (the release ships it only as `.tar.xz`, and needs pinned hashes or a signing key so the checksum cannot come from the asset's own page); no `aarch64-unknown-linux-musl` release build.)
   The shell-script layer already runs on BusyBox and Alpine (the conformance
   suite passes against an `alpine` container and an `alpine:3` pod,
   [`crates/vix-authority/spec/container`](crates/vix-authority/spec/container/index.md)).
@@ -10694,7 +10694,7 @@ evaluation and a site safety assessment). FHIR R4 is the comparison point.
   cases: matching, missing and differing `MSA-2`, a negative acknowledgment, a
   timeout; label commit and application outcomes separately in the reply
   summary tab (status line is done).
-- [ ] **T809 — HL7 character sets and wire fidelity.** Outgoing text is UTF-8
+- [x] **T809 — HL7 character sets and wire fidelity.** (Done: `vix_hl7::charset` encodes and decodes `ASCII`, `UNICODE UTF-8`, `8859/1` and `8859/15` by `MSH-18`; an unsupported declaration or unencodable character is refused before sending, naming the set (and line/column); the reply tab names its set, counts undecodable bytes and keeps the original bytes as a hex dump; `tests/wire_fixtures.rs` checks hand-written fixtures against the crate and an independent reference codec plus a proptest; App tests in `tui/tests/integration/hl7.rs`. Not done: multi-byte sets (`ISO IR87`, `GB 18030-2000`, UTF-16, …) are refused, `\Xhh\` escapes still decode as UTF-8, and editor files are read as UTF-8.) Outgoing text is UTF-8
   and the reply view uses lossy UTF-8; a site declaring another `MSH-18` could
   see altered names. Test UTF-8, a supported legacy encoding with a synthetic
   accented name, and an unsupported declaration (explicit diagnostic); preserve

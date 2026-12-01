@@ -104,6 +104,10 @@ pub struct SshOptions {
     /// The binary [`AgentMode::Upload`] uploads. `None` is this process's
     /// own executable, when it is `vix`.
     pub agent_binary: Option<PathBuf>,
+    /// The local agent store [`AgentMode::Upload`] takes a static Linux
+    /// build from when this binary cannot run on the remote machine (T801):
+    /// `<store>/<target>/vix`. `None` is `<data dir>/vix/agents/<version>`.
+    pub static_agents: Option<PathBuf>,
 }
 
 impl Default for SshOptions {
@@ -117,6 +121,7 @@ impl Default for SshOptions {
             connect_timeout_secs: 15,
             agent: AgentMode::Off,
             agent_binary: None,
+            static_agents: None,
         }
     }
 }
@@ -154,6 +159,13 @@ impl SshOptions {
     #[must_use]
     pub fn with_agent_binary(mut self, binary: impl Into<PathBuf>) -> Self {
         self.agent_binary = Some(binary.into());
+        self
+    }
+
+    /// These options taking static Linux agents from `store` (T801).
+    #[must_use]
+    pub fn with_static_agents(mut self, store: impl Into<PathBuf>) -> Self {
+        self.static_agents = Some(store.into());
         self
     }
 }
@@ -263,6 +275,10 @@ impl Transport for SshTransport {
 
     fn agent_binary(&self) -> Option<&Path> {
         self.options.agent_binary.as_deref()
+    }
+
+    fn static_agents(&self) -> Option<&Path> {
+        self.options.static_agents.as_deref()
     }
 }
 
@@ -952,6 +968,14 @@ fn control_pattern(dir: &Path) -> Option<String> {
 impl<T: Transport> Authority for ShellAuthority<T> {
     fn name(&self) -> &'static str {
         self.transport.name()
+    }
+
+    fn access_mode(&self) -> crate::AccessMode {
+        if self.agent_running() {
+            crate::AccessMode::Agent
+        } else {
+            crate::AccessMode::Scripts
+        }
     }
 
     fn read(&self, path: &Path) -> io::Result<Vec<u8>> {

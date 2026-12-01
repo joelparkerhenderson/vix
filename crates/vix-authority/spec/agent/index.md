@@ -10,7 +10,9 @@ fallback for everything the agent can't do.
 **Status:** Shipped 2026-10-30. `vix_authority::agent` (always built: the
 codec, the agent and `AgentAuthority`); the bootstrap and routing in
 `SshAuthority` need the `ssh` feature. The `remote_agent` setting picks the
-mode (default `"installed"`).
+mode (default `"installed"`). T801 (2026-12-01): a Linux remote that cannot
+run this build (musl, another architecture, a macOS or Windows client) is
+sent the static musl build from the local agent store.
 
 ## Why
 
@@ -126,18 +128,23 @@ anything unknown is `Installed`). `connect()` then calls `start_agent()`,
 which never fails the connect; `agent_status()` reports `Off`, `Running {
 path, uploaded }`, `NotInstalled`, or `Unavailable(reason)`.
 
-1. **Find.** One shell round trip prints `uname -sm` and, for the per-user
+1. **Find.** One shell round trip prints `uname -sm`, the C library of a
+   Linux host (`musl` when `/etc/alpine-release` exists, a
+   `/lib/ld-musl-*` loader exists or `ldd --version` names musl; `gnu` when
+   `getconf GNU_LIBC_VERSION` answers or a `ld-linux*` loader exists; else
+   unknown; nothing for another system) and, for the per-user
    cache (`${XDG_CACHE_HOME:-$HOME/.cache}/vix/agent/<version>/vix`; a
    relative `XDG_CACHE_HOME` is ignored) and then `command -v vix`, each
    absolute, executable candidate's `--version --json`. The first whose
    version equals this build's is started.
-2. **Upload** (`Upload` only, when no candidate works). Only when the
-   remote `uname -sm` names this machine's operating system and
-   architecture (`same_platform`: Linux/Darwin/FreeBSD/NetBSD/OpenBSD/
-   DragonFly/SunOS with x86_64/amd64, aarch64/arm64, riscv64, s390x,
-   loongarch64; anything else never matches), and only this process's own
-   executable when it is named `vix` (a GUI front end or a test harness is
-   not an agent; `SshOptions::agent_binary` overrides it). One script,
+2. **Upload** (`Upload` only, when no candidate works). What is sent is
+   chosen from the find reply by `agent_sources` (see
+   [Which binary is sent](#which-binary-is-sent-t801)): this process's own
+   executable when it runs there, else the statically linked musl build
+   for the remote architecture from the local agent store, else nothing
+   (the shell scripts stay). The own executable is only sent when it is
+   named `vix` (a GUI front end or a test harness is not an agent;
+   `SshOptions::agent_binary` overrides it). One script,
    with the binary on stdin: `umask 077`; create the version directory and
    require it to be a real directory (not a link) owned by this user, then
    `chmod 700` it; create a temporary name there exclusively (`set -C`);
@@ -146,7 +153,8 @@ path, uploaded }`, `NotInstalled`, or `Unavailable(reason)`.
    refuse) and compare it with the local hash; on a mismatch remove the
    file and refuse; only then `chmod 700`, run it once with `--version
    --json` (it must report exactly this version, else remove and refuse:
-   a glibc/musl or other ABI mismatch shows up here), and rename it to
+   an ABI mismatch the find step could not foresee shows up here), and
+   rename it to
    `vix`. Nothing executable ever sits under the final name unverified, and
    no temporary file is left behind. `SshAuthority::upload_agent(bytes,
    sha256)` is that step on its own.
@@ -166,6 +174,84 @@ either way. `command` always uses `ssh` directly. `watch(paths, interval)`
 needs the agent (`Unsupported` without it). `disconnect()` stops the
 agent; dropping the authority closes its input and reaps the `ssh`
 process.
+
+## Which binary is sent (T801)
+
+A dynamically linked glibc `vix` cannot start on a musl host such as
+Alpine, and a macOS or Windows `vix` cannot start on Linux at all. A
+**statically linked musl build** runs on every Linux of its architecture,
+glibc or musl (T670: `+crt-static`, non-PIE, checked by
+`scripts/check-static-binary`), so that is what a Linux remote gets when
+this process cannot run there. `agent_sources(remote, local)` decides, from
+the find reply (`RemotePlatform`) and this build (`LocalPlatform::current`:
+its operating system, architecture and whether it is itself a static musl
+build), the ordered list of sources to try:
+
+| Remote | This build | Sent |
+| --- | --- | --- |
+| not Linux, same system and architecture | any | this executable |
+| not Linux, anything else | any | nothing: "the remote machine is …" |
+| Linux, same architecture | static musl Linux | this executable |
+| Linux glibc, same architecture | glibc Linux | this executable |
+| Linux musl, same architecture | glibc Linux | the static build |
+| Linux, C library unknown, same architecture | glibc Linux | the static build, else this executable |
+| Linux, other architecture, or this is macOS, Windows, a BSD | any | the static build for the remote's architecture |
+| Linux on an architecture with no musl target here | any | nothing |
+
+The static builds Vix knows are `x86_64-unknown-linux-musl` and
+`aarch64-unknown-linux-musl` (`static_agent_target`); `amd64` and `arm64`
+are the same machines under their other names. Each source is tried in
+order; one that is missing, refused or fails the remote checks is skipped
+with its reason, and when none is left the status is `Unavailable` with
+every reason, and the shell scripts are used.
+
+### Where the static build comes from
+
+From the **local agent store**: `<data dir>/vix/agents/<version>/<target>/vix`
+on this machine (`~/.local/share/vix/agents/…` on Linux and macOS;
+`SshOptions::static_agents` and `ExecOptions::static_agents` name another
+directory, laid out the same way: `<dir>/<target>/vix`). The file must be
+the build of **exactly this Vix version** for that target, as the release
+publishes it (`vix-tui-x86_64-unknown-linux-musl.tar.xz`, unpacked) or as
+`cargo build --profile dist --target <target>` makes it; the remote
+`--version --json` check refuses any other version. Nothing in the store is
+ever downloaded by Vix today: see [Not done](#not-done).
+
+### Why it may be trusted
+
+The rule: **an uploaded binary is either one this user already runs, or one
+whose SHA-256 comes from a source the binary itself cannot forge; with
+neither, nothing is uploaded and the shell scripts are used.**
+
+- This process's own executable is what the user is running already.
+- A file in the local agent store sits in the user's own data directory,
+  written by the user (or by Vix on the user's behalf): anyone who can
+  write there already controls the account, the same argument as the
+  remote cache below. It is trusted by its path, like `agent_binary`.
+- A checksum published **beside** the asset (the release's `sha256.sum`,
+  or a `.sha256` file on the same page) is not such a source: whoever can
+  replace the asset can replace its checksum. A download is therefore only
+  acceptable against a hash that arrived another way. The way this build
+  supports is a **pinned hash compiled into the client**:
+  `VIX_AGENT_SHA256_X86_64_UNKNOWN_LINUX_MUSL` and
+  `VIX_AGENT_SHA256_AARCH64_UNKNOWN_LINUX_MUSL`, read with `option_env!`
+  when Vix is built (`pinned_agent_sha256`). When a build carries one, a
+  store file whose SHA-256 differs is refused (never uploaded), whoever put
+  it there. No build sets them yet: the release would have to build the
+  musl targets first and hand their hashes to every other target's build
+  (see [Not done](#not-done)).
+- Whatever the source, the remote side still checks the SHA-256 of what it
+  received against the one computed here, and runs it once with
+  `--version --json` before it gets its final name (step 2 above).
+
+### The status bar
+
+The status bar's remote segment names the mode a connected host is in:
+`⇄ host · agent` when file operations go through the agent, `⇄ host ·
+shell` when they are shell scripts (agent off, not installed, refused, or
+stopped since; `Authority::access_mode` reads it live, so a dropped agent
+shows at once). The Messages drawer still says, once per connect, why an
+agent is not running.
 
 ## Security
 
@@ -225,6 +311,23 @@ process.
   `ssh` run; a watch sees a change; a second connect reuses the cache; and
   the App's change poll over five open files is zero `ssh` runs with the
   agent and exactly one without.
+- T801, `agent_boot` unit tests: `agent_sources` over every row of the
+  table above (every remote system, C library and architecture against a
+  glibc, a static musl and a macOS client), the probe's C-library field,
+  the pinned-hash check. `crates/vix-authority/tests/ssh_agent.rs`, with a
+  fake `uname`, `ldd` and `getconf` first on the "remote" `PATH`: a musl
+  host with a store file gets it uploaded (byte-identical, 0700) and
+  running; a musl host with an empty store stays on the shell and says
+  which file is missing; a glibc host gets this build's own binary; a
+  store file of another version is refused by the remote check.
+- Opt-in, real hosts: `a_real_docker_container_conforms` with
+  `VIX_TEST_DOCKER=1` and `VIX_TEST_STATIC_AGENTS=<store dir>` also
+  uploads the static build into the `alpine` container and passes the
+  conformance suite through the agent; `a_real_musl_host_takes_the_agent`
+  (`crates/vix-authority/tests/ssh.rs`) does the same over a real `sshd` in
+  an Alpine container, which the GitHub-only `alpine-sshd` job of
+  `.github/workflows/ssh.yml` starts after building the static
+  `x86_64-unknown-linux-musl` binary (`scripts/test-ssh-alpine`).
 
 ## Not done
 
@@ -238,8 +341,18 @@ process.
   meanwhile from another thread.
 - No transfer of files over 64 MiB through the agent (those use the shell
   scripts), no compression, no resumable upload.
-- Upload needs the same operating system and architecture; there is no
-  download of a matching release build for another platform.
+- **No download yet** (T801). Fetching the matching release asset into the
+  local agent store needs two release-side decisions first: (1) the release
+  publishes the static build in a form the client can fetch and check
+  without an archive library (today it is only inside a `.tar.xz`), and
+  (2) the hash the client checks it against reaches the client by another
+  path than the asset's own page: build-time pinned hashes (the musl
+  targets built first, their hashes passed to every other target), or a
+  signature under a key compiled into Vix. Until then the user puts the
+  file in the store by hand, and a host with no usable source uses the
+  shell scripts.
+- The release has no `aarch64-unknown-linux-musl` build: an arm64 Alpine
+  host gets an agent only from a store file the user built.
 - Old agents in the cache (other versions) are never cleaned up.
 - No request timeout once connected (as with the shell scripts, a hung
   link waits on `ssh`).

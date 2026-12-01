@@ -77,7 +77,8 @@ impl StatFlavor {
     }
 }
 
-/// Seconds since the epoch, as a time; `0`, `-` or `?` (unknown) are `None`.
+/// Seconds since the epoch, as a time; `0`, `-`, `?` or `BusyBox`'s literal
+/// `W` (unknown) are `None`.
 fn epoch(field: &str) -> Option<SystemTime> {
     let secs = field.parse::<i64>().ok().filter(|&s| s != 0)?;
     let magnitude = Duration::from_secs(secs.unsigned_abs());
@@ -123,6 +124,10 @@ mod tests {
         assert!(link.is_symlink());
         let ro = StatFlavor::Bsd.parse(b"100444 0 1 1").unwrap();
         assert!(ro.readonly);
+        // BusyBox's `stat -c %W` prints a literal `W` (T801): no birth time.
+        let busybox = StatFlavor::Gnu.parse(b"416d 28 1796164228 W").unwrap();
+        assert!(busybox.is_dir() && busybox.created.is_none());
+        assert_eq!(busybox.modified.and_then(epoch_secs), Some(1_796_164_228));
         let fifo = StatFlavor::Gnu.parse(b"11a4 0 1 0").unwrap();
         assert_eq!(fifo.kind, FileKind::Other);
         assert_eq!(StatFlavor::Gnu.parse(b"garbage"), None);

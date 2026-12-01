@@ -56,4 +56,11 @@ pub trait Transport: Send + Sync + Debug {
     /// The binary [`AgentMode::Upload`] uploads; `None` is this process's own
     /// executable, when it is `vix`.
     fn agent_binary(&self) -> Option<&Path>;
+
+    /// The local agent store the static Linux builds come from (T801):
+    /// `<store>/<target>/vix`. `None` is the default store,
+    /// `<data dir>/vix/agents/<version>`.
+    fn static_agents(&self) -> Option<&Path> {
+        None
+    }
 }

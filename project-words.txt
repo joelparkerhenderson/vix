@@ -439,6 +439,7 @@ emptively
 eugenioenko
 footgun
 genhtml
+getconf
 gethostname
 getrandom
 Ghostty
@@ -582,6 +583,7 @@ unactioned
 unasserted
 unbuilt
 unconfigured
+Unencodable
 uncontended
 undelegated
 Undelete
