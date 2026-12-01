@@ -30,7 +30,7 @@ Security rules enforced at parse time:
 ## Responses
 
 - `classify(text)` -> `Content::{Bundle, OperationOutcome, Resource(type)}`; `pretty(text)` pretty-prints JSON. `classify` reads only the top level (members stay unparsed text).
-- `parse_bundle` -> `Bundle { bundle_type, total, entries, next, previous }`; each `Entry` has `reference()` (`Type/id`), a `summary` label (name, `code.text`, title, …), `status` (transaction responses), `search_mode` and the resource.
+- `parse_bundle` -> `Bundle { bundle_type, total, entries, next, previous }`; each `Entry` has `reference()` (`Type/id`), a `summary` label (name, `code.text`, title, …), `status` (transaction responses), `search_mode` and the resource. `Entry::context()` (T815) gives what tells two records apart; see below.
 - `parse_bundle_lazy` (T814) gives the same rows with each resource left as text: `Entry::resource` is `Value::Null`, `resource_raw` holds the text, and `resource_value()` / `resource_pretty()` read it when the entry is opened (`has_resource()` says whether there is one). Both parsers read the text once, splitting the Bundle and each entry into borrowed raw members and parsing only what a row needs. A parsed `Value` takes about 13 times its text's memory, so the App browses with the lazy form.
 - JSON that stops before its end is `FhirError::Incomplete` (from `classify` and both parsers), distinct from `NotJson`, so a reply cut short is never mistaken for an unreadable or empty one.
 - `BundlePanel` is the viewer's list state (`selected`/`scroll`, `vix_list_state` navigation, `selected_entry`, `next_link`).
@@ -44,6 +44,16 @@ Measured in [the performance guide](../../../docs/performance/index.md) (§ Larg
 - The App treats each non-result as its own state, on the status line and in Messages, and never feeds it to the Bundle viewer or the remembered last response: **too large** (nothing opens; narrow the search or page with `_count`), **incomplete** (the connection dropped, or the JSON stops early: what arrived opens as plain text), **unreadable** (not UTF-8 or not JSON: shown as plain text). A paging reply that is incomplete leaves the open page in place. A buffer whose Bundle stops early says so instead of falling back to an older response.
 - The rows read when a Bundle reply arrives (for the count) are kept with that reply's tab (its position, edit revision and length) and used once when the viewer opens on it, so a Bundle is read once. The viewer moves with arrows, Page Up/Down and Home/End; each key redraws only the visible rows, so it costs the same at every size.
 - `parse_operation_outcome` -> `OperationOutcome { issues }`, each `Issue` with `severity`, `code`, `detail` (diagnostics, else `details.text`, else a coding display) and `expression`s. The host formats them for display.
+
+## Names, identifiers and source context (T815)
+
+A Bundle can hold records of different people with the same name, and the same `Type/id` from two servers. Names come from every part of the world, so no single name order is right. `Entry::context()` returns an `EntryContext` (read from the parsed resource, or from only the `name`, `identifier` and `meta` members of a lazy entry's text):
+
+- `name: Option<PersonName>`. Supplied display text wins: a plain-string `name`, else the `text` of the first `HumanName` that has one (`PersonName::Text`, shown exactly as written, so a right-to-left or family-first name keeps its own order). Names whose `use` is `old` are skipped while a current one exists. With no text anywhere, the first name with parts gives `PersonName::Parts { family, given }`; nothing here implies an order, and a single part (a mononym in `given`, or only `family`) is kept as that one part.
+- `identifiers: Vec<Identifier>`, each with `value`, `system` and a `label` from its type (`type.text`, else a `type.coding` display, else its code). Identifiers without a value are dropped.
+- `source`: `meta.source`, the system the record came from.
+
+`Entry::summary` keeps the same preference for text; with only parts it stays `family, given` for hosts that show one plain string. The App's viewer does not show that form: it labels each part (`García (family), Lucía (given)`, translated), shows the first identifier with its label beside the name, and draws a detail area for the highlighted row with the whole name, every identifier with its label and system (or "no system"), and the reference, `fullUrl`, `meta.source` and status together. Columns narrow with the terminal (the status column drops first) and are cut by screen width, and fields are separated by two spaces so the right-to-left pass reorders a name on its own.
 
 ## Network (`net` feature)
 
