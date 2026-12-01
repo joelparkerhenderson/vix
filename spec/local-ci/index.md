@@ -78,10 +78,21 @@ The landing bar is unchanged; these make the same checks wait less.
   `${XDG_CACHE_HOME:-~/.cache}/vix-target/<worktree name>`, seeded as a clone of
   the directory it replaces. Two gates on one target queue on cargo's build
   lock, which cost whole hours in practice; this removes the wait.
-- **Semver baselines are cached.** Published releases never change, so
-  `cargo semver-checks` runs in a persistent target
-  (`VIX_SEMVER_TARGET`, default `${XDG_CACHE_HOME:-~/.cache}/vix/semver-target`)
-  and builds each baseline once.
+- **Semver baselines are cached per worktree.** Published releases never
+  change, so `cargo semver-checks` runs in a persistent target and builds each
+  baseline once: `./target.semver` in the worktree (beside `./target`, so a
+  target clone never copies it; ignored by git; removed with the worktree), or
+  `VIX_SEMVER_TARGET` when set. It is never shared between worktrees by
+  default: a semver target shared by concurrent gates let one run's
+  `cargo-semver-checks` remove or lock its scratch crates under another
+  ("directory disappeared mid-run"). The crates.io sources it compares against
+  come from cargo's own registry cache, which cargo shares safely under its
+  lock.
+- **No gate deletes a directory another run may use.** Target directories that
+  are seeded (`<target>.par-doc`, the private target) are cloned under a name
+  private to the run and renamed into place, so two gates seeding the same one
+  at once never see or remove a half-made copy; every other scratch directory
+  is the run's own `mktemp`.
 - **`--scope changed` is the default for local runs** (`--scope all`, or
   `VIX_SCOPE=all`, widens it). It limits `cargo doc` and semver to the crates
   changed since the merge base with `main` plus every workspace crate that
