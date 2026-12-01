@@ -10,5 +10,12 @@ description = "Compare two texts: the aligned two-pane model for side-by-side Co
 [dependencies]
 similar = { workspace = true }
 
+[dev-dependencies]
+criterion = { workspace = true }
+
+[[bench]]
+name = "diff"
+harness = false
+
 [lints]
 workspace = true
