@@ -154,8 +154,8 @@ rest, up to one 50 ms tick, about 110 ms of blame; 537 ms on a first run).
 
 T800 could not configure a filtering `upload-pack`; T800f did, locally. A
 smaller generated repository (2,001 files under `src/`, 301 commits, each
-appending to one file and to a "hot" file renamed from `src/hot.rs` to
-`src/renamed.rs` at commit 150), with `uploadpack.allowFilter true`, cloned
+appending to one file and to a "hot" file renamed from `hot.rs` to
+`renamed.rs`, both in the fixture's top `src` folder, at commit 150), with `uploadpack.allowFilter true`, cloned
 with `git clone --filter=blob:none file://…`: the clone holds only `HEAD`'s
 blobs, 600 older ones missing. Each command ran once on a fresh copy of the
 clone with `GIT_TRACE2_PERF` set, counting the `git fetch` children git
