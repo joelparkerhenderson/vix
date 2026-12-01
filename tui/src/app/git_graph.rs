@@ -351,9 +351,10 @@ mod l1_git_graph_tests {
         let dir = temp("l1-git-graph");
         let mut app = app_at(&dir);
 
-        // open_git_graph in a non-git dir hits Err arm (L48-50)
+        // open_git_graph in a non-git dir stops at the repository check.
         app.open_git_graph();
-        assert!(!app.messages.items.is_empty());
+        assert_eq!(app.status, t!("status.git_not_repo").to_string());
+        assert!(app.git_graph.is_none());
 
         // git_graph_reload and git_graph_branch_key when self.git_graph is None (L84, L180)
         app.git_graph = None;
@@ -363,6 +364,8 @@ mod l1_git_graph_tests {
             "abc",
             String::new(),
         );
+        assert!(app.git_graph.is_none());
+        assert!(app.prompt.is_none());
 
         let _ = std::fs::remove_dir_all(&dir);
     }

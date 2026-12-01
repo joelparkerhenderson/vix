@@ -1674,7 +1674,8 @@ mod tests {
         let dir = temp("k4-ai");
         let mut app = app_at(&dir);
 
-        // AiDest::Panel when ai_panel is None
+        // AiDest::Panel when ai_panel is None: the reply is consumed, no panel
+        // appears, and the status still reports the action done.
         let (tx, rx) = std::sync::mpsc::channel();
         tx.send(AiMsg::Done("reply".into())).expect("send");
         app.ai_panel = None;
@@ -1683,9 +1684,14 @@ mod tests {
             dest: AiDest::Panel,
             label: "ask".into(),
         });
+        let tabs = app.editor.tabs.len();
         app.poll_ai_replace();
+        assert!(app.ai_replace.is_none());
+        assert!(app.ai_panel.is_none());
+        assert_eq!(app.editor.tabs.len(), tabs, "the reply opened no tab");
+        assert_eq!(app.status, t!("status.ai_done", action = "ask").to_string());
 
-        // AiDest::Db when db is None
+        // AiDest::Db when db is None: likewise consumed without opening one.
         #[cfg(feature = "sql")]
         {
             let (tx, rx) = std::sync::mpsc::channel();
@@ -1697,14 +1703,21 @@ mod tests {
                 label: "sql".into(),
             });
             app.poll_ai_replace();
+            assert!(app.ai_replace.is_none());
+            assert!(app.db.is_none());
+            assert_eq!(app.status, t!("status.ai_done", action = "sql").to_string());
         }
 
-        // ai_panel_copy_last when panel has a reply but no active tab
+        // ai_panel_copy_last when panel has a reply but no active tab: nothing
+        // to copy through, so the status is left alone.
         let mut panel = crate::ai_panel::Panel::open();
         panel.push(crate::ai_panel::Role::Assistant, "hi");
         app.ai_panel = Some(panel);
         app.editor.tabs.clear();
+        app.status = "before".into();
         app.ai_panel_copy_last();
+        assert_eq!(app.status, "before");
+        assert!(app.editor.tabs.is_empty());
 
         let _ = std::fs::remove_dir_all(&dir);
     }

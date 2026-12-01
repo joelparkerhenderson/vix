@@ -107,12 +107,22 @@ mod tests {
     #[test]
     fn l2_which_key_empty_rows_and_jump_label_edge_cases() {
         let mut app = app_at(&temp("l2-hints"));
+        let blank = |term: &Terminal<TestBackend>| {
+            term.backend()
+                .buffer()
+                .content
+                .iter()
+                .all(|c| c.symbol() == " ")
+        };
 
+        // No rows: no popup at all (not even an empty box).
         let mut term = Terminal::new(TestBackend::new(60, 12)).unwrap();
         term.draw(|f| render_which_key("SPC", &[], f, Rect::new(0, 0, 60, 12)))
             .unwrap();
+        assert!(blank(&term));
 
-        // Jump labels with an off-screen line and an empty height rect.
+        // Jump labels with an off-screen line and an empty height rect: only
+        // the visible line gets its label, at the editor's left edge.
         app.editor.new_tab_with_content("a\nb\nc\n");
         app.layout.editor = Rect::new(0, 0, 40, 2);
         app.jump = Some(crate::app::JumpMode {
@@ -120,9 +130,17 @@ mod tests {
             typed: String::new(),
         });
         term.draw(|f| draw_jump_labels(&app, f)).unwrap();
+        let buf = term.backend().buffer();
+        assert_eq!(buf[(0, 0)].symbol(), "b");
+        assert_eq!(buf[(1, 0)].symbol(), "b");
+        assert!(
+            !buf.content.iter().any(|c| c.symbol() == "a"),
+            "off-screen label drawn"
+        );
 
         // No active tab -> early return.
         app.editor.tabs.clear();
         term.draw(|f| draw_jump_labels(&app, f)).unwrap();
+        assert!(blank(&term));
     }
 }

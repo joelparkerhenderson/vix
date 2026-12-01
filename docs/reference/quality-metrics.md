@@ -26,12 +26,12 @@ Every other number (crates, tests, keys, allowlist entries) is exact.
 | Lines of Rust in `src/` | 362,000 |
 | Lines of Rust in `tests/` | 64,000 |
 | Lines of Rust elsewhere (`benches/`, `examples/`, `build.rs`) | 5,000 |
-| Test functions (`#[test]`, `#[tokio::test]`) | 7,401 |
+| Test functions (`#[test]`, `#[tokio::test]`) | 7,403 |
 | Property tests (`#[test]` in `proptest!`) | 134 in 60 blocks |
 | Fuzz targets (`fuzz/fuzz_targets/`) | 28 |
 | Criterion benchmark files (`benches/`) | 7 |
 | Ignored tests (`#[ignore]`) | 8 (none in flaky quarantine) |
-| Lint suppressions in `src/` (`allow`/`expect` attributes) | 199 |
+| Lint suppressions in `src/` (`allow`/`expect` attributes) | 200 |
 | Translation keys (`crates/vix-i18n/locales/`) | 4,167 in 12 files |
 
 ## Crates per layer
@@ -163,7 +163,7 @@ file of the crate, property tests included.
 | `vix-editorconfig` | 900 | 200 | 36 | 4 | 0 |
 | `vix-emmet` | 400 | 0 | 10 | 2 | 0 |
 | `vix-encoding` | 500 | 0 | 9 | 0 | 0 |
-| `vix-fhir` | 2,000 | 200 | 38 | 0 | 0 |
+| `vix-fhir` | 2,100 | 200 | 38 | 0 | 0 |
 | `vix-file-browser-panel` | 900 | 0 | 13 | 0 | 0 |
 | `vix-file-information-panel` | 500 | 0 | 6 | 0 | 0 |
 | `vix-fileops` | 4,800 | 0 | 92 | 0 | 0 |
@@ -178,7 +178,7 @@ file of the crate, property tests included.
 | `vix-http-client` | 3,000 | 100 | 66 | 2 | 0 |
 | `vix-i18n` | 400 | 0 | 7 | 0 | 0 |
 | `vix-im` | 2,700 | 100 | 62 | 7 | 0 |
-| `vix-im-irc` | 3,200 | 400 | 68 | 7 | 0 |
+| `vix-im-irc` | 3,300 | 400 | 69 | 7 | 0 |
 | `vix-im-panel` | 700 | 0 | 7 | 0 | 0 |
 | `vix-input` | 600 | 0 | 7 | 0 | 0 |
 | `vix-jupyter` | 1,800 | 1,500 | 50 | 0 | 0 |
@@ -239,7 +239,7 @@ file of the crate, property tests included.
 | `vix-theme-model` | 900 | 0 | 11 | 0 | 0 |
 | `vix-time-zone-model` | 2,700 | 0 | 4 | 0 | 0 |
 | `vix-todo-tree` | 500 | 0 | 8 | 0 | 0 |
-| `vix-tui` | 125,300 | 45,100 | 2,808 | 0 | 7 |
+| `vix-tui` | 125,900 | 45,100 | 2,809 | 0 | 7 |
 | `vix-tutor` | 500 | 0 | 14 | 0 | 0 |
 | `vix-undo-store` | 1,100 | 0 | 17 | 0 | 0 |
 | `vix-undo-tree-panel` | 500 | 0 | 7 | 0 | 0 |

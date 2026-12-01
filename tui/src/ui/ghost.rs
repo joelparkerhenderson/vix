@@ -78,14 +78,33 @@ mod tests {
         let rev = tab.editor.revision();
         app.ghost.ghost =
             crate::lsp::ghost::Ghost::new("a\u{200b}bcdefghijklmnopqrstuvwxyz\nsecond", rev, len);
+        let row = |term: &Terminal<TestBackend>, y: u16| -> String {
+            let buf = term.backend().buffer();
+            (0..buf.area.width)
+                .map(|x| buf[(x, y)].symbol().to_string())
+                .collect()
+        };
+        let blank = |term: &Terminal<TestBackend>| {
+            term.backend()
+                .buffer()
+                .content
+                .iter()
+                .all(|c| c.symbol() == " ")
+        };
 
         let mut term = Terminal::new(TestBackend::new(20, 4)).unwrap();
         // Normal draw: multiline (`more == true`), zero-width char skipped, clipped at right edge.
         term.draw(|f| draw_ghost(&app, f, Rect::new(0, 0, 12, 4)))
             .unwrap();
+        let first = row(&term, 0);
+        // The zero-width space is dropped, so the letters run on unbroken,
+        // and the suggestion stops at the area's right edge (column 12).
+        assert_eq!(first.trim(), "ab", "{first:?}");
+        assert_eq!(first.find('b'), Some(11), "{first:?}");
         // Zero-height area: cursor not visible (`get_visible_cursor` returns None).
         term.draw(|f| draw_ghost(&app, f, Rect::new(0, 0, 12, 0)))
             .unwrap();
+        assert!(blank(&term));
         // Soft wrap enabled: returns early.
         app.editor
             .active_tab_mut()
@@ -94,5 +113,6 @@ mod tests {
             .set_soft_wrap(true);
         term.draw(|f| draw_ghost(&app, f, Rect::new(0, 0, 12, 4)))
             .unwrap();
+        assert!(blank(&term));
     }
 }

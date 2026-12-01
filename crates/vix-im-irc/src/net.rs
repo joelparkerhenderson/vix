@@ -509,11 +509,17 @@ mod tests {
         let name = ServerName::try_from("example.com".to_string()).unwrap();
         let conn = rustls::ClientConnection::new(tls_config().unwrap(), name).unwrap();
         let mut transport = Transport::Tls(Box::new(rustls::StreamOwned::new(conn, tcp)));
-        let _ = transport.tcp().peer_addr().unwrap();
+        // The raw socket under the TLS layer is the one we connected.
+        assert_eq!(transport.tcp().peer_addr().unwrap(), addr);
         let _ = transport.write(b"PING\r\n");
         let _ = transport.flush();
         let mut buf = [0u8; 16];
-        let _ = transport.read(&mut buf);
+        // The server answered in plain text, so the handshake fails: the
+        // read is an error, and its bytes never reach the caller as if they
+        // had been decrypted.
+        let read = transport.read(&mut buf);
+        assert!(read.is_err(), "{read:?}");
+        assert_eq!(buf, [0u8; 16]);
         server.join().unwrap();
     }
 }

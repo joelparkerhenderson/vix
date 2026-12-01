@@ -433,14 +433,30 @@ mod tests {
     fn l2_draw_pane_missing_tab_and_oob_ruler_are_safe() {
         let mut app = split_app("l2-pane-oob");
         let mut terminal = Terminal::new(TestBackend::new(100, 10)).unwrap();
+        let area = Rect::new(0, 0, 50, 10);
+        let mut text = Rect::default();
         terminal
             .draw(|f| {
-                // Out-of-bounds tab index in draw_pane.
-                let _ = draw_pane(&mut app, f, Rect::new(0, 0, 50, 10), 999);
-                // Ruler extending past buffer height hits cell_mut == None safely.
+                // Out-of-bounds tab index in draw_pane: it still lays out
+                // inside the area it was given.
+                text = draw_pane(&mut app, f, area, 999);
+            })
+            .unwrap();
+        assert_eq!(text.intersection(area), text, "{text:?}");
+
+        // Ruler extending past buffer height hits cell_mut == None safely, and
+        // still draws the guide on every row that exists.
+        let mut x = 0;
+        terminal
+            .draw(|f| {
                 let tab = app.editor.active_tab().unwrap();
+                x = u16::try_from(tab.editor.gutter_width() + super::RULER_COLUMN).unwrap();
                 tint_ruler(f, Rect::new(0, 0, 100, 20), &tab.editor);
             })
             .unwrap();
+        let buf = terminal.backend().buffer();
+        for y in 0..10 {
+            assert_eq!(buf[(x, y)].symbol(), "│", "row {y}");
+        }
     }
 }

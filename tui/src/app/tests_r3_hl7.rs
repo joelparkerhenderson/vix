@@ -269,6 +269,7 @@ fn poll_hl7_maps_every_send_error_and_ack_variant() {
     use std::io::ErrorKind;
 
     let mut app = app_at(&temp("hl7-variants"));
+    let mut said = Vec::new();
     for err in [
         SendError::Resolve,
         SendError::Connect(ErrorKind::ConnectionRefused),
@@ -284,9 +285,22 @@ fn poll_hl7_maps_every_send_error_and_ack_variant() {
             control_id: Some("ID1".into()),
             rx,
         });
+        let before = app.messages.items.len();
         app.poll_hl7();
         assert!(!app.hl7_running());
+        assert_eq!(
+            app.messages.items.len(),
+            before + 1,
+            "each failure is logged once"
+        );
+        said.push(app.messages.items.last().unwrap().text.clone());
     }
+    // Each failure gets its own explanation (Write is the generic I/O one).
+    for (i, a) in said.iter().enumerate() {
+        assert_ne!(a, "");
+        assert!(!said[i + 1..].contains(a), "{a:?} said twice: {said:?}");
+    }
+    let mut acks = Vec::new();
 
     for (ctrl_id, msa) in [
         ("EXPECTED", "MSA|AA|WRONG\r"),
@@ -304,7 +318,13 @@ fn poll_hl7_maps_every_send_error_and_ack_variant() {
             control_id: Some(ctrl_id.into()),
             rx,
         });
+        app.status.clear();
         app.poll_hl7();
         assert_ne!(app.status, "");
+        acks.push(app.status.clone());
     }
+    // A positive and a negative acknowledgement read differently, and so
+    // does an ACK for some other message.
+    assert_ne!(acks[2], acks[3], "AA vs AE");
+    assert_ne!(acks[0], acks[2], "wrong control id vs AA");
 }

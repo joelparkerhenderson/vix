@@ -1289,7 +1289,19 @@ mod frame_tests {
                     draw_closed_panels_b(&mut app, frame, area, h);
                 })
                 .expect("draw");
+            // Nothing at all is drawn into an empty area (the always-on
+            // chrome - menu bar, status bar, docks - draws in a real one).
+            if area.area() == 0 {
+                let buf = terminal.backend().buffer();
+                assert!(
+                    buf.content.iter().all(|c| c.symbol() == " "),
+                    "something drew outside an empty area"
+                );
+            }
         }
+        // And drawing them opened nothing.
+        assert_eq!(app.open_overlays().count(), 0);
+        assert!(app.editor.tabs.is_empty());
     }
 
     #[test]
@@ -1331,6 +1343,21 @@ mod frame_tests {
         let mut terminal =
             ratatui::Terminal::new(ratatui::backend::TestBackend::new(100, 30)).unwrap();
         terminal.draw(|f| draw(&mut app, f)).unwrap();
+        let screen = |terminal: &ratatui::Terminal<ratatui::backend::TestBackend>| -> String {
+            let buf = terminal.backend().buffer();
+            (0..buf.area.height)
+                .map(|y| {
+                    (0..buf.area.width)
+                        .map(|x| buf[(x, y)].symbol())
+                        .collect::<String>()
+                })
+                .collect::<Vec<_>>()
+                .join("\n")
+        };
+        let first = screen(&terminal);
+        // The status bar names the branch, and the preview tab its buffer.
+        assert!(first.contains("main"), "{first}");
+        assert!(first.contains("body"), "{first}");
 
         // Direct edge calls: draw_menu_overlay with menu.open == None, draw_overlay_3 fallback,
         // explorer draw (with cut pending), markdown preview with hyperlinks on (plain & url).
@@ -1352,6 +1379,11 @@ mod frame_tests {
                 info_panels::draw_markdown_preview(&mut app, f, area);
             })
             .unwrap();
+        // The last preview drawn is the one with the link, and its text is
+        // all there.
+        let second = screen(&terminal);
+        assert!(second.contains("visit"), "{second}");
+        assert!(!second.contains("plain text without links"), "{second}");
 
         #[cfg(feature = "image")]
         {

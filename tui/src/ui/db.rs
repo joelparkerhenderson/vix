@@ -2178,6 +2178,10 @@ mod tests {
     }
 
     #[test]
+    #[allow(
+        clippy::too_many_lines,
+        reason = "one scenario walked through five screens"
+    )]
     fn draw_db_compare_flags_multi_candidate_tx_and_plan_marks() {
         use crate::db::connect::{Connection, Kind};
         use vix_input::{KeyCode, KeyEvent, KeyModifiers};
@@ -2239,10 +2243,19 @@ mod tests {
             std::thread::sleep(std::time::Duration::from_millis(5));
         }
         let mut app = app_with(b);
-        let _ = draw(&mut app, 100, 24);
+        let shown = text(&draw(&mut app, 100, 24));
+        assert!(
+            shown.contains(tx_label(crate::db::TxState::Open)),
+            "{shown}"
+        );
         // Open compare with 2 candidates (`b` and `c`) so non-selected row draws `theme::base()`.
         app.db.as_mut().unwrap().open_compare();
-        let _ = draw(&mut app, 100, 24);
+        let shown = text(&draw(&mut app, 100, 24));
+        assert_eq!(
+            app.db.as_ref().unwrap().compare().unwrap().screen,
+            crate::db::compare::review::Screen::Pick
+        );
+        assert!(shown.contains(" b") && shown.contains(" c"), "{shown}");
         // Run compare against `b`: column type change on SQLite triggers manual/risky flags!
         let _ = app.db.as_mut().unwrap().handle_key(enter, pages);
         let t1 = std::time::Instant::now();
@@ -2252,21 +2265,34 @@ mod tests {
             app.db.as_mut().unwrap().poll_compare();
             std::thread::sleep(std::time::Duration::from_millis(5));
         }
-        let _ = draw(&mut app, 100, 24);
+        let shown = text(&draw(&mut app, 100, 24));
+        // The table only the source has is listed for review.
+        assert!(shown.contains("extra"), "{shown}");
         // Enter the Confirm screen on the Production target so `target_environment()` renders.
         let _ = app
             .db
             .as_mut()
             .unwrap()
             .handle_key(KeyEvent::new(KeyCode::Char('r'), KeyModifiers::NONE), pages);
-        let _ = draw(&mut app, 100, 24);
-        // Back to workbench, trigger a write confirmation so `pending_statements()` renders.
+        let shown = text(&draw(&mut app, 100, 24));
+        assert!(shown.to_lowercase().contains("production"), "{shown}");
+        // Back to workbench and run a write. Connection `a` is a local one,
+        // so the write runs straight away rather than asking first.
         let b = app.db.as_mut().unwrap();
         let _ = b.handle_key(KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE), pages);
         let _ = b.handle_key(KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE), pages);
         b.query = crate::db::editor::Query::from_text("DELETE FROM t WHERE id = 1");
         let _ = b.handle_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::CONTROL), pages);
-        let _ = draw(&mut app, 100, 24);
+        assert_eq!(b.view, View::Workbench, "no confirmation for a local write");
+        assert!(b.query_running());
+        let t3 = std::time::Instant::now();
+        while b.query_running() && t3.elapsed() < std::time::Duration::from_secs(60) {
+            b.poll_query();
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        assert!(!b.query_running(), "delete stalled");
+        let shown = text(&draw(&mut app, 100, 24));
+        assert!(shown.contains("DELETE FROM t WHERE id = 1"), "{shown}");
         // Trigger popup near the bottom of a short editor pane so it flips above cursor.
         let b = app.db.as_mut().unwrap();
         let _ = b.handle_key(KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE), pages);
@@ -2278,14 +2304,19 @@ mod tests {
         let _ = draw(&mut app, 100, 14);
         // Render an EXPLAIN QUERY PLAN result with warn/hot rows (non-selected rows).
         let b = app.db.as_mut().unwrap();
-        b.query = crate::db::editor::Query::from_text("EXPLAIN QUERY PLAN SELECT * FROM t");
-        let _ = b.handle_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::CONTROL), pages);
+        // Close the completion popup first, or it takes the Ctrl+Enter.
+        let _ = b.handle_key(KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE), pages);
+        b.query = crate::db::editor::Query::from_text("SELECT * FROM t");
+        b.focus = crate::db::Pane::Editor;
+        let _ = b.handle_key(KeyEvent::new(KeyCode::F(6), KeyModifiers::NONE), pages);
         let t2 = std::time::Instant::now();
         while b.query_running() && t2.elapsed() < std::time::Duration::from_secs(60) {
             b.poll_query();
             std::thread::sleep(std::time::Duration::from_millis(5));
         }
-        let _ = draw(&mut app, 100, 24);
+        let shown = text(&draw(&mut app, 100, 24));
+        // SQLite's plan for a full read names a scan of the table.
+        assert!(shown.contains("SCAN"), "{shown}");
         let _ = std::fs::remove_dir_all(&root);
     }
 

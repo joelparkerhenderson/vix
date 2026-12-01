@@ -1105,9 +1105,14 @@ mod tests {
         // switch_workspace warning when session_path is a directory
         let sess_dir = dir.join("sess-is-dir");
         std::fs::create_dir_all(&sess_dir).expect("mkdir");
-        app2.session_path = Some(sess_dir);
+        app2.session_path = Some(sess_dir.clone());
+        let before = app2.messages.items.len();
         app2.switch_workspace(&dir, &[]);
-        assert!(!app2.messages.items.is_empty());
+        assert!(
+            app2.messages.items.len() > before,
+            "the session write failure is reported"
+        );
+        assert!(sess_dir.is_dir());
 
         // apply_settings when theme and time_zone differ from `old` (restoring defaults!) -> L625
         let mut old = Settings::default();

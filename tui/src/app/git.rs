@@ -1971,13 +1971,16 @@ mod k4_git_tests {
         app.git_log_subproject();
 
         // apply_hunk_index error path in non-git directory
+        app.status.clear();
         app.apply_hunk_index(
             "lib.rs",
             "x\n",
             "status.hunk_staged",
             "status.stage_hunk_failed",
         );
+        // Not a repository: the failure is reported, not a staged hunk.
         assert_ne!(app.status, "");
+        assert_ne!(app.status, t!("status.hunk_staged").to_string());
 
         // open_selected_commit_diff when LogPanel is empty
         app.git_log = Some(crate::git::LogPanel::new(

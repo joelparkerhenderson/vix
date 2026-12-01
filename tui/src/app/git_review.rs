@@ -891,10 +891,12 @@ diff --git a/a.txt b/a.txt
             })
             .expect("added row");
         app.editor.goto(added_row + 1, None, app.layout.editor);
+        let before = app.messages.items.len();
         app.review_stage_hunk();
         app.review_stage_all();
         app.review_stage_lines();
-        assert!(!app.messages.items.is_empty());
+        // Not a repository: each stage attempt's git error is reported.
+        assert!(app.messages.items.len() > before);
 
         // review_goto_hunk when review has no hunks at all
         app.review

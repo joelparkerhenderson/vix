@@ -270,11 +270,24 @@ mod l1_replace_guard_tests {
         std::fs::create_dir_all(&as_dir).expect("mkdir");
         let mut app = app_at(&dir);
 
-        // apply_reviewed writing to an existing directory hits write_failed error arm (L207-209)
-        let plan = vec![(as_dir, "new content".to_string())];
-        let review = ReplaceReview::new(ReviewOrigin::Text, false);
-        let _ = app.apply_reviewed(&plan, &review);
-        assert!(!app.messages.items.is_empty());
+        // apply_reviewed against a target that is now a directory: it cannot
+        // be read back as the previewed text, so it is reported as changed,
+        // listed as a conflict, and left alone.
+        let plan = vec![(as_dir.clone(), "new content".to_string())];
+        let mut review = ReplaceReview::new(ReviewOrigin::Text, false);
+        review.push(1, "old content");
+        let before = app.messages.items.len();
+        let applied = app.apply_reviewed(&plan, &review);
+        assert!(
+            app.messages.items.len() > before,
+            "the conflict is reported"
+        );
+        assert_eq!(applied.conflicted, vec![as_dir.clone()]);
+        assert_eq!(applied.files.len(), 0);
+        assert!(as_dir.is_dir());
+        // A review with no targets applies nothing.
+        let applied = app.apply_reviewed(&plan, &ReplaceReview::new(ReviewOrigin::Text, false));
+        assert!(applied.files.is_empty() && applied.conflicted.is_empty());
 
         let _ = std::fs::remove_dir_all(&dir);
     }

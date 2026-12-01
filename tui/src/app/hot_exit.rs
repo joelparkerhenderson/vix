@@ -1146,8 +1146,13 @@ mod k4_hot_exit_tests {
             original: dir.join("orig.txt"),
             copy: non_empty_dir,
         };
+        app.status.clear();
         app.discard_backup(&Recovery::InterruptedSave(bad_discard));
-        assert_ne!(app.status, "");
+        assert_ne!(app.status, "", "the failure is reported");
+        assert!(
+            dir.join("dir_as_copy").join("child").exists(),
+            "the copy is kept"
+        );
 
         // restore_interrupted_save fails when original target path is an existing directory
         // using a v2 recovery record (so `record.original` is `Some(target_dir)`).
@@ -1162,10 +1167,14 @@ mod k4_hot_exit_tests {
         );
         std::fs::write(&restore_copy, payload.as_bytes()).expect("write restore copy");
         let bad_restore = vix_fileops::Recovery {
-            original: target_dir,
-            copy: restore_copy,
+            original: target_dir.clone(),
+            copy: restore_copy.clone(),
         };
+        app.status.clear();
         app.restore_interrupted_save(&bad_restore);
-        assert_ne!(app.status, "");
+        assert_ne!(app.status, "", "the failure is reported");
+        // The directory is not replaced, and the record is kept for another try.
+        assert!(target_dir.is_dir());
+        assert!(restore_copy.exists());
     }
 }

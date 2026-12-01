@@ -105,9 +105,11 @@ impl std::error::Error for ParseError {}
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum EncodeError {
-    /// A command, parameter, tag or prefix holds CR, LF or NUL.
+    /// A command, parameter, tag or prefix holds CR, LF or NUL; or a tag key
+    /// is empty or holds a space, `;` or `=`; or the prefix is empty or holds
+    /// a space.
     ForbiddenChar,
-    /// The command is empty or contains a space.
+    /// The command is empty, contains a space, or starts with `@` or `:`.
     BadCommand,
     /// A parameter other than the last is empty, contains a space or starts
     /// with `:`.
@@ -178,24 +180,22 @@ pub fn escape_tag_value(value: &str) -> String {
 
 /// Parse the `;`-separated IRCv3 tag block (without the leading `@`).
 ///
-/// A tag with no `=` or an empty value has `value: None`; values are
-/// unescaped per the message-tags spec.
+/// A tag with no `=`, or a value that unescapes to nothing, has `value:
+/// None`; values are unescaped per the message-tags spec. A tag with an empty
+/// key is dropped.
 fn parse_tags(raw: &str) -> Vec<Tag> {
     raw.split(';')
-        .filter(|t| !t.is_empty())
-        .map(|t| match t.split_once('=') {
-            Some((k, v)) if !v.is_empty() => Tag {
-                key: k.to_string(),
-                value: Some(unescape_tag_value(v)),
-            },
-            Some((k, _)) => Tag {
-                key: k.to_string(),
-                value: None,
-            },
-            None => Tag {
-                key: t.to_string(),
-                value: None,
-            },
+        .filter_map(|t| {
+            let (key, value) = t.split_once('=').unwrap_or((t, ""));
+            // A tag with no key carries nothing a client can look up.
+            if key.is_empty() {
+                return None;
+            }
+            let value = unescape_tag_value(value);
+            Some(Tag {
+                key: key.to_string(),
+                value: (!value.is_empty()).then_some(value),
+            })
         })
         .collect()
 }
@@ -294,23 +294,31 @@ impl Line {
         if !self.tags.is_empty() {
             out.push('@');
             for (i, tag) in self.tags.iter().enumerate() {
-                if has_forbidden(&tag.key) || tag.key.contains([' ', ';', '=']) {
+                // An empty key would vanish on the way back in (empty tags are
+                // skipped), so it cannot be written either.
+                if tag.key.is_empty()
+                    || has_forbidden(&tag.key)
+                    || tag.key.contains([' ', ';', '='])
+                {
                     return Err(EncodeError::ForbiddenChar);
                 }
                 if i > 0 {
                     out.push(';');
                 }
                 out.push_str(&tag.key);
-                if let Some(v) = &tag.value {
+                // A value that escapes to nothing is written as no value, which
+                // is how it reads back.
+                let value = tag.value.as_deref().map(escape_tag_value);
+                if let Some(v) = value.filter(|v| !v.is_empty()) {
                     out.push('=');
-                    out.push_str(&escape_tag_value(v));
+                    out.push_str(&v);
                 }
             }
             out.push(' ');
         }
         if let Some(prefix) = &self.prefix {
             let p = prefix.to_string();
-            if has_forbidden(&p) || p.contains(' ') {
+            if p.is_empty() || has_forbidden(&p) || p.contains(' ') {
                 return Err(EncodeError::ForbiddenChar);
             }
             out.push(':');
@@ -320,7 +328,12 @@ impl Line {
         if has_forbidden(&self.command) {
             return Err(EncodeError::ForbiddenChar);
         }
-        if self.command.is_empty() || self.command.contains(' ') {
+        // A command starting with `@` or `:` would read back as tags or a
+        // prefix.
+        if self.command.is_empty()
+            || self.command.contains(' ')
+            || self.command.starts_with(['@', ':'])
+        {
             return Err(EncodeError::BadCommand);
         }
         out.push_str(&self.command);
@@ -557,6 +570,37 @@ mod cov_tests {
         assert_eq!(l.to_wire(), Err(EncodeError::BadCommand));
         let l = Line::new("A B", &[]);
         assert_eq!(l.to_wire(), Err(EncodeError::BadCommand));
+    }
+
+    #[test]
+    fn what_to_wire_writes_reads_back_the_same() {
+        // A tag with no key is dropped on reading, and cannot be written.
+        let l = Line::parse("@a=1;=x;=;b CMD").unwrap();
+        let keys: Vec<&str> = l.tags.iter().map(|t| t.key.as_str()).collect();
+        assert_eq!(keys, ["a", "b"]);
+        let mut keyless = Line::new("PING", &[]);
+        keyless.tags.push(Tag {
+            key: String::new(),
+            value: None,
+        });
+        assert_eq!(keyless.to_wire(), Err(EncodeError::ForbiddenChar));
+        // A value that unescapes (or escapes) to nothing is no value.
+        assert_eq!(Line::parse("@k=\\ CMD").unwrap().tags[0].value, None);
+        let mut nul = Line::new("PING", &[]);
+        nul.tags.push(Tag {
+            key: "k".into(),
+            value: Some("\0".into()),
+        });
+        assert_eq!(nul.to_wire().unwrap(), "@k PING");
+        // A command that would read back as tags or a prefix is refused.
+        let l = Line::parse("@;; @X").unwrap();
+        assert_eq!(l.command, "@X");
+        assert_eq!(l.to_wire(), Err(EncodeError::BadCommand));
+        assert_eq!(Line::new(":X", &[]).to_wire(), Err(EncodeError::BadCommand));
+        // So does an empty prefix.
+        let mut l = Line::new("PING", &[]);
+        l.prefix = Some(Prefix::parse(""));
+        assert_eq!(l.to_wire(), Err(EncodeError::ForbiddenChar));
     }
 
     #[test]

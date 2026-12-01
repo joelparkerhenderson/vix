@@ -4646,13 +4646,18 @@ impl App {
                 }
             }};
         }
-        // Editor edit (marks the buffer dirty).
+        // Editor edit (marks the buffer dirty). A read-only buffer refuses it,
+        // as `edit.*` does (these are the keymaps' bare action names).
         macro_rules! edm {
             ($m:ident) => {{
-                if let Some(t) = self.editor.active_tab_mut() {
-                    t.editor.$m();
+                if self.active_read_only() {
+                    self.status = t!("status.read_only_blocked").to_string();
+                } else {
+                    if let Some(t) = self.editor.active_tab_mut() {
+                        t.editor.$m();
+                    }
+                    self.mark_active_dirty();
                 }
-                self.mark_active_dirty();
             }};
         }
         match id {
@@ -8710,6 +8715,11 @@ impl App {
     /// Handle a key in the unsaved-changes prompt: `s` saves, `d` discards, `c`/Esc keeps the
     /// buffer open.
     fn unsaved_key(&mut self, key: KeyEvent) {
+        // With no question open there is nothing to answer: `s` must not
+        // start a save (or a Save As prompt) behind the user's back.
+        if self.unsaved.is_none() {
+            return;
+        }
         match key.code {
             KeyCode::Char('s' | 'S') => self.unsaved_save(),
             KeyCode::Char('d' | 'D') => self.unsaved_discard(),

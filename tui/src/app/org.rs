@@ -48,6 +48,12 @@ impl App {
     /// Dispatch an `org.*` action against the active buffer. Returns `true` if
     /// `action` was an Org command.
     pub(super) fn org_action(&mut self, action: &str) -> bool {
+        // A read-only buffer refuses every Org/node command that rewrites it
+        // (or asks for input only to rewrite it), as `edit.*` does.
+        if Self::org_action_edits_buffer(action) && self.active_read_only() {
+            self.status = t!("status.read_only_blocked").to_string();
+            return true;
+        }
         match action {
             "org.cycle_visibility" => {
                 if !self.org_toggle_drawer_fold() {
@@ -103,6 +109,54 @@ impl App {
             }
         }
         true
+    }
+
+    /// Whether `action` rewrites the active buffer, directly or once its
+    /// prompt is answered, so a read-only buffer must refuse it.
+    fn org_action_edits_buffer(action: &str) -> bool {
+        const EDITS: &[&str] = &[
+            "org.promote",
+            "org.demote",
+            "org.cycle_todo",
+            "org.priority.up",
+            "org.priority.down",
+            "org.toggle_checkbox",
+            "org.ctrl_c_ctrl_c",
+            "org.close_note",
+            "org.update_statistics",
+            "org.move_up",
+            "org.move_down",
+            "org.clock_in",
+            "org.clock_out",
+            "org.new_heading",
+            "org.subtree.cut",
+            "org.subtree.paste",
+            "org.sort_children",
+            "org.footnote",
+            "org.columns.insert_dblock",
+            "org.columns.update_dblock",
+            "org.columns.update_all_dblocks",
+            "org.archive.subtree",
+            "org.archive.tag",
+            "org.set_tags",
+            "org.set_property",
+            "org.timestamp",
+            "org.timestamp_inactive",
+            "org.schedule",
+            "org.deadline",
+            "org.date_up",
+            "org.date_down",
+            "org.link.insert",
+            "node.nodeify",
+            "node.extract_subtree",
+            "node.insert_transclusion",
+            "roam.tag_add",
+            "roam.alias_add",
+            "roam.ref_add",
+        ];
+        EDITS.contains(&action)
+            || action.starts_with("org.emphasis.")
+            || action.starts_with("org.block.")
     }
 
     /// Dispatch the Org structure / date / link / tag editing actions (the

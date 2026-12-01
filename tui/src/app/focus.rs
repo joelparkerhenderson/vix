@@ -67,17 +67,25 @@ mod l1_focus_tests {
         let mut app = app_at(&dir);
         app.settings.editor_behavior.auto_save = crate::settings::AutoSave::FocusLost;
 
-        // No dirty tabs -> early return (L44)
+        // No dirty tabs -> early return (L44): nothing saved, no status.
+        app.status = "before".into();
         app.on_focus_lost();
+        assert_eq!(app.status, "before");
 
         // Dirty tab whose path is a directory -> write_active_to_disk returns false (L52)
         let blocked = dir.join("is-a-dir");
         std::fs::create_dir_all(&blocked).expect("mkdir");
         app.editor.new_tab_with_content("modified\n");
+        let failing = app.editor.active;
         let tab = app.editor.active_tab_mut().expect("tab");
-        tab.path = Some(blocked);
+        tab.path = Some(blocked.clone());
         tab.dirty = true;
         app.on_focus_lost();
+        // The failure stays on that tab, still dirty, and is not reported as saved.
+        assert_eq!(app.editor.active, failing);
+        assert!(app.editor.active_tab().expect("tab").dirty);
+        assert_ne!(app.status, t!("status.auto_saved").to_string());
+        assert!(blocked.is_dir(), "the directory was not overwritten");
 
         let _ = std::fs::remove_dir_all(&dir);
     }
