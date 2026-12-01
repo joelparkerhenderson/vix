@@ -297,6 +297,7 @@ Actions are `run.*`.
 | ----------------- | ------------------------------------------------------------ |
 | Start / Stop      | Launch or terminate the session for the active file          |
 | Attach            | Start the adapter and send `attach` with its `debug_adapters.attach` table (T617) |
+| Debug Target…     | Pick a `[[debug]]` target from `.vix/run.toml`; run its prerequisite, then start its adapter (T821) |
 | Toggle Breakpoint | Add/remove a breakpoint on the cursor's line                 |
 | Edit Breakpoint…  | Set the cursor line's breakpoint condition, hit condition and log message (T617) |
 | Exception Breakpoints… | Toggle the adapter's exception filters (T617)           |

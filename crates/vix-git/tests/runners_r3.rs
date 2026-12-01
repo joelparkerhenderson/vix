@@ -310,6 +310,17 @@ fn branches_checkout_commit_amend_and_log() {
     let single = vix_git::review_diff(&dir, &log[0].sha).unwrap();
     assert!(single.contains("+++ b/c.txt"));
     assert_eq!(vix_git::review_diff(&dir, "-x"), None);
+    // T820: the range's commits, `b ^a` for `a..b`.
+    assert_eq!(
+        vix_git::review_revision(&dir, &range),
+        Some(format!("{} ^{}", log[0].sha, log[1].sha))
+    );
+    assert_eq!(
+        vix_git::review_revision(&dir, &log[0].sha).as_deref(),
+        Some(log[0].sha.as_str())
+    );
+    assert_eq!(vix_git::review_revision(&dir, "no-such-branch..HEAD"), None);
+    assert_eq!(vix_git::review_revision(&dir, "-x"), None);
 
     assert_eq!(
         vix_git::show_file_at(&dir, &log[1].sha, "a.txt").as_deref(),

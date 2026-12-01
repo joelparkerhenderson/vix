@@ -10808,7 +10808,19 @@ were not exercised.
   buffers, disk, visible outcome and server reply; include a rename after a
   non-ASCII character (negotiated position encoding).
   `tui/src/app/ide_parity.rs`, `tui/src/app/lsp_dap.rs`, `crates/vix-lsp/src/lib.rs`
-- [ ] **T820 — Review comments tied to the right range and revision.**
+- [x] **T820 — Review comments tied to the right range and revision.**
+  (Done, branch `task/t820`: `vix_review::BoundReview` keeps the revision the
+  diff was taken at (`vix_git::review_revision`, `git rev-parse` ids) and, per
+  comment, an `Anchor` with the revision it was written at, a three-line diff
+  excerpt and an outdated flag. On load and on every re-diff each comment is
+  placed again by its code, ties broken by the excerpt; none or several →
+  outdated, listed with its excerpt under the review's title, editable there,
+  and exported with `outdated, written on <rev>`. `Review`/`Comment` are
+  unchanged (semver). Tests: unit tests in `vix-review`, `review_revision` in
+  `vix-git`, and `review_comments_stay_with_their_range_and_revision` (real
+  git: two ranges that sanitize alike survive reopen and export separately;
+  advancing the branch moves one comment and keeps the other as outdated with
+  its context).)
   Verified: `main..feature/api` and `main..feature_api` share a storage name,
   and the loader ignores the stored range, so one range's comments load into
   the other. Use a collision-resistant key, validate the stored range on load
@@ -10822,7 +10834,7 @@ were not exercised.
   range check on load, legacy files still load. Still open: binding comments to
   the reviewed revision, keeping the code excerpt and marking comments outdated.
 
-- [ ] **T821 — Named debug target.** The debugger picks an adapter from the
+- [x] **T821 — Named debug target.** (Done: `[[debug]]` targets in `.vix/run.toml` (`vix_tasks::debug_target`: adapter id, `before` prerequisite, program, args, cwd, env); **Run → Debug Target…** and **Start or Continue** (`F5`/`Shift+F5` in both VS Code keymaps, palette entries) in `tui/src/app/debug_target.rs`, adapter started only after the prerequisite exits 0; the rust-analyzer `debugSingle`/`debug` lens builds with `--no-run --message-format=json` and debugs the artifact; **Project → Import VS Code Tasks and Launch…** (`vix_tasks::vscode_import`) previews then appends, listing unresolved variables, extension task types and unsupported fields, refusing to save in a declined workspace and waiting for trust remotely; acceptance in `tui/tests/integration/debug_target.rs` against a mock adapter: another package's file active, menu, palette and F5, a failed prerequisite, a Python project. Not done, as the task says: compound multi-session debugging; not tried against a real lldb-dap/debugpy here.) The debugger picks an adapter from the
   active file and runs one session; the named run configuration only drives
   shell commands; the rust-analyzer Debug lens has no handler. A tracked
   project config names adapter, prerequisite task, executable, args and working

@@ -1245,6 +1245,127 @@ fn review_range_and_single_commit_use_real_git_diffs() {
     fs::remove_dir_all(&dir).ok();
 }
 
+/// Open `range` through **Git → Review Range…** in `app`.
+fn t820_review(app: &mut App, range: &str) {
+    app.run_action("git.review");
+    type_text(app, range);
+    app.on_key(keycode(KeyCode::Enter));
+    assert_eq!(app.review.as_ref().unwrap().review.range, range);
+}
+
+/// Comment `text` on the review row that reads `row_text`.
+fn t820_comment(app: &mut App, row_text: &str, text: &str) {
+    let tab = app.editor.active_tab().unwrap().text();
+    let row = tab.lines().position(|l| l == row_text).unwrap();
+    app.editor.goto(row + 1, None, app.layout.editor);
+    app.run_action("git.review_comment");
+    type_text(app, text);
+    app.on_key(keycode(KeyCode::Enter));
+}
+
+/// T820: two ranges whose names sanitize alike keep their own comments
+/// through close, reopen and export; and when the branch moves on, a comment
+/// follows its line, while one whose line changed is kept as outdated, with
+/// the code it was written on, at the top of the review and in the export.
+#[test]
+fn review_comments_stay_with_their_range_and_revision() {
+    let dir = unique_dir("review-t820").canonicalize().unwrap();
+    let _ = fs::remove_dir_all(dir.join(".vix"));
+    init_git_repo(&dir, "Ada Lovelace");
+    let git = |args: &[&str]| fixture_git(&dir, args);
+    fs::write(dir.join("f"), "one\n").unwrap();
+    git(&["add", "."]);
+    git(&["commit", "-q", "-m", "seed"]);
+    git(&["checkout", "-q", "-b", "feature/api"]);
+    fs::write(dir.join("f"), "one\nalpha\nbeta\ngamma\n").unwrap();
+    git(&["commit", "-q", "-am", "api"]);
+    git(&["checkout", "-q", "-b", "feature_api", "main"]);
+    fs::write(dir.join("f"), "one\nzeta\n").unwrap();
+    git(&["commit", "-q", "-am", "underscore"]);
+
+    let mut app = app_at(&dir);
+    app.refresh_git();
+    t820_review(&mut app, "main..feature/api");
+    t820_comment(&mut app, "+beta", "beta note");
+    t820_comment(&mut app, "+gamma", "gamma note");
+    app.run_action("git.review_export");
+    t820_review(&mut app, "main..feature_api");
+    t820_comment(&mut app, "+zeta", "zeta note");
+    app.run_action("git.review_export");
+
+    let md = |range: &str| {
+        fs::read_to_string(dir.join(format!(".vix/review/{}.md", vix_review::store_name(range))))
+            .unwrap()
+    };
+    let (slash, under) = (md("main..feature/api"), md("main..feature_api"));
+    assert!(
+        slash.contains("beta note") && !slash.contains("zeta note"),
+        "{slash}"
+    );
+    assert!(
+        under.contains("zeta note") && !under.contains("beta note"),
+        "{under}"
+    );
+
+    // A fresh session: each range reloads only its own comments.
+    let mut again = app_at(&dir);
+    again.refresh_git();
+    t820_review(&mut again, "main..feature_api");
+    let text = again.editor.active_tab().unwrap().text();
+    assert!(text.contains(">> zeta note") && !text.contains("beta note"));
+    t820_review(&mut again, "main..feature/api");
+    let state = again.review.as_ref().unwrap();
+    assert_eq!(state.review.comments.len(), 2);
+    assert_eq!(state.review.outdated_count(), 0);
+    let first = state.review.revision().unwrap().to_string();
+
+    // The branch moves on: two lines above, and gamma changes.
+    git(&["checkout", "-q", "feature/api"]);
+    fs::write(dir.join("f"), "one\nnew0\nnew1\nalpha\nbeta\nGAMMA\n").unwrap();
+    git(&["commit", "-q", "-am", "advance"]);
+    let mut later = app_at(&dir);
+    later.refresh_git();
+    t820_review(&mut later, "main..feature/api");
+    let state = later.review.as_ref().unwrap();
+    assert_ne!(state.review.revision(), Some(first.as_str()));
+    assert_eq!(state.review.outdated_count(), 1);
+    assert!(later.status.contains('1'), "{}", later.status);
+    let text = later.editor.active_tab().unwrap().text();
+    let lines: Vec<&str> = text.lines().collect();
+    // beta's comment followed it to line 5; gamma's is listed under the title
+    // with the code it was written on.
+    assert!(text.contains("+beta\n    >> beta note\n"), "{text}");
+    assert_eq!(lines[1], "    >> (outdated) f:4: gamma note");
+    assert!(lines[2..5].contains(&"       | +gamma"), "{text}");
+    assert!(!text.contains("+GAMMA\n    >>"));
+    later.run_action("git.review_export");
+    let out = md("main..feature/api");
+    assert!(out.contains("- **Line 5**: beta note"), "{out}");
+    assert!(
+        out.contains(&format!(
+            "- **Line 4, outdated, written on `{first}`**: gamma note"
+        )),
+        "{out}"
+    );
+    assert!(out.contains("  +beta\n  +gamma\n"), "{out}");
+
+    // The outdated comment can still be edited from its row.
+    later.editor.goto(2, None, later.layout.editor);
+    later.run_action("git.review_comment");
+    assert_eq!(later.prompt.as_ref().unwrap().input, "gamma note");
+    type_text(&mut later, "!");
+    later.on_key(keycode(KeyCode::Enter));
+    assert!(
+        later
+            .editor
+            .active_tab()
+            .unwrap()
+            .text()
+            .contains("(outdated) f:4: gamma note!")
+    );
+    fs::remove_dir_all(&dir).ok();
+}
+
 /// The subjects of `dir`'s commits, newest first (T633).
 fn t633_subjects(dir: &Path) -> Vec<String> {
     fixture_git(dir, &["log", "--format=%s"])

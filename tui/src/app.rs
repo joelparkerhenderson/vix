@@ -109,6 +109,7 @@ use jupyter as jupyter_state;
 use jupyter_off as jupyter_state;
 pub(crate) mod chooser;
 mod debug_panel;
+mod debug_target;
 pub(crate) mod edit_surface;
 pub(crate) mod info_panel;
 mod keymap;
@@ -2886,6 +2887,12 @@ pub struct App {
     cmake_segment: String,
     /// A `project.cmake.debug` launch waiting for its build to succeed.
     cmake_debug_after_build: Option<cmake::CmakeDebugLaunch>,
+    /// A debug target or Debug lens launch waiting for its prerequisite to
+    /// succeed (T821).
+    debug_launch_pending: Option<debug_target::PendingDebugLaunch>,
+    /// The debug target started last in this run of Vix, which **Start or
+    /// Continue** starts again (T821).
+    last_debug_target: Option<String>,
     /// Action ids of commands recently run from the palette, most-recent first
     /// (capped). Surfaced at the top of the `>` command list when the query is
     /// empty, and used as a tiebreak when ranking matches.
@@ -3388,6 +3395,8 @@ impl App {
             pending_project_command: None,
             cmake_segment: String::new(),
             cmake_debug_after_build: None,
+            debug_launch_pending: None,
+            last_debug_target: None,
             command_recents,
             last_search: None,
             closed_tabs: Vec::new(),
@@ -14745,6 +14754,7 @@ impl App {
                         self.status = t!("status.vcs_auth_needed").to_string();
                     }
                     self.scan_task_line(&l);
+                    self.capture_debug_build_line(&l);
                     self.bottom_dock.push(l);
                 }
                 CmdMsg::Done(code) => {
@@ -14779,6 +14789,7 @@ impl App {
                 self.finish_test_run(exit_code);
             }
             self.cmake_command_finished(exit_code);
+            self.debug_prerequisite_finished(exit_code);
             // A finished command may have changed the working tree or HEAD (e.g.
             // git push/pull/checkout); refresh the cached git state, in the
             // background (T800a).

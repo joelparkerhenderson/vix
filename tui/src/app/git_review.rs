@@ -23,7 +23,7 @@ use crate::geo::Geo;
 use std::path::PathBuf;
 
 use vix_review::{
-    LineMode, LineSelection, Rendered, Review, SelectError, Side, SideBySide, Target,
+    BoundReview, LineMode, LineSelection, Rendered, SelectError, Side, SideBySide, Target,
 };
 
 use super::git::git_error_text;
@@ -45,14 +45,18 @@ pub struct PaneView<'a> {
 
 /// The review shown in the editor, if any.
 pub struct ReviewState {
-    /// The range, its diff and its comments.
-    pub review: Review,
+    /// The range, its diff, the revision it was taken at, and its comments
+    /// with what binds each to the revision it was written against (T820).
+    pub review: BoundReview,
     /// The buffer as last rendered, mapping each row to what it shows.
     pub rendered: Rendered,
     /// The path the review tab carries (a title, not a file).
     pub tab_path: PathBuf,
     /// The diff line a comment prompt is open for: file index, side, line.
     pub pending: Option<(usize, Side, usize)>,
+    /// The existing comment (by index) a comment prompt is editing, when it
+    /// was opened on a comment row; outdated comments are edited this way.
+    pub pending_comment: Option<usize>,
     /// The hunk a discard confirmation is open for: file index, hunk index.
     pub pending_hunk: Option<(usize, usize)>,
     /// The changed lines a line-level discard confirmation is open for.
@@ -107,13 +111,23 @@ impl App {
                 .error(t!("msg.git_review_failed", range = range).to_string());
             return;
         };
-        self.open_review_from_diff(range, &diff);
+        let revision = crate::git::review_revision(&self.root, range);
+        self.open_review_at(range, &diff, revision.as_deref());
     }
 
     /// Open `diff` (the unified diff of `range`) as a review tab, loading any
-    /// comments already saved for the range.
+    /// comments already saved for the range. No revision is recorded; see
+    /// [`Self::open_review_at`].
     pub fn open_review_from_diff(&mut self, range: &str, diff: &str) {
-        let mut review = Review::new(range, diff);
+        self.open_review_at(range, diff, None);
+    }
+
+    /// Open `diff`, the unified diff of `range` taken at `revision` (what
+    /// `vix_git::review_revision` says the range is), as a review tab. Saved
+    /// comments are loaded and placed in this diff: one written at another
+    /// revision follows its code, or is listed as outdated (T820).
+    pub fn open_review_at(&mut self, range: &str, diff: &str, revision: Option<&str>) {
+        let mut review = BoundReview::new(range, diff, revision);
         if review.files.is_empty() {
             self.status = t!("status.git_review_empty", range = range).to_string();
             return;
@@ -138,12 +152,23 @@ impl App {
         let rendered = review.render();
         let panes = review.side_by_side();
         let side_by_side = self.settings.review_view == "side_by_side";
-        self.status = t!(
-            "status.git_review_opened",
-            range = range,
-            files = review.files.len(),
-            comments = review.comments.len()
-        )
+        let outdated = review.outdated_count();
+        self.status = if outdated == 0 {
+            t!(
+                "status.git_review_opened",
+                range = range,
+                files = review.files.len(),
+                comments = review.comments.len()
+            )
+        } else {
+            t!(
+                "status.git_review_opened_outdated",
+                range = range,
+                files = review.files.len(),
+                comments = review.comments.len(),
+                outdated = outdated
+            )
+        }
         .to_string();
         self.open_readonly_text_tab(&tab_path.to_string_lossy(), &rendered.text);
         self.review = Some(ReviewState {
@@ -151,6 +176,7 @@ impl App {
             rendered,
             tab_path,
             pending: None,
+            pending_comment: None,
             pending_hunk: None,
             pending_lines: None,
             side_by_side,
@@ -187,13 +213,25 @@ impl App {
             self.status = t!("status.git_review_none").to_string();
             return;
         };
+        // On a comment row (or an outdated comment's excerpt): edit that
+        // comment by its index.
+        if let Some(Target::Comment(i)) = state.rendered.targets.get(row)
+            && let Some(c) = state.review.comments.get(*i)
+        {
+            let existing = c.text.clone();
+            state.pending = None;
+            state.pending_comment = Some(*i);
+            self.prompt = Some(
+                Prompt::new(
+                    PromptKind::GitReviewComment,
+                    t!("prompt.git_review_comment").to_string(),
+                )
+                .with_input(existing),
+            );
+            return;
+        }
         let target = match state.rendered.targets.get(row) {
             Some(Target::Line { file, side, line }) => Some((*file, *side, *line)),
-            // On a comment row: edit that comment.
-            Some(Target::Comment(i)) => state.review.comments.get(*i).and_then(|c| {
-                let file = state.review.files.iter().position(|f| f.path == c.file)?;
-                Some((file, c.side, c.line))
-            }),
             _ => None,
         };
         let Some((file, side, line)) = target else {
@@ -208,6 +246,7 @@ impl App {
             .unwrap_or_default()
             .to_string();
         state.pending = Some((file, side, line));
+        state.pending_comment = None;
         self.prompt = Some(
             Prompt::new(
                 PromptKind::GitReviewComment,
@@ -223,18 +262,17 @@ impl App {
         let Some(state) = self.review.as_mut() else {
             return;
         };
-        let Some((file, side, line)) = state.pending.take() else {
-            return;
-        };
-        let Some(path) = state.review.files.get(file).map(|f| f.path.clone()) else {
-            return;
-        };
-        let code = state
-            .review
-            .line_text(file, side, line)
-            .unwrap_or_default()
-            .to_string();
-        state.review.set_comment(&path, side, line, &code, text);
+        if let Some(index) = state.pending_comment.take() {
+            state.review.edit_comment(index, text);
+        } else {
+            let Some((file, side, line)) = state.pending.take() else {
+                return;
+            };
+            let Some(path) = state.review.files.get(file).map(|f| f.path.clone()) else {
+                return;
+            };
+            state.review.set_comment(&path, side, line, text);
+        }
         let range = state.review.range.clone();
         self.save_review_comments(&range);
         self.redraw_review();
@@ -394,7 +432,8 @@ impl App {
         let Some(diff) = crate::git::review_diff(&self.root, &s.review.range) else {
             return;
         };
-        s.review.replace_diff(&diff);
+        let revision = crate::git::review_revision(&self.root, &s.review.range);
+        s.review.replace_diff(&diff, revision.as_deref());
         self.redraw_review();
     }
 
@@ -816,6 +855,7 @@ mod tests;
 mod k4_git_review_tests {
     use super::*;
     use crate::app::cov4::{app_at, temp};
+    use vix_review::Review;
 
     const SAMPLE_DIFF: &str = "\
 diff --git a/a.txt b/a.txt

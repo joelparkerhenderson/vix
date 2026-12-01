@@ -101,7 +101,9 @@ or a stash (`stash@{0}`) as one read-only multi-file diff. **Next/Previous
 Review Hunk** move between hunks, and **Comment on Review Line…** saves a
 comment on the line under the cursor (empty text removes it) in
 `.vix/review/<range>.json`, shown under the line and reloaded the next time you
-review that range. **Export Review Comments** writes the same comments as
+review that range. A comment remembers the commit it was written on and follows
+its line when the branch moves on; one that can no longer be placed is listed
+as outdated at the top of the review. **Export Review Comments** writes the same comments as
 Markdown (`.vix/review/<range>.md`) to paste into a pull request or an agent
 prompt. See [Branch review](../../crates/vix-review/spec/index.md).
 
