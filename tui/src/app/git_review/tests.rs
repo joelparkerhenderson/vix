@@ -119,10 +119,9 @@ fn commenting_on_a_comment_row_edits_that_comment() {
     app.editor.goto(8, None, app.layout.editor);
     app.run_git_review_action("git.review_comment");
     assert_eq!(app.prompt.as_ref().unwrap().input, "why rename?");
-    assert_eq!(
-        app.review.as_ref().unwrap().pending,
-        Some((0, Side::New, 2))
-    );
+    // It is edited by its index (T820), not by the line it sits under.
+    assert_eq!(app.review.as_ref().unwrap().pending_comment, Some(0));
+    assert_eq!(app.review.as_ref().unwrap().pending, None);
 
     // Export writes both files and reports the count.
     app.run_git_review_action("git.review_export");
@@ -139,7 +138,9 @@ fn commenting_on_a_comment_row_edits_that_comment() {
         .to_string()
     );
     // With the pending target gone the answer is dropped, not misapplied.
-    app.review.as_mut().unwrap().pending = None;
+    let state = app.review.as_mut().unwrap();
+    state.pending = None;
+    state.pending_comment = None;
     app.accept_review_comment("late");
     assert_eq!(
         app.review.as_ref().unwrap().review.comments[0].text,
@@ -317,17 +318,32 @@ fn the_two_pane_mouse_ignores_outside_clicks_headers_and_drags() {
 }
 
 #[test]
-fn comment_rows_that_name_a_vanished_file_offer_no_target() {
+fn a_comment_whose_file_vanished_is_outdated_and_still_editable() {
     let d = temp("rv-vanished");
     let mut app = app_at(&d);
     app.open_review_from_diff("a..b", DIFF);
     app.editor.goto(7, None, app.layout.editor);
     app.run_git_review_action("git.review_comment");
     app.accept_review_comment("note");
-    // The comment's file is no longer part of the review's files.
-    app.review.as_mut().unwrap().review.comments[0].file = "gone.rs".to_string();
-    app.editor.goto(8, None, app.layout.editor);
+    // The comment's file is no longer part of the diff (T820): it is listed
+    // as outdated right under the title, and its row edits it by index.
+    let other = "diff --git a/b.rs b/b.rs\n--- a/b.rs\n+++ b/b.rs\n@@ -1 +1 @@\n-x\n+y\n";
+    app.review
+        .as_mut()
+        .unwrap()
+        .review
+        .replace_diff(other, None);
+    app.redraw_review();
+    assert_eq!(app.review.as_ref().unwrap().review.outdated_count(), 1);
+    app.editor.goto(2, None, app.layout.editor);
     app.prompt = None;
+    app.run_git_review_action("git.review_comment");
+    assert_eq!(app.prompt.as_ref().map(|p| p.input.as_str()), Some("note"));
+    app.prompt = None;
+    app.accept_review_comment("");
+    assert_eq!(app.review.as_ref().unwrap().review.comments, []);
+    // A blank row is no comment target.
+    app.editor.goto(2, None, app.layout.editor);
     app.run_git_review_action("git.review_comment");
     assert!(app.prompt.is_none());
     assert_eq!(app.status, t!("status.git_review_no_line").to_string());
@@ -339,11 +355,10 @@ fn a_stage_all_with_nothing_to_stage_says_there_is_no_hunk() {
     let mut app = app_at(&d);
     app.open_review_from_diff("a..b", DIFF);
     // Replace the review's diff with a header-only one: files remain, hunks do not.
-    app.review
-        .as_mut()
-        .unwrap()
-        .review
-        .replace_diff("diff --git a/src/a.rs b/src/a.rs\n--- a/src/a.rs\n+++ b/src/a.rs\n");
+    app.review.as_mut().unwrap().review.replace_diff(
+        "diff --git a/src/a.rs b/src/a.rs\n--- a/src/a.rs\n+++ b/src/a.rs\n",
+        None,
+    );
     app.status.clear();
     app.run_git_review_action("git.review_stage_all");
     assert_eq!(app.status, t!("status.git_review_no_hunk").to_string());
