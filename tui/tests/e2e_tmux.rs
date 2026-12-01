@@ -224,10 +224,9 @@ fn an_80_column_terminal_keeps_every_menu_and_the_palette_hint() {
     s.keys(&["Escape"]);
     let screen = s.screen();
     let bar = screen.lines().next().unwrap_or_default();
-    assert!(
-        bar.contains(" Tools Help"),
-        "the whole menu bar fits:\n{screen}"
-    );
+    // Feature sets with fewer menus keep the roomy padding; either way Help
+    // is on screen.
+    assert!(bar.contains(" Help"), "the whole menu bar fits:\n{screen}");
     // Let the Escape land on its own before the next chord (see `quit`).
     std::thread::sleep(Duration::from_millis(300));
     s.keys(&["C-p"]);
