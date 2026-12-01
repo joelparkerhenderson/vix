@@ -6316,10 +6316,12 @@ dependencies = [
  "ratatui-core",
  "ratatui-image",
  "ropey",
+ "rust-i18n",
  "vix-authority",
  "vix-editor-core",
  "vix-encoding",
  "vix-fileops",
+ "vix-i18n",
  "vix-textops",
  "vix-theme",
 ]

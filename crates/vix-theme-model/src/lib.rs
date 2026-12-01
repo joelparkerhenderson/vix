@@ -508,6 +508,10 @@ pub fn editor_cursor() -> Option<Color> {
 
 /// Syntax-highlight colors as `(token, "#rrggbb")` pairs from the active theme.
 /// Empty when the theme specifies no token colors (so the editor stays plain).
+/// A theme's [`Semantic::Dim`] color also comes through as `org.markup` (Org
+/// emphasis markers, link brackets, keywords): the editor then draws that markup
+/// in the theme's own dim color instead of the terminal's dim attribute, whose
+/// contrast no theme controls (spec/accessibility).
 #[must_use]
 pub fn syntax_theme() -> Vec<(&'static str, String)> {
     let guard = read();
@@ -524,6 +528,9 @@ pub fn syntax_theme() -> Vec<(&'static str, String)> {
         if let Some([r, g, b]) = color {
             out.push((token, format!("#{r:02x}{g:02x}{b:02x}")));
         }
+    }
+    if let Some([r, g, b]) = ct.semantic.dim {
+        out.push(("org.markup", format!("#{r:02x}{g:02x}{b:02x}")));
     }
     out
 }
@@ -690,6 +697,10 @@ mod tests {
         // And the editor-facing pairs include the number token.
         let pairs = syntax_theme();
         assert!(
+            !pairs.iter().any(|(t, _)| *t == "org.markup"),
+            "no dim color, no org.markup override: {pairs:?}"
+        );
+        assert!(
             pairs.contains(&("number", "#040404".to_string())),
             "{pairs:?}"
         );
@@ -710,6 +721,12 @@ mod tests {
         ));
         assert_eq!(semantic(Semantic::Error), Some(Color::Rgb(255, 102, 102)));
         assert_eq!(semantic(Semantic::Hint), None, "unset state");
+        // Org markup takes the theme's dim color too (no syntax colors needed).
+        assert_eq!(
+            syntax_theme(),
+            vec![("org.markup", "#bebebe".to_string())],
+            "a theme's dim color reaches the editor as org.markup"
+        );
         for style in [dim(), title(false), region_title(Region::StatusBar, false)] {
             assert_eq!(style.fg, Some(Color::Rgb(190, 190, 190)));
             assert!(!style.add_modifier.contains(Modifier::DIM), "{style:?}");

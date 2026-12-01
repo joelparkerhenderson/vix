@@ -66,7 +66,9 @@ theme can set yet are outside that promise: the debugger's gutter signs (red
 `"semantic"` section (`dim`, `error`, `warning`, `info`, `hint`, `added`,
 `modified`, `deleted`, `renamed`, `conflicted`) replaces Vix's built-in
 state colors; its `dim` color replaces the terminal's dim attribute, whose real
-color (and so contrast) each terminal picks. High Contrast sets them all.
+color (and so contrast) each terminal picks, including for Org's dimmed
+markup (link brackets and targets, `#+` keyword and comment lines). High
+Contrast sets them all.
 `tui/tests/integration/themes.rs` checks the ratios with
 `vix_theme_model::contrast_ratio`. Dark and Light are held to AA (4.5:1).
 

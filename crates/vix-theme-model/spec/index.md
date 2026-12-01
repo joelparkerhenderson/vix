@@ -31,7 +31,10 @@ theme's color for a [`Semantic`] state, `None` when unset (the host then uses
 its built-in color). When `dim` is set, [`dim`], [`title`]`(false)` and
 [`region_title`]`(_, false)` draw in that color instead of adding the
 terminal's dim attribute, whose real color each terminal picks; so a
-high-contrast theme's de-emphasized text has a contrast it can promise. An
+high-contrast theme's de-emphasized text has a contrast it can promise.
+[`syntax_theme`] also hands the `dim` color to the editor as `org.markup`,
+so Org's dimmed markup (link brackets, `#+` keyword and comment lines) uses
+it too instead of the dim attribute. An
 empty section is not written back by [`to_json`].
 
 [`contrast_ratio`] is the WCAG 2 contrast ratio of two colors (1 to 21), used

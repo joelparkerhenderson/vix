@@ -19,16 +19,22 @@ ratatui = { workspace = true }
 ratatui-core = { workspace = true }
 ratatui-image = { workspace = true, optional = true }
 ropey = { workspace = true }
+rust-i18n = { workspace = true }
 vix-editor-core = { workspace = true }
 vix-encoding = { workspace = true }
 vix-authority = { workspace = true }
 vix-fileops = { workspace = true }
+vix-i18n = { workspace = true }
 vix-textops = { workspace = true }
 vix-theme = { workspace = true }
 
 [dev-dependencies]
 image = { workspace = true }
 proptest = { workspace = true }
+
+# `t!` expands to `rust_i18n` paths that machete cannot see.
+[package.metadata.cargo-machete]
+ignored = ["rust-i18n"]
 
 [lints]
 workspace = true
