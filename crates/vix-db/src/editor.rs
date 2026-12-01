@@ -1440,7 +1440,10 @@ mod tests {
         assert!(!is_write_statement("SELECT 'drop' -- delete"));
         // Non-dollar-quote `$` (e.g. positional parameter `$1`) falls through
         // in statement_spans_with, has_unclosed_sql, and has_keyword.
-        assert_eq!(statement_spans_with("SELECT $1; SELECT $2", Lexer::POSTGRES).len(), 2);
+        assert_eq!(
+            statement_spans_with("SELECT $1; SELECT $2", Lexer::POSTGRES).len(),
+            2
+        );
         assert!(!has_unclosed_sql("SELECT $1", Lexer::POSTGRES));
         assert!(!has_keyword("SELECT $1", &["delete"]));
 

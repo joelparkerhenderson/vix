@@ -2106,7 +2106,7 @@ mod tests {
         };
         let _ = b.handle_key(enter, pages);
         let start = std::time::Instant::now();
-        while b.connect_running() && start.elapsed() < std::time::Duration::from_secs(5) {
+        while b.connect_running() && start.elapsed() < std::time::Duration::from_secs(60) {
             b.poll_connect();
             std::thread::sleep(std::time::Duration::from_millis(5));
         }
@@ -2120,7 +2120,9 @@ mod tests {
             let _ = b.handle_key(KeyEvent::new(KeyCode::Down, KeyModifiers::NONE), pages);
         }
         let _ = b.handle_key(KeyEvent::new(KeyCode::Char('p'), KeyModifiers::NONE), pages);
+        let wait_until = std::time::Instant::now() + std::time::Duration::from_secs(60);
         while b.query_running() {
+            assert!(std::time::Instant::now() < wait_until, "worker stalled");
             b.poll_query();
             std::thread::sleep(std::time::Duration::from_millis(2));
         }
@@ -2143,7 +2145,9 @@ mod tests {
         let b = app.db.as_mut().unwrap();
         let _ = b.handle_key(enter, pages);
         let _ = draw(&mut app, 100, 24);
+        let wait_until = std::time::Instant::now() + std::time::Duration::from_secs(60);
         while app.db.as_ref().unwrap().compare_running() {
+            assert!(std::time::Instant::now() < wait_until, "worker stalled");
             app.db.as_mut().unwrap().poll_compare();
             std::thread::sleep(std::time::Duration::from_millis(2));
         }
@@ -2157,7 +2161,9 @@ mod tests {
         b.connections[1].user = "postgres".into();
         b.connections[1].database = "app".into();
         let _ = b.handle_key(enter, pages);
+        let wait_until = std::time::Instant::now() + std::time::Duration::from_secs(60);
         while app.db.as_ref().unwrap().compare_running() {
+            assert!(std::time::Instant::now() < wait_until, "worker stalled");
             app.db.as_mut().unwrap().poll_compare();
             std::thread::sleep(std::time::Duration::from_millis(2));
         }
@@ -2217,7 +2223,7 @@ mod tests {
         let enter = KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE);
         let _ = b.handle_key(enter, pages);
         let start = std::time::Instant::now();
-        while b.connect_running() && start.elapsed() < std::time::Duration::from_secs(5) {
+        while b.connect_running() && start.elapsed() < std::time::Duration::from_secs(60) {
             b.poll_connect();
             std::thread::sleep(std::time::Duration::from_millis(5));
         }
@@ -2225,7 +2231,7 @@ mod tests {
         b.query = crate::db::editor::Query::from_text("BEGIN");
         let _ = b.handle_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::CONTROL), pages);
         let t0 = std::time::Instant::now();
-        while b.query_running() && t0.elapsed() < std::time::Duration::from_secs(5) {
+        while b.query_running() && t0.elapsed() < std::time::Duration::from_secs(60) {
             b.poll_query();
             std::thread::sleep(std::time::Duration::from_millis(5));
         }
@@ -2238,7 +2244,7 @@ mod tests {
         let _ = app.db.as_mut().unwrap().handle_key(enter, pages);
         let t1 = std::time::Instant::now();
         while app.db.as_ref().unwrap().compare_running()
-            && t1.elapsed() < std::time::Duration::from_secs(5)
+            && t1.elapsed() < std::time::Duration::from_secs(60)
         {
             app.db.as_mut().unwrap().poll_compare();
             std::thread::sleep(std::time::Duration::from_millis(5));
@@ -2272,7 +2278,7 @@ mod tests {
         b.query = crate::db::editor::Query::from_text("EXPLAIN QUERY PLAN SELECT * FROM t");
         let _ = b.handle_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::CONTROL), pages);
         let t2 = std::time::Instant::now();
-        while b.query_running() && t2.elapsed() < std::time::Duration::from_secs(5) {
+        while b.query_running() && t2.elapsed() < std::time::Duration::from_secs(60) {
             b.poll_query();
             std::thread::sleep(std::time::Duration::from_millis(5));
         }
@@ -2378,7 +2384,9 @@ mod tests {
             results: 10,
         };
         let _ = b.handle_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE), pages);
+        let wait_until = std::time::Instant::now() + std::time::Duration::from_secs(60);
         while b.connect_running() {
+            assert!(std::time::Instant::now() < wait_until, "worker stalled");
             b.poll_connect();
             std::thread::sleep(std::time::Duration::from_millis(2));
         }
@@ -2408,7 +2416,9 @@ mod tests {
             let _ = b.handle_key(KeyEvent::new(KeyCode::Down, KeyModifiers::NONE), pages);
         }
         let _ = b.handle_key(KeyEvent::new(KeyCode::Char('p'), KeyModifiers::NONE), pages);
+        let wait_until = std::time::Instant::now() + std::time::Duration::from_secs(60);
         while b.query_running() {
+            assert!(std::time::Instant::now() < wait_until, "worker stalled");
             b.poll_query();
             std::thread::sleep(std::time::Duration::from_millis(2));
         }
@@ -2416,7 +2426,9 @@ mod tests {
         for k in [KeyCode::Char('F'), KeyCode::Char('1'), KeyCode::Enter] {
             let _ = b.handle_key(KeyEvent::new(k, KeyModifiers::NONE), pages);
         }
+        let wait_until = std::time::Instant::now() + std::time::Duration::from_secs(60);
         while b.query_running() {
+            assert!(std::time::Instant::now() < wait_until, "worker stalled");
             b.poll_query();
             std::thread::sleep(std::time::Duration::from_millis(2));
         }
@@ -2442,7 +2454,9 @@ mod tests {
         let b = app.db.as_mut().unwrap();
         b.open_compare();
         let _ = b.handle_key(enter, pages);
+        let wait_until = std::time::Instant::now() + std::time::Duration::from_secs(60);
         while b.compare_running() {
+            assert!(std::time::Instant::now() < wait_until, "worker stalled");
             b.poll_compare();
             std::thread::sleep(std::time::Duration::from_millis(2));
         }
@@ -2454,7 +2468,9 @@ mod tests {
             .unwrap()
             .handle_key(KeyEvent::new(KeyCode::Char('y'), KeyModifiers::NONE), pages);
         let _ = draw(&mut app, 100, 24);
+        let wait_until = std::time::Instant::now() + std::time::Duration::from_secs(60);
         while app.db.as_ref().unwrap().compare_running() {
+            assert!(std::time::Instant::now() < wait_until, "worker stalled");
             app.db.as_mut().unwrap().poll_compare();
             std::thread::sleep(std::time::Duration::from_millis(2));
         }

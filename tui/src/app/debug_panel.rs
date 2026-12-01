@@ -635,7 +635,7 @@ mod k4_debug_panel_tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
-    #[cfg(unix)]
+    #[cfg(all(unix, feature = "dap"))]
     #[test]
     fn l1_debug_panel_active_session_and_inline_value_edges() {
         let dir = temp("l1-dap-live");
@@ -678,8 +678,10 @@ mod k4_debug_panel_tests {
             t!("status.debug_function_breakpoint_unsupported").to_string()
         );
 
-        // Wait briefly for the mock adapter's `stopped` event so `dap.is_stopped()` becomes true.
-        for _ in 0..100 {
+        // Wait for the mock adapter's `stopped` event so `dap.is_stopped()`
+        // becomes true (a generous deadline: the gate runs under heavy load).
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
+        while std::time::Instant::now() < deadline {
             for ev in app.dap.poll() {
                 app.apply_dap_event(ev);
             }

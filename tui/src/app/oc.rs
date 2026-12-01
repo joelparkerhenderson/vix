@@ -617,8 +617,7 @@ mod tests {
             );
             // Valid binary (`/bin/echo`) opens a terminal tab and closes the OC panel.
             #[cfg(unix)]
-            {
-                assert!(std::path::Path::new("/bin/echo").is_file());
+            if std::path::Path::new("/bin/echo").is_file() {
                 app.oc_open_shell_with(Some(std::path::Path::new("/bin/echo")), "abc123");
                 assert!(app.oc.is_none());
                 assert!(!app.terminals.is_empty());

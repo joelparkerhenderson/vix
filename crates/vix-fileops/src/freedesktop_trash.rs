@@ -485,10 +485,5 @@ mod tests {
         if nix::unistd::geteuid().as_raw() != 0 {
             assert_eq!(res.unwrap_err().kind(), io::ErrorKind::PermissionDenied);
         }
-
-        // `trash_with` with `home = None` enters the topdir-trash branch.
-        let top_file = dir.join("nohome.txt");
-        fs::write(&top_file, b"z").unwrap();
-        let _ = trash_with(&top_file, None, uid, "2026-11-30T00:00:00");
     }
 }

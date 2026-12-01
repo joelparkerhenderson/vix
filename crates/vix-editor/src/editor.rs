@@ -2606,18 +2606,22 @@ mod tests {
         assert_eq!(rel.reloaded, 1);
 
         // `reopen_active_with_encoding` refuses files larger than HARD_MAX_TEXT_BYTES.
-        // A sparse file reports > 1 GiB metadata without allocating disk blocks.
-        fs::File::create(&new_file)
-            .unwrap()
-            .set_len(vix_fileops::HARD_MAX_TEXT_BYTES + 1)
-            .unwrap();
-        let err = e
-            .reopen_active_with_encoding(vix_encoding::TextEncoding::UTF8)
-            .unwrap_err();
-        assert_eq!(
-            vix_fileops::TextReadError::from_io(&err),
-            Some(vix_fileops::TextReadError::TooLarge)
-        );
+        // A sparse file reports > 1 GiB metadata without allocating disk blocks
+        // (Unix file systems; NTFS would allocate the whole length).
+        #[cfg(unix)]
+        {
+            fs::File::create(&new_file)
+                .unwrap()
+                .set_len(vix_fileops::HARD_MAX_TEXT_BYTES + 1)
+                .unwrap();
+            let err = e
+                .reopen_active_with_encoding(vix_encoding::TextEncoding::UTF8)
+                .unwrap_err();
+            assert_eq!(
+                vix_fileops::TextReadError::from_io(&err),
+                Some(vix_fileops::TextReadError::TooLarge)
+            );
+        }
         fs::remove_dir_all(&dir).ok();
     }
 }

@@ -11,7 +11,6 @@ use vix_input::{KeyCode, KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
 use super::chooser::ChooserSlot;
 use super::cov4::{alt, app_at, buffer_with, code, key, temp};
 use super::edit_surface::EditSlot;
-#[cfg(feature = "lsp")]
 use super::info_panel::InfoSlot;
 use super::{App, AppFlags, Confirm, ConfirmKind, Focus, MacroState};
 
@@ -504,7 +503,7 @@ fn ui_scrollbars_and_terminal_copy_cover_remaining_overlay_branches() {
     app.choice_list = None;
 
     // Terminal copy: with open terminal + active tab, then with no active tab.
-    #[cfg(feature = "terminal")]
+    #[cfg(all(unix, feature = "terminal"))]
     {
         let empty: &[&str] = &[];
         let term = crate::terminal::Terminal::open_command(
@@ -733,7 +732,7 @@ fn git_graph_file_browser_scrollbars_clangd_org_dblocks_rebase_and_ai_branches()
     let _ = std::fs::remove_dir_all(&p);
 
     // `terminal.rs`: mouse down -> drag -> up selects and copies from terminal.
-    #[cfg(feature = "terminal")]
+    #[cfg(all(unix, feature = "terminal"))]
     {
         let empty: &[&str] = &[];
         let term = crate::terminal::Terminal::open_command(
@@ -1494,6 +1493,9 @@ fn wave_b_app_rs_and_guards_sweep() {
             app.settings.ai_provider = "openai".into();
             app.settings.ai_model = "gpt-test".into();
             app.settings.ai_api_key_command = "false".into();
+            // A dead loopback endpoint: never the real provider, even if a
+            // key turns up in the keyring.
+            app.settings.ai_endpoint = "http://127.0.0.1:1/v1/chat/completions".into();
             let rx = app.spawn_ai("p", "hello").unwrap();
             let _ = rx.recv_timeout(std::time::Duration::from_secs(2));
         }
@@ -1831,61 +1833,64 @@ fn wave_e_tui_git_im_ai_and_ui_branches() {
 
     // 1. `app/git.rs`: `git_log_key` navigation (Up/Down/PageUp/PageDown/Esc),
     //    `branch_key` Up/Down/Esc, `git_edit_description`, and `git.commit_ai` with empty diff.
-    let repo = temp("cov5-wave-e-git");
-    crate::git::run(&repo, &["init"]).unwrap();
-    let mut gapp = app_at(&repo);
-    gapp.git_log = Some(crate::git::LogPanel::new(
-        vec![
-            crate::git::LogEntry {
-                sha: "1111111111111111111111111111111111111111".into(),
-                abbrev: "1111111".into(),
-                date: "2026-11-30".into(),
-                author: "a".into(),
-                subject: "first".into(),
-            },
-            crate::git::LogEntry {
-                sha: "2222222222222222222222222222222222222222".into(),
-                abbrev: "2222222".into(),
-                date: "2026-11-30".into(),
-                author: "a".into(),
-                subject: "second".into(),
-            },
-        ],
-        crate::git::LogScope::Repo,
-    ));
-    for k in [
-        code(KeyCode::Down),
-        code(KeyCode::Up),
-        code(KeyCode::PageDown),
-        code(KeyCode::PageUp),
-        code(KeyCode::Esc),
-    ] {
-        gapp.git_log_key(k);
-    }
-    assert!(gapp.git_log.is_none());
-    gapp.chooser = Some(crate::app::chooser::Chooser::Branch(super::BranchChooser {
-        branches: vec!["main".into(), "dev".into()],
-        selected: 0,
-        merge: false,
-        gutter: false,
-    }));
-    gapp.branch_key(code(KeyCode::Up));
-    gapp.branch_key(code(KeyCode::Down));
-    gapp.branch_key(code(KeyCode::Esc));
-    assert!(gapp.chooser.is_none());
-    gapp.git_edit_description("test repo desc");
-    #[cfg(feature = "ai")]
+    #[cfg(feature = "git")]
     {
-        // Staging an empty file satisfies `require_staged()` while `staged_diff` is empty.
-        let empty_f = repo.join("empty.txt");
-        std::fs::write(&empty_f, "").unwrap();
-        crate::git::run(&repo, &["add", "empty.txt"]).unwrap();
-        gapp.settings.ai = "on".into();
-        gapp.settings.ai_command = "cat".into();
-        gapp.run_action("git.status");
-        gapp.on_key(key('g'));
-        gapp.ai_replace = None;
-        gapp.git_panel = None;
+        let repo = temp("cov5-wave-e-git");
+        crate::git::run(&repo, &["init"]).unwrap();
+        let mut gapp = app_at(&repo);
+        gapp.git_log = Some(crate::git::LogPanel::new(
+            vec![
+                crate::git::LogEntry {
+                    sha: "1111111111111111111111111111111111111111".into(),
+                    abbrev: "1111111".into(),
+                    date: "2026-11-30".into(),
+                    author: "a".into(),
+                    subject: "first".into(),
+                },
+                crate::git::LogEntry {
+                    sha: "2222222222222222222222222222222222222222".into(),
+                    abbrev: "2222222".into(),
+                    date: "2026-11-30".into(),
+                    author: "a".into(),
+                    subject: "second".into(),
+                },
+            ],
+            crate::git::LogScope::Repo,
+        ));
+        for k in [
+            code(KeyCode::Down),
+            code(KeyCode::Up),
+            code(KeyCode::PageDown),
+            code(KeyCode::PageUp),
+            code(KeyCode::Esc),
+        ] {
+            gapp.git_log_key(k);
+        }
+        assert!(gapp.git_log.is_none());
+        gapp.chooser = Some(crate::app::chooser::Chooser::Branch(super::BranchChooser {
+            branches: vec!["main".into(), "dev".into()],
+            selected: 0,
+            merge: false,
+            gutter: false,
+        }));
+        gapp.branch_key(code(KeyCode::Up));
+        gapp.branch_key(code(KeyCode::Down));
+        gapp.branch_key(code(KeyCode::Esc));
+        assert!(gapp.chooser.is_none());
+        gapp.git_edit_description("test repo desc");
+        #[cfg(feature = "ai")]
+        {
+            // Staging an empty file satisfies `require_staged()` while `staged_diff` is empty.
+            let empty_f = repo.join("empty.txt");
+            std::fs::write(&empty_f, "").unwrap();
+            crate::git::run(&repo, &["add", "empty.txt"]).unwrap();
+            gapp.settings.ai = "on".into();
+            gapp.settings.ai_command = "cat".into();
+            gapp.run_action("git.status");
+            gapp.on_key(key('g'));
+            gapp.ai_replace = None;
+            gapp.git_panel = None;
+        }
     }
 
     // 2. `app/ai.rs`: `ai.explain` on an empty buffer hits `status.ai_no_input`.

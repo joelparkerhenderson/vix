@@ -198,7 +198,8 @@ hline-crossing-reference semantics). Inside `<expr>`:
   crate.
 - An optional `;%.Nf`-style suffix formats the result to `N` decimal places
   exactly; without one, integers render with no decimal point and
-  non-integers render to 2 decimals with trailing zeros trimmed.
+  non-integers render to 2 decimals with trailing zeros trimmed; a result
+  that rounds to `-0.00` renders as `0`.
 
 Formulas run in the order written; a column formula loops rows top-to-bottom,
 re-reading any already-updated cells from earlier in the same pass — so

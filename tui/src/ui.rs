@@ -1146,11 +1146,14 @@ mod frame_tests {
     }
 
     fn draw_closed_panels_a(app: &mut App, frame: &mut Frame, area: Rect) {
-        ai::draw_ai_diff(app, frame, area);
-        ai::draw_ai_panel(app, frame, area);
-        #[cfg(feature = "ai-agents")]
-        ai::draw_native_conversation(app, frame, area);
-        ai::draw_agent_plan_dock(app, frame, area);
+        #[cfg(feature = "ai")]
+        {
+            ai::draw_ai_diff(app, frame, area);
+            ai::draw_ai_panel(app, frame, area);
+            #[cfg(feature = "ai-agents")]
+            ai::draw_native_conversation(app, frame, area);
+            ai::draw_agent_plan_dock(app, frame, area);
+        }
         bottom_dock::draw_bottom_dock(app, frame, area);
         boxes::draw_calendar(app, frame, area);
         boxes::draw_clock(app, frame, area);
@@ -1167,8 +1170,11 @@ mod frame_tests {
         choosers::draw_http_env_chooser(app, frame, area);
         choosers::draw_clipboard_chooser(app, frame, area);
         choosers::draw_task_chooser(app, frame, area);
-        choosers::draw_script_chooser(app, frame, area);
-        choosers::draw_plugin_chooser(app, frame, area);
+        #[cfg(feature = "script")]
+        {
+            choosers::draw_script_chooser(app, frame, area);
+            choosers::draw_plugin_chooser(app, frame, area);
+        }
         choosers::draw_git_panel(app, frame, area);
         choosers::draw_git_log(app, frame, area);
         choosers::draw_context_menu(app, frame, area);
@@ -1177,6 +1183,7 @@ mod frame_tests {
         choosers::draw_location_chooser(app, frame, area);
         choosers::draw_capture_chooser(app, frame, area);
         choosers::draw_refile_chooser(app, frame, area);
+        #[cfg(feature = "sql")]
         db::draw_db(app, frame, area);
         dialogs::draw_confirm(app, frame, area);
         dialogs::draw_script_trust(app, frame, area);
@@ -1193,6 +1200,7 @@ mod frame_tests {
         docks::draw_messages(app, frame, area);
         edit_surfaces::draw_edit_table(app, frame, area);
         edit_surfaces::draw_column_view(app, frame, area);
+        #[cfg(feature = "sql")]
         edit_surfaces::draw_edit_sql(app, frame, area);
         edit_surfaces::draw_edit_outline(app, frame, area);
         edit_surfaces::draw_edit_value(app, frame, area);
@@ -1247,8 +1255,9 @@ mod frame_tests {
         status_bar::draw_status_bar(app, frame, area);
         tabs::draw_breadcrumb(app, frame, area);
         tabs::draw_tabs(app, frame, area);
+        #[cfg(feature = "terminal")]
         terminal::draw_terminal(app, frame, area);
-        #[cfg(feature = "cowork")]
+        #[cfg(all(feature = "terminal", feature = "cowork"))]
         terminal::draw_cowork_terminal(app, frame, area);
         tool_panels::draw_pomodoro(app, frame, area);
         tool_panels::draw_welcome(app, frame, area);

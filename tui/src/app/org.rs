@@ -1702,14 +1702,6 @@ impl App {
         }
     }
 
-    /// Toggle the fold whose range starts at the cursor's line (LSP-provided
-    /// ranges). Reports when there is nothing foldable there.
-    /// In an `.org` buffer, fold or unfold the drawer whose `:NAME:` header the
-    /// cursor sits on (hiding its body through `:END:`, or revealing it again),
-    /// mirroring code folding. Returns `true` if it handled the key — so the
-    /// caller lets Tab fall through to indentation everywhere else. A no-op (and
-    /// `false`) when the buffer is not Org, a selection is active, or the cursor
-    /// is not on a drawer header.
     /// The active tab when its path has an `.org` extension.
     fn active_org_tab(&self) -> Option<&crate::editor::Tab> {
         self.editor.active_tab().filter(|t| {
@@ -1730,6 +1722,12 @@ impl App {
         })
     }
 
+    /// In an `.org` buffer, fold or unfold the drawer whose `:NAME:` header the
+    /// cursor sits on (hiding its body through `:END:`, or revealing it again),
+    /// mirroring code folding. Returns `true` if it handled the key — so the
+    /// caller lets Tab fall through to indentation everywhere else. A no-op (and
+    /// `false`) when the buffer is not Org, a selection is active, or the cursor
+    /// is not on a drawer header.
     fn org_toggle_drawer_fold(&mut self) -> bool {
         let Some(t) = self.active_org_tab_mut() else {
             return false;

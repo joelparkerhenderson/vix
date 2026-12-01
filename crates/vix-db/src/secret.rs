@@ -305,6 +305,7 @@ mod tests {
         assert_eq!(account(&conn), "prod db");
     }
 
+    #[cfg(unix)]
     #[test]
     fn run_covers_stdin_spawn_failure_nonzero_exit_blank_resolve_and_store() {
         assert_eq!(

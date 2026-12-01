@@ -297,6 +297,7 @@ mod l1_hl7_tests {
 
         // accept_hl7_send with no active tab (L156)
         app.editor.tabs.clear();
+        #[cfg(feature = "http")]
         app.accept_hl7_send("127.0.0.1:2575");
 
         let _ = std::fs::remove_dir_all(&dir);

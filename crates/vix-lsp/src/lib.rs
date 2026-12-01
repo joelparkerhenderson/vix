@@ -3691,6 +3691,7 @@ mod tests {
         lsp.shutdown();
     }
 
+    #[cfg(unix)]
     #[test]
     fn lsp_edge_branches_for_logs_idle_requests_replies_and_uris() {
         let mut lsp = Lsp::new(

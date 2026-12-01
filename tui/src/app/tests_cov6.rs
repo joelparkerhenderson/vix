@@ -201,6 +201,7 @@ fn closed_panel_key_handlers_are_safe_noops() {
     // Save-surface helpers with no open surface / no active tab are safe no-ops.
     app.save_edit_table();
     app.save_edit_outline();
+    #[cfg(feature = "sql")]
     app.save_edit_sql();
     app.save_edit_value();
     app.save_edit_bytes();
@@ -368,6 +369,8 @@ fn is_safe_swept_action(id: &str) -> bool {
         "project.",
         "workspace.",
         "spell.",
+        "tools.terminal",
+        "tools.hl7_send",
         "vix.",
         "help.",
         "file.quit",
@@ -488,24 +491,27 @@ fn safe_actions_handle_no_tabs_readonly_and_image_tabs() {
     }
 
     // 3. Image tab (valid 1x1 PNG).
-    let png_path = dir.join("dot.png");
-    let img = image::RgbaImage::from_pixel(1, 1, image::Rgba([255, 0, 0, 255]));
-    img.save(&png_path).unwrap();
-    let mut img_app = app_at(&dir);
-    img_app.focus = Focus::Editor;
-    for &id in &actions {
-        img_app.editor.tabs.clear();
-        img_app.open_path(&png_path, false);
-        img_app.prompt = None;
-        img_app.confirm = None;
-        img_app.dialog = None;
-        img_app.palette = None;
-        img_app.search = None;
-        img_app.workspace_search = None;
-        img_app.info = None;
-        img_app.chooser = None;
-        img_app.welcome = None;
-        img_app.run_action(id);
+    #[cfg(feature = "image")]
+    {
+        let png_path = dir.join("dot.png");
+        let img = image::RgbaImage::from_pixel(1, 1, image::Rgba([255, 0, 0, 255]));
+        img.save(&png_path).unwrap();
+        let mut img_app = app_at(&dir);
+        img_app.focus = Focus::Editor;
+        for &id in &actions {
+            img_app.editor.tabs.clear();
+            img_app.open_path(&png_path, false);
+            img_app.prompt = None;
+            img_app.confirm = None;
+            img_app.dialog = None;
+            img_app.palette = None;
+            img_app.search = None;
+            img_app.workspace_search = None;
+            img_app.info = None;
+            img_app.chooser = None;
+            img_app.welcome = None;
+            img_app.run_action(id);
+        }
     }
     let _ = std::fs::remove_dir_all(&dir);
 }
@@ -683,12 +689,15 @@ fn wave_i4_app_subsystems_edge_branches() {
     app.run_action("edit.cleanup");
     app.editor.active_tab_mut().unwrap().read_only = false;
     app.run_action("file.local_history");
-    let png_path = dir.join("tiny.png");
-    image::RgbaImage::from_pixel(1, 1, image::Rgba([0, 0, 0, 255]))
-        .save(&png_path)
-        .unwrap();
-    app.open_path(&png_path, false);
-    app.run_action("edit.cleanup");
+    #[cfg(feature = "image")]
+    {
+        let png_path = dir.join("tiny.png");
+        image::RgbaImage::from_pixel(1, 1, image::Rgba([0, 0, 0, 255]))
+            .save(&png_path)
+            .unwrap();
+        app.open_path(&png_path, false);
+        app.run_action("edit.cleanup");
+    }
     app.code_actions = Some(super::CodeActionMenu {
         actions: Vec::new(),
         selected: 0,
@@ -884,27 +893,30 @@ fn wave_k_app_and_ui_edge_branches() {
     app.menu.close();
     app.settings.locale = "en".into();
 
-    // 11. Debug dock scroll clamping + watch header + empty row + focused selection (`ui/docks.rs`).
-    let adapter = crate::dap::DebugAdapter::new("cat", vec!["rs".into()], vec!["cat".into()]);
-    let started = app.dap.start(
-        &adapter,
-        "/a.rs",
-        std::collections::HashMap::new(),
-        crate::dap::StartMode::Launch,
-    );
-    assert!(started);
-    app.dap_view
-        .watches
-        .push(("counter".to_string(), "42".to_string()));
-    app.visible.insert(super::Visible::DEBUG_PANEL);
-    app.focus = Focus::Debug;
-    app.dap_view.selected = 0;
-    app.dap_view.scroll = 3;
-    small.draw(|f| crate::ui::draw(&mut app, f)).unwrap();
-    app.dap_view.selected = 5;
-    app.dap_view.scroll = 0;
-    small.draw(|f| crate::ui::draw(&mut app, f)).unwrap();
-    app.dap.stop();
+    #[cfg(all(unix, feature = "dap"))]
+    {
+        // 11. Debug dock scroll clamping + watch header + empty row + focused selection (`ui/docks.rs`).
+        let adapter = crate::dap::DebugAdapter::new("cat", vec!["rs".into()], vec!["cat".into()]);
+        let started = app.dap.start(
+            &adapter,
+            "/a.rs",
+            std::collections::HashMap::new(),
+            crate::dap::StartMode::Launch,
+        );
+        assert!(started);
+        app.dap_view
+            .watches
+            .push(("counter".to_string(), "42".to_string()));
+        app.visible.insert(super::Visible::DEBUG_PANEL);
+        app.focus = Focus::Debug;
+        app.dap_view.selected = 0;
+        app.dap_view.scroll = 3;
+        small.draw(|f| crate::ui::draw(&mut app, f)).unwrap();
+        app.dap_view.selected = 5;
+        app.dap_view.scroll = 0;
+        small.draw(|f| crate::ui::draw(&mut app, f)).unwrap();
+        app.dap.stop();
+    }
 
     let _ = std::fs::remove_dir_all(&dir);
 }
@@ -1056,10 +1068,13 @@ fn wave_l_app_editor_dashboard_lsp_and_prompts() {
     assert!(app.contacts_action("org.contacts.link_complete"));
 
     // `decode_image` on corrupt data & directory.
-    let bad = dir.join("bad.png");
-    std::fs::write(&bad, b"not-an-image").unwrap();
-    assert!(super::decode_image(&bad).is_err());
-    assert!(super::decode_image(&dir).is_err());
+    #[cfg(feature = "image")]
+    {
+        let bad = dir.join("bad.png");
+        std::fs::write(&bad, b"not-an-image").unwrap();
+        assert!(super::decode_image(&bad).is_err());
+        assert!(super::decode_image(&dir).is_err());
+    }
 
     let _ = std::fs::remove_dir_all(&dir);
 }

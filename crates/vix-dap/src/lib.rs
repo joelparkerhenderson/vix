@@ -1958,7 +1958,7 @@ mod tests {
         );
     }
 
-    #[cfg(feature = "process")]
+    #[cfg(all(unix, feature = "process"))]
     #[test]
     fn session_preconfigure_capabilities_poll_and_io_edges() {
         let true_adapter = DebugAdapter::new("true", vec![], vec!["true".into()]);
@@ -2068,7 +2068,7 @@ mod tests {
         );
     }
 
-    #[cfg(feature = "process")]
+    #[cfg(all(unix, feature = "process"))]
     #[test]
     fn spawn_reader_writer_and_remote_adapter_edges() {
         let true_adapter = DebugAdapter::new("true", vec![], vec!["true".into()]);

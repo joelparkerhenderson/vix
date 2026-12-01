@@ -694,11 +694,15 @@ mod tests {
         let mut sess = crate::session::Session::connect(&url, &[]).unwrap();
         let recv_err = |s: &mut crate::session::Session, sql: &str| {
             s.send(sql).unwrap();
+            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
             loop {
-                if let Some(crate::session::Chunk::Err(e)) = s.poll() {
-                    return e;
+                match s.poll() {
+                    Some(crate::session::Chunk::Err(e)) => return e,
+                    Some(crate::session::Chunk::Done(_)) => panic!("{sql}: no error"),
+                    _ => {}
                 }
-                std::thread::yield_now();
+                assert!(std::time::Instant::now() < deadline, "{sql}: no reply");
+                std::thread::sleep(std::time::Duration::from_millis(1));
             }
         };
         let _ = recv_err(&mut sess, "ERR_ORIG");

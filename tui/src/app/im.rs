@@ -1188,6 +1188,7 @@ mod k4_im_tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    #[cfg(feature = "im")]
     #[test]
     fn l1_im_connected_and_disconnected_irc_routes() {
         let dir = temp("l1-im-irc");
@@ -1273,10 +1274,12 @@ mod k4_im_tests {
         app.im_leave(None, None);
         app.im_disconnect();
 
-        // Also exercise TLS connect path (account.tls == true) and immediately disconnect.
+        // Also exercise TLS connect path (account.tls == true) and immediately
+        // disconnect. The listener goes first, so the connect is refused at
+        // once instead of waiting out the TLS handshake timeout.
+        drop(listener);
         app.im_connect_account(1);
         app.im_disconnect();
-        drop(listener);
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

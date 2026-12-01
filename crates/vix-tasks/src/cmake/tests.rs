@@ -420,7 +420,8 @@ fn file_api_paths() {
         dir.join("CTestTestfile.cmake"),
         format!(
             "include(\"rel_extra.cmake\")\ninclude(\"{}\")\n",
-            abs_inc.display()
+            // CMake paths use `/`; a Windows `\` would read as an escape.
+            abs_inc.display().to_string().replace('\\', "/")
         ),
     )
     .unwrap();

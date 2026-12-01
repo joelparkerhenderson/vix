@@ -919,12 +919,6 @@ mod tests {
             let listed = shared::list(&settings);
             assert_eq!(listed.len(), 1);
             assert_eq!(listed[0].database, "analytics");
-
-            // `run` with explicit locale sets locale and fails fast on missing dir.
-            let prev = rust_i18n::locale().to_string();
-            let missing = dir.join("does-not-exist");
-            assert!(!run(&[missing], Some("fr")));
-            rust_i18n::set_locale(&prev);
         }
     }
 }

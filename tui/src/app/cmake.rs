@@ -777,7 +777,7 @@ mod tests {
         assert!(bapp.run_cmake_action("project.cmake.edit_settings"));
 
         // cmake_command_finished with empty env and a spawnable adapter (L515, L519-521)
-        #[cfg(unix)]
+        #[cfg(all(unix, feature = "dap"))]
         {
             let dir = temp("cmake-live-dap");
             let mut app = app_at(&dir);

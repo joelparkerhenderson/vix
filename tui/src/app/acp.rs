@@ -2069,6 +2069,7 @@ mod host_tests {
         assert_eq!(a.ai_panel.as_ref().unwrap().input, "");
     }
 
+    #[cfg(unix)]
     #[test]
     fn l1_acp_terminal_errors_panel_none_and_save_edges() {
         let mut a = agent_app("l1-acp-edges", "sleep 30");

@@ -294,26 +294,28 @@ mod tests {
     use super::*;
     use serde_json::json;
 
+    #[cfg(unix)]
     #[test]
     fn isolated_writer_reports_broken_pipe_and_dropped_channel() {
+        use std::time::{Duration, Instant};
         let dir = std::env::temp_dir();
         let argv = |s: &[&str]| s.iter().map(|x| (*x).to_string()).collect::<Vec<_>>();
         let mut proc = AgentProcess::spawn_isolated(&argv(&["sh", "-c", "exit 0"]), &dir).unwrap();
-        // Wait for the child to exit so its stdin pipe breaks.
-        for _ in 0..100 {
-            if proc.try_wait().unwrap().is_some() {
-                break;
-            }
-            std::thread::sleep(std::time::Duration::from_millis(5));
+        // Wait for the child to exit so its stdin pipe breaks (a generous
+        // deadline: the gate runs under heavy load).
+        let deadline = Instant::now() + Duration::from_secs(30);
+        while proc.try_wait().unwrap().is_none() {
+            assert!(Instant::now() < deadline, "the child never exited");
+            std::thread::sleep(Duration::from_millis(5));
         }
         // Keep sending until the writer thread observes the broken pipe and sets `failed`.
         let mut saw_err = false;
-        for _ in 0..100 {
+        while Instant::now() < deadline {
             if proc.send(&json!({"n": 1})).is_err() {
                 saw_err = true;
                 break;
             }
-            std::thread::sleep(std::time::Duration::from_millis(5));
+            std::thread::sleep(Duration::from_millis(5));
         }
         assert!(saw_err, "isolated writer should surface broken pipe");
         assert!(proc.is_closed());
@@ -326,6 +328,7 @@ mod tests {
         assert_eq!(err.kind(), io::ErrorKind::BrokenPipe);
     }
 
+    #[cfg(unix)]
     #[test]
     fn dropping_process_while_child_streams_stops_reader_cleanly() {
         let dir = std::env::temp_dir();
@@ -339,8 +342,12 @@ mod tests {
         .collect();
         let proc = AgentProcess::spawn(&argv, &dir).unwrap();
         // Wait until the reader thread is actively streaming before dropping the receiver.
-        let _ = proc.rx.recv_timeout(std::time::Duration::from_secs(2));
+        assert!(
+            proc.rx
+                .recv_timeout(std::time::Duration::from_secs(30))
+                .is_ok()
+        );
+        // Dropping kills and reaps the child without blocking on its output.
         drop(proc);
-        std::thread::sleep(std::time::Duration::from_millis(20));
     }
 }

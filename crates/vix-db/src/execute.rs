@@ -1876,10 +1876,11 @@ mod tests {
             crate::test_support::typed(&mut b, "2");
             press(&mut b, KeyCode::Enter);
             assert_eq!(b.view, View::Workbench);
-            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
-            while b.query_running() && std::time::Instant::now() < deadline {
+            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
+            while b.query_running() {
+                assert!(std::time::Instant::now() < deadline, "query stalled");
                 b.poll_query();
-                std::thread::yield_now();
+                std::thread::sleep(std::time::Duration::from_millis(1));
             }
             assert_eq!(b.grid.rows, vec![vec!["1", "2"]]);
 

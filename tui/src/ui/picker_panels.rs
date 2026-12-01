@@ -234,8 +234,8 @@ pub(super) fn draw_qrcode(app: &mut App, frame: &mut Frame, area: Rect) {
     );
 }
 
-/// Draw the X11 named-colour picker with swatches. No-op when closed or when
-/// the colour table is empty.
+/// Draw the X11 named-colour picker with swatches. No-op when closed (the
+/// embedded colour table is never empty).
 pub(super) fn draw_x11_panel(app: &mut App, frame: &mut Frame, area: Rect) {
     let colors = crate::x11_color_picker::colors();
     let total = colors.len();

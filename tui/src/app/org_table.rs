@@ -366,7 +366,8 @@ impl App {
         }
         let s = format!("{v:.2}");
         let trimmed = s.trim_end_matches('0').trim_end_matches('.');
-        if trimmed.is_empty() || trimmed == "-" {
+        // A small negative rounds to `-0.00`, trimmed to `-0`: show `0`.
+        if trimmed == "-0" {
             "0".to_string()
         } else {
             trimmed.to_string()
@@ -792,8 +793,10 @@ mod l1_org_table_tests {
 
     #[test]
     fn l1_org_table_format_sort_paste_and_column_view_edges() {
-        // format_table_number with -0.00000000001 trims to "-" -> "0" (L370)
+        // A near-integer rounds; a small negative that rounds to `-0.00` shows `0`.
         assert_eq!(App::format_table_number(-1e-12), "0");
+        assert_eq!(App::format_table_number(-0.004), "0");
+        assert_eq!(App::format_table_number(-0.25), "-0.25");
 
         let dir = temp("l1-org-table");
         let f = dir.join("notes.org");

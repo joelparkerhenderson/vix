@@ -463,32 +463,29 @@ mod k4_terminal_tests {
     use ratatui::layout::Rect;
     use vix_input::{KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
 
+    /// Never the user's `$SHELL` (rc files, a real home): a quiet `cat`
+    /// on a PTY stands in for it.
+    #[cfg(unix)]
     #[test]
     fn k4_terminal_toggle_send_drag_and_error_edges() {
         let dir = temp("k4-term");
-        let missing_dir = dir.join("does-not-exist-subdir");
-        let mut app = app_at(&missing_dir);
-
-        // open_new_terminal fails cleanly when cwd doesn't exist (hits Err arm)
-        app.open_new_terminal();
-        assert!(!app.messages.items.is_empty());
-
-        // terminal_send_selection with a real selection when open_new_terminal runs
-        app.editor.new_tab_with_content("echo hi\n");
-        app.editor
-            .active_tab_mut()
-            .expect("tab")
-            .editor
-            .set_selection_range(0, 4);
-        app.terminal_send_selection();
-        app.terminals.close_active();
-
-        // Now use existing dir and open a real terminal for visible toggle, drag without selection,
+        // A real terminal for visible toggle, drag without selection,
         // send_selection when already open, wants_mouse, and terminal_open_at fallback.
         let mut app = app_at(&dir);
         let file = dir.join("note.txt");
         std::fs::write(&file, "hello\nworld\n").expect("write");
-        app.open_new_terminal();
+        let empty: &[&str] = &[];
+        let term = crate::terminal::Terminal::open_command(
+            std::path::Path::new("cat"),
+            empty,
+            &dir,
+            24,
+            80,
+            100,
+        )
+        .expect("cat on a PTY");
+        app.terminals.push(term);
+        app.terminals.set_shown(true);
         assert!(app.terminals.is_visible());
         // toggle_terminal hides when visible
         app.toggle_terminal();

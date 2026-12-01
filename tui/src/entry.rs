@@ -375,15 +375,6 @@ fn draw(terminal: &mut ratatui::DefaultTerminal, app: &mut App) -> io::Result<()
     drawn
 }
 
-/// The event loop: tick background work, draw, then wait (bounded by
-/// `App::poll_interval`) for one terminal event and forward it to the app.
-/// Returns when `AppFlags::SHOULD_QUIT` is set; a pending
-/// `AppFlags::SUSPEND_REQUESTED` is serviced last, after the event, so the
-/// suspend happens between frames rather than mid-draw.
-///
-/// # Errors
-///
-/// Propagates terminal I/O failures from drawing, polling or reading events.
 /// Record one timed event-loop phase when profiling is enabled.
 fn record_phase(profiler: &mut Option<&mut Profiler>, phase: Phase, start: Instant) {
     if let Some(p) = profiler.as_deref_mut() {
@@ -411,6 +402,15 @@ fn dispatch_profiled_event(app: &mut App, event: Event, profiler: &mut Option<&m
     handle_event(app, event);
 }
 
+/// The event loop: tick background work, draw, then wait (bounded by
+/// `App::poll_interval`) for one terminal event and forward it to the app.
+/// Returns when `AppFlags::SHOULD_QUIT` is set; a pending
+/// `AppFlags::SUSPEND_REQUESTED` is serviced last, after the event, so the
+/// suspend happens between frames rather than mid-draw.
+///
+/// # Errors
+///
+/// Propagates terminal I/O failures from drawing, polling or reading events.
 fn event_loop(
     terminal: &mut ratatui::DefaultTerminal,
     app: &mut App,
@@ -910,7 +910,8 @@ mod tests {
         assert!(background_from(Some((255, 255, 255)), None).is_some());
         assert!(background_from(None, Some("15;0")).is_some());
         assert!(background_from(None, None).is_none());
-        apply_auto_theme_background("auto");
+        // Only a fixed theme: `"auto"` would probe the real terminal (raw
+        // mode, OSC 11 on stdout) and pin the process-wide detected background.
         apply_auto_theme_background("dark");
 
         // Settings load unpacking & warning delivery.
@@ -919,15 +920,16 @@ mod tests {
         let (_, bad_err) = load_settings_or_default(Err("broken toml"));
         assert_eq!(bad_err.as_deref(), Some("broken toml"));
 
-        let mut app = App::new(dir.clone(), Settings::default());
+        let mut app =
+            App::new(dir.clone(), Settings::default()).with_session_path(dir.join("session.toml"));
         apply_settings_load_warning(&mut app, None);
         apply_settings_load_warning(&mut app, bad_err.as_deref());
         let rt = crate::authority::remote::RemoteTarget::parse("ssh://box/srv").unwrap();
         apply_remote_startup(&mut app, Some((rt, None)));
 
-        // Post-settings modes: `--doctor`, bundle flag, and plain launch.
+        // Post-settings modes: bundle flag and plain launch (`--doctor` is
+        // left out: it runs every configured tool found on PATH).
         let settings = Settings::default();
-        assert!(run_post_settings_modes(&cli(&["--doctor"]), &settings));
         let export = dir.join("out.json");
         assert!(run_post_settings_modes(
             &cli(&["--export-settings", export.to_str().unwrap()]),
