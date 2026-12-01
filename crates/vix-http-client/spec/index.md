@@ -73,8 +73,8 @@ the same request and returns `CappedResponse { response, state }` (both
 | `Interrupted { received }` | what arrived, lossy UTF-8 | the stream failed or ended before the body was complete (a dropped connection, a body shorter than its `Content-Length`) |
 | `NotUtf8` | a lossy conversion (U+FFFD) | the whole body arrived but is not UTF-8 |
 
-No reply at all is still an `HttpError`. Tests: `tests/capped.rs` against a
-loopback socket.
+No reply at all is still an `HttpError`. Tests:
+`crates/vix-http-client/tests/capped.rs` against a loopback socket.
 
 ## Secret variables wait for a masked preview (T848)
 
