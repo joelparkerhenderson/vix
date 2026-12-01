@@ -575,6 +575,81 @@ not covered: the fake authority has no server behind it.
   `startup/refresh_git` 31.4 ms (12.2 ms), which shows how much the load
   inflates everything.
 
+## Startup and memory targets, end to end (T830, measured 2026-12-01)
+
+T830 states four targets: an empty workspace on screen in under 100 ms
+(later under 50 ms), and under 50 MB of memory with a 100 MB log open.
+`scripts/bench-editors --targets` measures them on the real `vix` binary,
+the same way as the editor comparison below (a 120 × 40 pseudo-terminal that
+answers terminal queries, a throwaway `HOME`, warm cache, two discarded
+warm-up runs, median (min–max) of 10 runs, 5 for the 100 MB file; memory is
+the resident memory of the whole process tree, sampled every 0.25 s for 3 s
+after the first screen). The cases:
+
+- **empty workspace**: `vix` with no argument in an empty folder, until the
+  menu bar's *Explorer* and the status line's *Ln 1:Col 1* are drawn;
+- **10k-line .rs**: the comparison's 10,000-line Rust file;
+- **100 MB .log, buffer**: the comparison's 100 MB log with `large_file_mb`
+  raised so it opens as an editable buffer;
+- **100 MB .log, viewer**: the same file with the default settings: Vix asks
+  first (it is over the 50 MB `large_file_mb`), the harness answers `v`, and
+  the file opens in the [Large File Viewer](#large-file-viewer-t733).
+
+Apple M4 Max (16 cores), 128 GiB, macOS 27.2.1, release build of
+`task/t830`, load average around 40 (other builds running), a `PATH` of 123
+entries:
+
+| Case | Time to first screen, ms | Target | Memory, MiB | Target |
+| ---- | ------------------------ | ------ | ----------- | ------ |
+| empty workspace | 13.2 (12.8–65.1) | < 100, later < 50: met | 19.0 (18.9–19.2) | — |
+| 10k-line .rs | 60.7 (55.4–121.8) | — | 35.4 (35.0–36.2) | — |
+| 100 MB .log, buffer | 82.2 (75.1–89.9) | — | 127.0 (127.0–127.3) | < 50: not met |
+| 100 MB .log, viewer | 16.0 (15.0–69.3) | — | 20.8 (20.4–20.9) | < 50: met |
+
+Idle CPU was 0 in every case. The isolated slow runs (65 ms, 69 ms) are the
+loaded machine; the medians are steady.
+
+**Found and fixed: opening any file looked up every language server.** The
+first run of these cases, before the fix, read 205.7 ms (154.5–388.0) for
+the 10k-line file and 367.4 ms (319.9–396.7) for the 100 MB buffer, against
+40 ms and 87 ms in the comparison of 2026-10-30, while the empty workspace
+took 15 ms. Every launch with a file printed nothing for about 170 ms. A
+throwaway loop over `App::new` + `App::start`, sampled with
+`/usr/bin/sample` (`[profile.bench]`), put 98% of the time in `stat`:
+opening a file in a workspace with no trust decision asks whether a built-in
+language server would serve it (`App::maybe_prompt_lsp_trust`), and that
+looked up all twelve built-in programs on `PATH` (each a `stat` per `PATH`
+entry: about 1,500 here) to answer for one extension, even `.txt` or
+`.log`, which no built-in serves. `vix_lsp::defaults::program_for` now looks
+up only the candidates for that extension. `App::start` with a 10,000-line
+`.txt`: 87–123 ms → 0.4–0.6 ms; with a `.rs`: 12 ms (one program,
+`rust-analyzer`, not installed, so every entry of the 123-entry `PATH` is
+tried) or 0.5 ms with a five-entry `PATH`. The cost scales with `PATH`: with
+a typical 10–20 entries the old lookups took a few milliseconds, which is
+why the October comparison did not show it.
+
+What the numbers say:
+
+- **Empty workspace**: met, both the 100 ms target and the later 50 ms one,
+  at about 13 ms and 19 MiB.
+- **100 MB log under 50 MB**: met in the Large File Viewer, which is what the
+  default settings offer for a file that size (`v` at the question), at
+  about 21 MiB and 16 ms. **Not met** as an editable buffer: the buffer holds
+  the text itself in memory (a rope, about 1.25 × the file), so a 100 MB
+  buffer cannot fit in 50 MB without paging the text from disk, a different
+  buffer design. Whether the target means the viewer or the buffer is a
+  product decision left open in `tasks.md`.
+- **Not fixed: a trusted workspace still looks up every built-in at
+  startup.** `App::add_builtin_lsp_servers` registers the installed
+  built-ins once, before the first frame, so a trusted workspace pays the
+  twelve lookups (tens of milliseconds on a very long `PATH`, a few on a
+  typical one) once per launch. Making that lazy (look up a language's
+  server when its first file opens) is left as a follow-up.
+
+Reproduce: `cargo build --release -p vix-tui && scripts/bench-editors
+--targets` (`--runs`, `--big-runs`, `--json PATH`). It needs about 100 MB
+free in `$TMPDIR` and prints the `PATH` length with the machine.
+
 ## Large File Viewer (T733)
 
 The Large File Viewer opens files too big for a buffer without loading them

@@ -311,13 +311,16 @@ impl App {
         else {
             return;
         };
-        let Some(patch) = crate::git::show_commit(&self.root, &sha, None) else {
-            self.messages
-                .error(t!("msg.git_show_failed", sha = abbrev).to_string());
-            return;
-        };
-        self.git_graph = None;
-        self.open_readonly_text_tab(&format!("{abbrev} graph"), &patch);
+        // The diff's blobs may need fetching in a partial clone (T800f).
+        let title = format!("{abbrev} graph");
+        self.run_git_fetching(super::git_fetch::FetchAsk::CommitDiff {
+            dir: self.root.clone(),
+            sha,
+            abbrev,
+            rel: None,
+            title,
+            from: super::git_fetch::DiffFrom::Graph,
+        });
     }
 
     /// A click selects a row; a click on the already-highlighted row opens

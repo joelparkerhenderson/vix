@@ -10511,7 +10511,7 @@ every task does; none is started.
   150 ms), drop an answer for a line the cursor has left, and cache per
   (file, revision, line). Measure the key-to-return time of `j` held down,
   before and after.
-- [ ] **T800f — Partial clones: measure, then keep blob fetches off the UI thread.**
+- [x] **T800f — Partial clones: measure, then keep blob fetches off the UI thread.** (Done: measured against a local `uploadpack.allowFilter` remote with `GIT_TRACE2_PERF`: blaming an old line made 297 separate lazy fetches (43.9 s), a recent one 12 (1.1 s); `log --follow`, `show rev:path` and a commit diff one batched fetch each (64–139 ms); numbers in `spec/git-monorepos`. In a partial clone (`vix_git::is_partial_clone`, asked once per directory) Blame Line, File History, its and the Git log/graph commit diffs, and Open File at Revision run on a worker (`tui/src/app/git_fetch.rs`) with a *Fetching…* status; the action returns in about 14 ms; full clones unchanged; 7 tests in `git_fetch_tests.rs` incl. a real `--filter=blob:none` clone; `monorepo_probe --fetch`.)
   T800 finding 6, unmeasured: in a `--filter=blob:none` clone, blame, File
   History (`--follow`) and Open File at Revision fetch missing blobs on
   demand. Measure each against a local filtering remote
@@ -10979,10 +10979,7 @@ awareness, not capability. Items marked (stale?) may already exist.
   unchanged when the new query only extends it (git's 2 s racy rule); no
   file watcher or trigram index, decided with the numbers in
   `docs/performance` (§ Workspace search in a large checkout) and the
-  workspace-search spec; remote search unchanged. Remaining: the
-  <100 ms / <50 ms empty-workspace and <50 MB with a 100 MB log targets (not yet measured end to end); Tree-sitter on very large files;
-  native file-watching efficiency; incremental rendering.)
-  server-published LSP diagnostics stay unbounded by design. Fifth slice, Tree-sitter on very large
+  workspace-search spec; remote search unchanged. Fifth slice, Tree-sitter on very large
   files, measured at 1/8/16/32/64 MiB of generated Rust
   (`examples/large_syntax.rs`; `docs/performance`, § Tree-sitter on very
   large files): open, typing and highlighting already never blocked (async
@@ -10992,8 +10989,21 @@ awareness, not capability. Items marked (stale?) may already exist.
   over `SYNTAX_MAX_BYTES` (8 MiB) opens with Tree-sitter off and the status
   line says so (`status.opened_syntax_off`); 64 MiB now adds 73 MiB. Found,
   not Tree-sitter: the frame after a keystroke costs ~7 ms per MiB of text.
-  Remaining: the
-  <100 ms / <50 ms empty-workspace and <50 MB with a 100 MB log targets (not yet measured end to end); incremental
+  Sixth slice, the targets measured end to end
+  (`scripts/bench-editors --targets`, real binary in a pseudo-terminal;
+  `docs/performance`, § Startup and memory targets, end to end): empty
+  workspace 13 ms / 19 MiB (both the <100 ms and the later <50 ms target
+  met); a 100 MB log in the Large File Viewer (the default `v` at the
+  large-file question) 16 ms / 21 MiB (<50 MB met), as an editable buffer
+  127 MiB (not met: the rope holds the text). Found and fixed on the way:
+  opening any file in an untrusted workspace looked up all twelve built-in
+  language servers on `PATH` (`program_for`; ~1,500 `stat`s with a
+  123-entry `PATH`), 10k-line file 206 → 61 ms, 100 MB buffer 367 → 82 ms,
+  `App::start` with a `.txt` ~90 ms → 0.5 ms; now only the extension's own
+  candidates (oracle-tested). Remaining: decide whether the <50 MB target
+  means the viewer (met) or an editable buffer (needs a disk-paged buffer;
+  product decision); a trusted workspace still looks up every built-in at
+  startup (`add_builtin_lsp_servers`; make it lazy per language); incremental
   workspace search via filesystem watch; native file-watching efficiency;
   incremental rendering.)
 - [ ] **T831 — Test infrastructure.** (Started: wider proptest use — undo/redo and `History::squash_since` (`vix-editor-core/tests/undo_props.rs`), literal `:s` parse/plan/apply against a naive replace (`vix-find-panel/tests/substitute_props.rs`), Vi motions str vs rope vs the pre-T843 oracle over generated Unicode (`vix-modal`), SQL split/round-trip/format (`vix-edit-sql/tests/props.rs`, which found and fixed a `to_text` comment-swallows-`;` bug); second slice: fuzz targets `sql_split`, `edit_value`, `settings_toml` and `substitute` (the `.http` parser and JSON/YAML/TOML converters already had `http_request`/`structured_convert`) with committed `fuzz/corpus/<target>/seed-*` inputs, in the weekly `fuzz.yml` matrix; `sql_split` found and fixed a `;`-per-save bug for unclosed strings/comments, `edit_value` found YAML key collisions on save (spec'd as a known limitation); third slice: `cargo mutants` weekly on the five core crates in `mutants.yml` (`core-plan` counts each crate's mutants in the last 7 days' diff, `core` runs `--in-diff` shards of ≤200 mutants, ≤16 per crate, per-crate `--timeout`; dispatch `since` ref or `full`; report-only until a full pass is triaged, then fail on missed mutants in the diff; all mutants ≈5,900, one week ≈1,800; spec/ci, spec/test); fourth slice: flaky-test detection and quarantine — `scripts/flaky-hunt` runs a test target or filter N times, optionally under busy-loop or second-build load, and lists each failed test with its runs (tested by `scripts/test-flaky-hunt` with a stub `cargo`, in the `push` tier); quarantine is `#[ignore = "flaky: T<n>, <reason>"]` naming an open task, and `tui/tests/code_lints.rs` now fails on a bare `#[ignore]` or a malformed or stale quarantine; no automatic no automatic retries anywhere: nextest's `retries` went from 1 locally and 2 in CI to 0, approved by the maintainer 2026-11-27 (spec/test "Flaky tests", spec/local-ci); fifth slice: proptest for buffer ops and three more parsers — `vix-editor-core/tests/buffer_props.rs` (insert/remove vs a `String` model, char/byte/line/point conversions, slices, insert/remove round trips, edit-log replay, `changed_since` coverage, non-overlapping `edit_selections` in any order), `vix-editorconfig/tests/props.rs` (`.editorconfig` resolve vs a naive model, modeline bounds and Vim/Emacs round trips), `vix-palette/tests/path_target_props.rs` (`path:line[:col]`, Windows drives) and `vix-tasks/tests/locate_props.rs` (problem-matcher locations in every built-in format); no bugs found. Left: coverage ≥90% on the five crates, the integration suites, sorting out a first full core mutants pass and making the diff run fail, visual regression, e2e framework, platform matrix, performance baselines, data generators, test-impact analysis, chaos/stress.) Coverage ≥90% on `vix-editor-core`,

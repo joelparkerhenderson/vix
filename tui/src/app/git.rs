@@ -1235,7 +1235,15 @@ impl App {
             .unwrap_or(&path)
             .to_string_lossy()
             .into_owned();
-        let entries = crate::git::file_log(&self.root, &rel, 200);
+        // `git log --follow` may fetch blobs in a partial clone (T800f).
+        self.run_git_fetching(super::git_fetch::FetchAsk::History {
+            dir: self.root.clone(),
+            rel,
+        });
+    }
+
+    /// Open the File History panel on `entries` (or say there are none).
+    pub(super) fn show_file_history(&mut self, rel: String, entries: Vec<crate::git::LogEntry>) {
         if entries.is_empty() {
             self.status = t!("status.git_no_file_history").into();
             return;
@@ -1300,12 +1308,6 @@ impl App {
             crate::git::LogScope::File(p) => Some(p.clone()),
             _ => None,
         };
-        let Some(patch) = crate::git::show_commit(&self.root, &sha, rel_path.as_deref()) else {
-            self.messages
-                .error(t!("msg.git_show_failed", sha = abbrev).to_string());
-            return;
-        };
-        self.git_log = None;
         let title = rel_path.as_deref().map_or_else(
             || format!("{abbrev} log"),
             |p| {
@@ -1315,7 +1317,36 @@ impl App {
                 format!("{abbrev} {name}")
             },
         );
-        self.open_readonly_text_tab(&title, &patch);
+        // The diff's blobs may need fetching in a partial clone (T800f).
+        self.run_git_fetching(super::git_fetch::FetchAsk::CommitDiff {
+            dir: self.root.clone(),
+            sha,
+            abbrev,
+            rel: rel_path,
+            title,
+            from: super::git_fetch::DiffFrom::Log,
+        });
+    }
+
+    /// Open a commit's diff `patch` in a read-only tab titled `title` and
+    /// close the panel it came from, or report that `git show` failed.
+    pub(super) fn show_commit_diff(
+        &mut self,
+        abbrev: &str,
+        title: &str,
+        from: super::git_fetch::DiffFrom,
+        patch: Option<String>,
+    ) {
+        let Some(patch) = patch else {
+            self.messages
+                .error(t!("msg.git_show_failed", sha = abbrev).to_string());
+            return;
+        };
+        match from {
+            super::git_fetch::DiffFrom::Log => self.git_log = None,
+            super::git_fetch::DiffFrom::Graph => self.git_graph = None,
+        }
+        self.open_readonly_text_tab(title, &patch);
     }
 
     /// **Git → Log → Open File at Revision…**: prompt for a revision, then
@@ -1350,16 +1381,33 @@ impl App {
             .unwrap_or(&path)
             .to_string_lossy()
             .into_owned();
-        let Some(content) = crate::git::show_file_at(&self.root, revision, &rel) else {
+        let name = path
+            .file_name()
+            .map_or_else(|| rel.clone(), |n| n.to_string_lossy().into_owned());
+        // `git show rev:path` fetches the blob in a partial clone (T800f).
+        self.run_git_fetching(super::git_fetch::FetchAsk::AtRevision {
+            dir: self.root.clone(),
+            revision: revision.to_string(),
+            rel,
+            name,
+        });
+    }
+
+    /// Open `content`, the file `name` at `revision`, in a read-only tab
+    /// titled `<name> @ <abbrev>`, or report that it does not resolve.
+    pub(super) fn show_file_at_revision(
+        &mut self,
+        revision: &str,
+        name: &str,
+        content: Option<String>,
+        abbrev: Option<String>,
+    ) {
+        let Some(content) = content else {
             self.messages
                 .error(t!("msg.git_revision_not_found", revision = revision).to_string());
             return;
         };
-        let abbrev = crate::git::resolve_short_sha(&self.root, revision)
-            .unwrap_or_else(|| revision.to_string());
-        let name = path
-            .file_name()
-            .map_or_else(|| rel.clone(), |n| n.to_string_lossy().into_owned());
+        let abbrev = abbrev.unwrap_or_else(|| revision.to_string());
         self.open_readonly_text_tab(&format!("{name} @ {abbrev}"), &content);
     }
 
@@ -1597,9 +1645,18 @@ impl App {
             self.status = t!("status.blame_no_file").into();
             return;
         };
-        let rel = name.to_string_lossy();
-        let unsaved = self.active_unsaved_text();
-        match crate::git::blame_line(dir, &rel, line, unsaved.as_deref()) {
+        // Blaming an old line may fetch many blobs in a partial clone (T800f).
+        self.run_git_fetching(super::git_fetch::FetchAsk::Blame {
+            dir: dir.to_path_buf(),
+            name: name.to_string_lossy().into_owned(),
+            line,
+            contents: self.active_unsaved_text(),
+        });
+    }
+
+    /// Show `blame`, line `line`'s attribution, in the status bar.
+    pub(super) fn show_blame_line(&mut self, line: usize, blame: Option<crate::git::BlameLine>) {
+        match blame {
             Some(b) if b.is_uncommitted() => {
                 self.status = t!("status.blame_uncommitted", line = line).to_string();
             }

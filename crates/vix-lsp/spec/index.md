@@ -42,7 +42,11 @@ running servers). Opening a file a built-in would serve in a workspace with
 no decision yet shows the trust prompt, naming the server
 (`ui.workspace_trust_lsp_message`) in words true of every server ("may run
 this project's own code or tools"), not one server's mechanisms; a no is
-remembered. Never in a remote
+remembered. Deciding whether to ask (`defaults::program_for`) looks up on
+`PATH` only the candidates of the built-ins for that file's extension, none
+for a file no built-in serves (a `.log`, a `.txt`): each lookup stats
+every `PATH` entry, and looking up all twelve programs on every file open
+held up the first screen by about 90 ms with a 123-entry `PATH` (T830). Never in a remote
 workspace, and only in an `App` that was started (`App::start` sets the
 `PATH` probe), so tests and the desktop GUIs, which do not call `start`, get
 none.

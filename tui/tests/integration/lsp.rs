@@ -516,6 +516,32 @@ fn a_builtin_language_server_starts_only_in_a_trusted_workspace() {
     }
 }
 
+/// Opening a file in a workspace with no trust decision looks up only the
+/// built-in servers for that file's extension, never all of them: each
+/// lookup stats every `PATH` entry, and looking up all twelve programs on a
+/// long `PATH` held up the first screen by ~90 ms (T830).
+#[test]
+fn opening_a_file_looks_up_only_its_own_language_server() {
+    thread_local! {
+        static ASKED: std::cell::RefCell<Vec<String>> = const { std::cell::RefCell::new(Vec::new()) };
+    }
+    fn probe(program: &str) -> bool {
+        ASKED.with(|a| a.borrow_mut().push(program.to_string()));
+        false
+    }
+    let asked = || ASKED.with(|a| a.borrow_mut().drain(..).collect::<Vec<_>>());
+    let dir = unique_dir("lsp-builtin-lookups");
+    fs::write(dir.join("server.log"), "started\n").unwrap();
+    fs::write(dir.join("main.rs"), "fn main() {}\n").unwrap();
+    let mut app = app_at(&dir);
+    app.lsp_probe = Some(probe);
+    app.open_initial(&dir.join("server.log"));
+    assert_eq!(asked(), Vec::<String>::new(), "no built-in serves .log");
+    app.open_initial(&dir.join("main.rs"));
+    assert_eq!(asked(), ["rust-analyzer"]);
+    fs::remove_dir_all(&dir).ok();
+}
+
 /// The completion, hover and code-action popups draw wide and narrow, with
 /// what they hold on screen; keys move the selection and Esc closes them.
 #[test]
