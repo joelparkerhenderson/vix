@@ -7087,8 +7087,9 @@ impl App {
             .and_then(|e| e.to_str())
             .unwrap_or("")
             .to_string();
-        let rel = path
-            .strip_prefix(&self.root)
+        let rel = self
+            .path_under_root(&path)
+            .as_deref()
             .unwrap_or(&path)
             .to_string_lossy()
             .replace('\\', "/");
@@ -7122,16 +7123,8 @@ impl App {
     /// when the plain prefix does not match, both sides are compared
     /// canonicalized (through the workspace's authority); a path that cannot
     /// be canonicalized is compared as it is (T847).
-    fn path_under_root(&self, path: &Path) -> Option<PathBuf> {
-        if let Ok(rel) = path.strip_prefix(&self.root) {
-            return Some(rel.to_path_buf());
-        }
-        let auth = crate::authority::current();
-        let canon = |p: &Path| auth.canonicalize(p).unwrap_or_else(|_| p.to_path_buf());
-        canon(path)
-            .strip_prefix(canon(&self.root))
-            .ok()
-            .map(Path::to_path_buf)
+    pub(crate) fn path_under_root(&self, path: &Path) -> Option<PathBuf> {
+        relative_under(&self.root, path)
     }
 
     /// The nearest enclosing subproject for the active tab's file, or `None`
@@ -13071,14 +13064,9 @@ impl App {
     /// `/private/var`) is matched by its real path too; otherwise every row
     /// showed the whole absolute path, crowding out the line it names.
     pub(crate) fn root_relative(&self, path: &Path) -> String {
-        if let Ok(rel) = path.strip_prefix(&self.root) {
-            return rel.to_string_lossy().into_owned();
-        }
-        self.root
-            .canonicalize()
-            .ok()
-            .and_then(|real| path.strip_prefix(real).ok().map(Path::to_path_buf))
-            .unwrap_or_else(|| path.to_path_buf())
+        self.path_under_root(path)
+            .as_deref()
+            .unwrap_or(path)
             .to_string_lossy()
             .into_owned()
     }
@@ -13501,8 +13489,7 @@ impl App {
             if count == 0 || new == content {
                 continue;
             }
-            let rel = path.strip_prefix(&self.root).unwrap_or(path);
-            lines.push(format!("{} ({count})", rel.display()));
+            lines.push(format!("{} ({count})", self.root_relative(path)));
             review.push(count, &content);
             plan.push((path.clone(), new));
             replaced = replaced.plus(count);
@@ -13735,10 +13722,10 @@ impl App {
                 continue;
             };
             let rewrite = crate::workspace_search::rewrite_lines(&content, &changes);
-            let rel = path.strip_prefix(&self.root).unwrap_or(&path).to_path_buf();
+            let rel = self.root_relative(&path);
             for n in &rewrite.drifted {
                 self.messages
-                    .warn(t!("msg.wgrep_line_drifted", path = rel.display(), line = n).to_string());
+                    .warn(t!("msg.wgrep_line_drifted", path = rel.as_str(), line = n).to_string());
             }
             drifted = drifted.plus(rewrite.drifted.len());
             if rewrite.applied.is_empty() {
@@ -13748,7 +13735,7 @@ impl App {
                 pending_edits.push((path.clone(), change.line, change.new_text.clone()));
             }
             let applied = rewrite.applied.len();
-            lines.push(format!("{} ({applied})", rel.display()));
+            lines.push(format!("{rel} ({applied})"));
             review.push(applied, &content);
             plan.push((path, rewrite.content));
             edited = edited.plus(applied);
@@ -15575,6 +15562,26 @@ fn repo_commit_count(_root: &Path) -> u64 {
     0
 }
 
+/// `path` relative to `base`, or `None` when it is not under it. A path
+/// and a base can name the same place in two spellings: open tabs and
+/// language servers hold canonical paths, while a workspace root given
+/// through a symlink (macOS's `/tmp` is `/private/tmp`) or a symlinked
+/// project directory is kept as given. So when the plain prefix does not
+/// match, both sides are compared canonicalized through the workspace's
+/// authority; a path that cannot be canonicalized (gone, or not yet created)
+/// is compared as it is.
+pub(crate) fn relative_under(base: &Path, path: &Path) -> Option<PathBuf> {
+    if let Ok(rel) = path.strip_prefix(base) {
+        return Some(rel.to_path_buf());
+    }
+    let auth = crate::authority::current();
+    let canon = |p: &Path| auth.canonicalize(p).unwrap_or_else(|_| p.to_path_buf());
+    canon(path)
+        .strip_prefix(canon(base))
+        .ok()
+        .map(Path::to_path_buf)
+}
+
 /// The gutter sign for a line's git change mark: its color as a hex string
 /// (the theme's state color, else Vix's own) and a glyph that tells the kind
 /// apart without color -- `+` added, `~` modified, `_` deleted, as
@@ -15639,6 +15646,9 @@ const MIN_EDITOR_WIDTH: u16 = 20;
 #[cfg(test)]
 #[path = "app_tests_r2a.rs"]
 mod app_tests_r2a;
+#[cfg(test)]
+#[path = "app/root_relative_tests.rs"]
+mod root_relative_tests;
 
 #[cfg(test)]
 #[path = "app_tests_r3a.rs"]

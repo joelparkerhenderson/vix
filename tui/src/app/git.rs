@@ -299,9 +299,8 @@ impl App {
         if let Some(t) = self.git_gutter_base_cache.get(path) {
             return t.clone();
         }
-        let rel = path
-            .strip_prefix(&self.root)
-            .ok()
+        let rel = self
+            .path_under_root(path)
             .map(|p| p.to_string_lossy().replace('\\', "/"));
         let text = match base {
             GutterBase::Disk => std::fs::read_to_string(path).unwrap_or_default(),
@@ -321,9 +320,8 @@ impl App {
     /// The cached HEAD blob of `path`, fetched on first use.
     fn head_text_cached(&mut self, path: &Path) -> String {
         if !self.git_head_cache.contains_key(path) {
-            let head = path
-                .strip_prefix(&self.root)
-                .ok()
+            let head = self
+                .path_under_root(path)
                 .map(|p| p.to_string_lossy().replace('\\', "/"))
                 .and_then(|rel| crate::git::head_blob(&self.root, &rel))
                 .unwrap_or_default();
@@ -379,9 +377,8 @@ impl App {
             return Vec::new();
         };
         if !self.git_head_cache.contains_key(&path) {
-            let head = path
-                .strip_prefix(&self.root)
-                .ok()
+            let head = self
+                .path_under_root(&path)
                 .map(|p| p.to_string_lossy().replace('\\', "/"))
                 .and_then(|rel| crate::git::head_blob(&self.root, &rel))
                 .unwrap_or_default();
@@ -674,7 +671,7 @@ impl App {
             .editor
             .active_tab()
             .and_then(|t| t.path.clone().map(|p| (p, t.text())))?;
-        let Ok(rel) = path.strip_prefix(&self.root) else {
+        let Some(rel) = self.path_under_root(&path) else {
             self.status = t!(failed_key, error = "outside workspace").to_string();
             return None;
         };
@@ -1232,8 +1229,9 @@ impl App {
         let Some(path) = self.active_path() else {
             return;
         };
-        let rel = path
-            .strip_prefix(&self.root)
+        let rel = self
+            .path_under_root(&path)
+            .as_deref()
             .unwrap_or(&path)
             .to_string_lossy()
             .into_owned();
@@ -1346,8 +1344,9 @@ impl App {
         let Some(path) = self.active_path() else {
             return;
         };
-        let rel = path
-            .strip_prefix(&self.root)
+        let rel = self
+            .path_under_root(&path)
+            .as_deref()
             .unwrap_or(&path)
             .to_string_lossy()
             .into_owned();
@@ -1804,10 +1803,7 @@ impl App {
         if !self.require_git_repo() {
             return;
         }
-        let Some(rel) = self
-            .active_path()
-            .and_then(|p| p.strip_prefix(&self.root).ok().map(Path::to_path_buf))
-        else {
+        let Some(rel) = self.active_path().and_then(|p| self.path_under_root(&p)) else {
             self.status = t!("status.blame_no_file").into();
             return;
         };

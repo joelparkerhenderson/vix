@@ -136,10 +136,10 @@ impl App {
 
     /// The directory relative to the workspace root, for messages.
     fn dir_edit_label(&self, dir: &Path) -> String {
-        match dir.strip_prefix(&self.root) {
-            Ok(rel) if rel.as_os_str().is_empty() => ".".to_string(),
-            Ok(rel) => rel.display().to_string(),
-            Err(_) => dir.display().to_string(),
+        match self.path_under_root(dir) {
+            Some(rel) if rel.as_os_str().is_empty() => ".".to_string(),
+            Some(rel) => rel.display().to_string(),
+            None => dir.display().to_string(),
         }
     }
 
