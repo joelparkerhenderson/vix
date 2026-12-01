@@ -117,7 +117,7 @@ The optional `syntax` block colors Tree-sitter tokens — `keyword`, `string`,
 `comment`, and `number` are recognized.
 
 The optional `semantic` block colors UI states: `dim` (hints, line numbers,
-unfocused borders; when set it replaces the terminal's dim attribute, so its
+unfocused borders, Org markup such as link brackets and `#+` lines; when set it replaces the terminal's dim attribute, so its
 contrast is yours to choose), the diagnostic severities `error`, `warning`,
 `info`, `hint`, and the version-control states `added`, `modified`,
 `deleted`, `renamed`, `conflicted` (change gutters, explorer badges). Unset

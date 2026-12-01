@@ -41,7 +41,7 @@ enforced by `tui/tests/crate_layering.rs`.
 | `vix-dap` | 3 | `vix-authority`, `vix-lsp-core`, `vix-settings` | 1 |
 | `vix-db` | 3 | `vix-clipboard`, `vix-fileops`, `vix-i18n`, `vix-input`, `vix-list-state`, `vix-settings`, `vix-theme` | 1 |
 | `vix-doctor` | 3 | `vix-i18n`, `vix-settings`, `vix-spellcheck` | 1 |
-| `vix-editor` | 3 | `vix-authority`, `vix-editor-core`, `vix-encoding`, `vix-fileops`, `vix-textops`, `vix-theme` | 1 |
+| `vix-editor` | 3 | `vix-authority`, `vix-editor-core`, `vix-encoding`, `vix-fileops`, `vix-i18n`, `vix-textops`, `vix-theme` | 1 |
 | `vix-editorconfig` | 3 | `vix-authority` | 1 |
 | `vix-file-browser-panel` | 3 | `vix-authority`, `vix-list-state`, `vix-palette` | 1 |
 | `vix-format-tool` | 3 | `vix-authority` | 1 |
@@ -159,7 +159,7 @@ enforced by `tui/tests/crate_layering.rs`.
 | `vix-find-panel` | 0 | none | 2 |
 | `vix-greedy-wrap` | 0 | none | 2 |
 | `vix-hex-rgb` | 0 | none | 2 |
-| `vix-i18n` | 0 | none | 10 |
+| `vix-i18n` | 0 | none | 11 |
 | `vix-im` | 0 | none | 2 |
 | `vix-input` | 0 | none | 14 |
 | `vix-jupyter-core` | 0 | none | 1 |

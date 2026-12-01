@@ -382,7 +382,7 @@ impl Tab {
     /// Title shown on the tab and in the buffer switcher.
     pub fn title(&self) -> String {
         let name = self.path.as_ref().and_then(|p| p.file_name()).map_or_else(
-            || "untitled".to_string(),
+            || t!("ui.untitled").to_string(),
             |s| s.to_string_lossy().into_owned(),
         );
         let icon = theme::file_icon(&name);
@@ -401,11 +401,13 @@ impl Tab {
         format!("{icon} {name}{flag}{lock}")
     }
 
-    /// Full path for display (status bar / buffer switcher), or `"untitled"`.
+    /// Full path for display (status bar / buffer switcher), or the translated
+    /// "untitled" (`ui.untitled`).
     pub fn display_path(&self) -> String {
-        self.path
-            .as_ref()
-            .map_or_else(|| "untitled".to_string(), |p| p.display().to_string())
+        self.path.as_ref().map_or_else(
+            || t!("ui.untitled").to_string(),
+            |p| p.display().to_string(),
+        )
     }
 
     /// 1-based (line, column) of the cursor.

@@ -83,7 +83,8 @@ fn sub_u16_or(a: u16, b: u16, fallback: u16) -> u16 {
 /// already): a bold `keyword` headline, a bold `number` TODO keyword, a
 /// `comment` DONE keyword, an underlined `string` link and dim `comment`
 /// markup. With no colors (the monochrome default) the bold, underline and
-/// dim still apply.
+/// dim still apply. A host that passes its own `org.markup` (Vix passes a
+/// theme's semantic dim color) keeps it, with no dim attribute.
 fn with_org_styles(mut theme: Theme) -> Theme {
     let base = |theme: &Theme, key: &str| {
         // A theme with no entry for the key has no style for it.
@@ -2065,6 +2066,38 @@ mod state_tests {
         assert!(
             cache.get((3, 4)).is_none(),
             "the oldest cold range went first"
+        );
+    }
+
+    #[test]
+    fn org_markup_takes_a_given_color_instead_of_the_dim_attribute() {
+        // With no `org.markup` entry, markup is the comment color dimmed by
+        // the terminal (whose contrast no theme controls)...
+        let src = "#+title: Notes";
+        let mut e = Editor::new("org", src, vec![("comment", "808080")]).unwrap();
+        let markup = |e: &Editor| {
+            let spans = e.highlight_interval(0, src.len(), &e.theme);
+            spans
+                .into_iter()
+                .find(|&(s, _, _)| s == 0)
+                .map(|(_, _, style)| style)
+                .expect("a #+ keyword line is markup")
+        };
+        assert!(
+            markup(&e)
+                .add_modifier
+                .contains(ratatui_core::style::Modifier::DIM)
+        );
+        // ...while a theme's dim color, passed as `org.markup`, is used as is:
+        // a known color, no dim attribute (High Contrast keeps 7:1).
+        e.set_syntax_theme(&[("comment", "808080"), ("org.markup", "bebebe")]);
+        let style = markup(&e);
+        assert_eq!(style.fg, Some(Color::Rgb(0xbe, 0xbe, 0xbe)));
+        assert!(
+            !style
+                .add_modifier
+                .contains(ratatui_core::style::Modifier::DIM),
+            "{style:?}"
         );
     }
 

@@ -10,5 +10,11 @@
 //!
 //! Spec: `crates/vix-editor/spec/index.md`.
 
+// Shared workspace i18n: brings `t!` into scope unqualified and surfaces the
+// translation lookup fns at this crate root (see the vix_i18n crate).
+#[macro_use]
+extern crate vix_i18n;
+vix_i18n::surface!();
+
 pub mod editor;
 pub mod pane_tree;
