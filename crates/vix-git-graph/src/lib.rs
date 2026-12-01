@@ -1110,9 +1110,9 @@ mod tests {
         let empty = std::env::temp_dir().join(format!("vix-gg-norepo-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&empty);
         std::fs::create_dir_all(&empty).unwrap();
-        let _ = list_refs(&empty);
         #[cfg(feature = "process")]
         {
+            let _ = list_refs(&empty);
             // A freshly initialized empty git repo has no commits yet -> `Ok(Vec::new())`.
             if run(&empty, &["init", "-q"]).is_ok() {
                 assert_eq!(fetch_page(&empty, 0, 10, None).unwrap(), Vec::new());

@@ -2067,8 +2067,11 @@ mod k4_git_tests {
         app.git_panel_mouse(click);
 
         // git_generate_commit_message with staged entry in non-git dir -> staged_diff None (L1078-1079)
-        app.git_generate_commit_message();
-        assert_eq!(app.status, t!("status.ai_no_input").to_string());
+        #[cfg(feature = "ai")]
+        {
+            app.git_generate_commit_message();
+            assert_eq!(app.status, t!("status.ai_no_input").to_string());
+        }
 
         // git_status_scoped with PathScope::Repository -> pathspec() None (L1407-1408)
         app.git_status_scoped(&crate::git::PathScope::Repository);
