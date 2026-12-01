@@ -229,18 +229,7 @@ impl App {
     /// A file's path relative to the workspace root, `/`-separated, or
     /// `None` when it is outside the root.
     fn im_root_relative(&self, path: &Path) -> Option<String> {
-        let relative = path
-            .strip_prefix(&self.root)
-            .ok()
-            .map(Path::to_path_buf)
-            .or_else(|| {
-                let auth = crate::authority::current();
-                let (file, root) = (
-                    auth.canonicalize(path).ok()?,
-                    auth.canonicalize(&self.root).ok()?,
-                );
-                file.strip_prefix(root).ok().map(Path::to_path_buf)
-            })?;
+        let relative = self.path_under_root(path)?;
         let text = relative.to_string_lossy().replace('\\', "/");
         is_relative_path(&text).then_some(text)
     }

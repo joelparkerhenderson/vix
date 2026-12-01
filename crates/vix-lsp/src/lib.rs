@@ -1780,7 +1780,7 @@ impl Lsp {
     /// `last: true`. The host applies the edits and only then performs the
     /// operations, then calls [`Lsp::did_file_operations`].
     pub fn will_file_operations(&mut self, groups: &[(FileOp, Vec<FileOpItem>)]) -> bool {
-        let roots = self.folders.clone();
+        let roots = with_real_roots(&self.folders);
         let mut sent = 0;
         for (op, items) in groups {
             for server in self.servers.values_mut() {
@@ -1819,7 +1819,7 @@ impl Lsp {
         &mut self,
         groups: &[(FileOp, Vec<FileOpItem>)],
     ) -> Vec<(PathBuf, FileChangeType)> {
-        let roots = self.folders.clone();
+        let roots = with_real_roots(&self.folders);
         let mut changes = Vec::new();
         for (op, items) in groups {
             for server in self.servers.values_mut() {
@@ -1886,7 +1886,7 @@ impl Lsp {
     /// `workspace/didChangeWatchedFiles`). A server that registered nothing
     /// is sent nothing.
     pub fn did_change_watched_files(&mut self, changes: &[(PathBuf, FileChangeType)]) {
-        let roots = self.folders.clone();
+        let roots = with_real_roots(&self.folders);
         for server in self.servers.values_mut() {
             if !server.ready || server.watchers.is_empty() {
                 continue;
@@ -3231,6 +3231,23 @@ fn canonical(path: &Path) -> PathBuf {
         .unwrap_or_else(|_| path.to_path_buf())
 }
 
+/// The workspace folders a file-operation or watcher glob is matched
+/// relative to: each folder as given, followed by its canonical spelling when
+/// that differs. Open tabs (and so a rename or delete of the active file)
+/// carry canonical paths, while a folder may be given through a symlink
+/// (macOS's `/tmp` is `/private/tmp`); without the canonical spelling a
+/// relative glob such as `src/**/*.rs` never matched them.
+fn with_real_roots(folders: &[PathBuf]) -> Vec<PathBuf> {
+    let mut roots = folders.to_vec();
+    for folder in folders {
+        let real = canonical(folder);
+        if !roots.contains(&real) {
+            roots.push(real);
+        }
+    }
+    roots
+}
+
 /// Build a `file://` URI from a filesystem path, percent-encoding each segment.
 ///
 /// On Windows a verbatim path (`\\?\C:\…`, what `canonicalize` returns)
@@ -3260,6 +3277,27 @@ pub fn uri_to_path(uri: &str) -> PathBuf {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A folder given through a symlink is matched by its real path too
+    /// (tabs, and so a rename of the active file, carry canonical paths); a
+    /// folder that is already canonical is listed once.
+    #[cfg(unix)]
+    #[test]
+    fn file_op_roots_add_each_folders_real_path() {
+        let base = vix_fileops::user_dirs::temp_dir()
+            .join(format!("vix-lsp-real-roots-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        std::fs::create_dir_all(base.join("real")).unwrap();
+        let base = base.canonicalize().unwrap();
+        let (real, link) = (base.join("real"), base.join("link"));
+        std::os::unix::fs::symlink(&real, &link).unwrap();
+        assert_eq!(
+            with_real_roots(std::slice::from_ref(&link)),
+            vec![link, real.clone()]
+        );
+        assert_eq!(with_real_roots(std::slice::from_ref(&real)), vec![real]);
+        let _ = std::fs::remove_dir_all(&base);
+    }
 
     /// A fake server's stdout: a header declaring 10^12 bytes, then an
     /// endless body. Counts the bytes the reader took.

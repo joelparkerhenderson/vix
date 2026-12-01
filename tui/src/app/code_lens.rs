@@ -436,8 +436,9 @@ impl App {
         if !crate::tasks::test_at_point::knows_tests_in(ext) {
             return Vec::new();
         }
-        let rel = path
-            .strip_prefix(&self.root)
+        let rel = self
+            .path_under_root(path)
+            .as_deref()
             .unwrap_or(path)
             .to_string_lossy()
             .replace('\\', "/");
@@ -740,6 +741,36 @@ mod tests {
             t!("status.lens_run", title = "Run One").to_string()
         );
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Under a symlinked workspace root the tab holds the file's canonical
+    /// path; the "Run test" lens still names it relative to the root.
+    #[cfg(unix)]
+    #[test]
+    fn local_test_lenses_name_the_file_relative_to_a_symlinked_root() {
+        let real = crate::test_scratch::Scratch::new("lens-real");
+        let holder = crate::test_scratch::Scratch::new("lens-link");
+        let link = holder.path().join("ws");
+        std::os::unix::fs::symlink(real.path(), &link).unwrap();
+        std::fs::create_dir_all(real.path().join("tests")).unwrap();
+        std::fs::write(
+            real.path().join("tests/test_a.py"),
+            "def test_one():\n    assert True\n",
+        )
+        .unwrap();
+        let mut app = crate::app::cov4::app_at(&link);
+        app.open_path(&link.join("tests/test_a.py"), false);
+        let lenses = app.local_test_lenses();
+        let Some(Lens {
+            action: LensAction::Test { command },
+            ..
+        }) = lenses.first()
+        else {
+            panic!("a Run test lens: {lenses:?}");
+        };
+        let real_text = real.path().to_string_lossy().into_owned();
+        assert!(command.contains("tests/test_a.py"), "{command}");
+        assert!(!command.contains(&real_text), "{command}");
     }
 
     #[test]

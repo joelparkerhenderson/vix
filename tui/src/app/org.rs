@@ -887,12 +887,7 @@ impl App {
             self.status = t!("status.org_archive_unsaved").to_string();
             return None;
         };
-        Some(
-            path.strip_prefix(&self.root)
-                .unwrap_or(&path)
-                .to_string_lossy()
-                .into_owned(),
-        )
+        Some(self.root_relative(&path))
     }
 
     /// Lock the agenda to the active file (Org `C-c C-x <`). Session-only;
@@ -902,11 +897,7 @@ impl App {
             self.status = t!("status.org_archive_unsaved").to_string();
             return;
         };
-        let rel = path
-            .strip_prefix(&self.root)
-            .unwrap_or(&path)
-            .display()
-            .to_string();
+        let rel = self.root_relative(&path);
         self.status = t!("status.org_agenda_locked", path = rel).to_string();
         self.agenda_restriction = Some(path);
     }
@@ -957,11 +948,7 @@ impl App {
     /// lock, the explicit file list, or the all-project-files default.
     fn org_agenda_file_show(&mut self) {
         if let Some(locked) = self.agenda_restriction.clone() {
-            let rel = locked
-                .strip_prefix(&self.root)
-                .unwrap_or(&locked)
-                .display()
-                .to_string();
+            let rel = self.root_relative(&locked);
             self.status = t!("status.org_agenda_locked", path = rel).to_string();
         } else if self.settings.org_agenda_files.is_empty() {
             self.status = t!("status.org_agenda_files_all").to_string();
@@ -985,11 +972,7 @@ impl App {
             .editor
             .active_tab()
             .map_or(0, |t| t.editor.cursor_line());
-        let rel = path
-            .strip_prefix(&self.root)
-            .unwrap_or(&path)
-            .to_string_lossy()
-            .into_owned();
+        let rel = self.root_relative(&path);
         let stored = format!("[[file:{rel}::{}][{rel}:{}]]", line.plus(1), line.plus(1));
         self.status = t!("status.org_link_stored", link = stored).to_string();
         self.stored_org_link = Some(stored);
@@ -1342,11 +1325,7 @@ impl App {
             .active_tab()
             .map_or(0, |t| t.editor.cursor_line());
         let annotation = path.as_ref().map_or_else(String::new, |p| {
-            let rel = p
-                .strip_prefix(&self.root)
-                .unwrap_or(p)
-                .to_string_lossy()
-                .into_owned();
+            let rel = self.root_relative(p);
             format!("[[file:{rel}::{}][{rel}:{}]]", line.plus(1), line.plus(1))
         });
         let initial = self

@@ -434,7 +434,10 @@ Notes and limits:
   watchers here are file globs); the files below it appear, deleted or
   created, in the next scan.
 - Pattern `RelativePattern` bases are ignored (the glob is matched against
-  absolute and workspace-relative paths).
+  absolute and workspace-relative paths). A workspace folder given through a
+  symlink (macOS's `/tmp` is `/private/tmp`) is matched by its real path
+  too, since an open tab, and so File → Rename of it, carries the canonical
+  path; otherwise a relative glob such as `src/**/*.rs` never matched there.
 - Tests: `tui/tests/lsp_file_ops.rs` (protocol and scan, mock server over local
   pipes) and `tui/tests/integration/lsp_file_ops.rs` (explorer delete, move and
   copy through a real `App`); the mock is

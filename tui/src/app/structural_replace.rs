@@ -256,8 +256,7 @@ impl App {
                 let rendered = render_replacement(template, &content, m);
                 new_content.replace_range(m.start..m.end, &rendered);
             }
-            let rel = path.strip_prefix(&self.root).unwrap_or(&path);
-            lines.push(format!("{} ({})", rel.display(), hits.len()));
+            lines.push(format!("{} ({})", self.root_relative(&path), hits.len()));
             replaced = replaced.plus(hits.len());
             review.push(hits.len(), &content);
             plan.push((path, new_content));

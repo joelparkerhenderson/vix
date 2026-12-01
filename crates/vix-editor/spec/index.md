@@ -330,6 +330,21 @@ relative to the workspace root (`App::root_relative`), as typed on the
 command line, also when a jump (Go to Definition, a search result) opened it
 by absolute path; a file outside the workspace keeps its full path.
 
+Open tabs hold canonical paths while the workspace root is kept as given, so
+a root opened through a symlink (macOS's `/tmp` is `/private/tmp`, or a
+symlinked project directory) spells the same file two ways. Every surface
+that names or looks up the active file relative to the root matches it by
+either spelling (`App::path_under_root` and `App::root_relative`, over
+`relative_under`, which compares both sides canonicalized through the
+authority when the plain prefix does not match): Org's stored links, agenda
+lock and capture annotation; the directory editor's label; git's change
+gutter, hunk staging and reverting, file history, open-at-revision and diff of
+the active file; the test-at-point command and its code lens; snippet
+`RELATIVE_FILEPATH` and `WORKSPACE_FOLDER`; the project-replace and
+edited-results review lines; and the picker preview's title. Lists built by
+walking the root itself (the file index, explorer, roam and agenda file
+lists, the file finder) share its spelling and keep a plain prefix test.
+
 ## Save-conflict check (T713)
 
 `Flags::CHECK_CONFLICTS` (off by default; the App turns it on for a remote
