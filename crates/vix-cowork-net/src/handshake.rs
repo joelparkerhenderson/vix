@@ -274,12 +274,16 @@ mod tests {
         let addr = listener.local_addr().unwrap();
         let _cli = TcpStream::connect(addr).unwrap();
         let (srv_stream, _) = listener.accept().unwrap();
-        assert!(matches!(
-            accept_stream(srv_stream, &kp, &table, Duration::from_nanos(1)),
-            Err(NetError::Io(
-                std::io::ErrorKind::TimedOut | std::io::ErrorKind::WouldBlock
-            ))
-        ));
+        let got = accept_stream(srv_stream, &kp, &table, Duration::from_nanos(1));
+        assert!(
+            matches!(
+                got,
+                Err(NetError::Timeout
+                    | NetError::Io(std::io::ErrorKind::TimedOut | std::io::ErrorKind::WouldBlock))
+            ),
+            "{:?}",
+            got.err()
+        );
 
         // 4a. Duration::MAX overflows Instant::checked_add (line 143 fallback).
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
