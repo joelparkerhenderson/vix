@@ -289,8 +289,9 @@ and CI still run every check. `scripts/test-attest` tests both hooks.
 
 ## Running Benchmarks
 
-Vix's Criterion benchmarks live in `tui/benches/` (`text_ops`, `editor_ops`,
-`search_and_palette`, `startup`, `frame_ops`, `gutter_diff`, `render_ops`):
+Vix's Criterion benchmarks of the App live in `tui/benches/` (`text_ops`, `editor_ops`,
+`search_and_palette`, `startup`, `frame_ops`, `gutter_diff`, `render_ops`), and
+the hot pure crates carry their own under `crates/<crate>/benches/`:
 
 ```sh
 # Run every benchmark
@@ -301,6 +302,9 @@ cargo bench --bench text_ops
 
 # Run only the benchmarks whose name contains a filter
 cargo bench --bench text_ops -- sentence_starts
+
+# Run one crate's own benches (crates/<crate>/benches/)
+cargo bench -p vix-palette
 ```
 
 Criterion keeps each run under `target/criterion/` and reports the change

@@ -191,7 +191,7 @@ bins, tests, benches, examples and build scripts (T599). Therefore:
 | Change `vix --mcp`                   | `crates/vix-mcp-server/` (protocol) + `tui/src/mcp.rs`      |
 | Change Cowork / IM                   | `crates/vix-cowork*/`, `crates/vix-im*/` + `tui/src/app/cowork.rs`, `tui/src/app/im*.rs` |
 | Change the Large File Viewer         | `crates/vix-large-file/` + `tui/src/app/large_file.rs`      |
-| Add a benchmark or fuzz target       | `tui/benches/`, `fuzz/fuzz_targets/` (see `spec/test/index.md`) |
+| Add a benchmark or fuzz target       | `tui/benches/` or `crates/<crate>/benches/`, `fuzz/fuzz_targets/` (see `spec/test/index.md`) |
 
 See [`agents/share/crate-map.md`](agents/share/crate-map.md) for the full map.
 

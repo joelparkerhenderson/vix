@@ -9,5 +9,12 @@ description = "Greedy word-wrap of a single paragraph to a column width, hard-br
 
 [dependencies]
 
+[dev-dependencies]
+criterion = { workspace = true }
+
+[[bench]]
+name = "wrap"
+harness = false
+
 [lints]
 workspace = true

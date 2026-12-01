@@ -503,6 +503,12 @@ linear editing stays bounded in memory. Consequences:
   *current* text, and the cap's caches (live count, linear flag) are not
   serialized: they are recomputed on the first prune after loading, so a
   restored history keeps its cap and undoes back to its rebased root.
+- Pruned slots stay tombstones and are never reused, so a long session's
+  arena holds many. The leaf search for a branchy prune starts at a floor
+  below which every slot is a tombstone (not serialized either; it is
+  recomputed on the next prune), so its cost does not grow with every
+  state the session has ever pruned. `crates/vix-editor-core/benches/core_ops.rs`
+  (`core/history_push`) times `push` at the cap.
 - A buffer's modified flag is the host's own (`vix-editor`'s `Tab::dirty`,
   cleared on save or reload), not derived from the history, so moving the
   root does not change it.

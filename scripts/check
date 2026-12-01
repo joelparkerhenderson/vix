@@ -29,7 +29,8 @@
 # The independent slow steps (feature combinations, examples and generated docs;
 # `cargo doc`; semver) run concurrently, each on its own target directory, unless
 # VIX_PARALLEL=0, which runs them one after another. Semver keeps its baselines
-# in a persistent cache (VIX_SEMVER_TARGET). See spec/local-ci "Faster gate".
+# in a target private to this worktree (./target.semver; VIX_SEMVER_TARGET
+# overrides it). See spec/local-ci "Faster gate".
 # Every step prints its wall-clock time and a summary table closes the run.
 #
 # Check report (T866): every check records "id<TAB>status<TAB>detail" -- status
@@ -132,17 +133,33 @@ fi
 # vix_seed_target DEST SRC: make DEST a copy of SRC (copy-on-write where the
 # filesystem has it) so a new target directory starts warm; an existing DEST is
 # kept (its warm state is the point), and a failed copy leaves an empty one.
+# The copy is made under a name private to this run and renamed into place, so
+# two gates seeding the same DEST at once never see (or delete) a half-made
+# one: the first rename wins and the loser discards only its own copy.
 vix_seed_target() {
 	[ -d "$1" ] && return 0
 	mkdir -p "$(dirname "$1")"
+	seed_tmp="$1.seed.$$"
+	rm -rf "$seed_tmp"
 	if [ -d "$2" ]; then
-		cp -cR "$2" "$1" 2>/dev/null || cp --reflink=auto -R "$2" "$1" 2>/dev/null || {
-			rm -rf "$1"
-			mkdir -p "$1"
+		cp -cR "$2" "$seed_tmp" 2>/dev/null || cp --reflink=auto -R "$2" "$seed_tmp" 2>/dev/null || {
+			rm -rf "$seed_tmp"
+			mkdir -p "$seed_tmp"
 		}
 	else
-		mkdir -p "$1"
+		mkdir -p "$seed_tmp"
 	fi
+	# mv onto an existing directory would move INTO it, so check first; if
+	# another run's rename lands in between, ours ends up inside theirs and is
+	# removed from there (only this run's name is ever deleted).
+	if [ -d "$1" ]; then
+		rm -rf "$seed_tmp"
+	else
+		mv "$seed_tmp" "$1" 2>/dev/null || rm -rf "$seed_tmp"
+		seed_stray="$1/$(basename "$seed_tmp")"
+		[ -d "$seed_stray" ] && rm -rf "${seed_stray:?}"
+	fi
+	return 0
 }
 
 # VIX_PRIVATE_TARGET=1: gate in a target directory private to this worktree
@@ -389,7 +406,13 @@ print(" ".join("-p " + n for n in sorted(want)))
 ' "$changed"
 }
 
-semver_target=${VIX_SEMVER_TARGET:-${XDG_CACHE_HOME:-$HOME/.cache}/vix/semver-target}
+# The semver target is private to this worktree (beside ./target, not inside it,
+# so seeding a target clone never copies it): a target shared by concurrent
+# gates had one run's cargo-semver-checks remove or lock its scratch crates
+# under another ("directory disappeared mid-run"). Baselines are built once per
+# worktree and kept warm; removing the worktree removes them. Crate sources come
+# from cargo's own registry cache, which is shared and safe under its lock.
+semver_target=${VIX_SEMVER_TARGET:-$(pwd)/target.semver}
 semver_excludes=""
 
 # Run cargo-semver-checks on the whole workspace (minus the crates that have no
