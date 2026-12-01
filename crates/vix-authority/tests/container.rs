@@ -392,12 +392,36 @@ fn a_real_docker_container_conforms() {
         Path::new(&format!("/tmp/vix-t718-{}", std::process::id())),
     );
     assert!(vix_authority::can_run(&auth, "sh"));
+    // T801: with `VIX_TEST_STATIC_AGENTS` naming a local agent store that
+    // holds the static musl build of this version for the container's
+    // architecture (`<store>/<target>/vix`), the agent is uploaded into the
+    // container and the suite passes through it too.
+    let agent_failures = std::env::var_os("VIX_TEST_STATIC_AGENTS").map(|store| {
+        let target = ContainerTarget::new(ExecKind::Docker, &name).unwrap();
+        let options = ExecOptions::default()
+            .with_agent(AgentMode::Upload)
+            .with_static_agents(store);
+        let auth = ContainerAuthority::new(target, options);
+        auth.connect().unwrap();
+        let status = auth.agent_status();
+        let running = matches!(status, AgentStatus::Running { uploaded: true, .. });
+        let failures = conformance::run(
+            &auth,
+            Path::new(&format!("/tmp/vix-t801-{}", std::process::id())),
+        );
+        (status, running, auth.access_mode(), failures)
+    });
     if started {
         let _ = std::process::Command::new("docker")
             .args(["rm", "-f", &name])
             .output();
     }
     assert_eq!(failures, Vec::<String>::new());
+    if let Some((status, running, mode, failures)) = agent_failures {
+        assert!(running, "{status:?}");
+        assert_eq!(mode, vix_authority::AccessMode::Agent);
+        assert_eq!(failures, Vec::<String>::new());
+    }
 }
 
 /// Opt-in only (T718a): `VIX_TEST_K8S=namespace/pod/container` runs the suite

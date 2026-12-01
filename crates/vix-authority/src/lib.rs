@@ -56,7 +56,7 @@ mod types;
 pub use fake::{Call, FakeAuthority};
 pub use local::LocalAuthority;
 pub use process::{Arg, ProcessSpec};
-pub use types::{DirEntry, FileKind, FileStat, WalkCancel, WalkOptions};
+pub use types::{AccessMode, DirEntry, FileKind, FileStat, WalkCancel, WalkOptions};
 pub use vix_fileops::{HARD_MAX_TEXT_BYTES, MAX_TEXT_BYTES, TextFile, TextReadError, TextStream};
 
 use std::io;
@@ -82,6 +82,14 @@ pub trait Authority: Send + Sync + std::fmt::Debug {
     /// instead of reading every indexed file one round trip at a time.
     fn is_local(&self) -> bool {
         false
+    }
+
+    /// How file operations reach this authority's files right now (T801),
+    /// for the status bar: [`AccessMode::Direct`] (the default: this
+    /// machine, or a test double), [`AccessMode::Agent`] (the remote agent
+    /// answers them) or [`AccessMode::Scripts`] (one shell script each).
+    fn access_mode(&self) -> AccessMode {
+        AccessMode::Direct
     }
 
     /// Read the whole file (`std::fs::read`).

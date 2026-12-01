@@ -584,14 +584,23 @@ impl App {
         let Some(s) = &self.remote.session else {
             return String::new();
         };
-        let text = if s.lost {
-            t!("ui.remote_segment_lost", host = s.label.clone())
-        } else if s.trusted == Some(true) {
+        if s.lost {
+            let text = t!("ui.remote_segment_lost", host = s.label.clone());
+            return format!("{text}   ");
+        }
+        let text = if s.trusted == Some(true) {
             t!("ui.remote_segment", host = s.label.clone())
         } else {
             t!("ui.remote_segment_restricted", host = s.label.clone())
         };
-        format!("{text}   ")
+        // T801: which way file operations reach the host, read live so an
+        // agent that stopped shows at once.
+        let mode = match vix_authority::current().access_mode() {
+            vix_authority::AccessMode::Agent => t!("ui.remote_mode_agent").to_string(),
+            vix_authority::AccessMode::Scripts => t!("ui.remote_mode_shell").to_string(),
+            _ => String::new(),
+        };
+        format!("{text}{mode}   ")
     }
 
     /// The session key of a remote workspace (its `ssh://` name), or `None`

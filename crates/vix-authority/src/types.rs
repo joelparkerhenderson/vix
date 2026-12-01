@@ -10,6 +10,19 @@ use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
+/// How an authority reaches its files ([`crate::Authority::access_mode`],
+/// T801).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum AccessMode {
+    /// Directly: this machine's own calls (or a test double).
+    Direct,
+    /// Through the remote agent (`vix --remote-agent`), one connection.
+    Agent,
+    /// Through shell scripts on the remote machine, one run each.
+    Scripts,
+}
+
 /// What kind of filesystem object a path is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[non_exhaustive]

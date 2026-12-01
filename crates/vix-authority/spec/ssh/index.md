@@ -142,6 +142,31 @@ the spec sets no local working directory. The App runs it on a local PTY;
 `TERM` travels with `ssh` as usual. Closing the terminal kills the local
 `ssh`, which closes the remote session (the remote shell gets a hangup).
 
+### BusyBox and musl hosts (T801)
+
+The scripts use only what Alpine's BusyBox provides, and the container
+conformance run covers them as root. T801 swept the differences that run
+cannot see, on Alpine 3.24 (BusyBox, musl) as an unprivileged user and over
+a real `sshd` whose login shell is BusyBox `ash`:
+
+| Command | BusyBox behavior | What the scripts do |
+| --- | --- | --- |
+| `stat -c '%f %s %Y %W'`, `stat -L` | `%W` prints a literal `W`, not `0` or `?` | the parser reads any non-number as "no birth time" (unit test) |
+| `find` | `-mindepth`, `-maxdepth`, `-prune`, `-print0` and `-exec … {} +` are build options, all on in Alpine | used as is; a BusyBox built without them fails the walk with an error, never a wrong list |
+| `sed` | no GNU extensions | only `s/…/X0&/g` in the quoting decoder |
+| `readlink`, `dirname` | take `--`; no `-f` needed | links are followed by the scripts' own loop |
+| `mktemp` | no `--suffix`, different `-p` | not used: temporary names are exclusive creates (`set -C`) next to the target |
+| `[ -O ]`, `set -C`, `umask`, `printf %b`, `xargs -0`, `cp -RP`, `sha256sum` | as POSIX and GNU | used as is |
+| login shell `ash` | POSIX `sh` | the envelope (above) is plain POSIX, so any POSIX login shell runs it |
+| `gio`, `trash-put` | absent | `trash` is `Unsupported`, as on any host without them |
+
+The agent's find step learns the C library the same way on every Linux
+host (`/etc/alpine-release`, `/lib/ld-musl-*`, `ldd --version`, `getconf
+GNU_LIBC_VERSION`; see [`spec/agent`](../agent/index.md#which-binary-is-sent-t801)).
+`scripts/test-ssh-alpine` (and the GitHub-only `alpine-sshd` job of
+`.github/workflows/ssh.yml`) runs the conformance suite over a real Alpine
+`sshd`, first through the scripts and then through the uploaded static agent.
+
 ## T710 leftovers decided here
 
 - **`no_tty_prompts`** (`tui/src/app.rs`) now adds its environment

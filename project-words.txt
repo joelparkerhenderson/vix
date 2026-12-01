@@ -439,6 +439,7 @@ emptively
 eugenioenko
 footgun
 genhtml
+getconf
 gethostname
 getrandom
 Ghostty

@@ -22,8 +22,13 @@ use std::time::Duration;
 
 use vix_authority::agent::{VERSION, serve};
 use vix_authority::ssh::quote::sh_quote;
-use vix_authority::ssh::{AgentMode, AgentStatus, SshAuthority, SshOptions, SshTarget};
-use vix_authority::{Authority, FileKind as K, TextReadError, WriteConflict, conformance};
+use vix_authority::ssh::{
+    AgentMode, AgentSource, AgentStatus, LocalPlatform, RemotePlatform, SshAuthority, SshOptions,
+    SshTarget, agent_sources,
+};
+use vix_authority::{
+    AccessMode, Authority, FileKind as K, TextReadError, WriteConflict, conformance,
+};
 
 static SEQ: AtomicUsize = AtomicUsize::new(0);
 
@@ -866,6 +871,203 @@ fn a_remote_of_another_platform_gets_no_upload() {
         other => panic!("{other:?}"),
     }
     assert!(!cache_vix(&dir).exists(), "nothing was uploaded");
+    cleanup(&dir);
+}
+
+// ---------------------------------------------------------------------------
+// Which binary a Linux remote gets (T801)
+// ---------------------------------------------------------------------------
+
+/// A "remote" that says it is Linux on `x86_64` with `libc` (`musl`, `gnu`
+/// or anything else for unknown): a fake `uname`, `ldd` and `getconf` first
+/// on its `PATH`, like an Alpine host and a glibc one would answer.
+fn linux_remote(dir: &Path, libc: &str) -> PathBuf {
+    let bin = dir.join("bin");
+    std::fs::create_dir_all(&bin).unwrap();
+    script::write(
+        &bin.join("uname"),
+        "#!/bin/sh
+case $1 in
+-sm) echo 'Linux x86_64' ;;
+-s) echo Linux ;;
+-m) echo x86_64 ;;
+*) exec /usr/bin/uname \"$@\" ;;
+esac
+",
+    )
+    .unwrap();
+    let ldd = if libc == "musl" {
+        "#!/bin/sh
+echo 'musl libc (x86_64)' >&2
+exit 1
+"
+    } else {
+        "#!/bin/sh
+echo 'ldd (GNU libc) 2.41'
+"
+    };
+    script::write(&bin.join("ldd"), ldd).unwrap();
+    let getconf = if libc == "gnu" {
+        "#!/bin/sh
+[ \"$1\" = GNU_LIBC_VERSION ] && echo 'glibc 2.41' && exit 0
+exit 1
+"
+    } else {
+        "#!/bin/sh
+exit 1
+"
+    };
+    script::write(&bin.join("getconf"), getconf).unwrap();
+    fake_ssh(dir, &remote_env(dir, &format!("{}:", bin.display())))
+}
+
+/// A local agent store under `dir` holding `vix` as the static `x86_64` build.
+fn store_with(dir: &Path, vix: &Path) -> PathBuf {
+    let store = dir.join("store");
+    let dest = store.join("x86_64-unknown-linux-musl/vix");
+    std::fs::create_dir_all(dest.parent().unwrap()).unwrap();
+    script::write(&dest, std::fs::read(vix).unwrap()).unwrap();
+    store
+}
+
+/// What this client sends a Linux `x86_64` host with `libc`, by the spec's
+/// table (a glibc Linux `x86_64` client sends its own binary to a glibc host;
+/// a macOS client, or another architecture, the static build).
+fn first_source(libc: &str) -> AgentSource {
+    let remote = RemotePlatform::from_probe("Linux x86_64", libc);
+    agent_sources(&remote, &LocalPlatform::current()).unwrap()[0]
+}
+
+#[test]
+fn a_musl_host_is_sent_the_static_build_from_the_store() {
+    let dir = scratch("musl");
+    serve_agent(&dir);
+    let stat = fake_vix(&dir, VERSION, true);
+    let store = store_with(&dir, &stat);
+    // The client's own binary is something else: it must not be what lands.
+    let own = dir.join("own-vix");
+    script::write(
+        &own,
+        "#!/bin/sh
+exit 9
+",
+    )
+    .unwrap();
+    let opts = options(&dir, linux_remote(&dir, "musl"))
+        .with_agent(AgentMode::Upload)
+        .with_agent_binary(&own)
+        .with_static_agents(&store);
+    let auth = SshAuthority::with_options(target(), opts).unwrap();
+    auth.connect(false).unwrap();
+    assert_eq!(
+        first_source("musl"),
+        AgentSource::StaticLinux {
+            target: "x86_64-unknown-linux-musl"
+        }
+    );
+    assert_eq!(
+        auth.agent_status(),
+        AgentStatus::Running {
+            path: cache_vix(&dir),
+            uploaded: true
+        }
+    );
+    assert_eq!(auth.access_mode(), AccessMode::Agent);
+    assert_eq!(
+        std::fs::read(cache_vix(&dir)).unwrap(),
+        std::fs::read(&stat).unwrap(),
+        "the static build, byte for byte"
+    );
+    let mode = std::os::unix::fs::PermissionsExt::mode(
+        &std::fs::metadata(cache_vix(&dir)).unwrap().permissions(),
+    );
+    assert_eq!(mode & 0o777, 0o700);
+    assert!(auth.is_dir(&dir));
+    cleanup(&dir);
+}
+
+#[test]
+fn a_musl_host_with_an_empty_store_stays_on_the_shell_and_says_why() {
+    let dir = scratch("musl-empty");
+    let own = fake_vix(&dir, VERSION, false);
+    let store = dir.join("empty-store");
+    let opts = options(&dir, linux_remote(&dir, "musl"))
+        .with_agent(AgentMode::Upload)
+        .with_agent_binary(&own)
+        .with_static_agents(&store);
+    let auth = SshAuthority::with_options(target(), opts).unwrap();
+    auth.connect(false).unwrap();
+    match auth.agent_status() {
+        AgentStatus::Unavailable(why) => {
+            assert!(
+                why.contains("static x86_64-unknown-linux-musl build"),
+                "{why}"
+            );
+            assert!(why.contains(&store.display().to_string()), "{why}");
+            // Only the static build was tried: the probe saw musl, so this
+            // client's own binary was never a candidate.
+            assert!(!why.contains(';'), "{why}");
+        }
+        other => panic!("{other:?}"),
+    }
+    assert_eq!(auth.access_mode(), AccessMode::Scripts);
+    assert!(!cache_vix(&dir).exists(), "nothing was uploaded");
+    assert!(auth.is_dir(&dir), "the shell scripts still work");
+    cleanup(&dir);
+}
+
+#[test]
+fn a_glibc_host_is_sent_what_the_table_says() {
+    let dir = scratch("glibc");
+    serve_agent(&dir);
+    let own = fake_vix(&dir, VERSION, true);
+    // A different (but working) static build, told apart by its bytes.
+    let stat = dir.join("static-vix");
+    let mut bytes = std::fs::read(&own).unwrap();
+    bytes.extend_from_slice(b"# the static build\n");
+    script::write(&stat, &bytes).unwrap();
+    let store = store_with(&dir, &stat);
+    let opts = options(&dir, linux_remote(&dir, "gnu"))
+        .with_agent(AgentMode::Upload)
+        .with_agent_binary(&own)
+        .with_static_agents(&store);
+    let auth = SshAuthority::with_options(target(), opts).unwrap();
+    auth.connect(false).unwrap();
+    assert!(auth.agent_running(), "{:?}", auth.agent_status());
+    let want = match first_source("gnu") {
+        AgentSource::OwnBinary => own,
+        _ => stat,
+    };
+    assert_eq!(
+        std::fs::read(cache_vix(&dir)).unwrap(),
+        std::fs::read(&want).unwrap()
+    );
+    cleanup(&dir);
+}
+
+#[test]
+fn a_store_file_of_another_version_is_refused_by_the_remote_check() {
+    let dir = scratch("musl-stale");
+    let stale = fake_vix(&dir, "0.0.0-stale", false);
+    let store = store_with(&dir, &stale);
+    let opts = options(&dir, linux_remote(&dir, "musl"))
+        .with_agent(AgentMode::Upload)
+        .with_agent_binary(&stale)
+        .with_static_agents(&store);
+    let auth = SshAuthority::with_options(target(), opts).unwrap();
+    auth.connect(false).unwrap();
+    assert!(
+        matches!(auth.agent_status(), AgentStatus::Unavailable(_)),
+        "{:?}",
+        auth.agent_status()
+    );
+    let cached = cache_vix(&dir);
+    assert!(!cached.exists(), "nothing under the final name");
+    let leftovers: Vec<_> = std::fs::read_dir(cached.parent().unwrap()).map_or_else(
+        |_| Vec::new(),
+        |d| d.filter_map(Result::ok).map(|e| e.file_name()).collect(),
+    );
+    assert!(leftovers.is_empty(), "{leftovers:?}");
     cleanup(&dir);
 }
 
