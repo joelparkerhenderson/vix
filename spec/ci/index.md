@@ -660,6 +660,19 @@ snow release allows `curve25519-dalek` 5.1.0. An ignore that no longer matches
 any crate is removed (`RUSTSEC-2024-0436`, `paste`, in 2026-11, and
 `RUSTSEC-2026-0459`, bundled SQLite, when sqlx 0.9.1 took the fix).
 
+The same job also checks advisories in the two separate workspaces, each
+against its own policy: `--config gui/deny.toml --manifest-path
+gui/Cargo.toml` and `--config matrix/deny.toml --manifest-path
+matrix/Cargo.toml` (the Matrix workflow runs the full `matrix/` check).
+Each copies the root's `[advisories]` policy (`yanked = "deny"`, dated
+ignores) and keeps only the root ignores that match its graph. `gui/deny.toml`
+adds dated ignores for "unmaintained" notices the GUI toolkits pull in with no
+maintained release to move to (`instant`, `pin-utils`, `rustybuzz`,
+`ttf-parser`, `zbus_names`/`zvariant`/`zvariant_derive` via zbus 5,
+`bincode`, `chrono`, `paste`), each naming the GUI that reaches it. A
+vulnerability in either workspace is fixed in its lockfile, never ignored
+(`url` 2.5.9 in `gui/Cargo.lock` for RUSTSEC-2026-0592, 2026-12).
+
 ## Generated reference (T305)
 
 `docs/reference/actions.md`, `docs/reference/settings.md`,

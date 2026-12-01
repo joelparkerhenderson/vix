@@ -71,8 +71,9 @@ jobs:
       - name: cargo deny check (root workspace)
         run: cargo deny --workspace --all-features check
       # Also audit the separate GUI and Matrix workspaces for RUSTSEC
-      # advisories so vulnerable transitive crates cannot linger outside root.
+      # advisories so vulnerable transitive crates cannot linger outside root,
+      # each against its own policy (gui/deny.toml, matrix/deny.toml).
       - name: cargo deny advisories (gui & matrix workspaces)
         run: |
-          cargo deny --config deny.toml --manifest-path gui/Cargo.toml --workspace check advisories
-          cargo deny --config deny.toml --manifest-path matrix/Cargo.toml --workspace check advisories
+          cargo deny --config gui/deny.toml --manifest-path gui/Cargo.toml --workspace check advisories
+          cargo deny --config matrix/deny.toml --manifest-path matrix/Cargo.toml --workspace check advisories
