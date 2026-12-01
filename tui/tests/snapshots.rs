@@ -64,12 +64,12 @@ fn type_str(app: &mut App, s: &str) {
 /// and the process id, so parallel tests never collide and nothing here
 /// depends on the machine running the test.
 ///
-/// Rooted under `/tmp` rather than `std::env::temp_dir()` deliberately: a
+/// Rooted under `/tmp` rather than `vix_fileops::user_dirs::temp_dir()` deliberately: a
 /// scenario that opens a real file shows its full canonicalized path in the
 /// status bar (`Tab::path` is always `path.canonicalize()`d — see
 /// `Editor::open` in `crates/vix-editor/src/editor.rs`), and `render_screen`
 /// redacts that whole path back out to `<root>` — but only if it survives
-/// intact. `std::env::temp_dir()` resolves (via `TMPDIR`) to a long,
+/// intact. `vix_fileops::user_dirs::temp_dir()` resolves (via `TMPDIR`) to a long,
 /// per-session path on macOS (`/var/folders/<hash>/T/`, itself a symlink
 /// `canonicalize()` resolves to `/private/var/folders/...`) that the status
 /// bar's limited width truncates before the redaction ever sees the whole

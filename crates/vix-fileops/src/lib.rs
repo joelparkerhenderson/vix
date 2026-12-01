@@ -1018,8 +1018,9 @@ fn write_atomic_inner_with(
     Ok(())
 }
 
-/// Write `data` to a freshly created file in the OS temp directory and return
-/// its path. The file is created with `O_EXCL` (and 0600 on Unix), so if the
+/// Write `data` to a freshly created file in the OS temp directory (in a test
+/// build with `isolated-user-dirs`, [`user_dirs::temp_dir`]) and return its
+/// path. The file is created with `O_EXCL` (and 0600 on Unix), so if the
 /// name is already present — e.g. a symlink a local attacker planted to redirect
 /// the write to a victim file — creation fails and the next name is tried rather
 /// than the link being followed. The caller owns the returned path and should
@@ -1030,7 +1031,7 @@ fn write_atomic_inner_with(
 /// Returns an error if no name could be created (after several attempts) or the
 /// write fails.
 pub fn write_private_temp(prefix: &str, data: &[u8]) -> io::Result<PathBuf> {
-    write_private_temp_in(&std::env::temp_dir(), prefix, data, 16, || {
+    write_private_temp_in(&user_dirs::temp_dir(), prefix, data, 16, || {
         TMP_SEQ.fetch_add(1, Ordering::Relaxed)
     })
 }

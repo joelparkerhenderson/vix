@@ -203,7 +203,8 @@ side is the four `db_*` connection tools above.
     abandoned read in a background thread until it completes.
 
   The client also gives up on a server engine 5 seconds after the server's
-  own timeout, and on opening a connection after 20 seconds. The read-only
+  own timeout, and on opening a connection after 20 seconds. Once the
+  deadline has passed, no further statement is started on that connection. The read-only
   transaction makes the engine refuse a write hidden in a function, and
   the rollback means nothing persists either way. `db_tables` and
   `db_describe` run the workbench's own catalog queries

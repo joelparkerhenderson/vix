@@ -253,7 +253,8 @@ fn vi_app_filled(tag: &str, bytes: usize, filler: &str) -> (vix::app::App, usize
     let line_start = text.chars().count();
     text.push_str(TEST_LINE);
     text.push_str(&filler.repeat(half));
-    let dir = std::env::temp_dir().join(format!("vix-bench-vi-{tag}-{}", std::process::id()));
+    let dir = vix_fileops::user_dirs::temp_dir()
+        .join(format!("vix-bench-vi-{tag}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     let file = dir.join("a.txt");
@@ -500,7 +501,7 @@ fn bench_keystroke_frame(c: &mut Criterion) {
         let mut text = source(bytes / 16);
         // `source` is ASCII, so any byte length is a character boundary.
         text.truncate(bytes);
-        let dir = std::env::temp_dir().join(format!(
+        let dir = vix_fileops::user_dirs::temp_dir().join(format!(
             "vix-bench-keystroke-{label}-{}",
             std::process::id()
         ));

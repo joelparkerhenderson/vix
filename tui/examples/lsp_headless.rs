@@ -54,7 +54,8 @@ while True:
 ";
 
 fn main() {
-    let root = std::env::temp_dir().join(format!("vix-lsp-headless-{}", std::process::id()));
+    let root =
+        vix_fileops::user_dirs::temp_dir().join(format!("vix-lsp-headless-{}", std::process::id()));
     std::fs::create_dir_all(&root).expect("create scratch dir");
     let server_script = root.join("mock_lsp.py");
     std::fs::write(&server_script, MOCK_SERVER).expect("write mock server");

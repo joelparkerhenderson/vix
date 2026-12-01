@@ -92,7 +92,8 @@ fn interactive_query_replace_bang_replaces_rest() {
 /// connection it opens the connections list instead.
 #[test]
 fn run_buffer_in_workbench_loads_and_runs_the_buffer() {
-    let dir = std::env::temp_dir().join(format!("vix-run-buffer-{}", std::process::id()));
+    let dir =
+        vix_fileops::user_dirs::temp_dir().join(format!("vix-run-buffer-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let file = dir.join("run.db");
     let _ = std::fs::remove_file(&file);

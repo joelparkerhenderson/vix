@@ -57,7 +57,8 @@ use vix_input::{KeyCode, KeyEvent, KeyModifiers};
 /// A fresh, empty fixture directory — cleared first so a leftover `.git`
 /// from a prior run never leaks between benchmark runs.
 fn fixture_dir(tag: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("vix-bench-startup-{tag}-{}", std::process::id()));
+    let dir = vix_fileops::user_dirs::temp_dir()
+        .join(format!("vix-bench-startup-{tag}-{}", std::process::id()));
     let _ = fs::remove_dir_all(&dir);
     fs::create_dir_all(&dir).expect("create fixture directory");
     dir

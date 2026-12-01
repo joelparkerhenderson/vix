@@ -782,7 +782,8 @@ mod tests {
 
     /// A fresh scratch directory for one test.
     fn scratch(name: &str) -> std::path::PathBuf {
-        let dir = std::env::temp_dir().join(format!("vix-cmp-{name}-{}", std::process::id()));
+        let dir = vix_fileops::user_dirs::temp_dir()
+            .join(format!("vix-cmp-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         dir

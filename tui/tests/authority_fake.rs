@@ -28,7 +28,8 @@ fn screen(app: &mut App) -> String {
 #[test]
 fn explorer_open_and_save_go_through_an_installed_fake_authority() {
     let _slot = crate::slot();
-    let scratch = std::env::temp_dir().join(format!("vix-authority-app-{}", std::process::id()));
+    let scratch = vix_fileops::user_dirs::temp_dir()
+        .join(format!("vix-authority-app-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&scratch);
     let fake = Arc::new(FakeAuthority::new(scratch.join("remote")).unwrap());
     let backing = fake.backing().to_path_buf();

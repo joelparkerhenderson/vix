@@ -887,7 +887,8 @@ mod tests {
     use vix_authority::ssh::SshTarget;
 
     fn app(tag: &str) -> (App, PathBuf) {
-        let dir = std::env::temp_dir().join(format!("vix-remote-ui-{tag}-{}", std::process::id()));
+        let dir = vix_fileops::user_dirs::temp_dir()
+            .join(format!("vix-remote-ui-{tag}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let dir = dir.canonicalize().unwrap();

@@ -330,7 +330,8 @@ mod tests {
 
     #[test]
     fn outside_a_repository_the_refresh_lands_as_no_repo() {
-        let d = std::env::temp_dir().join(format!("vix-bg-norepo-{}", std::process::id()));
+        let d = vix_fileops::user_dirs::temp_dir()
+            .join(format!("vix-bg-norepo-{}", std::process::id()));
         std::fs::create_dir_all(&d).unwrap();
         let mut app = App::new(d.clone(), Settings::default());
         app.start_git_refresh();

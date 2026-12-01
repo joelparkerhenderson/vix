@@ -140,7 +140,8 @@ fn main() {
     let plain = args.next().as_deref() == Some("plain");
     let text = source(size_mib << 20);
     let lines = text.lines().count();
-    let dir = std::env::temp_dir().join(format!("vix-large-syntax-{}", std::process::id()));
+    let dir =
+        vix_fileops::user_dirs::temp_dir().join(format!("vix-large-syntax-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let dir = std::fs::canonicalize(&dir).unwrap();
     let file = dir.join(if plain { "big.txt" } else { "big.rs" });

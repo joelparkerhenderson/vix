@@ -658,4 +658,5 @@ fn status_never_makes_a_concurrent_git_add_fail() {
     );
     // The status runs never left the index unwritable.
     assert!(!dir.join(".git/index.lock").exists());
+    let _ = fs::remove_dir_all(dir.parent().expect("the repo's base"));
 }

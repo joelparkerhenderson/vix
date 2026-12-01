@@ -991,7 +991,8 @@ mod tests {
     use vix_input::KeyModifiers;
 
     fn app_in(tag: &str) -> (App, PathBuf) {
-        let dir = std::env::temp_dir().join(format!("vix-r2c-idep-{tag}-{}", std::process::id()));
+        let dir = vix_fileops::user_dirs::temp_dir()
+            .join(format!("vix-r2c-idep-{tag}-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let mut app = App::new(dir.clone(), Settings::default());
         app.layout.editor = Rect::new(0, 0, 80, 24);

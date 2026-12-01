@@ -67,6 +67,8 @@ pub mod mcp;
 pub mod profile;
 pub mod remote;
 pub mod term_caps;
+#[cfg(test)]
+pub(crate) mod test_scratch;
 pub use vix_authority as authority;
 pub mod plugin_cli;
 pub use vix_case as case;

@@ -602,8 +602,8 @@ mod tests {
     use ratatui::{Terminal, backend::TestBackend, buffer::Buffer};
     use vix_input::{KeyCode, KeyEvent, KeyModifiers};
 
-    fn app() -> App {
-        let mut a = App::new(std::env::temp_dir(), Settings::default());
+    fn app() -> crate::test_scratch::ScratchApp {
+        let mut a = crate::test_scratch::ScratchApp::new(Settings::default());
         a.layout.editor = Rect::new(0, 0, 80, 24);
         a
     }
@@ -755,7 +755,7 @@ mod tests {
         assert!(t.contains(&t!("ui.snippets_hint").to_string()));
     }
 
-    fn markdown_app(n_sections: usize) -> App {
+    fn markdown_app(n_sections: usize) -> crate::test_scratch::ScratchApp {
         let mut a = app();
         let mut body = String::new();
         for i in 0..n_sections {
@@ -852,7 +852,8 @@ mod tests {
 
     #[test]
     fn file_info_panel_shows_the_active_file_facts() {
-        let dir = std::env::temp_dir().join(format!("vix-r2c-fileinfo-{}", std::process::id()));
+        let dir = vix_fileops::user_dirs::temp_dir()
+            .join(format!("vix-r2c-fileinfo-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let file = dir.join("facts.txt");
         std::fs::write(&file, "hello world\n").unwrap();

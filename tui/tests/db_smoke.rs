@@ -102,7 +102,8 @@ fn sqlite_connection(name: &str, file: &std::path::Path) -> connect::Connection 
 /// and no plan-tree row marks.
 #[test]
 fn sqlite_explain_keeps_the_text_plan() {
-    let dir = std::env::temp_dir().join(format!("vix-db-plan-{}", std::process::id()));
+    let dir =
+        vix_fileops::user_dirs::temp_dir().join(format!("vix-db-plan-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let file = dir.join("plan.db");
     seed(
@@ -132,7 +133,8 @@ fn sqlite_explain_keeps_the_text_plan() {
 
 #[test]
 fn sqlite_connect_browse_query_and_filter() {
-    let dir = std::env::temp_dir().join(format!("vix-db-smoke-{}", std::process::id()));
+    let dir =
+        vix_fileops::user_dirs::temp_dir().join(format!("vix-db-smoke-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let file = dir.join("smoke.db");
     seed(
@@ -257,7 +259,8 @@ fn sqlite_connect_browse_query_and_filter() {
 
 #[test]
 fn table_details_report_columns() {
-    let dir = std::env::temp_dir().join(format!("vix-db-detail-{}", std::process::id()));
+    let dir =
+        vix_fileops::user_dirs::temp_dir().join(format!("vix-db-detail-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let file = dir.join("detail.db");
     seed(&file, &["CREATE TABLE t (a INTEGER, b TEXT NOT NULL)"]);
@@ -291,7 +294,8 @@ fn table_details_report_columns() {
 
 #[test]
 fn tree_preview_shows_table_rows() {
-    let dir = std::env::temp_dir().join(format!("vix-db-preview-{}", std::process::id()));
+    let dir =
+        vix_fileops::user_dirs::temp_dir().join(format!("vix-db-preview-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let file = dir.join("preview.db");
     seed(
@@ -317,7 +321,8 @@ fn tree_preview_shows_table_rows() {
 /// the preview and a free-form `SELECT` both show every value.
 #[test]
 fn preview_and_query_show_boolean_date_decimal_and_json_columns() {
-    let dir = std::env::temp_dir().join(format!("vix-db-typed-{}", std::process::id()));
+    let dir =
+        vix_fileops::user_dirs::temp_dir().join(format!("vix-db-typed-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let file = dir.join("typed.db");
     seed(
@@ -361,7 +366,8 @@ fn preview_and_query_show_boolean_date_decimal_and_json_columns() {
 
 #[test]
 fn query_log_records_metrics_and_erd_maps_foreign_keys() {
-    let dir = std::env::temp_dir().join(format!("vix-db-log-erd-{}", std::process::id()));
+    let dir =
+        vix_fileops::user_dirs::temp_dir().join(format!("vix-db-log-erd-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let file = dir.join("shop.db");
     seed(
@@ -431,7 +437,7 @@ fn query_log_records_metrics_and_erd_maps_foreign_keys() {
 
 #[test]
 fn ask_ai_builds_a_schema_only_request_and_applies_the_reply() {
-    let dir = std::env::temp_dir().join(format!("vix-db-ai-{}", std::process::id()));
+    let dir = vix_fileops::user_dirs::temp_dir().join(format!("vix-db-ai-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let file = dir.join("ai.db");
     seed(
@@ -524,7 +530,8 @@ fn ask_ai_builds_a_schema_only_request_and_applies_the_reply() {
 
 #[test]
 fn params_import_fk_and_chart_flows() {
-    let dir = std::env::temp_dir().join(format!("vix-db-more-{}", std::process::id()));
+    let dir =
+        vix_fileops::user_dirs::temp_dir().join(format!("vix-db-more-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let file = dir.join("more.db");
     seed(
@@ -638,7 +645,7 @@ fn params_import_fk_and_chart_flows() {
 
 #[test]
 fn transactions_span_statements_in_the_workbench() {
-    let dir = std::env::temp_dir().join(format!("vix-db-tx-{}", std::process::id()));
+    let dir = vix_fileops::user_dirs::temp_dir().join(format!("vix-db-tx-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let file = dir.join("tx.db");
     seed(
@@ -676,7 +683,8 @@ fn transactions_span_statements_in_the_workbench() {
 
 #[test]
 fn large_result_streams_in_batches() {
-    let dir = std::env::temp_dir().join(format!("vix-db-stream-{}", std::process::id()));
+    let dir =
+        vix_fileops::user_dirs::temp_dir().join(format!("vix-db-stream-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let file = dir.join("stream.db");
     // 1500 rows > one batch (512), so the result arrives in several chunks.
@@ -711,7 +719,8 @@ fn large_result_streams_in_batches() {
 /// the work as still running rather than already finished.
 #[test]
 fn async_connect_and_reconnect_run_off_the_event_loop() {
-    let dir = std::env::temp_dir().join(format!("vix-db-async-connect-{}", std::process::id()));
+    let dir = vix_fileops::user_dirs::temp_dir()
+        .join(format!("vix-db-async-connect-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let file = dir.join("async-connect.db");
     seed(
@@ -768,7 +777,8 @@ fn async_connect_and_reconnect_run_off_the_event_loop() {
 
 #[test]
 fn async_query_runs_off_the_event_loop_and_cancels() {
-    let dir = std::env::temp_dir().join(format!("vix-db-async-{}", std::process::id()));
+    let dir =
+        vix_fileops::user_dirs::temp_dir().join(format!("vix-db-async-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let file = dir.join("async.db");
     seed(
@@ -827,7 +837,8 @@ fn async_query_runs_off_the_event_loop_and_cancels() {
 
 #[test]
 fn staged_cell_edits_commit_in_a_transaction() {
-    let dir = std::env::temp_dir().join(format!("vix-db-edit-{}", std::process::id()));
+    let dir =
+        vix_fileops::user_dirs::temp_dir().join(format!("vix-db-edit-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let file = dir.join("edit.db");
     seed(
@@ -893,7 +904,7 @@ fn staged_cell_edits_commit_in_a_transaction() {
 #[test]
 fn transaction_state_badge_and_relaxed_confirm() {
     use vix::db::TxState;
-    let dir = std::env::temp_dir().join(format!("vix-db-tx2-{}", std::process::id()));
+    let dir = vix_fileops::user_dirs::temp_dir().join(format!("vix-db-tx2-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let file = dir.join("tx2.db");
     seed(
@@ -947,7 +958,8 @@ fn transaction_state_badge_and_relaxed_confirm() {
 
 #[test]
 fn relations_view_and_alias_completion() {
-    let dir = std::env::temp_dir().join(format!("vix-db-relations-{}", std::process::id()));
+    let dir =
+        vix_fileops::user_dirs::temp_dir().join(format!("vix-db-relations-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let file = dir.join("relations.db");
     seed(
@@ -1046,7 +1058,8 @@ fn rows(cells: &[&[&str]]) -> Vec<Vec<String>> {
 #[test]
 fn staged_inserts_deletes_pickers_and_expressions_commit_together() {
     use vix::db::staging::ChangeKind;
-    let dir = std::env::temp_dir().join(format!("vix-db-stage-{}", std::process::id()));
+    let dir =
+        vix_fileops::user_dirs::temp_dir().join(format!("vix-db-stage-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let file = dir.join("stage.db");
     seed(
@@ -1156,7 +1169,8 @@ fn staged_inserts_deletes_pickers_and_expressions_commit_together() {
 #[test]
 fn a_commit_rolls_back_unless_every_statement_touches_exactly_one_row() {
     use vix::db::TxState;
-    let dir = std::env::temp_dir().join(format!("vix-db-one-row-{}", std::process::id()));
+    let dir =
+        vix_fileops::user_dirs::temp_dir().join(format!("vix-db-one-row-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let file = dir.join("one.db");
     seed(
@@ -1205,7 +1219,8 @@ fn a_commit_rolls_back_unless_every_statement_touches_exactly_one_row() {
 #[test]
 fn server_side_row_search_narrows_the_preview_and_stays_editable() {
     use vix::db::row_filter::{OPS, Op};
-    let dir = std::env::temp_dir().join(format!("vix-db-search-{}", std::process::id()));
+    let dir =
+        vix_fileops::user_dirs::temp_dir().join(format!("vix-db-search-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let file = dir.join("search.db");
     seed(
@@ -1326,7 +1341,8 @@ fn run_in_editor(b: &mut Browser, sql: &str) {
 /// own transaction stays open and untouched.
 #[test]
 fn tree_exports_whole_tables_from_a_snapshot_beside_an_open_transaction() {
-    let dir = std::env::temp_dir().join(format!("vix-db-table-export-{}", std::process::id()));
+    let dir = vix_fileops::user_dirs::temp_dir()
+        .join(format!("vix-db-table-export-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let file = dir.join("shop.db");
     seed(
@@ -1404,7 +1420,8 @@ fn tree_exports_whole_tables_from_a_snapshot_beside_an_open_transaction() {
 /// CSV file per table into the chosen directory.
 #[test]
 fn tree_exports_the_table_under_the_cursor_as_csv() {
-    let dir = std::env::temp_dir().join(format!("vix-db-table-csv-{}", std::process::id()));
+    let dir =
+        vix_fileops::user_dirs::temp_dir().join(format!("vix-db-table-csv-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let file = dir.join("songs.db");
     seed(
@@ -1436,7 +1453,8 @@ fn tree_exports_the_table_under_the_cursor_as_csv() {
 /// refused before anything runs.
 #[test]
 fn run_a_sql_file_and_refuse_psql_meta_commands() {
-    let dir = std::env::temp_dir().join(format!("vix-db-run-file-{}", std::process::id()));
+    let dir =
+        vix_fileops::user_dirs::temp_dir().join(format!("vix-db-run-file-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let file = dir.join("run.db");
     seed(&file, &["CREATE TABLE seen (a INTEGER)"]);
@@ -1518,7 +1536,8 @@ fn compare_fixture(dir: &std::path::Path) -> (Browser, std::path::PathBuf) {
 fn schema_compare_migrates_one_sqlite_file_to_match_another() {
     use vix::db::compare::diff::{Action, Object};
     use vix::db::compare::review::Screen;
-    let dir = std::env::temp_dir().join(format!("vix-db-compare-{}", std::process::id()));
+    let dir =
+        vix_fileops::user_dirs::temp_dir().join(format!("vix-db-compare-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let (mut b, target) = compare_fixture(&dir);
     key(&mut b, KeyCode::Enter);
@@ -1621,7 +1640,8 @@ fn schema_compare_migrates_one_sqlite_file_to_match_another() {
 #[test]
 fn a_failing_migration_changes_nothing_on_the_target() {
     use vix::db::compare::review::Screen;
-    let dir = std::env::temp_dir().join(format!("vix-db-compare-fail-{}", std::process::id()));
+    let dir = vix_fileops::user_dirs::temp_dir()
+        .join(format!("vix-db-compare-fail-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let source = dir.join("source.db");
     let target = dir.join("target.db");
@@ -1687,7 +1707,7 @@ fn production(name: &str) -> std::collections::BTreeMap<String, connect::Environ
 #[test]
 fn production_confirms_every_write_and_drop_always_asks() {
     use vix::db::TxState;
-    let dir = std::env::temp_dir().join(format!("vix-db-env-{}", std::process::id()));
+    let dir = vix_fileops::user_dirs::temp_dir().join(format!("vix-db-env-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let file = dir.join("env.db");
     seed(
@@ -1753,7 +1773,8 @@ fn production_confirms_every_write_and_drop_always_asks() {
 /// asks first.
 #[test]
 fn production_cell_edit_commit_shows_its_updates_first() {
-    let dir = std::env::temp_dir().join(format!("vix-db-env-edit-{}", std::process::id()));
+    let dir =
+        vix_fileops::user_dirs::temp_dir().join(format!("vix-db-env-edit-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let file = dir.join("edit.db");
     seed(
@@ -1794,7 +1815,8 @@ fn production_cell_edit_commit_shows_its_updates_first() {
 /// connects.
 #[test]
 fn pasted_sqlite_url_adds_a_working_connection() {
-    let dir = std::env::temp_dir().join(format!("vix-db-paste-{}", std::process::id()));
+    let dir =
+        vix_fileops::user_dirs::temp_dir().join(format!("vix-db-paste-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let file = dir.join("pasted app.db");
     seed(&file, &["CREATE TABLE t (a INTEGER)"]);
@@ -1820,7 +1842,8 @@ fn pasted_sqlite_url_adds_a_working_connection() {
 /// table's structure with its rows as Markdown.
 #[test]
 fn copy_for_ai_puts_markdown_on_the_clipboard() {
-    let dir = std::env::temp_dir().join(format!("vix-db-copy-ai-{}", std::process::id()));
+    let dir =
+        vix_fileops::user_dirs::temp_dir().join(format!("vix-db-copy-ai-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let file = dir.join("ai.db");
     let mut seeds = vec![

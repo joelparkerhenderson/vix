@@ -546,8 +546,8 @@ mod tests {
     use crate::settings::Settings;
     use vix_input::{KeyCode, KeyModifiers};
 
-    fn app() -> App {
-        App::new(std::env::temp_dir(), Settings::default())
+    fn app() -> crate::test_scratch::ScratchApp {
+        crate::test_scratch::ScratchApp::new(Settings::default())
     }
 
     fn esc() -> KeyEvent {

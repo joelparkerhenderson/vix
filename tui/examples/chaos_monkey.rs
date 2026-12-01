@@ -287,7 +287,8 @@ fn new_app(root: &Path, session: &Path) -> App {
 
 /// Run one iteration: `events` random inputs, drawing a frame after each.
 fn run_iteration(seed: u64, events: usize, log: &Mutex<VecDeque<String>>, keep: usize) {
-    let base = std::env::temp_dir().join(format!("vix-chaos-{}-{seed}", std::process::id()));
+    let base =
+        vix_fileops::user_dirs::temp_dir().join(format!("vix-chaos-{}-{seed}", std::process::id()));
     let root = base.join("ws");
     let _ = std::fs::remove_dir_all(&base);
     make_workspace(&root);
@@ -391,7 +392,8 @@ fn report(kind: &str, seed: u64, message: &str, log: &Mutex<VecDeque<String>>) {
 
 /// Re-run this example inside the sandbox described in the module docs.
 fn run_in_sandbox() -> ! {
-    let base = std::env::temp_dir().join(format!("vix-chaos-sandbox-{}", std::process::id()));
+    let base = vix_fileops::user_dirs::temp_dir()
+        .join(format!("vix-chaos-sandbox-{}", std::process::id()));
     let empty_path: PathBuf = base.join("empty-path");
     let home = base.join("home");
     let config = base.join("config");

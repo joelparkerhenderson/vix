@@ -237,9 +237,8 @@ mod tests {
     use std::path::Path;
     use std::time::Duration;
 
-    fn app(engine: Engine) -> App {
-        let dir = std::env::temp_dir();
-        let mut app = App::new(dir, Settings::default());
+    fn app(engine: Engine) -> crate::test_scratch::ScratchApp {
+        let mut app = crate::test_scratch::ScratchApp::new(Settings::default());
         app.oc = Some(Panel::new(engine, crate::oci::argv::Kind::Container, false));
         app
     }

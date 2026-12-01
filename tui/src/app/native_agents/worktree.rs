@@ -153,7 +153,7 @@ mod tests {
     /// folder as the OS names it: on macOS `/var/…`, a symlink to
     /// `/private/var/…`.
     fn alias(path: &Path) -> PathBuf {
-        let tmp = std::env::temp_dir();
+        let tmp = vix_fileops::user_dirs::temp_dir();
         tmp.canonicalize()
             .ok()
             .and_then(|canonical| path.strip_prefix(canonical).ok().map(|rest| tmp.join(rest)))

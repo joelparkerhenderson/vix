@@ -8,7 +8,8 @@ use vix_input::{KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent, MouseE
 fn temp(tag: &str) -> PathBuf {
     static N: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
     let n = N.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-    let p = std::env::temp_dir().join(format!("vix-cov6-{tag}-{}-{n}", std::process::id()));
+    let p = vix_fileops::user_dirs::temp_dir()
+        .join(format!("vix-cov6-{tag}-{}-{n}", std::process::id()));
     let _ = std::fs::remove_dir_all(&p);
     std::fs::create_dir_all(&p).unwrap();
     p

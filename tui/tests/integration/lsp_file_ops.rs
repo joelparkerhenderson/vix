@@ -53,8 +53,8 @@ fn explorer_delete_move_and_copy_reach_the_server() {
         eprintln!("python3 not available; skipping");
         return;
     }
-    let root =
-        std::env::temp_dir().join(format!("vix-lsp-explorer-fileops-{}", std::process::id()));
+    let root = vix_fileops::user_dirs::temp_dir()
+        .join(format!("vix-lsp-explorer-fileops-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&root);
     std::fs::create_dir_all(&root).unwrap();
     let root = root.canonicalize().unwrap();

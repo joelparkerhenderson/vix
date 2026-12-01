@@ -647,6 +647,13 @@ impl ReadOnly {
     /// On a timeout the connection is abandoned (closing it ends the
     /// transaction on the server).
     fn query(&mut self, sql: &str, limit: usize) -> Result<Rows, ShareError> {
+        // Past the deadline, never start a statement: `timeout_at` polls
+        // the query once before it looks at the clock, so a fast one would
+        // still run and answer after the client has given up.
+        if tokio::time::Instant::now() >= self.deadline {
+            self.conn = None;
+            return Err(ShareError::Timeout);
+        }
         let Some(live) = self.conn.as_mut() else {
             return Err(ShareError::Timeout);
         };
@@ -875,7 +882,8 @@ mod tests {
 
     /// A scratch `SQLite` file with `n` rows in `items`.
     fn sqlite(name: &str, n: usize) -> Connection {
-        let dir = std::env::temp_dir().join(format!("vix-db-mcp-{name}-{}", std::process::id()));
+        let dir = vix_fileops::user_dirs::temp_dir()
+            .join(format!("vix-db-mcp-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let file = dir.join("app.db");

@@ -81,7 +81,8 @@ fn lines(path: &Path) -> Vec<String> {
 #[test]
 fn containers_open_from_the_dialog_and_from_a_dev_container() {
     let _slot = crate::slot();
-    let scratch = std::env::temp_dir().join(format!("vix-remote-ctr-{}", std::process::id()));
+    let scratch =
+        vix_fileops::user_dirs::temp_dir().join(format!("vix-remote-ctr-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&scratch);
     let proj = scratch.join("proj");
     let inside = scratch.join("inside");

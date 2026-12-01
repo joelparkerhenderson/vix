@@ -410,7 +410,8 @@ fn http_copy_curl_works_on_the_block_at_the_cursor() {
 #[test]
 #[cfg(feature = "http")]
 fn http_environment_chooser_picks_and_remembers_the_active_environment() {
-    let dir = std::env::temp_dir().join(format!("vix-http-env-{}", std::process::id()));
+    let dir =
+        vix_fileops::user_dirs::temp_dir().join(format!("vix-http-env-{}", std::process::id()));
     std::fs::create_dir_all(dir.join(".vix")).unwrap();
     std::fs::write(
         dir.join(".vix/http-env.json"),

@@ -100,7 +100,8 @@ fn rebind_and_reset_persist_in_the_sandbox_config() {
         body();
         return;
     }
-    let base = std::env::temp_dir().join(format!("vix-rebind-sandbox-{}", std::process::id()));
+    let base = vix_fileops::user_dirs::temp_dir()
+        .join(format!("vix-rebind-sandbox-{}", std::process::id()));
     let home = base.join("home");
     let config = base.join("config");
     for dir in [&home, &config] {

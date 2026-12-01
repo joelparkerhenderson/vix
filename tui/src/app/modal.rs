@@ -1592,10 +1592,10 @@ mod k4_modal_tests {
     use super::*;
     use crate::settings::Settings;
 
-    fn vi_app_with_text(text: &str) -> App {
+    fn vi_app_with_text(text: &str) -> crate::test_scratch::ScratchApp {
         let mut settings = Settings::default();
         settings.keymap = "vi".into();
-        let mut app = App::new(std::env::temp_dir().join("vix_k4_modal"), settings);
+        let mut app = crate::test_scratch::ScratchApp::new(settings);
         app.editor.new_tab();
         let tab = app.editor.active_tab_mut().expect("tab");
         tab.editor.set_content(text);
@@ -1603,10 +1603,10 @@ mod k4_modal_tests {
         app
     }
 
-    fn empty_vi_app() -> App {
+    fn empty_vi_app() -> crate::test_scratch::ScratchApp {
         let mut settings = Settings::default();
         settings.keymap = "vi".into();
-        let mut app = App::new(std::env::temp_dir().join("vix_k4_modal_empty"), settings);
+        let mut app = crate::test_scratch::ScratchApp::new(settings);
         app.editor.tabs.clear();
         app
     }

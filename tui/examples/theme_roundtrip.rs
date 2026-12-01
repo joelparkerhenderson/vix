@@ -29,7 +29,8 @@ fn main() {
 
     // `to_json` is the same serializer the theme editor's Save As uses.
     let saved = vix::theme_model::to_json(&theme).expect("serialize custom theme");
-    let dir = std::env::temp_dir().join(format!("vix-theme-roundtrip-{}", std::process::id()));
+    let dir = vix_fileops::user_dirs::temp_dir()
+        .join(format!("vix-theme-roundtrip-{}", std::process::id()));
     std::fs::create_dir_all(&dir).expect("create scratch dir");
     let path = dir.join("my-dark.json");
     std::fs::write(&path, &saved).expect("write custom theme");

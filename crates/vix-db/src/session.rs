@@ -1063,7 +1063,8 @@ mod tests {
     fn restart_gives_a_working_connection() {
         // A file DB so state would survive if it were the same connection; the
         // point here is that restart yields a usable session.
-        let dir = std::env::temp_dir().join(format!("vix-sess-restart-{}", std::process::id()));
+        let dir = vix_fileops::user_dirs::temp_dir()
+            .join(format!("vix-sess-restart-{}", std::process::id()));
         let _ = std::fs::create_dir_all(&dir);
         let path = dir.join("r.db");
         let url = format!("sqlite:{}?mode=rwc", path.display());
@@ -1208,7 +1209,8 @@ mod tests {
     fn a_cancel_handle_uses_a_second_short_lived_connection() {
         // SQLite stands in for the server: the handle's statement runs on a
         // fresh connection with the session's URL, and its reply decides.
-        let dir = std::env::temp_dir().join(format!("vix-sess-cancel-{}", std::process::id()));
+        let dir = vix_fileops::user_dirs::temp_dir()
+            .join(format!("vix-sess-cancel-{}", std::process::id()));
         let _ = std::fs::create_dir_all(&dir);
         let url = format!("sqlite:{}?mode=rwc", dir.join("c.db").display());
         let handle = |sql: &str| CancelHandle {

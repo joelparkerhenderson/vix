@@ -3,13 +3,13 @@
 use super::*;
 use ratatui::layout::Rect;
 
-fn app() -> App {
-    let mut app = App::new(std::env::temp_dir(), Settings::default());
+fn app() -> crate::test_scratch::ScratchApp {
+    let mut app = crate::test_scratch::ScratchApp::new(Settings::default());
     app.layout.editor = Rect::new(0, 0, 80, 24);
     app
 }
 
-fn app_with(text: &str) -> App {
+fn app_with(text: &str) -> crate::test_scratch::ScratchApp {
     let mut a = app();
     a.editor.new_tab_with_content(text);
     a
@@ -487,7 +487,8 @@ fn pane_tree_session_conversion_round_trips() {
 // ----- fixtures -------------------------------------------------------------
 
 fn tmp(name: &str) -> PathBuf {
-    let d = std::env::temp_dir().join(format!("vix-r2a-{}-{name}", std::process::id()));
+    let d =
+        vix_fileops::user_dirs::temp_dir().join(format!("vix-r2a-{}-{name}", std::process::id()));
     let _ = std::fs::remove_dir_all(&d);
     std::fs::create_dir_all(&d).unwrap();
     d.canonicalize().unwrap()
@@ -1981,7 +1982,7 @@ fn keybinding_editor_filters_scrolls_and_sorts() {
 
 // ----- spell checking (in-memory dictionary; nothing touches the user config) -----
 
-fn spelling_app(text: &str) -> App {
+fn spelling_app(text: &str) -> crate::test_scratch::ScratchApp {
     let mut a = app();
     a.editor.new_tab_with_content_as(text, Some("x.rs"));
     a.flags.insert(AppFlags::SPELLCHECK);
@@ -4406,7 +4407,7 @@ fn opening_an_image_makes_a_read_only_image_tab() {
 
 // ----- docks, scrollbars, drags ---------------------------------------------------------------------
 
-fn chrome_app() -> App {
+fn chrome_app() -> crate::test_scratch::ScratchApp {
     let mut a = app();
     a.layout.menu = Rect::new(0, 0, 100, 1);
     a.layout.explorer = Rect::new(0, 2, 25, 18);
@@ -4920,7 +4921,8 @@ fn subproject_actions_work_when_the_root_is_a_symlink() {
     )
     .unwrap();
     std::fs::write(real.join("crates/inner/src/lib.rs"), "fn f() {}\n").unwrap();
-    let link = std::env::temp_dir().join(format!("vix-r2a-{}-subproject-link", std::process::id()));
+    let link = vix_fileops::user_dirs::temp_dir()
+        .join(format!("vix-r2a-{}-subproject-link", std::process::id()));
     let _ = std::fs::remove_file(&link);
     std::os::unix::fs::symlink(&real, &link).unwrap();
     let mut a = app_in(&link);
@@ -5246,14 +5248,16 @@ fn split_dividers_drag_to_resize_the_panes() {
     a.editor.new_tab_with_content("two");
     a.run_action("view.split_vertical");
     a.layout.editor_region = Rect::new(0, 3, 80, 20);
-    let panes = a.editor.split_layout(a.layout.editor_region);
+    let region = a.layout.editor_region;
+    let panes = a.editor.split_layout(region);
     assert_eq!(panes.len(), 2);
     let divider = panes[0].rect.right();
     a.on_mouse(left_click(divider, 10));
     assert!(a.flags.contains(AppFlags::SPLIT_RESIZE));
     // Dragging along the divider (the pointer must stay on it) re-derives the ratio.
     a.on_mouse(mouse(MouseEventKind::Drag(MouseButton::Left), divider, 12));
-    let after = a.editor.split_layout(a.layout.editor_region);
+    let region = a.layout.editor_region;
+    let after = a.editor.split_layout(region);
     assert_eq!(after.len(), 2);
     assert_eq!(
         after[0].rect.width + 1 + after[1].rect.width,

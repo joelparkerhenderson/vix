@@ -1337,7 +1337,8 @@ mod tests {
 
     /// Seed a SQLite file, returning its path and connection URL.
     pub(super) fn seeded(name: &str, statements: &[&str]) -> (PathBuf, PathBuf) {
-        let dir = std::env::temp_dir().join(format!("vix-tx-{name}-{}", std::process::id()));
+        let dir = vix_fileops::user_dirs::temp_dir()
+            .join(format!("vix-tx-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let file = dir.join("db.sqlite");

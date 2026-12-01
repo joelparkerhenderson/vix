@@ -1014,8 +1014,8 @@ mod tests {
     use crate::settings::Settings;
     use ratatui::{Terminal, backend::TestBackend, buffer::Buffer};
 
-    fn app() -> App {
-        App::new(std::env::temp_dir(), Settings::default())
+    fn app() -> crate::test_scratch::ScratchApp {
+        crate::test_scratch::ScratchApp::new(Settings::default())
     }
 
     fn render(app: &mut App, w: u16, h: u16, f: fn(&mut App, &mut Frame, Rect)) -> Buffer {

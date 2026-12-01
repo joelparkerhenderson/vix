@@ -323,7 +323,8 @@ fn mock_server_round_trips_diagnostics_and_hover() {
         return;
     }
 
-    let root = std::env::temp_dir().join(format!("vix-lsp-mock-{}", std::process::id()));
+    let root =
+        vix_fileops::user_dirs::temp_dir().join(format!("vix-lsp-mock-{}", std::process::id()));
     std::fs::create_dir_all(&root).unwrap();
     let mock = root.join("mock_lsp.py");
     std::fs::write(&mock, MOCK_SERVER).unwrap();
@@ -380,7 +381,8 @@ fn mock_server_error_response_surfaces_as_a_request_failed_event() {
         return;
     }
 
-    let root = std::env::temp_dir().join(format!("vix-lsp-mock-error-{}", std::process::id()));
+    let root = vix_fileops::user_dirs::temp_dir()
+        .join(format!("vix-lsp-mock-error-{}", std::process::id()));
     std::fs::create_dir_all(&root).unwrap();
     let mock = root.join("mock_lsp.py");
     std::fs::write(&mock, MOCK_SERVER).unwrap();
@@ -430,7 +432,8 @@ fn mock_server_prepare_rename_surfaces_the_servers_placeholder() {
         eprintln!("python3 not available; skipping");
         return;
     }
-    let root = std::env::temp_dir().join(format!("vix-lsp-mock-rename-ok-{}", std::process::id()));
+    let root = vix_fileops::user_dirs::temp_dir()
+        .join(format!("vix-lsp-mock-rename-ok-{}", std::process::id()));
     std::fs::create_dir_all(&root).unwrap();
     let mock = root.join("mock_lsp.py");
     std::fs::write(&mock, MOCK_SERVER).unwrap();
@@ -478,8 +481,8 @@ fn mock_server_prepare_rename_null_surfaces_as_not_renameable() {
         eprintln!("python3 not available; skipping");
         return;
     }
-    let root =
-        std::env::temp_dir().join(format!("vix-lsp-mock-rename-null-{}", std::process::id()));
+    let root = vix_fileops::user_dirs::temp_dir()
+        .join(format!("vix-lsp-mock-rename-null-{}", std::process::id()));
     std::fs::create_dir_all(&root).unwrap();
     let mock = root.join("mock_lsp.py");
     std::fs::write(&mock, MOCK_SERVER).unwrap();
@@ -528,7 +531,8 @@ fn mock_server_progress_and_pull_diagnostics_round_trip() {
         eprintln!("python3 not available; skipping");
         return;
     }
-    let root = std::env::temp_dir().join(format!("vix-lsp-mock-pull-{}", std::process::id()));
+    let root = vix_fileops::user_dirs::temp_dir()
+        .join(format!("vix-lsp-mock-pull-{}", std::process::id()));
     std::fs::create_dir_all(&root).unwrap();
     let mock = root.join("mock_lsp.py");
     std::fs::write(&mock, MOCK_SERVER).unwrap();
@@ -585,7 +589,8 @@ fn mock_server_semantic_tokens_resolve_against_the_initialize_legend() {
         eprintln!("python3 not available; skipping");
         return;
     }
-    let root = std::env::temp_dir().join(format!("vix-lsp-mock-semtok-{}", std::process::id()));
+    let root = vix_fileops::user_dirs::temp_dir()
+        .join(format!("vix-lsp-mock-semtok-{}", std::process::id()));
     std::fs::create_dir_all(&root).unwrap();
     let mock = root.join("mock_lsp.py");
     std::fs::write(&mock, MOCK_SERVER).unwrap();
@@ -640,7 +645,8 @@ fn mock_server_crash_respawns_then_gives_up_after_max_attempts() {
         eprintln!("python3 not available; skipping");
         return;
     }
-    let root = std::env::temp_dir().join(format!("vix-lsp-mock-crash-{}", std::process::id()));
+    let root = vix_fileops::user_dirs::temp_dir()
+        .join(format!("vix-lsp-mock-crash-{}", std::process::id()));
     std::fs::create_dir_all(&root).unwrap();
     let mock = root.join("mock_lsp.py");
     std::fs::write(&mock, MOCK_SERVER_CRASHES_AFTER_DID_OPEN).unwrap();
@@ -703,7 +709,8 @@ fn mock_server_crash_respawns_then_gives_up_after_max_attempts() {
 #[test]
 fn rustup_proxy_without_its_component_is_reported_not_installed() {
     use std::os::unix::fs::PermissionsExt;
-    let root = std::env::temp_dir().join(format!("vix-lsp-rustup-proxy-{}", std::process::id()));
+    let root = vix_fileops::user_dirs::temp_dir()
+        .join(format!("vix-lsp-rustup-proxy-{}", std::process::id()));
     std::fs::create_dir_all(&root).unwrap();
     let proxy = root.join("rust-analyzer");
     std::fs::write(
@@ -777,7 +784,8 @@ fn mock_server_two_servers_on_one_file_publish_independently() {
         eprintln!("python3 not available; skipping");
         return;
     }
-    let root = std::env::temp_dir().join(format!("vix-lsp-mock-multi-{}", std::process::id()));
+    let root = vix_fileops::user_dirs::temp_dir()
+        .join(format!("vix-lsp-mock-multi-{}", std::process::id()));
     std::fs::create_dir_all(&root).unwrap();
     let type_checker = root.join("type_checker.py");
     std::fs::write(&type_checker, MOCK_SERVER).unwrap();
@@ -840,9 +848,10 @@ fn mock_server_gets_every_folder_at_initialize_and_a_change_notification_when_on
         eprintln!("python3 not available; skipping");
         return;
     }
-    let root = std::env::temp_dir().join(format!("vix-lsp-mock-wsfolders-{}", std::process::id()));
+    let root = vix_fileops::user_dirs::temp_dir()
+        .join(format!("vix-lsp-mock-wsfolders-{}", std::process::id()));
     std::fs::create_dir_all(&root).unwrap();
-    let extra = std::env::temp_dir().join(format!(
+    let extra = vix_fileops::user_dirs::temp_dir().join(format!(
         "vix-lsp-mock-wsfolders-extra-{}",
         std::process::id()
     ));
@@ -939,7 +948,8 @@ fn typing_an_open_paren_auto_triggers_signature_help_in_a_live_app() {
         return;
     }
 
-    let root = std::env::temp_dir().join(format!("vix-lsp-app-sighelp-{}", std::process::id()));
+    let root = vix_fileops::user_dirs::temp_dir()
+        .join(format!("vix-lsp-app-sighelp-{}", std::process::id()));
     std::fs::create_dir_all(&root).unwrap();
     let mock = root.join("mock_lsp.py");
     std::fs::write(&mock, MOCK_SERVER_SIGNATURE_HELP_OK).unwrap();
@@ -994,7 +1004,8 @@ fn typing_a_trigger_character_auto_opens_the_completion_popup() {
         return;
     }
 
-    let root = std::env::temp_dir().join(format!("vix-lsp-app-complete-{}", std::process::id()));
+    let root = vix_fileops::user_dirs::temp_dir()
+        .join(format!("vix-lsp-app-complete-{}", std::process::id()));
     std::fs::create_dir_all(&root).unwrap();
     let mock = root.join("mock_lsp.py");
     std::fs::write(&mock, MOCK_SERVER).unwrap();
@@ -1042,7 +1053,8 @@ fn rust_analyzer_publishes_diagnostics_for_a_broken_file() {
         return;
     }
 
-    let root: PathBuf = std::env::temp_dir().join(format!("vix-lsp-ra-{}", std::process::id()));
+    let root: PathBuf =
+        vix_fileops::user_dirs::temp_dir().join(format!("vix-lsp-ra-{}", std::process::id()));
     let src = root.join("src");
     std::fs::create_dir_all(&src).unwrap();
     std::fs::write(
@@ -1147,7 +1159,8 @@ fn formatting_app(tag: &str, tweak: impl FnOnce(&mut Settings)) -> Option<(App, 
         eprintln!("python3 not available; skipping");
         return None;
     }
-    let root = std::env::temp_dir().join(format!("vix-lsp-fmt-{tag}-{}", std::process::id()));
+    let root = vix_fileops::user_dirs::temp_dir()
+        .join(format!("vix-lsp-fmt-{tag}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&root);
     std::fs::create_dir_all(&root).ok()?;
     let root = root.canonicalize().ok()?;
@@ -1329,7 +1342,8 @@ fn mock_server_formatting_replies_name_their_document_and_go_stale() {
         eprintln!("python3 not available; skipping");
         return;
     }
-    let root = std::env::temp_dir().join(format!("vix-lsp-fmt-client-{}", std::process::id()));
+    let root = vix_fileops::user_dirs::temp_dir()
+        .join(format!("vix-lsp-fmt-client-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&root);
     std::fs::create_dir_all(&root).unwrap();
     let mock = root.join("mock_lsp.py");
@@ -1465,7 +1479,8 @@ fn code_lenses_are_requested_resolved_refreshed_and_run_in_a_live_app() {
         eprintln!("python3 not available; skipping");
         return;
     }
-    let root = std::env::temp_dir().join(format!("vix-lsp-lens-{}", std::process::id()));
+    let root =
+        vix_fileops::user_dirs::temp_dir().join(format!("vix-lsp-lens-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&root);
     std::fs::create_dir_all(&root).unwrap();
     let mock = root.join("mock_lsp.py");
@@ -1628,7 +1643,8 @@ fn document_colors_and_links_are_drawn_and_opened_in_a_live_app() {
         eprintln!("python3 not available; skipping");
         return;
     }
-    let root = std::env::temp_dir().join(format!("vix-lsp-docx-{}", std::process::id()));
+    let root =
+        vix_fileops::user_dirs::temp_dir().join(format!("vix-lsp-docx-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&root);
     std::fs::create_dir_all(&root).unwrap();
     let root = root.canonicalize().unwrap();
@@ -1728,7 +1744,8 @@ fn edit_color_applies_the_picked_color_presentation() {
         eprintln!("python3 not available; skipping");
         return;
     }
-    let root = std::env::temp_dir().join(format!("vix-lsp-colpres-{}", std::process::id()));
+    let root =
+        vix_fileops::user_dirs::temp_dir().join(format!("vix-lsp-colpres-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&root);
     std::fs::create_dir_all(&root).unwrap();
     let root = root.canonicalize().unwrap();
@@ -1810,7 +1827,8 @@ fn lsp_status_panel_and_status_bar_progress_in_a_live_app() {
         eprintln!("python3 not available; skipping");
         return;
     }
-    let root = std::env::temp_dir().join(format!("vix-lsp-status-{}", std::process::id()));
+    let root =
+        vix_fileops::user_dirs::temp_dir().join(format!("vix-lsp-status-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&root);
     std::fs::create_dir_all(&root).unwrap();
     let mock = root.join("mock_lsp.py");
@@ -1944,7 +1962,8 @@ fn inline_diagnostics_follow_the_setting_the_cursor_and_goto() {
         eprintln!("python3 not available; skipping");
         return;
     }
-    let root = std::env::temp_dir().join(format!("vix-lsp-inline-{}", std::process::id()));
+    let root =
+        vix_fileops::user_dirs::temp_dir().join(format!("vix-lsp-inline-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&root);
     std::fs::create_dir_all(&root).unwrap();
     let root = root.canonicalize().unwrap();
@@ -2164,7 +2183,8 @@ fn sync_fixture(tag: &str, text: &str, sync: u8, range: &str) -> Option<(PathBuf
         eprintln!("python3 not available; skipping");
         return None;
     }
-    let root = std::env::temp_dir().join(format!("vix-lsp-sync-{tag}-{}", std::process::id()));
+    let root = vix_fileops::user_dirs::temp_dir()
+        .join(format!("vix-lsp-sync-{tag}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&root);
     std::fs::create_dir_all(&root).ok()?;
     let root = root.canonicalize().ok()?;
@@ -2494,7 +2514,8 @@ fn lsp_ghost_text_is_drawn_dropped_when_stale_and_accepted() {
         eprintln!("python3 not available; skipping");
         return;
     }
-    let root = std::env::temp_dir().join(format!("vix-lsp-ghost-{}", std::process::id()));
+    let root =
+        vix_fileops::user_dirs::temp_dir().join(format!("vix-lsp-ghost-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&root);
     std::fs::create_dir_all(&root).unwrap();
     let root = root.canonicalize().unwrap();
@@ -2653,7 +2674,8 @@ fn pull_fixture(tag: &str) -> Option<(PathBuf, LspServer)> {
         eprintln!("python3 not available; skipping");
         return None;
     }
-    let root = std::env::temp_dir().join(format!("vix-lsp-pull-{tag}-{}", std::process::id()));
+    let root = vix_fileops::user_dirs::temp_dir()
+        .join(format!("vix-lsp-pull-{tag}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&root);
     std::fs::create_dir_all(&root).ok()?;
     let mock = root.join("mock_lsp.py");
@@ -2861,7 +2883,8 @@ fn hierarchy_follow_ups_reach_the_server_that_prepared_each_item() {
         eprintln!("python3 not available; skipping");
         return;
     }
-    let root = std::env::temp_dir().join(format!("vix-lsp-hierarchy-{}", std::process::id()));
+    let root = vix_fileops::user_dirs::temp_dir()
+        .join(format!("vix-lsp-hierarchy-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&root);
     std::fs::create_dir_all(&root).unwrap();
     let mock = root.join("mock_lsp.py");

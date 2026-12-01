@@ -75,6 +75,21 @@ assert_eq!(app.editor.active_tab().unwrap().text(), "ello");
   (`vix_clipboard::use_system`, called only by `main`), so a test run cannot
   overwrite what the developer copied; files go under a temp directory keyed by
   `std::process::id()`.
+- **Scratch files go away.** A test makes its temporary files and directories
+  under `vix_fileops::user_dirs::temp_dir()`, never `std::env::temp_dir()`
+  itself: in a test build that is a `tmp` directory inside the per-process
+  isolated root, and the next test process to start removes the roots of the
+  processes that have ended (`crates/vix-fileops/spec/index.md`, "User
+  directories"), so a run leaves at most its own root behind and the system
+  temporary directory gains one `vix-isolated-home` entry, ever. Code that
+  writes a temporary file (`write_private_temp`, the tutorial's working
+  directory) takes the same directory, which outside tests is the system one.
+  A `vix-tui` test that needs an `App` but no particular workspace roots it
+  in a fresh, empty one, `test_scratch::ScratchApp` (or a `Scratch` guard
+  kept alive for the test), never in the temporary directory itself:
+  `App::new` lists its workspace root, and a shared temporary directory can
+  hold hundreds of thousands of entries, which once stalled the suite for
+  over an hour.
 - **Git is assumed; the developer's git config is not.** The suite needs `git`
   on `PATH` (the snapshot and T634 tests always have), so a test that needs a
   repository builds a throwaway one and runs by default — never `#[ignore]`,

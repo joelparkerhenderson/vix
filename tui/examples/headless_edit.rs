@@ -24,7 +24,7 @@ fn key(c: char) -> KeyEvent {
 }
 
 fn main() -> std::io::Result<()> {
-    let dir = std::env::temp_dir().join("vix-example");
+    let dir = vix_fileops::user_dirs::temp_dir().join("vix-example");
     fs::create_dir_all(&dir)?;
     let file = dir.join("greeting.txt");
     fs::write(&file, "hello world\n")?;

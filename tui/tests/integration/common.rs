@@ -72,7 +72,8 @@ pub(crate) fn click(col: u16, row: u16) -> MouseEvent {
 pub(crate) fn isolated_session_path() -> PathBuf {
     static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
     let n = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    std::env::temp_dir().join(format!("vix-test-session-{}-{n}.toml", std::process::id()))
+    vix_fileops::user_dirs::temp_dir()
+        .join(format!("vix-test-session-{}-{n}.toml", std::process::id()))
 }
 
 /// Serializes the tests that switch the live theme or read it back.
@@ -98,7 +99,7 @@ pub(crate) fn app_at(root: &Path) -> App {
 }
 
 pub(crate) fn unique_dir(tag: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("vix-{tag}-{}", std::process::id()));
+    let dir = vix_fileops::user_dirs::temp_dir().join(format!("vix-{tag}-{}", std::process::id()));
     fs::create_dir_all(&dir).unwrap();
     dir
 }

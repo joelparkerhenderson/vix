@@ -13,7 +13,8 @@ use vix::settings::Settings;
 /// A temp workspace with a fake project-local prettier that prefixes the
 /// buffer with a marker line, and a `.ts` file.
 fn project(tag: &str, trusted: bool) -> std::io::Result<(App, PathBuf)> {
-    let root = std::env::temp_dir().join(format!("vix-prettier-app-{tag}-{}", std::process::id()));
+    let root = vix_fileops::user_dirs::temp_dir()
+        .join(format!("vix-prettier-app-{tag}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&root);
     let bin_dir = root.join("node_modules").join(".bin");
     std::fs::create_dir_all(&bin_dir)?;

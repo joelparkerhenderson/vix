@@ -1460,7 +1460,8 @@ mod tests {
 
     #[test]
     fn export_dialog_cycles_formats_and_writes_a_file() {
-        let dir = std::env::temp_dir().join(format!("vix-db-export-{}", std::process::id()));
+        let dir = vix_fileops::user_dirs::temp_dir()
+            .join(format!("vix-db-export-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("out.csv");
         let mut b = browser();

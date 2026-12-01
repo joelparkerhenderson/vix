@@ -98,7 +98,8 @@ fn settle(app: &mut App) {
 #[test]
 fn the_remote_agent_is_uploaded_verified_and_used() {
     let _slot = crate::slot();
-    let scratch = std::env::temp_dir().join(format!("vix-remote-agent-{}", std::process::id()));
+    let scratch =
+        vix_fileops::user_dirs::temp_dir().join(format!("vix-remote-agent-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&scratch);
     std::fs::create_dir_all(&scratch).unwrap();
     let scratch = scratch.canonicalize().unwrap();

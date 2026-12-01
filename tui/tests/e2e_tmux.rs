@@ -36,7 +36,7 @@ impl Session {
             return None;
         }
         let socket = format!("vix-e2e-{name}-{}", std::process::id());
-        let home = std::env::temp_dir().join(format!("{socket}-home"));
+        let home = vix_fileops::user_dirs::temp_dir().join(format!("{socket}-home"));
         let _ = std::fs::remove_dir_all(&home);
         std::fs::create_dir_all(home.join("config")).unwrap();
         let mut cmd = vec![env!("CARGO_BIN_EXE_vix").to_string()];
@@ -147,7 +147,8 @@ impl Drop for Session {
 }
 
 fn workspace(name: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("vix-e2e-ws-{name}-{}", std::process::id()));
+    let dir = vix_fileops::user_dirs::temp_dir()
+        .join(format!("vix-e2e-ws-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     dir

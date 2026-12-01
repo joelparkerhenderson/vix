@@ -44,8 +44,8 @@ struct Fixture {
 
 impl Fixture {
     fn new(tag: &str) -> Self {
-        let root =
-            std::env::temp_dir().join(format!("vix-lsp-fileops-{tag}-{}", std::process::id()));
+        let root = vix_fileops::user_dirs::temp_dir()
+            .join(format!("vix-lsp-fileops-{tag}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
         std::fs::create_dir_all(&root).unwrap();
         let root = root.canonicalize().unwrap();

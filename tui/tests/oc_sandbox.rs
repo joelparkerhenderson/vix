@@ -223,7 +223,8 @@ fn oc_panel_against_a_fake_docker() {
         body();
         return;
     }
-    let base = std::env::temp_dir().join(format!("vix-oc-sandbox-{}", std::process::id()));
+    let base =
+        vix_fileops::user_dirs::temp_dir().join(format!("vix-oc-sandbox-{}", std::process::id()));
     let bin = base.join("bin");
     let home = base.join("home");
     let config = base.join("config");
@@ -322,7 +323,8 @@ fn oc_panel_against_a_failing_docker() {
         failing_body();
         return;
     }
-    let base = std::env::temp_dir().join(format!("vix-oc-fail-sandbox-{}", std::process::id()));
+    let base = vix_fileops::user_dirs::temp_dir()
+        .join(format!("vix-oc-fail-sandbox-{}", std::process::id()));
     let bin = base.join("bin");
     let home = base.join("home");
     let config = base.join("config");

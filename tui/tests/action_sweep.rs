@@ -246,7 +246,8 @@ fn seed_saved_macro() {
 
 /// The sweep itself, run in the sandboxed child.
 fn sweep(progress: &Path) {
-    let base = std::env::temp_dir().join(format!("vix-action-sweep-{}", std::process::id()));
+    let base =
+        vix_fileops::user_dirs::temp_dir().join(format!("vix-action-sweep-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&base);
     let root = base.join("ws");
     make_workspace(&root);
@@ -321,7 +322,8 @@ fn sweep(progress: &Path) {
 /// plain letters in a modal keymap's normal mode, and a few Vim `:`
 /// commands, drawing as it goes. A new App replaces one that quits.
 fn keymap_sweep(progress: &Path) {
-    let base = std::env::temp_dir().join(format!("vix-keymap-sweep-{}", std::process::id()));
+    let base =
+        vix_fileops::user_dirs::temp_dir().join(format!("vix-keymap-sweep-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&base);
     let root = base.join("ws");
     make_workspace(&root);
@@ -396,8 +398,8 @@ fn in_sandbox(test: &str, body: fn(&Path)) {
         body(&progress);
         return;
     }
-    let base =
-        std::env::temp_dir().join(format!("vix-sweep-sandbox-{test}-{}", std::process::id()));
+    let base = vix_fileops::user_dirs::temp_dir()
+        .join(format!("vix-sweep-sandbox-{test}-{}", std::process::id()));
     let empty_path = base.join("empty-path");
     let home = base.join("home");
     let config = base.join("config");

@@ -87,7 +87,8 @@ fn known(connection: &str) -> Result<(), crate::HostError> {
 /// A scratch workspace with a Rust file, a Markdown file, an Org file, a
 /// conflicted file, a secret, and a SQLite-headed database.
 fn workspace(name: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("vix-mcp-{name}-{}", std::process::id()));
+    let dir =
+        vix_fileops::user_dirs::temp_dir().join(format!("vix-mcp-{name}-{}", std::process::id()));
     let _ = fs::remove_dir_all(&dir);
     fs::create_dir_all(dir.join("src")).unwrap();
     fs::write(

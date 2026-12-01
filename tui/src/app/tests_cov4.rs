@@ -13,7 +13,8 @@ use crate::settings::Settings;
 pub(crate) fn temp(tag: &str) -> PathBuf {
     static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
     let n = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    let dir = std::env::temp_dir().join(format!("vix-cov4-{tag}-{}-{n}", std::process::id()));
+    let dir = vix_fileops::user_dirs::temp_dir()
+        .join(format!("vix-cov4-{tag}-{}-{n}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     // Canonical, so paths compare equal to what the app reports (macOS
     // temp dirs sit behind the `/var` -> `/private/var` symlink).
