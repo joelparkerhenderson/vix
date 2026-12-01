@@ -396,7 +396,8 @@ mod tests {
     }
 
     fn store(tag: &str) -> (LocalHistory, PathBuf) {
-        let dir = std::env::temp_dir().join(format!("vix-lh-{tag}-{}", std::process::id()));
+        let dir =
+            vix_fileops::user_dirs::temp_dir().join(format!("vix-lh-{tag}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         (LocalHistory::at(dir.clone()), dir)
     }
@@ -521,7 +522,8 @@ mod tests {
         let diff = unified_diff("a", "b");
         assert!(diff.contains("-a\n") && diff.contains("+b\n"));
         // Labelled snapshot round-trips its label file too.
-        let dir = std::env::temp_dir().join(format!("vix-lh-lbl-{}", std::process::id()));
+        let dir =
+            vix_fileops::user_dirs::temp_dir().join(format!("vix-lh-lbl-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let file = dir.join("note.txt");

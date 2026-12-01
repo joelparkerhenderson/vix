@@ -28,7 +28,7 @@ fn keybindings_reload_action_reports_a_summary() {
 // `vix_keybindings::user_bindings` to `Settings::keybindings_path()` — the
 // real user config directory, with no test-only override (T104h's own
 // crate-level tests avoid it the same way, writing straight to
-// `std::env::temp_dir()` instead of through `App`). So these tests cover
+// `vix_fileops::user_dirs::temp_dir()` instead of through `App`). So these tests cover
 // everything up to but not including that write: opening/closing/filtering
 // the overlay, the Prompt-wins-over-keybinding_editor dispatch order the
 // rebind flow depends on, and `accept_rebind_key`'s validation, which

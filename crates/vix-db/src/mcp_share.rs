@@ -882,7 +882,8 @@ mod tests {
 
     /// A scratch `SQLite` file with `n` rows in `items`.
     fn sqlite(name: &str, n: usize) -> Connection {
-        let dir = std::env::temp_dir().join(format!("vix-db-mcp-{name}-{}", std::process::id()));
+        let dir = vix_fileops::user_dirs::temp_dir()
+            .join(format!("vix-db-mcp-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let file = dir.join("app.db");

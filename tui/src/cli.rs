@@ -179,7 +179,8 @@ mod workspace_dir_tests {
 
     #[test]
     fn a_single_folder_becomes_the_workspace() {
-        let dir = std::env::temp_dir().join(format!("vix-cli-ws-{}", std::process::id()));
+        let dir =
+            vix_fileops::user_dirs::temp_dir().join(format!("vix-cli-ws-{}", std::process::id()));
         std::fs::create_dir_all(dir.join("sub")).unwrap();
         std::fs::write(dir.join("a.txt"), "a").unwrap();
         let parse = |args: &[&std::path::Path]| {

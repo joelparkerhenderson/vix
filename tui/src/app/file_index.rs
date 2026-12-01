@@ -264,7 +264,8 @@ mod tests {
 
     /// A fresh directory with `n` empty files spread over subdirectories.
     fn tree(tag: &str, n: usize) -> PathBuf {
-        let dir = std::env::temp_dir().join(format!("vix-file-index-{tag}-{}", std::process::id()));
+        let dir = vix_fileops::user_dirs::temp_dir()
+            .join(format!("vix-file-index-{tag}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         for i in 0..n {
             let sub = dir.join(format!("d{}", i / 500));

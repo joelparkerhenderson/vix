@@ -101,7 +101,8 @@ pub(crate) fn file_workbench(
     writable: bool,
     ddl: &[&str],
 ) -> (Browser, std::path::PathBuf) {
-    let dir = std::env::temp_dir().join(format!("vix-wb-{name}-{}", std::process::id()));
+    let dir =
+        vix_fileops::user_dirs::temp_dir().join(format!("vix-wb-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     let file = dir.join("db.sqlite").display().to_string();

@@ -52,7 +52,8 @@ impl App {
     pub fn open_tutor(&mut self) {
         if self.tutor.is_none() {
             let n = SESSION_COUNTER.fetch_add(1, Ordering::Relaxed);
-            let dir = std::env::temp_dir().join(format!("vix-tutor-{}-{n}", std::process::id()));
+            let dir = vix_fileops::user_dirs::temp_dir()
+                .join(format!("vix-tutor-{}-{n}", std::process::id()));
             if let Err(e) = std::fs::create_dir_all(&dir) {
                 self.messages
                     .error(t!("msg.open_failed", error = e).to_string());

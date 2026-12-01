@@ -722,7 +722,8 @@ mod tests {
 
     #[test]
     fn run_lsp_lens_command_handles_rust_analyzer_run_single() {
-        let dir = std::env::temp_dir().join(format!("vix-cl-run-{}", std::process::id()));
+        let dir =
+            vix_fileops::user_dirs::temp_dir().join(format!("vix-cl-run-{}", std::process::id()));
         let _ = std::fs::create_dir_all(&dir);
         let mut app = crate::app::App::new(dir.clone(), crate::settings::Settings::default());
         let args = json!([{

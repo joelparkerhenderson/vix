@@ -1327,7 +1327,8 @@ mod tests {
 
     /// A unique scratch directory holding `name` with `content`, opened in an app.
     fn app_with_file(tag: &str, name: &str, content: &str) -> (App, PathBuf, PathBuf) {
-        let dir = std::env::temp_dir().join(format!("vix-r2c-lspdap-{tag}-{}", std::process::id()));
+        let dir = vix_fileops::user_dirs::temp_dir()
+            .join(format!("vix-r2c-lspdap-{tag}-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let file = dir.join(name);
         std::fs::write(&file, content).unwrap();
@@ -1358,7 +1359,8 @@ mod tests {
 
     #[test]
     fn the_run_actions_open_prompts_toggle_the_panel_and_reject_unknown_ids() {
-        let mut app = App::new(std::env::temp_dir(), Settings::default());
+        let scratch = crate::test_scratch::Scratch::new("ws");
+        let mut app = App::new(scratch.to_path_buf(), Settings::default());
         assert!(!app.run_dap_action("run.nonsense"));
         assert!(app.run_dap_action("run.repl"));
         assert!(matches!(
@@ -1388,7 +1390,8 @@ mod tests {
         app.run_dap_action("run.attach");
         // The adapter binary does not exist, so the start fails cleanly.
         assert_eq!(app.status, t!("status.debug_failed").to_string());
-        let mut bare = App::new(std::env::temp_dir(), Settings::default());
+        let scratch = crate::test_scratch::Scratch::new("ws");
+        let mut bare = App::new(scratch.to_path_buf(), Settings::default());
         bare.editor.active_tab_mut().unwrap().path = None;
         bare.run_dap_action("run.start");
         assert_eq!(bare.status, t!("status.debug_no_file").to_string());
@@ -1397,7 +1400,8 @@ mod tests {
 
     #[test]
     fn stopping_the_debugger_resets_state_and_focus() {
-        let mut app = App::new(std::env::temp_dir(), Settings::default());
+        let scratch = crate::test_scratch::Scratch::new("ws");
+        let mut app = App::new(scratch.to_path_buf(), Settings::default());
         app.dap_stopped = Some((PathBuf::from("a.rs"), 3));
         app.focus = Focus::Debug;
         app.run_dap_action("run.stop");
@@ -1408,7 +1412,8 @@ mod tests {
 
     #[test]
     fn breakpoints_toggle_on_the_cursor_line_and_need_a_file() {
-        let mut app = App::new(std::env::temp_dir(), Settings::default());
+        let scratch = crate::test_scratch::Scratch::new("ws");
+        let mut app = App::new(scratch.to_path_buf(), Settings::default());
         app.editor.active_tab_mut().unwrap().path = None;
         app.run_dap_action("run.toggle_breakpoint");
         // Its own message, not the Git blame one it used to borrow.
@@ -1443,7 +1448,8 @@ mod tests {
 
     #[test]
     fn debug_prompts_add_watches_and_ignore_empty_input() {
-        let mut app = App::new(std::env::temp_dir(), Settings::default());
+        let scratch = crate::test_scratch::Scratch::new("ws");
+        let mut app = App::new(scratch.to_path_buf(), Settings::default());
         app.accept_debug_prompt(PromptKind::DebugWatch, "");
         assert_eq!(app.dap_view.watches.len(), 0);
         app.accept_debug_prompt(PromptKind::DebugWatch, "x + 1");

@@ -298,7 +298,8 @@ mod tests {
     use super::*;
 
     fn store(tag: &str) -> BackupStore {
-        let dir = std::env::temp_dir().join(format!("vix-hot-exit-{tag}-{}", std::process::id()));
+        let dir = vix_fileops::user_dirs::temp_dir()
+            .join(format!("vix-hot-exit-{tag}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         BackupStore::at(dir)
     }

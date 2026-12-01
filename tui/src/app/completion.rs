@@ -523,7 +523,8 @@ mod tests {
     /// An `App` editing a fresh plain-text file (no language server handles
     /// it) holding `content`, with the cursor at the end of `content`.
     fn app_with(tag: &str, content: &str) -> (App, PathBuf) {
-        let dir = std::env::temp_dir().join(format!("vix-t612-{tag}-{}", std::process::id()));
+        let dir = vix_fileops::user_dirs::temp_dir()
+            .join(format!("vix-t612-{tag}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let file = dir.join("a.txt");

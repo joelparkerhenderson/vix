@@ -583,7 +583,8 @@ mod tests {
 
     /// A fresh `session.toml` path in its own temporary directory.
     fn temp_session(tag: &str) -> std::path::PathBuf {
-        let dir = std::env::temp_dir().join(format!("vix-session-{tag}-{}", std::process::id()));
+        let dir = vix_fileops::user_dirs::temp_dir()
+            .join(format!("vix-session-{tag}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         dir.join("session.toml")
@@ -711,7 +712,8 @@ mod tests {
 
     #[test]
     fn load_existing_from_never_creates_a_file() {
-        let dir = std::env::temp_dir().join(format!("vix-session-ro-{}", std::process::id()));
+        let dir = vix_fileops::user_dirs::temp_dir()
+            .join(format!("vix-session-ro-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let missing = dir.join("session.toml");
@@ -901,8 +903,8 @@ mod tests {
         // secret (T133) -- an explicit-path save must come back owner-only
         // regardless of umask.
         use std::os::unix::fs::PermissionsExt as _;
-        let path =
-            std::env::temp_dir().join(format!("vix-session-mode-{}.toml", std::process::id()));
+        let path = vix_fileops::user_dirs::temp_dir()
+            .join(format!("vix-session-mode-{}.toml", std::process::id()));
         let _ = std::fs::remove_file(&path);
         Session::default().save_to(&path).unwrap();
         assert_eq!(

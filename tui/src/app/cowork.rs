@@ -2440,7 +2440,8 @@ mod tests {
     /// inside the root, even through symlinks.
     #[test]
     fn confine_keeps_guests_inside_the_root() {
-        let base = std::env::temp_dir().join(format!("vix-cowork-confine-{}", std::process::id()));
+        let base = vix_fileops::user_dirs::temp_dir()
+            .join(format!("vix-cowork-confine-{}", std::process::id()));
         let root = base.join("root");
         let outside = base.join("outside");
         std::fs::create_dir_all(root.join("src")).unwrap();

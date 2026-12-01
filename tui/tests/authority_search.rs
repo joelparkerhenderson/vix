@@ -35,7 +35,8 @@ use vix_input::{KeyCode, KeyEvent, KeyModifiers};
 use crate::SLOT;
 
 fn scratch(tag: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("vix-t715-{tag}-{}", std::process::id()));
+    let dir =
+        vix_fileops::user_dirs::temp_dir().join(format!("vix-t715-{tag}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::canonicalize(&dir).unwrap()

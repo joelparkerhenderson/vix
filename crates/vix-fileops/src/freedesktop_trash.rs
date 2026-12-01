@@ -249,7 +249,7 @@ mod tests {
 
     /// A fresh, canonical scratch directory.
     fn scratch(tag: &str) -> PathBuf {
-        let dir = std::env::temp_dir().join(format!(
+        let dir = crate::user_dirs::temp_dir().join(format!(
             "vix-fdo-trash-{tag}-{}-{}",
             std::process::id(),
             SEQ.fetch_add(1, Ordering::Relaxed)

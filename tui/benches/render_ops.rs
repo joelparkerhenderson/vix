@@ -126,7 +126,8 @@ fn bench_highlight_viewport(c: &mut Criterion) {
 /// A scratch workspace holding one `lines`-line Rust file, opened in an `App`
 /// whose parse has finished.
 fn app_with_file(lines: usize) -> App {
-    let dir = std::env::temp_dir().join(format!("vix-bench-render-{lines}-{}", std::process::id()));
+    let dir = vix_fileops::user_dirs::temp_dir()
+        .join(format!("vix-bench-render-{lines}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     let dir: PathBuf = std::fs::canonicalize(&dir).unwrap();

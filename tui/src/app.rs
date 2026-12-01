@@ -15701,7 +15701,8 @@ mod tests {
     #[cfg(not(feature = "jj"))]
     #[test]
     fn an_action_from_a_disabled_capability_warns_instead_of_running() {
-        let mut app = App::new(std::env::temp_dir(), Settings::default());
+        let scratch = crate::test_scratch::Scratch::new("ws");
+        let mut app = App::new(scratch.to_path_buf(), Settings::default());
         app.run_action("jj.status");
         assert!(
             app.messages.items.iter().any(|m| m.text.contains("jj")),
@@ -15713,7 +15714,8 @@ mod tests {
     #[test]
     fn every_displayable_image_extension_has_a_compiled_in_decoder() {
         // T583 trimmed the `image` codecs to exactly what `is_image_path` accepts.
-        let dir = std::env::temp_dir().join(format!("vix-img-{}", std::process::id()));
+        let dir =
+            vix_fileops::user_dirs::temp_dir().join(format!("vix-img-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let img = image::DynamicImage::new_rgba8(4, 4);
         for (ext, fmt) in [
@@ -15791,7 +15793,8 @@ mod tests {
     #[test]
     #[cfg(not(feature = "tasks"))]
     fn without_tasks_no_shell_is_ever_started() {
-        let mut app = App::new(std::env::temp_dir(), Settings::default());
+        let scratch = crate::test_scratch::Scratch::new("ws");
+        let mut app = App::new(scratch.to_path_buf(), Settings::default());
         app.run_command("echo should-not-run");
         assert!(app.running_command.is_none());
         assert!(!crate::capability::is_available("tools.run_command"));
@@ -15841,9 +15844,11 @@ mod tests {
     #[cfg(all(unix, any(feature = "git", feature = "jj")))]
     #[test]
     fn run_argv_passes_hostile_text_as_a_single_argument() {
-        let marker = std::env::temp_dir().join(format!("vix-argv-{}", std::process::id()));
+        let marker =
+            vix_fileops::user_dirs::temp_dir().join(format!("vix-argv-{}", std::process::id()));
         let hostile = format!("x; touch {} $(id) `id` --upload-pack=y", marker.display());
-        let mut app = App::new(std::env::temp_dir(), Settings::default());
+        let scratch = crate::test_scratch::Scratch::new("ws");
+        let mut app = App::new(scratch.to_path_buf(), Settings::default());
         app.run_argv("printf", &["%s\\n", &hostile]);
         for _ in 0..200 {
             app.poll_command();
@@ -15952,7 +15957,8 @@ mod tests {
 
     #[test]
     fn org_contacts_new_field_and_views() {
-        let dir = std::env::temp_dir().join(format!("vix-contacts-{}", std::process::id()));
+        let dir =
+            vix_fileops::user_dirs::temp_dir().join(format!("vix-contacts-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(
@@ -15997,7 +16003,8 @@ mod tests {
 
     #[test]
     fn help_menu_overlays_show_license_issue_and_privacy() {
-        let mut app = App::new(std::env::temp_dir(), Settings::default());
+        let scratch = crate::test_scratch::Scratch::new("ws");
+        let mut app = App::new(scratch.to_path_buf(), Settings::default());
         app.run_action("help.license");
         let lic = app
             .welcome
@@ -16038,7 +16045,8 @@ mod tests {
 
     #[test]
     fn workspace_save_open_and_add_folder_round_trip() {
-        let base = std::env::temp_dir().join(format!("vix-ws-{}", std::process::id()));
+        let base =
+            vix_fileops::user_dirs::temp_dir().join(format!("vix-ws-{}", std::process::id()));
         let proj = base.join("proj");
         let lib = base.join("lib");
         let _ = std::fs::remove_dir_all(&base);
@@ -16083,7 +16091,8 @@ mod tests {
 
     #[test]
     fn live_backlinks_fill_the_bottom_dock_for_the_active_node() {
-        let dir = std::env::temp_dir().join(format!("vix-livebl-{}", std::process::id()));
+        let dir =
+            vix_fileops::user_dirs::temp_dir().join(format!("vix-livebl-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(
@@ -16118,7 +16127,8 @@ mod tests {
 
     #[test]
     fn minimap_click_jumps_to_proportional_line() {
-        let mut app = App::new(std::env::temp_dir(), Settings::default());
+        let scratch = crate::test_scratch::Scratch::new("ws");
+        let mut app = App::new(scratch.to_path_buf(), Settings::default());
         app.layout.editor = ratatui::layout::Rect::new(0, 0, 80, 24);
         app.editor.new_tab_with_content(&"x\n".repeat(100)); // 100 lines
         app.layout.minimap = ratatui::layout::Rect::new(64, 0, 16, 20); // 20 rows tall
@@ -16133,7 +16143,8 @@ mod tests {
 
     #[test]
     fn dailies_calendar_opens_a_daily_note() {
-        let dir = std::env::temp_dir().join(format!("vix-cal-{}", std::process::id()));
+        let dir =
+            vix_fileops::user_dirs::temp_dir().join(format!("vix-cal-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let mut app = App::new(dir.clone(), Settings::default());
@@ -16161,7 +16172,8 @@ mod tests {
 
     #[test]
     fn wiki_link_autocompletes_node_titles_on_double_bracket() {
-        let dir = std::env::temp_dir().join(format!("vix-wiki-{}", std::process::id()));
+        let dir =
+            vix_fileops::user_dirs::temp_dir().join(format!("vix-wiki-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(dir.join("alpha.org"), "#+title: Alpha Notes\n").unwrap();
@@ -16192,7 +16204,8 @@ mod tests {
 
     #[test]
     fn org_contact_link_completes_email_and_name_on_tab() {
-        let dir = std::env::temp_dir().join(format!("vix-contact-link-{}", std::process::id()));
+        let dir = vix_fileops::user_dirs::temp_dir()
+            .join(format!("vix-contact-link-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(
@@ -16252,7 +16265,8 @@ mod tests {
     #[test]
     fn sticky_header_shows_enclosing_scope_when_scrolled() {
         use std::fmt::Write as _;
-        let mut app = App::new(std::env::temp_dir(), Settings::default());
+        let scratch = crate::test_scratch::Scratch::new("ws");
+        let mut app = App::new(scratch.to_path_buf(), Settings::default());
         app.layout.editor = ratatui::layout::Rect::new(0, 0, 80, 10);
         let mut body = String::new();
         for i in 0..60 {
@@ -16283,7 +16297,8 @@ mod tests {
         // T511: the declaration scan behind `sticky_header`/`breadcrumb` is
         // cached by (tab index, path, revision); this proves a cache hit
         // never serves stale or cross-tab-contaminated results.
-        let mut app = App::new(std::env::temp_dir(), Settings::default());
+        let scratch = crate::test_scratch::Scratch::new("ws");
+        let mut app = App::new(scratch.to_path_buf(), Settings::default());
         app.editor.new_tab_with_content("fn alpha() {}\n");
         let first_tab = app.editor.active; // App::new's own initial tab is index 0
         let crumb = app.breadcrumb();
@@ -16319,7 +16334,8 @@ mod tests {
     #[cfg(feature = "lang-rust")]
     #[test]
     fn structural_selection_expands_to_enclosing_node() {
-        let dir = std::env::temp_dir().join(format!("vix-struct-{}", std::process::id()));
+        let dir =
+            vix_fileops::user_dirs::temp_dir().join(format!("vix-struct-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("s.rs"); // .rs → the Rust grammar loads, so a tree exists
@@ -16342,7 +16358,8 @@ mod tests {
 
     #[test]
     fn highlight_word_marks_all_occurrences_under_the_cursor() {
-        let mut app = App::new(std::env::temp_dir(), Settings::default());
+        let scratch = crate::test_scratch::Scratch::new("ws");
+        let mut app = App::new(scratch.to_path_buf(), Settings::default());
         app.layout.editor = ratatui::layout::Rect::new(0, 0, 80, 24);
         app.settings.editor_visual.highlight_word = true;
         app.editor.new_tab_with_content("foo bar foo baz foo");
@@ -16474,7 +16491,8 @@ mod tests {
 
     #[test]
     fn todo_tree_groups_tags_and_jumps_to_the_selected_item() {
-        let dir = std::env::temp_dir().join(format!("vix-todotree-{}", std::process::id()));
+        let dir =
+            vix_fileops::user_dirs::temp_dir().join(format!("vix-todotree-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(
@@ -16507,7 +16525,8 @@ mod tests {
 
     #[test]
     fn todo_tree_reports_when_there_is_nothing() {
-        let dir = std::env::temp_dir().join(format!("vix-todotree-empty-{}", std::process::id()));
+        let dir = vix_fileops::user_dirs::temp_dir()
+            .join(format!("vix-todotree-empty-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(dir.join("a.rs"), "fn f() {}\n").unwrap();
@@ -16519,7 +16538,8 @@ mod tests {
 
     #[test]
     fn todo_finder_lists_comment_tags() {
-        let dir = std::env::temp_dir().join(format!("vix-todo-{}", std::process::id()));
+        let dir =
+            vix_fileops::user_dirs::temp_dir().join(format!("vix-todo-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(
@@ -16545,7 +16565,8 @@ mod tests {
 
     #[test]
     fn external_change_reloads_clean_buffer() {
-        let dir = std::env::temp_dir().join(format!("vix-reload-{}", std::process::id()));
+        let dir =
+            vix_fileops::user_dirs::temp_dir().join(format!("vix-reload-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("note.txt");
@@ -16577,7 +16598,8 @@ mod tests {
     /// warning says why.
     #[test]
     fn external_change_past_the_size_limit_keeps_the_buffer_and_warns() {
-        let dir = std::env::temp_dir().join(format!("vix-reload-big-{}", std::process::id()));
+        let dir = vix_fileops::user_dirs::temp_dir()
+            .join(format!("vix-reload-big-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("note.txt");
@@ -16618,7 +16640,8 @@ mod tests {
 
     #[test]
     fn revert_discards_unsaved_edits() {
-        let dir = std::env::temp_dir().join(format!("vix-revert-{}", std::process::id()));
+        let dir =
+            vix_fileops::user_dirs::temp_dir().join(format!("vix-revert-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("note.txt");
@@ -16642,7 +16665,8 @@ mod tests {
     fn revert_failure_names_the_path_not_just_the_error() {
         // T539 (Run H): this used to wrongly reuse `msg.open_failed` ("Open
         // failed: ...") for a revert, and neither key named the file.
-        let dir = std::env::temp_dir().join(format!("vix-revertfail-{}", std::process::id()));
+        let dir = vix_fileops::user_dirs::temp_dir()
+            .join(format!("vix-revertfail-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("gone.txt");
@@ -16667,7 +16691,8 @@ mod tests {
     #[test]
     fn rename_failure_names_both_the_old_and_new_path() {
         // T539 (Run H): the old message named neither path.
-        let dir = std::env::temp_dir().join(format!("vix-renamefail-{}", std::process::id()));
+        let dir = vix_fileops::user_dirs::temp_dir()
+            .join(format!("vix-renamefail-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("gone.txt");
@@ -16692,7 +16717,8 @@ mod tests {
     #[test]
     fn open_failure_names_the_path_not_just_the_error() {
         // T539 (Run H): `msg.open_failed` had no `%{path}`.
-        let dir = std::env::temp_dir().join(format!("vix-openfail-{}", std::process::id()));
+        let dir =
+            vix_fileops::user_dirs::temp_dir().join(format!("vix-openfail-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let mut app = App::new(dir.clone(), Settings::default());
@@ -16715,7 +16741,8 @@ mod tests {
     fn save_failure_names_the_path_not_just_the_error() {
         use std::os::unix::fs::PermissionsExt as _;
         // T539 (Run H): `msg.save_failed` had no `%{path}`.
-        let dir = std::env::temp_dir().join(format!("vix-savefail-{}", std::process::id()));
+        let dir =
+            vix_fileops::user_dirs::temp_dir().join(format!("vix-savefail-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("locked.txt");
@@ -16750,7 +16777,8 @@ mod tests {
         use std::os::unix::fs::PermissionsExt as _;
         // T539 (Run H): `msg.delete_failed` had no `%{path}` — with several
         // files selected, a mid-batch failure gave no way to tell which one.
-        let dir = std::env::temp_dir().join(format!("vix-delfail-{}", std::process::id()));
+        let dir =
+            vix_fileops::user_dirs::temp_dir().join(format!("vix-delfail-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("locked.txt");
@@ -16779,7 +16807,8 @@ mod tests {
 
     #[test]
     fn insert_file_inserts_contents_at_cursor() {
-        let dir = std::env::temp_dir().join(format!("vix-insfile-{}", std::process::id()));
+        let dir =
+            vix_fileops::user_dirs::temp_dir().join(format!("vix-insfile-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(dir.join("snippet.txt"), "SNIPPET\n").unwrap();
@@ -16799,7 +16828,8 @@ mod tests {
 
     #[test]
     fn org_schedule_tags_property_and_date_shift() {
-        let mut app = App::new(std::env::temp_dir(), Settings::default());
+        let scratch = crate::test_scratch::Scratch::new("ws");
+        let mut app = App::new(scratch.to_path_buf(), Settings::default());
         app.layout.editor = ratatui::layout::Rect::new(0, 0, 80, 24);
         app.editor.new_tab_with_content("* One\nbody\n* Two\n");
         app.org_plan("SCHEDULED", "2026-08-05");
@@ -16838,7 +16868,8 @@ mod tests {
 
     #[test]
     fn org_new_heading_and_navigation() {
-        let mut app = App::new(std::env::temp_dir(), Settings::default());
+        let scratch = crate::test_scratch::Scratch::new("ws");
+        let mut app = App::new(scratch.to_path_buf(), Settings::default());
         app.layout.editor = ratatui::layout::Rect::new(0, 0, 80, 24);
         app.editor
             .new_tab_with_content("* One\nbody\n** Child\n* Two\n");
@@ -16856,7 +16887,8 @@ mod tests {
 
     #[test]
     fn org_refile_chooser_moves_subtree_under_target() {
-        let mut app = App::new(std::env::temp_dir(), Settings::default());
+        let scratch = crate::test_scratch::Scratch::new("ws");
+        let mut app = App::new(scratch.to_path_buf(), Settings::default());
         app.layout.editor = ratatui::layout::Rect::new(0, 0, 80, 24);
         app.editor
             .new_tab_with_content("* One\n** Task\nbody\n* Two\n");
@@ -16881,7 +16913,8 @@ mod tests {
 
     #[test]
     fn org_sparse_todo_folds_non_matching_subtrees() {
-        let mut app = App::new(std::env::temp_dir(), Settings::default());
+        let scratch = crate::test_scratch::Scratch::new("ws");
+        let mut app = App::new(scratch.to_path_buf(), Settings::default());
         app.layout.editor = ratatui::layout::Rect::new(0, 0, 80, 24);
         app.editor
             .new_tab_with_content("* TODO Ship\nbody\n* Notes\nplain\n");
@@ -16897,7 +16930,8 @@ mod tests {
 
     #[test]
     fn org_footnote_roundtrip_in_buffer() {
-        let mut app = App::new(std::env::temp_dir(), Settings::default());
+        let scratch = crate::test_scratch::Scratch::new("ws");
+        let mut app = App::new(scratch.to_path_buf(), Settings::default());
         app.layout.editor = ratatui::layout::Rect::new(0, 0, 80, 24);
         app.editor.new_tab_with_content("some text\n");
         app.editor.active_tab_mut().unwrap().editor.set_cursor(4);
@@ -16920,7 +16954,8 @@ mod tests {
 
     #[test]
     fn org_follow_internal_link_jumps_to_headline() {
-        let mut app = App::new(std::env::temp_dir(), Settings::default());
+        let scratch = crate::test_scratch::Scratch::new("ws");
+        let mut app = App::new(scratch.to_path_buf(), Settings::default());
         app.layout.editor = ratatui::layout::Rect::new(0, 0, 80, 24);
         app.editor
             .new_tab_with_content("[[*Two][go]]\n* One\n* Two\n");
@@ -16938,7 +16973,8 @@ mod tests {
         // fallback-aware `copy_to_clipboard`, so something is always genuinely
         // stored (real clipboard, else the in-memory register) rather than
         // the message merely claiming so.
-        let mut app = App::new(std::env::temp_dir(), Settings::default());
+        let scratch = crate::test_scratch::Scratch::new("ws");
+        let mut app = App::new(scratch.to_path_buf(), Settings::default());
         app.layout.editor = ratatui::layout::Rect::new(0, 0, 80, 24);
         app.editor
             .new_tab_with_content("[[https://example.com][site]]\n");
@@ -16969,13 +17005,15 @@ mod tests {
         // properly. Block the write with an unwritable parent directory
         // (same technique `vix-fileops`'s own permission tests use) so
         // `save_session` genuinely fails, not just compiles.
-        let base = std::env::temp_dir().join(format!("vix-onexit-{}", std::process::id()));
+        let base =
+            vix_fileops::user_dirs::temp_dir().join(format!("vix-onexit-{}", std::process::id()));
         let blocked = base.join("blocked"); // session path's parent: made unwritable below
         let open = base.join("open"); // settings path's parent: stays writable
         let _ = std::fs::remove_dir_all(&base);
         std::fs::create_dir_all(&blocked).unwrap();
         std::fs::create_dir_all(&open).unwrap();
-        let mut app = App::new(std::env::temp_dir(), Settings::default())
+        let scratch = crate::test_scratch::Scratch::new("ws");
+        let mut app = App::new(scratch.to_path_buf(), Settings::default())
             .with_session_path(blocked.join("session.toml"))
             .with_settings_path(open.join("config.toml"));
         std::fs::set_permissions(&blocked, std::fs::Permissions::from_mode(0o555)).unwrap();
@@ -16999,7 +17037,8 @@ mod tests {
 
     #[test]
     fn org_agenda_scoping_by_file_list_and_lock() {
-        let dir = std::env::temp_dir().join(format!("vix-agenda-{}", std::process::id()));
+        let dir =
+            vix_fileops::user_dirs::temp_dir().join(format!("vix-agenda-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(dir.join("a.org"), "* TODO Alpha\n").unwrap();
@@ -17043,7 +17082,8 @@ mod tests {
         // instead -- and, since the in-memory change already happened
         // (matching every other site converted the same way), it's kept
         // regardless of whether the write succeeded.
-        let base = std::env::temp_dir().join(format!("vix-agendawarn-{}", std::process::id()));
+        let base = vix_fileops::user_dirs::temp_dir()
+            .join(format!("vix-agendawarn-{}", std::process::id()));
         let root = base.join("root");
         let cfg_dir = base.join("cfg"); // made unwritable below
         let _ = std::fs::remove_dir_all(&base);
@@ -17076,7 +17116,8 @@ mod tests {
 
     #[test]
     fn org_edit_src_roundtrip_applies_edited_body() {
-        let mut app = App::new(std::env::temp_dir(), Settings::default());
+        let scratch = crate::test_scratch::Scratch::new("ws");
+        let mut app = App::new(scratch.to_path_buf(), Settings::default());
         app.layout.editor = ratatui::layout::Rect::new(0, 0, 80, 24);
         app.editor
             .new_tab_with_content("* H\n#+begin_src rust\nlet x = 1;\n#+end_src\n");
@@ -17109,7 +17150,8 @@ mod tests {
 
     #[test]
     fn org_column_view_opens_interactive_overlay_and_edits_the_real_buffer() {
-        let mut app = App::new(std::env::temp_dir(), Settings::default());
+        let scratch = crate::test_scratch::Scratch::new("ws");
+        let mut app = App::new(scratch.to_path_buf(), Settings::default());
         app.layout.editor = ratatui::layout::Rect::new(0, 0, 80, 24);
         app.editor
             .new_tab_with_content("* TODO [#1] Ship :work:\n** Sub\n");
@@ -17133,7 +17175,8 @@ mod tests {
 
     #[test]
     fn org_column_view_no_org_buffer_warns_and_does_not_open() {
-        let mut app = App::new(std::env::temp_dir(), Settings::default());
+        let scratch = crate::test_scratch::Scratch::new("ws");
+        let mut app = App::new(scratch.to_path_buf(), Settings::default());
         app.layout.editor = ratatui::layout::Rect::new(0, 0, 80, 24);
         app.editor.new_tab_with_content("plain text\n");
         app.run_action("org.column_view");
@@ -17142,7 +17185,8 @@ mod tests {
 
     #[test]
     fn org_column_view_export_still_produces_the_old_style_table() {
-        let mut app = App::new(std::env::temp_dir(), Settings::default());
+        let scratch = crate::test_scratch::Scratch::new("ws");
+        let mut app = App::new(scratch.to_path_buf(), Settings::default());
         app.layout.editor = ratatui::layout::Rect::new(0, 0, 80, 24);
         app.editor
             .new_tab_with_content("* TODO [#1] Ship :work:\n** Sub\n");
@@ -17157,7 +17201,8 @@ mod tests {
 
     #[test]
     fn org_columns_dblock_insert_and_update_round_trip() {
-        let mut app = App::new(std::env::temp_dir(), Settings::default());
+        let scratch = crate::test_scratch::Scratch::new("ws");
+        let mut app = App::new(scratch.to_path_buf(), Settings::default());
         app.layout.editor = ratatui::layout::Rect::new(0, 0, 80, 24);
         app.editor
             .new_tab_with_content("* Project\n** TODO Task One\n** DONE Task Two\n");
@@ -17193,7 +17238,8 @@ mod tests {
 
     #[test]
     fn emacs_c_c_x_chords_dispatch_extended_org_family() {
-        let mut app = App::new(std::env::temp_dir(), Settings::default());
+        let scratch = crate::test_scratch::Scratch::new("ws");
+        let mut app = App::new(scratch.to_path_buf(), Settings::default());
         app.layout.editor = ratatui::layout::Rect::new(0, 0, 80, 24);
         app.editor.new_tab_with_content("* Task\n");
         // `C-c C-x` arms the third-key prefix instead of dispatching.
@@ -17217,7 +17263,8 @@ mod tests {
     #[test]
     #[cfg(feature = "tasks")]
     fn project_compile_resolves_cargo_build_and_confirms_before_running() {
-        let dir = std::env::temp_dir().join(format!("vix-proj-compile-{}", std::process::id()));
+        let dir = vix_fileops::user_dirs::temp_dir()
+            .join(format!("vix-proj-compile-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(dir.join("Cargo.toml"), "[package]\nname = \"x\"\n").unwrap();
@@ -17249,7 +17296,8 @@ mod tests {
     #[test]
     #[cfg(feature = "tasks")]
     fn project_discard_command_cache_clears_only_the_cache() {
-        let dir = std::env::temp_dir().join(format!("vix-proj-discard-{}", std::process::id()));
+        let dir = vix_fileops::user_dirs::temp_dir()
+            .join(format!("vix-proj-discard-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(dir.join(".vix")).unwrap();
         std::fs::write(dir.join("Cargo.toml"), "[package]\nname = \"x\"\n").unwrap();
@@ -17276,8 +17324,8 @@ mod tests {
     #[test]
     #[cfg(feature = "tasks")]
     fn project_test_at_point_runs_the_test_under_cursor_without_a_prompt() {
-        let dir =
-            std::env::temp_dir().join(format!("vix-proj-test-at-point-{}", std::process::id()));
+        let dir = vix_fileops::user_dirs::temp_dir()
+            .join(format!("vix-proj-test-at-point-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
 
@@ -17310,7 +17358,8 @@ mod tests {
     #[test]
     #[cfg(feature = "tasks")]
     fn project_subproject_actions_report_no_subproject_outside_any_manifest() {
-        let dir = std::env::temp_dir().join(format!("vix-proj-subproj-{}", std::process::id()));
+        let dir = vix_fileops::user_dirs::temp_dir()
+            .join(format!("vix-proj-subproj-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(dir.join("src")).unwrap();
         std::fs::write(dir.join("src/main.rs"), "fn main() {}\n").unwrap();
@@ -17333,7 +17382,8 @@ mod tests {
     #[test]
     #[cfg(feature = "tasks")]
     fn emacs_c_p_chords_dispatch_project_actions() {
-        let dir = std::env::temp_dir().join(format!("vix-proj-chords-{}", std::process::id()));
+        let dir = vix_fileops::user_dirs::temp_dir()
+            .join(format!("vix-proj-chords-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
 
@@ -17376,7 +17426,8 @@ mod tests {
 
     #[test]
     fn org_block_insert_and_latex_export() {
-        let mut app = App::new(std::env::temp_dir(), Settings::default());
+        let scratch = crate::test_scratch::Scratch::new("ws");
+        let mut app = App::new(scratch.to_path_buf(), Settings::default());
         app.layout.editor = ratatui::layout::Rect::new(0, 0, 80, 24);
         app.editor.new_tab_with_content("* Title\n");
         app.editor.active_tab_mut().unwrap().editor.set_cursor(8); // end of buffer
@@ -17392,7 +17443,8 @@ mod tests {
 
     #[test]
     fn file_index_honors_gitignore_and_prunes_vendor_dirs() {
-        let dir = std::env::temp_dir().join(format!("vix-idx-{}", std::process::id()));
+        let dir =
+            vix_fileops::user_dirs::temp_dir().join(format!("vix-idx-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(dir.join("src")).unwrap();
         std::fs::create_dir_all(dir.join("target")).unwrap();
@@ -17458,7 +17510,8 @@ mod tests {
 
     #[test]
     fn renders_workspace_search_panel_with_hits() {
-        let dir = std::env::temp_dir().join(format!("vix-ps-unit-{}", std::process::id()));
+        let dir =
+            vix_fileops::user_dirs::temp_dir().join(format!("vix-ps-unit-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(dir.join("note.txt"), "the needle is here\n").unwrap();
 
@@ -17482,7 +17535,8 @@ mod tests {
     #[cfg(feature = "image")]
     #[test]
     fn renders_image_tab_without_panic() {
-        let mut app = App::new(std::env::temp_dir(), Settings::default());
+        let scratch = crate::test_scratch::Scratch::new("ws");
+        let mut app = App::new(scratch.to_path_buf(), Settings::default());
         // Halfblocks renders into a plain cell buffer — no real terminal needed.
         let picker = ImagePicker::halfblocks();
         let img = image::DynamicImage::new_rgb8(8, 8);
@@ -17503,7 +17557,8 @@ mod tests {
 
     #[test]
     fn org_table_tab_advances_field_and_realigns() {
-        let mut app = App::new(std::env::temp_dir(), Settings::default());
+        let scratch = crate::test_scratch::Scratch::new("ws");
+        let mut app = App::new(scratch.to_path_buf(), Settings::default());
         app.layout.editor = ratatui::layout::Rect::new(0, 0, 80, 24);
         app.editor.new_tab_with_content("|a|bb|\n");
         app.editor.active_tab_mut().unwrap().path = Some(PathBuf::from("test.org"));
@@ -17531,7 +17586,8 @@ mod tests {
 
     #[test]
     fn org_table_enter_advances_or_creates_a_row() {
-        let mut app = App::new(std::env::temp_dir(), Settings::default());
+        let scratch = crate::test_scratch::Scratch::new("ws");
+        let mut app = App::new(scratch.to_path_buf(), Settings::default());
         app.layout.editor = ratatui::layout::Rect::new(0, 0, 80, 24);
         app.editor.new_tab_with_content("| a | b |\n");
         app.editor.active_tab_mut().unwrap().path = Some(PathBuf::from("test.org"));
@@ -17551,7 +17607,8 @@ mod tests {
 
     #[test]
     fn org_table_key_does_not_intercept_ordinary_text() {
-        let mut app = App::new(std::env::temp_dir(), Settings::default());
+        let scratch = crate::test_scratch::Scratch::new("ws");
+        let mut app = App::new(scratch.to_path_buf(), Settings::default());
         app.layout.editor = ratatui::layout::Rect::new(0, 0, 80, 24);
         app.editor
             .new_tab_with_content("* Heading\nSome ordinary text.\n");
@@ -17574,7 +17631,8 @@ mod tests {
 
     #[test]
     fn org_table_insert_row_above_shifts_the_current_row_down() {
-        let mut app = App::new(std::env::temp_dir(), Settings::default());
+        let scratch = crate::test_scratch::Scratch::new("ws");
+        let mut app = App::new(scratch.to_path_buf(), Settings::default());
         app.layout.editor = ratatui::layout::Rect::new(0, 0, 80, 24);
         app.editor.new_tab_with_content("| a | b |\n| c | d |\n");
         app.editor.active_tab_mut().unwrap().path = Some(PathBuf::from("test.org"));
@@ -17603,7 +17661,8 @@ mod tests {
 
     #[test]
     fn org_table_sum_column_reports_the_total_on_the_status_line() {
-        let mut app = App::new(std::env::temp_dir(), Settings::default());
+        let scratch = crate::test_scratch::Scratch::new("ws");
+        let mut app = App::new(scratch.to_path_buf(), Settings::default());
         app.layout.editor = ratatui::layout::Rect::new(0, 0, 80, 24);
         app.editor.new_tab_with_content("| 1 |\n| 2 |\n| 3 |\n");
         app.editor.active_tab_mut().unwrap().path = Some(PathBuf::from("test.org"));
@@ -17617,7 +17676,8 @@ mod tests {
 
     #[test]
     fn org_table_sort_prompt_opens_and_reorders_rows() {
-        let mut app = App::new(std::env::temp_dir(), Settings::default());
+        let scratch = crate::test_scratch::Scratch::new("ws");
+        let mut app = App::new(scratch.to_path_buf(), Settings::default());
         app.layout.editor = ratatui::layout::Rect::new(0, 0, 80, 24);
         app.editor.new_tab_with_content("| 3 |\n| 1 |\n| 2 |\n");
         app.editor.active_tab_mut().unwrap().path = Some(PathBuf::from("test.org"));
@@ -17647,7 +17707,8 @@ mod tests {
         // the untracked `./dictionaries` set or mutating the global i18n
         // locale (both of which the *other* spellcheck tests avoid too, via
         // `#[ignore]`).
-        let mut app = App::new(std::env::temp_dir(), Settings::default());
+        let scratch = crate::test_scratch::Scratch::new("ws");
+        let mut app = App::new(scratch.to_path_buf(), Settings::default());
         app.flags.insert(AppFlags::SPELLCHECK);
         app.speller = None;
         app.speller_locale = Some(rust_i18n::locale().to_string());

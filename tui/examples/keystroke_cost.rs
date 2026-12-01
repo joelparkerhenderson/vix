@@ -61,7 +61,8 @@ fn main() {
         .unwrap();
         i += 1;
     }
-    let dir = std::env::temp_dir().join(format!("vix-keystroke-cost-{}", std::process::id()));
+    let dir = vix_fileops::user_dirs::temp_dir()
+        .join(format!("vix-keystroke-cost-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     let file = dir.join(format!("big.{ext}"));

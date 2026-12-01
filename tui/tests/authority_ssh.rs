@@ -44,8 +44,8 @@ fn fake_ssh(dir: &Path) -> PathBuf {
 #[test]
 fn the_app_opens_edits_and_saves_through_an_ssh_authority() {
     let _slot = crate::slot();
-    let scratch =
-        std::env::temp_dir().join(format!("vix-authority-ssh-app-{}", std::process::id()));
+    let scratch = vix_fileops::user_dirs::temp_dir()
+        .join(format!("vix-authority-ssh-app-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&scratch);
     let proj = scratch.join("proj");
     std::fs::create_dir_all(proj.join("src")).unwrap();

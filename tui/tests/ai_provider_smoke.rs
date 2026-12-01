@@ -76,7 +76,8 @@ fn ai_summarize_via_a_configured_http_provider_lands_in_a_new_tab() {
     let endpoint = format!("http://{}/api/generate", listener.local_addr().unwrap());
     serve_one_ollama_reply(listener);
 
-    let root = std::env::temp_dir().join(format!("vix-ai-provider-smoke-{}", std::process::id()));
+    let root = vix_fileops::user_dirs::temp_dir()
+        .join(format!("vix-ai-provider-smoke-{}", std::process::id()));
     std::fs::create_dir_all(&root).unwrap();
     let file = root.join("notes.txt");
     std::fs::write(&file, "Some text to summarize.\n").unwrap();
@@ -88,7 +89,7 @@ fn ai_summarize_via_a_configured_http_provider_lands_in_a_new_tab() {
         s
     };
 
-    let session_path = std::env::temp_dir().join(format!(
+    let session_path = vix_fileops::user_dirs::temp_dir().join(format!(
         "vix-ai-provider-smoke-session-{}.toml",
         std::process::id()
     ));
@@ -127,7 +128,8 @@ fn ai_off_never_contacts_the_configured_http_provider() {
     let endpoint = format!("http://{}/api/generate", listener.local_addr().unwrap());
     listener.set_nonblocking(true).expect("nonblocking");
 
-    let root = std::env::temp_dir().join(format!("vix-ai-off-smoke-{}", std::process::id()));
+    let root =
+        vix_fileops::user_dirs::temp_dir().join(format!("vix-ai-off-smoke-{}", std::process::id()));
     std::fs::create_dir_all(&root).unwrap();
     let file = root.join("notes.txt");
     std::fs::write(&file, "Some text to summarize.\n").unwrap();
@@ -139,7 +141,7 @@ fn ai_off_never_contacts_the_configured_http_provider() {
         s.ai_endpoint = endpoint;
         s
     };
-    let session_path = std::env::temp_dir().join(format!(
+    let session_path = vix_fileops::user_dirs::temp_dir().join(format!(
         "vix-ai-off-smoke-session-{}.toml",
         std::process::id()
     ));

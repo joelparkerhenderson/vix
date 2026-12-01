@@ -6448,6 +6448,7 @@ dependencies = [
  "serde_norway",
  "toml 1.2.3+spec-1.1.0",
  "vix-authority",
+ "vix-fileops",
 ]
 
 [[package]]
@@ -6697,6 +6698,7 @@ dependencies = [
  "pulldown-cmark",
  "serde_json",
  "vix-conflict-tool",
+ "vix-fileops",
  "vix-lsp-core",
  "vix-org",
  "vix-textops",

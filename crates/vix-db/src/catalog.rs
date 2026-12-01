@@ -1022,7 +1022,8 @@ mod tests {
 
     #[test]
     fn read_sqlite_schema_lists_columns_and_leaves_the_file_alone() {
-        let dir = std::env::temp_dir().join(format!("vix-db-schema-{}", std::process::id()));
+        let dir = vix_fileops::user_dirs::temp_dir()
+            .join(format!("vix-db-schema-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let file = dir.join("app.db");

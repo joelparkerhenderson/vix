@@ -24,7 +24,8 @@ fn main() {
 name = "greet"
 keys = ["H", "i", ",", "Space"]
 "#;
-    let dir = std::env::temp_dir().join(format!("vix-macro-replay-{}", std::process::id()));
+    let dir =
+        vix_fileops::user_dirs::temp_dir().join(format!("vix-macro-replay-{}", std::process::id()));
     std::fs::create_dir_all(&dir).expect("create scratch dir");
     let macros_path = dir.join("macros.toml");
     std::fs::write(&macros_path, toml).expect("write macros.toml");

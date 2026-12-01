@@ -457,7 +457,8 @@ mod tests {
 
     #[test]
     fn finish_writes_the_report() {
-        let path = std::env::temp_dir().join(format!("vix-profile-{}.txt", std::process::id()));
+        let path = vix_fileops::user_dirs::temp_dir()
+            .join(format!("vix-profile-{}.txt", std::process::id()));
         let mut p = Profiler::new(path.clone());
         p.record(Phase::Tick, Duration::from_micros(10));
         assert_eq!(p.finish().unwrap(), path);

@@ -1363,8 +1363,8 @@ mod tests {
         }
     }
 
-    fn app_with(b: Browser) -> App {
-        let mut app = App::new(std::env::temp_dir(), Settings::default());
+    fn app_with(b: Browser) -> crate::test_scratch::ScratchApp {
+        let mut app = crate::test_scratch::ScratchApp::new(Settings::default());
         app.db = Some(b);
         app
     }
@@ -1399,7 +1399,7 @@ mod tests {
         hint.chars().take(20).collect()
     }
 
-    fn view(b: Browser, v: View) -> App {
+    fn view(b: Browser, v: View) -> crate::test_scratch::ScratchApp {
         let mut app = app_with(b);
         app.db.as_mut().unwrap().view = v;
         app
@@ -1407,7 +1407,8 @@ mod tests {
 
     #[test]
     fn nothing_is_drawn_without_a_browser() {
-        let mut app = App::new(std::env::temp_dir(), Settings::default());
+        let scratch = crate::test_scratch::Scratch::new("ws");
+        let mut app = App::new(scratch.to_path_buf(), Settings::default());
         let t = text(&draw(&mut app, 80, 20));
         assert!(t.chars().all(|c| c == ' ' || c == '\n'));
     }
@@ -1981,7 +1982,8 @@ mod tests {
 
     #[test]
     fn every_overlay_pane_draws_nothing_without_a_browser() {
-        let mut app = App::new(std::env::temp_dir(), Settings::default());
+        let scratch = crate::test_scratch::Scratch::new("ws");
+        let mut app = App::new(scratch.to_path_buf(), Settings::default());
         assert!(app.db.is_none());
         let panes: [(&str, PaneFn); 17] = [
             ("connections", draw_db_connections),
@@ -2086,7 +2088,7 @@ mod tests {
     fn cell_edit_choices_and_compare_empty_review_render_cleanly() {
         use crate::db::connect::Kind;
         use vix_input::{KeyCode, KeyEvent, KeyModifiers};
-        let root = std::env::temp_dir().join(format!(
+        let root = vix_fileops::user_dirs::temp_dir().join(format!(
             "vix-ui-db-cov5-{}-{}",
             std::process::id(),
             std::time::SystemTime::now()
@@ -2180,7 +2182,8 @@ mod tests {
         use crate::db::connect::{Connection, Kind};
         use vix_input::{KeyCode, KeyEvent, KeyModifiers};
 
-        let root = std::env::temp_dir().join(format!("vix-db-ui-e-{}", std::process::id()));
+        let root =
+            vix_fileops::user_dirs::temp_dir().join(format!("vix-db-ui-e-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
         std::fs::create_dir_all(&root).unwrap();
         let a_file = root.join("a.sqlite");
@@ -2330,7 +2333,8 @@ mod tests {
 
         // Editor AI busy badge + popup flipped above cursor when near bottom of pane.
         let (mut b, _) = connect_two_diff_dbs(
-            &std::env::temp_dir().join(format!("vix-ui-db-l2-ai-{}", std::process::id())),
+            &vix_fileops::user_dirs::temp_dir()
+                .join(format!("vix-ui-db-l2-ai-{}", std::process::id())),
         );
         b.view = View::Workbench;
         b.focus = Pane::Editor;
@@ -2396,7 +2400,7 @@ mod tests {
     #[test]
     fn l2_db_confirm_server_filter_and_compare_migration_states() {
         use vix_input::{KeyCode, KeyEvent, KeyModifiers};
-        let root = std::env::temp_dir().join(format!(
+        let root = vix_fileops::user_dirs::temp_dir().join(format!(
             "vix-ui-db-l2-{}-{}",
             std::process::id(),
             std::time::SystemTime::now()

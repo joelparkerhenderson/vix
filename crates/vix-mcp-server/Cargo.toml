@@ -15,5 +15,10 @@ vix-lsp-core = { workspace = true }
 vix-org = { workspace = true }
 vix-textops = { workspace = true }
 
+[dev-dependencies]
+# Test scratch directories live in the per-process isolated root and go away
+# with it (crates/vix-fileops user_dirs::temp_dir).
+vix-fileops = { workspace = true, features = ["isolated-user-dirs"] }
+
 [lints]
 workspace = true

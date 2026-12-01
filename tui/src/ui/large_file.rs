@@ -466,7 +466,8 @@ mod tests {
 
     #[test]
     fn drawing_without_a_viewer_leaves_the_screen_alone() {
-        let mut app = crate::app::cov4::app_at(&std::env::temp_dir());
+        let scratch = crate::test_scratch::Scratch::new("ws");
+        let mut app = crate::app::cov4::app_at(scratch.path());
         let drawn = draw_overlay(&mut app);
         assert!(drawn.chars().all(|c| c == ' ' || c == '\n'));
     }

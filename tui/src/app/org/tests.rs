@@ -9,7 +9,8 @@ use vix_input::{KeyModifiers, MouseButton, MouseEventKind};
 fn temp(tag: &str) -> PathBuf {
     static N: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
     let n = N.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    let d = std::env::temp_dir().join(format!("vix-ot-{tag}-{}-{n}", std::process::id()));
+    let d =
+        vix_fileops::user_dirs::temp_dir().join(format!("vix-ot-{tag}-{}-{n}", std::process::id()));
     let _ = std::fs::remove_dir_all(&d);
     std::fs::create_dir_all(&d).unwrap();
     d.canonicalize().unwrap()
@@ -18,7 +19,8 @@ fn temp(tag: &str) -> PathBuf {
 fn app_at(dir: &Path) -> App {
     static N: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
     let n = N.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    let session = std::env::temp_dir().join(format!("vix-ot-sess-{}-{n}.toml", std::process::id()));
+    let session = vix_fileops::user_dirs::temp_dir()
+        .join(format!("vix-ot-sess-{}-{n}.toml", std::process::id()));
     let mut app = App::new(dir.to_path_buf(), Settings::default()).with_session_path(session);
     app.layout.editor = Rect::new(0, 0, 80, 24);
     app

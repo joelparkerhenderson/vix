@@ -68,7 +68,8 @@ fn edit(app: &mut App, text: &str) {
 #[test]
 fn open_remote_connects_saves_survives_a_lost_connection_and_reconnects() {
     let _slot = crate::slot();
-    let scratch = std::env::temp_dir().join(format!("vix-remote-ui-{}", std::process::id()));
+    let scratch =
+        vix_fileops::user_dirs::temp_dir().join(format!("vix-remote-ui-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&scratch);
     let proj = scratch.join("proj");
     std::fs::create_dir_all(&proj).unwrap();

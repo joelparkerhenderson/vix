@@ -12,7 +12,8 @@ const TABLE: &str = "| Name | Qty |\n|------+-----|\n| a    | 3   |\n| b    | 12
 fn temp(tag: &str) -> PathBuf {
     static N: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
     let n = N.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    let d = std::env::temp_dir().join(format!("vix-ott-{tag}-{}-{n}", std::process::id()));
+    let d = vix_fileops::user_dirs::temp_dir()
+        .join(format!("vix-ott-{tag}-{}-{n}", std::process::id()));
     let _ = std::fs::remove_dir_all(&d);
     std::fs::create_dir_all(&d).unwrap();
     d.canonicalize().unwrap()

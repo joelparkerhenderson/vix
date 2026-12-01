@@ -1603,7 +1603,7 @@ mod tests {
         let mut child = spawn_shell_on(
             &crate::authority::LocalAuthority,
             script,
-            &std::env::temp_dir(),
+            &vix_fileops::user_dirs::temp_dir(),
             false,
         )
         .unwrap();

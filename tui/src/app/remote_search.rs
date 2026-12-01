@@ -868,7 +868,8 @@ mod tests {
     /// and LF files, case variants, comment tags, empty and non-UTF-8 files
     /// and one file over the 2 MB buffer-source limit.
     fn tree(tag: &str, n: usize) -> PathBuf {
-        let dir = std::env::temp_dir().join(format!("vix-scan-{tag}-{}", std::process::id()));
+        let dir = vix_fileops::user_dirs::temp_dir()
+            .join(format!("vix-scan-{tag}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         for i in 0..n {
             let sub = dir.join(format!("d{}", i / 300));
@@ -1208,7 +1209,8 @@ mod tests {
 
     #[test]
     fn l1_remote_search_edges_and_tool_scan() {
-        let dir = std::env::temp_dir().join(format!("vix-l1-rsearch-{}", std::process::id()));
+        let dir = vix_fileops::user_dirs::temp_dir()
+            .join(format!("vix-l1-rsearch-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(dir.join("a.rs"), "needle one\nneedle two\n").unwrap();
@@ -1298,7 +1300,8 @@ mod tests {
     #[cfg(all(unix, feature = "tasks"))]
     #[test]
     fn l1_run_tool_non_utf8_and_cap() {
-        let dir = std::env::temp_dir().join(format!("vix-l1-rtool-{}", std::process::id()));
+        let dir =
+            vix_fileops::user_dirs::temp_dir().join(format!("vix-l1-rtool-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let local = crate::authority::LocalAuthority;

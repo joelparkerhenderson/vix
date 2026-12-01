@@ -41,9 +41,97 @@ pub const fn is_isolated() -> bool {
 
 /// The per-process root that stands in for the home directory when isolated
 /// (and, for this crate's own tests, for the recovery directory).
+///
+/// It is `<temp dir>/vix-isolated-home/<pid>`, claimed once per process: the
+/// process holds an exclusive lock on the root's owner file for as long as it
+/// runs, and the first claim in every process removes the roots whose owner
+/// lock is free (their process has ended). So a test run leaves at most its
+/// own root behind, and the next run removes it; the system temporary
+/// directory itself only ever gains the one `vix-isolated-home` directory.
 #[cfg(any(test, feature = "isolated-user-dirs"))]
 pub(crate) fn isolated_root() -> PathBuf {
-    std::env::temp_dir().join(format!("vix-isolated-home-{}", std::process::id()))
+    static ROOT: std::sync::OnceLock<(PathBuf, Option<std::fs::File>)> = std::sync::OnceLock::new();
+    ROOT.get_or_init(claim_isolated_root).0.clone()
+}
+
+/// The owner-lock file inside every isolated root.
+#[cfg(any(test, feature = "isolated-user-dirs"))]
+const OWNER_LOCK: &str = ".vix-owner.lock";
+
+/// Sweep the ended roots, then create, lock and return this process's root
+/// (with its open, locked owner file, kept for the life of the process).
+#[cfg(any(test, feature = "isolated-user-dirs"))]
+fn claim_isolated_root() -> (PathBuf, Option<std::fs::File>) {
+    let parent = std::env::temp_dir().join("vix-isolated-home");
+    sweep_ended_roots(&parent);
+    let root = parent.join(std::process::id().to_string());
+    let _ = std::fs::create_dir_all(root.join("tmp"));
+    (root.clone(), lock_owner(&root))
+}
+
+/// Remove every root under `parent` whose owner lock can be taken, i.e. whose
+/// process has ended. A root without an owner file is left alone: it is being
+/// set up right now (see [`lock_owner`]).
+#[cfg(any(test, feature = "isolated-user-dirs"))]
+fn sweep_ended_roots(parent: &std::path::Path) {
+    let Ok(entries) = std::fs::read_dir(parent) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let dir = entry.path();
+        let Ok(owner) = std::fs::OpenOptions::new()
+            .read(true)
+            .write(true)
+            .open(dir.join(OWNER_LOCK))
+        else {
+            continue;
+        };
+        if owner.try_lock().is_ok() {
+            drop(owner);
+            let _ = std::fs::remove_dir_all(&dir);
+        }
+    }
+}
+
+/// Create `root`'s owner file already locked: it is locked under a private
+/// name and only then renamed into place, so a concurrent sweep never sees an
+/// owner file it could lock. `None` when the file system refuses (the root
+/// then simply outlives the process, as every root did before).
+#[cfg(any(test, feature = "isolated-user-dirs"))]
+fn lock_owner(root: &std::path::Path) -> Option<std::fs::File> {
+    let staging = root.join(format!("{OWNER_LOCK}.new"));
+    let file = std::fs::File::create(&staging).ok()?;
+    file.lock().ok()?;
+    std::fs::rename(&staging, root.join(OWNER_LOCK)).ok()?;
+    Some(file)
+}
+
+/// The directory for scratch files: the system temporary directory, or, with
+/// `isolated-user-dirs` (tests only, and in this crate's own tests), a `tmp` directory inside the
+/// per-process isolated root, which is removed with that root once the
+/// process has ended (see `crates/vix-fileops/spec/index.md`). Code and tests
+/// that make temporary files or directories take this directory instead of
+/// `std::env::temp_dir`, so a test run cannot litter the real one.
+///
+/// # Examples
+///
+/// ```
+/// let dir = vix_fileops::user_dirs::temp_dir();
+/// assert!(dir.starts_with(std::env::temp_dir()));
+/// ```
+#[must_use]
+pub fn temp_dir() -> PathBuf {
+    #[cfg(any(test, feature = "isolated-user-dirs"))]
+    {
+        let dir = isolated_root().join("tmp");
+        // Normally made when the root was claimed; a test may have removed it.
+        let _ = std::fs::create_dir_all(&dir);
+        dir
+    }
+    #[cfg(not(any(test, feature = "isolated-user-dirs")))]
+    {
+        std::env::temp_dir()
+    }
 }
 
 /// The configuration file `<config dir>/<app>/<name>.toml`, or `None` when the
@@ -183,11 +271,59 @@ mod tests {
             data_dir("vix").expect("data"),
         ] {
             assert!(path.starts_with(&tmp), "{path:?} is outside {tmp:?}");
+            assert!(path.starts_with(isolated_root()), "{path:?}");
             assert!(
-                path.to_string_lossy().contains("vix-isolated-home-"),
+                path.to_string_lossy().contains("vix-isolated-home"),
                 "{path:?}"
             );
         }
+    }
+
+    #[test]
+    fn temp_dir_is_inside_the_isolated_root_and_exists() {
+        let dir = temp_dir();
+        assert!(dir.starts_with(isolated_root()), "{dir:?}");
+        assert!(dir.is_dir(), "{dir:?}");
+    }
+
+    #[test]
+    fn the_isolated_root_holds_its_owner_lock() {
+        let root = isolated_root();
+        let owner = std::fs::OpenOptions::new()
+            .read(true)
+            .write(true)
+            .open(root.join(OWNER_LOCK))
+            .expect("owner file");
+        // This process holds the lock, so a second handle cannot take it, and
+        // a sweep leaves the live root alone.
+        assert!(owner.try_lock().is_err());
+        sweep_ended_roots(root.parent().expect("parent"));
+        assert!(root.is_dir());
+    }
+
+    #[test]
+    fn a_sweep_removes_ended_roots_and_keeps_unlocked_setups() {
+        let parent =
+            std::env::temp_dir().join(format!("vix-fileops-sweep-test-{}", std::process::id()));
+        let ended = parent.join("ended");
+        let setting_up = parent.join("setting-up");
+        std::fs::create_dir_all(&ended).unwrap();
+        std::fs::create_dir_all(&setting_up).unwrap();
+        // An owner file nobody holds: its process has ended.
+        std::fs::write(ended.join(OWNER_LOCK), "").unwrap();
+        sweep_ended_roots(&parent);
+        assert!(!ended.exists());
+        assert!(setting_up.is_dir());
+        // A root locked by a live owner survives.
+        let live = parent.join("live");
+        std::fs::create_dir_all(&live).unwrap();
+        let held = lock_owner(&live).expect("lock");
+        sweep_ended_roots(&parent);
+        assert!(live.is_dir());
+        drop(held);
+        sweep_ended_roots(&parent);
+        assert!(!live.exists());
+        std::fs::remove_dir_all(&parent).unwrap();
     }
 
     #[cfg(feature = "isolated-user-dirs")]

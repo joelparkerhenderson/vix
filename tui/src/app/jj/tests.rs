@@ -8,7 +8,8 @@ use crate::settings::Settings;
 use std::path::PathBuf;
 
 fn dir(tag: &str) -> PathBuf {
-    let d = std::env::temp_dir().join(format!("vix-jjt-{tag}-{}", std::process::id()));
+    let d =
+        vix_fileops::user_dirs::temp_dir().join(format!("vix-jjt-{tag}-{}", std::process::id()));
     std::fs::create_dir_all(&d).unwrap();
     d
 }

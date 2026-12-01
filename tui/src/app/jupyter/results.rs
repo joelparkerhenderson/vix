@@ -192,7 +192,7 @@ impl App {
     fn jupyter_open_image(&mut self, image: &Image) -> String {
         let placeholder = || t!("ui.jupyter_image_placeholder", mime = image.mime).to_string();
         if self.jupyter.images.is_none() {
-            match vix_jupyter::PrivateDir::create(&std::env::temp_dir()) {
+            match vix_jupyter::PrivateDir::create(&vix_fileops::user_dirs::temp_dir()) {
                 Ok(dir) => self.jupyter.images = Some(dir),
                 Err(e) => {
                     self.messages

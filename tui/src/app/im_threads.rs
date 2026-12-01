@@ -777,7 +777,7 @@ mod tests {
         assert!(app.im_threads_key(r_key, Vec::new(), 0).is_some());
 
         // im_threads_saved with a path outside root
-        let outside = std::env::temp_dir().join("outside-k4-thread.rs");
+        let outside = vix_fileops::user_dirs::temp_dir().join("outside-k4-thread.rs");
         app.im_threads_saved(&outside);
 
         // im_threads_refresh_active when no tabs are open

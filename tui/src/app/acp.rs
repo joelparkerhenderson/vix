@@ -1130,7 +1130,8 @@ mod tests {
 
     #[test]
     fn an_agent_may_not_read_secret_files_even_through_a_symlink() {
-        let root = std::env::temp_dir().join(format!("vix-acp-secret-{}", std::process::id()));
+        let root = vix_fileops::user_dirs::temp_dir()
+            .join(format!("vix-acp-secret-{}", std::process::id()));
         std::fs::create_dir_all(root.join(".git")).unwrap();
         std::fs::write(root.join(".env"), "TOKEN=x").unwrap();
         std::fs::write(root.join("main.rs"), "fn main() {}").unwrap();
@@ -1155,7 +1156,8 @@ mod tests {
     use vix_acp::display::TerminalView;
 
     fn trusted_app(tag: &str, agents: &[&str]) -> (App, std::path::PathBuf) {
-        let dir = std::env::temp_dir().join(format!("vix-r2c-acp-{tag}-{}", std::process::id()));
+        let dir = vix_fileops::user_dirs::temp_dir()
+            .join(format!("vix-r2c-acp-{tag}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let dir = dir.canonicalize().unwrap();
@@ -1203,8 +1205,8 @@ mod tests {
     #[test]
     fn starting_an_agent_needs_trust_and_a_configured_command() {
         // Untrusted workspaces never get a process, whatever is configured.
-        let dir =
-            std::env::temp_dir().join(format!("vix-r2c-acp-untrusted-{}", std::process::id()));
+        let dir = vix_fileops::user_dirs::temp_dir()
+            .join(format!("vix-r2c-acp-untrusted-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let mut settings = Settings::default();
         settings.ai_agents = vec!["/nonexistent/agent".to_string()];

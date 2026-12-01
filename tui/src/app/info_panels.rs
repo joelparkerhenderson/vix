@@ -823,8 +823,8 @@ mod tests {
     use std::path::PathBuf;
     use vix_input::{KeyModifiers, MouseButton, MouseEventKind};
 
-    fn app() -> App {
-        let mut a = App::new(std::env::temp_dir(), Settings::default());
+    fn app() -> crate::test_scratch::ScratchApp {
+        let mut a = crate::test_scratch::ScratchApp::new(Settings::default());
         a.layout.editor = Rect::new(0, 0, 80, 24);
         a
     }
@@ -853,7 +853,8 @@ mod tests {
     }
 
     fn vcf_dir(tag: &str) -> (PathBuf, Vec<crate::contact_panel::Contact>) {
-        let dir = std::env::temp_dir().join(format!("vix-r2c-{tag}-{}", std::process::id()));
+        let dir = vix_fileops::user_dirs::temp_dir()
+            .join(format!("vix-r2c-{tag}-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let mut list = Vec::new();
         for (i, name) in ["Ada Lovelace", "Grace Hopper"].iter().enumerate() {
@@ -962,7 +963,8 @@ mod tests {
 
     #[test]
     fn file_info_keys_and_clicks_insert_values_and_esc_closes() {
-        let dir = std::env::temp_dir().join(format!("vix-r2c-fi-{}", std::process::id()));
+        let dir =
+            vix_fileops::user_dirs::temp_dir().join(format!("vix-r2c-fi-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let file = dir.join("note.txt");
         std::fs::write(&file, "alpha beta\ngamma\n").unwrap();
@@ -1439,8 +1441,10 @@ mod tests {
         {
             let picker = crate::app::ImagePicker::halfblocks();
             let proto = picker.new_resize_protocol(image::DynamicImage::new_rgb8(4, 4));
-            b.editor
-                .open_image(&std::env::temp_dir().join("k4_info.png"), proto);
+            b.editor.open_image(
+                &vix_fileops::user_dirs::temp_dir().join("k4_info.png"),
+                proto,
+            );
             assert!(!b.expand_snippet_prefix());
         }
     }

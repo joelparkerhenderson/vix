@@ -454,8 +454,8 @@ mod tests {
     use std::collections::VecDeque;
     use std::path::PathBuf;
 
-    fn app() -> App {
-        App::new(std::env::temp_dir(), Settings::default())
+    fn app() -> crate::test_scratch::ScratchApp {
+        crate::test_scratch::ScratchApp::new(Settings::default())
     }
 
     /// Draw one overlay into a fresh `w` x `h` buffer.
@@ -550,7 +550,12 @@ mod tests {
         assert_ne!(plain, mirrored, "the text moved to the right edge");
     }
 
-    fn trust(count: usize, settings: bool, env: bool, lsp: Option<&str>) -> App {
+    fn trust(
+        count: usize,
+        settings: bool,
+        env: bool,
+        lsp: Option<&str>,
+    ) -> crate::test_scratch::ScratchApp {
         let mut a = app();
         let mut p = ScriptTrustPrompt {
             count,
@@ -661,7 +666,8 @@ mod tests {
             &a, f, r
         ))));
 
-        let dir = std::env::temp_dir().join(format!("vix-r2c-diredit-{}", std::process::id()));
+        let dir = vix_fileops::user_dirs::temp_dir()
+            .join(format!("vix-r2c-diredit-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(dir.join("a.txt"), "A").unwrap();
         std::fs::write(dir.join("old.txt"), "O").unwrap();

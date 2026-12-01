@@ -84,7 +84,8 @@ mod tests {
 
     /// An app whose session lives in a fresh temporary `session.toml`.
     fn app(tag: &str) -> (App, std::path::PathBuf) {
-        let dir = std::env::temp_dir().join(format!("vix-whats-new-{tag}-{}", std::process::id()));
+        let dir = vix_fileops::user_dirs::temp_dir()
+            .join(format!("vix-whats-new-{tag}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let session = dir.join("session.toml");
@@ -167,7 +168,8 @@ mod tests {
 
     #[test]
     fn l1_whats_new_warns_when_session_path_unwritable() {
-        let dir = std::env::temp_dir().join(format!("vix-l1-wn-{}", std::process::id()));
+        let dir =
+            vix_fileops::user_dirs::temp_dir().join(format!("vix-l1-wn-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         let blocked = dir.join("sess-dir");
         std::fs::create_dir_all(&blocked).unwrap();

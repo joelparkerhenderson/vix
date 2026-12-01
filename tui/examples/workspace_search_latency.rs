@@ -30,7 +30,8 @@ use vix_input::{KeyCode, KeyEvent, KeyModifiers};
 
 /// `n` small files under a fresh temp directory, four top folders deep.
 fn tree(n: usize) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("vix-search-latency-{}", std::process::id()));
+    let dir = vix_fileops::user_dirs::temp_dir()
+        .join(format!("vix-search-latency-{}", std::process::id()));
     let _ = fs::remove_dir_all(&dir);
     for i in 0..n {
         let sub = dir

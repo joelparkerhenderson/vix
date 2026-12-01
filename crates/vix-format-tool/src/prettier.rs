@@ -172,7 +172,8 @@ mod tests {
     }
 
     fn tmp(tag: &str) -> std::io::Result<PathBuf> {
-        let d = std::env::temp_dir().join(format!("vix-prettier-{tag}-{}", std::process::id()));
+        let d = vix_fileops::user_dirs::temp_dir()
+            .join(format!("vix-prettier-{tag}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&d);
         std::fs::create_dir_all(&d)?;
         Ok(d)
