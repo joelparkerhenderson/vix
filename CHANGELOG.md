@@ -6,6 +6,8 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+- Contributors: Criterion benchmarks inside the hot pure crates, beside the App benches in `tui/benches/`: `vix-editor-core` (undo-tree push at its cap, select-all-occurrences and typing at 10,000 carets, a soft-wrapped frame), `vix-textops` (motion unit builders, symbols, cleanup), `vix-palette` (ranking 100,000 Quick Open paths), `vix-find-panel` (find, F3, replace-all and `:%s` up to 1,000,000 lines), `vix-diff-view`, `vix-org`, `vix-greedy-wrap` and `vix-review`; run one with `cargo bench -p <crate>`. Baselines are in the [performance guide](docs/performance/index.md). Fixed, found by them: once the undo tree had a branch, every edit's pruning scanned again every state the session had ever pruned, so undo-then-type editing got slower the longer a session ran; it now starts past them. [Test spec](spec/test/index.md), [Editor-core spec](crates/vix-editor-core/spec/index.md).
+
 - Fixed: in a CJK locale a click on the menu bar opens the menu drawn under the pointer. Titles such as 文件 take two screen cells per character, but the layout and the click hit-test counted characters, so titles overlapped and clicks landed on the wrong menu; titles and dropdown entries are now measured in screen cells everywhere. [Menu spec](crates/vix-menu/spec/index.md).
 
 - Fixed: the crash-backup recovery prompt names a workspace file by its workspace-relative path (absolute only for a file outside the workspace), as the status line does; an interrupted save's file too. [Hot exit spec](crates/vix-undo-store/spec/hot-exit/index.md).

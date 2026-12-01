@@ -20,7 +20,7 @@ no sleeps, no screen scraping.
 | **Smoke** | `tui/tests/db_smoke.rs`, `tui/tests/lsp_smoke.rs` | Subsystems with an external dependency, skipped when it is absent | `cargo test` |
 | **Fuzz** | `fuzz/fuzz_targets/` | Parsers and text transforms against input nobody thought of | `cargo +nightly fuzz run <target>` |
 | **Mutation** | `.github/workflows/mutants.yml`, `.cargo/mutants.toml` | Whether the tests notice a change: `cargo mutants` rewrites an operator or a return value and expects some test to fail. Weekly in CI, advisory | `cargo mutants -p <crate>` |
-| **Benchmark** | `tui/benches/` | The per-keystroke and per-frame paths, so latency regressions are visible | `cargo bench` |
+| **Benchmark** | `tui/benches/`, `crates/<crate>/benches/` | The per-keystroke and per-frame paths, so latency regressions are visible | `cargo bench` |
 | **Documentation** | `scripts/check-docs` | Links resolve, every crate owns a spec, the crate map is complete, `README.md` twins match, no tracked file keeps a merge-conflict marker (outside markdown code fences and the `conflict` fuzz target's seeds in `fuzz/corpus/conflict/`), CSpell finds no unknown word in the markdown | `scripts/check` |
 
 `scripts/check` runs the gate the way CI does: fmt, build, clippy at pedantic
@@ -257,7 +257,7 @@ and `--in-diff <file>` limits it to a diff). Output goes to `mutants.out/`
 
 ## Benchmarking
 
-`tui/benches/` holds Criterion benchmarks, one file per area:
+`tui/benches/` holds Criterion benchmarks of the App, one file per area:
 
 | Bench | Covers |
 | ----- | ------ |
@@ -269,8 +269,21 @@ and `--in-diff <file>` limits it to a diff). Output goes to `mutants.out/`
 | `gutter_diff` | The git gutter diff against `HEAD` (`vix_git::diff_marks`, T574) for lightly edited and heavily rewritten buffers, so the 40 ms deadline and the 50,000-line cap stay visible |
 | `render_ops` | Drawing: one viewport's syntax highlight with the cache cold (top, middle and end of 1,000 to 125,000-line files; it should stay flat as the file grows), and a whole `ui::draw` of the `App` into a 200×50 terminal, both an unchanged redraw and a redraw after a keystroke, up to a 500,000-line file |
 
+The pure crates on those paths carry their own benches under
+`crates/<crate>/benches/` (`vix-editor-core`, `vix-textops`, `vix-palette`,
+`vix-find-panel`, `vix-diff-view`, `vix-org`, `vix-greedy-wrap`,
+`vix-review`), each with `criterion` as a dev-dependency from
+`[workspace.dependencies]` and a `[[bench]]` entry with `harness = false`.
+They time the crate's own functions at large-input sizes (10,000 to 1,000,000
+lines, 100,000 paths) on inputs generated in code, never fixtures from the
+network or `$TMPDIR`, so `cargo bench -p <crate>` builds only that crate and
+its dependencies. A new hot path in a crate gets its bench there; a path that
+needs the `App` goes in `tui/benches/`. The gate builds and lints every bench
+(`--all-targets`) but never runs one, and CI has no timing threshold.
+
 ```sh
 cargo bench                                  # everything
+cargo bench -p vix-org                       # one crate's benches
 cargo bench --bench editor_ops               # one file
 cargo bench -- editor/open                   # one group; Criterion compares to the last run
 ```

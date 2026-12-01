@@ -87,6 +87,12 @@ pub struct History {
     /// after deserialization, `Some(false)` = strictly linear fast path).
     #[serde(skip)]
     has_branches: Option<bool>,
+    /// Every slot in `1..prune_floor` is a tombstone, so the leaf search in
+    /// [`Self::prune`] starts here instead of rescanning every slot a long
+    /// session ever pruned (`0` = not yet computed). Slots are never revived,
+    /// so the floor only moves up.
+    #[serde(skip)]
+    prune_floor: usize,
 }
 
 impl History {
@@ -126,6 +132,7 @@ impl History {
             max_items,
             live_count: 1,
             has_branches: Some(false),
+            prune_floor: 1,
         }
     }
 
@@ -381,13 +388,20 @@ impl History {
                 continue;
             }
             let protected = self.protected();
+            self.raise_prune_floor();
             // Lowest index == oldest. Only leaves go, so no node is ever
-            // orphaned and the tree stays connected.
-            let victim = self.nodes.iter().enumerate().find_map(|(i, n)| {
-                n.as_ref()
-                    .filter(|nd| nd.children.is_empty() && !protected.contains(&i))
-                    .map(|_| i)
-            });
+            // orphaned and the tree stays connected. The root (index 0) is on
+            // the protected path, so starting past it skips nothing.
+            let victim = self
+                .nodes
+                .iter()
+                .enumerate()
+                .skip(self.prune_floor)
+                .find_map(|(i, n)| {
+                    n.as_ref()
+                        .filter(|nd| nd.children.is_empty() && !protected.contains(&i))
+                        .map(|_| i)
+                });
             let Some(v) = victim else {
                 // Every remaining live node is on the root-to-current path:
                 // the history is now strictly linear, so trim the oldest stem
@@ -416,6 +430,15 @@ impl History {
             }
             self.live_count = self.live_count.saturating_sub(1);
         }
+    }
+
+    /// Move [`Self::prune_floor`] past the tombstones just above it.
+    fn raise_prune_floor(&mut self) {
+        let mut floor = self.prune_floor.max(1);
+        while self.nodes.get(floor).is_some_and(Option::is_none) {
+            floor = floor.saturating_add(1);
+        }
+        self.prune_floor = floor;
     }
 
     /// Rebase a strictly linear root stem `0 -> oldest -> next` to `0 -> next`,
@@ -826,5 +849,26 @@ mod tests {
         assert_eq!(back.undo().map(|b| first_text(&b)), Some("e8".into()));
         assert!(back.undo().is_none(), "the rebased root is the floor");
         assert_eq!(back.redo().map(|b| first_text(&b)), Some("e8".into()));
+    }
+
+    #[test]
+    fn branchy_pruning_skips_the_tombstones_below_the_floor() {
+        // Undo before every other push, so pruning has to look for a leaf.
+        let mut h = History::new(50);
+        for i in 0..5_000 {
+            if i % 2 == 1 {
+                h.undo();
+            }
+            h.push(batch("x"));
+        }
+        assert_eq!(h.nodes().len(), 50);
+        // Everything below the floor is pruned, and the floor has moved well
+        // past the start of the arena.
+        assert!(h.prune_floor > 1_000, "floor {}", h.prune_floor);
+        assert!(h.nodes[1..h.prune_floor].iter().all(Option::is_none));
+        // The current state still replays from the root.
+        let path = h.path_to(h.current).unwrap();
+        assert_eq!(path.first(), Some(&0));
+        assert_eq!(path.last(), Some(&h.current));
     }
 }

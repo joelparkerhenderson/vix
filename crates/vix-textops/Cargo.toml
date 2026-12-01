@@ -11,7 +11,12 @@ description = "Small pure text transforms used by Edit/Tools actions."
 regex = { workspace = true }
 
 [dev-dependencies]
+criterion = { workspace = true }
 proptest = { workspace = true }
+
+[[bench]]
+name = "units"
+harness = false
 
 [lints]
 workspace = true

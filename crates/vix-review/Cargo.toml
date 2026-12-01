@@ -13,5 +13,12 @@ vix-diff-view = { workspace = true }
 serde_json = { workspace = true }
 unicode-width = { workspace = true }
 
+[dev-dependencies]
+criterion = { workspace = true }
+
+[[bench]]
+name = "review"
+harness = false
+
 [lints]
 workspace = true

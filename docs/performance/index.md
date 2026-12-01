@@ -1162,6 +1162,143 @@ reproduction, typing `x`, `y`, `z` with the whole index in, returned in
 1.6 / 102 / 16 ms in this build (the audit measured 0 / 195 / 167 ms in a
 debug build; `x` alone is under the 2-character minimum and scans nothing).
 
+## Crate benchmarks (measured 2026-12-01)
+
+The `tui/benches/` files time the App and the paths it drives. These live
+inside the pure crates themselves, so a crate's own hot path is timed without
+building the `vix` binary, at the sizes a large file or a large workspace
+reaches (10,000 to 1,000,000 lines, 100,000 paths). Every input is generated in
+code; nothing is read from disk or the network.
+
+| Crate | Bench file | Covers |
+| ----- | ---------- | ------ |
+| `vix-editor-core` | `crates/vix-editor-core/benches/core_ops.rs` | Undo-tree `History::push` at its 1,000-state cap (plain typing, and undo-then-type branching), "select all occurrences" plus typing at every caret, one 200×50 frame of the editor widget with and without soft wrap at the top, middle and end of the buffer |
+| `vix-textops` | `crates/vix-textops/benches/units.rs` | The unit builders behind the Vi/Helix motions (`line_ranges`, `word_units`, `paragraph_units`, `sentence_starts`), `whole_word_matches` (highlight-word), `symbols` (breadcrumb), `cleanup` |
+| `vix-palette` | `crates/vix-palette/benches/fuzzy.rs` | Ranking a Quick Open index with `fuzzy_score`: one-letter, short and multi-term queries, ASCII and non-ASCII paths |
+| `vix-find-panel` | `crates/vix-find-panel/benches/find.rs` | Every match (plain and regex), the next match from near the end (F3), replace-all, the Ex `:%s` planner and applier |
+| `vix-diff-view` | `crates/vix-diff-view/benches/diff.rs` | Compare Files' hunks and the unified diff with word emphasis, for a lightly edited file and a fully rewritten one |
+| `vix-org` | `crates/vix-org/benches/org.rs` | Fold ranges, headline list, checkbox/cookie statistics, a TODO cycle, HTML export |
+| `vix-greedy-wrap` | `crates/vix-greedy-wrap/benches/wrap.rs` | `wrap_line` on short and long paragraphs and on one over-long word |
+| `vix-review` | `crates/vix-review/benches/review.rs` | Parsing a multi-file `git diff`, and its inline and side-by-side layouts |
+
+```sh
+cargo bench -p vix-org                     # one crate's benches
+cargo bench -p vix-palette -- rank/short   # one group
+cargo bench --workspace --no-run           # build every bench without running
+```
+
+Apple M4 Max, macOS 27.2.1, `rustc 1.100.0`, `[profile.bench]`, with
+`--warm-up-time 1 --measurement-time 2` (load average around 18, so expect a
+quiet machine to read lower). Each cell is Criterion's median. "Commit" is the
+`main` commit the benches were added on; the `core/history_push/branchy`
+rows already include the prune-floor change described below.
+
+| Benchmark | Input | Median | Date | Commit |
+| --------- | ----- | ------ | ---- | ------ |
+| `core/history_push/branchy` | cap 1,000, after 1,000 pushes | 14.7 µs | 2026-12-01 | `3f9b42c8` |
+| `core/history_push/branchy` | cap 1,000, after 20,000 pushes | 32.5 µs | 2026-12-01 | `3f9b42c8` |
+| `core/history_push/linear` | cap 1,000, steady state | 58.0 ns | 2026-12-01 | `3f9b42c8` |
+| `core/multicursor/add_all_occurrences` | 10,000 lines, 1,000 carets | 624 µs | 2026-12-01 | `3f9b42c8` |
+| `core/multicursor/add_all_occurrences` | 100,000 lines, 10,000 carets | 7.64 ms | 2026-12-01 | `3f9b42c8` |
+| `core/multicursor/multi_insert` | 10,000 lines, 1,000 carets | 461 µs | 2026-12-01 | `3f9b42c8` |
+| `core/multicursor/multi_insert` | 100,000 lines, 10,000 carets | 5.85 ms | 2026-12-01 | `3f9b42c8` |
+| `core/render/nowrap_end` | 10,000 lines of ~330 columns, 200×50 | 132 µs | 2026-12-01 | `3f9b42c8` |
+| `core/render/nowrap_end` | 100,000 lines of ~330 columns, 200×50 | 124 µs | 2026-12-01 | `3f9b42c8` |
+| `core/render/nowrap_middle` | 10,000 lines of ~330 columns, 200×50 | 208 µs | 2026-12-01 | `3f9b42c8` |
+| `core/render/nowrap_middle` | 100,000 lines of ~330 columns, 200×50 | 188 µs | 2026-12-01 | `3f9b42c8` |
+| `core/render/nowrap_top` | 10,000 lines of ~330 columns, 200×50 | 209 µs | 2026-12-01 | `3f9b42c8` |
+| `core/render/nowrap_top` | 100,000 lines of ~330 columns, 200×50 | 185 µs | 2026-12-01 | `3f9b42c8` |
+| `core/render/wrap_end` | 10,000 lines of ~330 columns, 200×50 | 479 µs | 2026-12-01 | `3f9b42c8` |
+| `core/render/wrap_end` | 100,000 lines of ~330 columns, 200×50 | 484 µs | 2026-12-01 | `3f9b42c8` |
+| `core/render/wrap_middle` | 10,000 lines of ~330 columns, 200×50 | 580 µs | 2026-12-01 | `3f9b42c8` |
+| `core/render/wrap_middle` | 100,000 lines of ~330 columns, 200×50 | 479 µs | 2026-12-01 | `3f9b42c8` |
+| `core/render/wrap_top` | 10,000 lines of ~330 columns, 200×50 | 529 µs | 2026-12-01 | `3f9b42c8` |
+| `core/render/wrap_top` | 100,000 lines of ~330 columns, 200×50 | 477 µs | 2026-12-01 | `3f9b42c8` |
+| `diff_view/build_light` | 10,000 lines, 1 in 100 changed | 1.13 ms | 2026-12-01 | `3f9b42c8` |
+| `diff_view/build_light` | 100,000 lines, 1 in 100 changed | 14.9 ms | 2026-12-01 | `3f9b42c8` |
+| `diff_view/build_rewrite` | 2,000 lines, every line changed | 4.49 ms | 2026-12-01 | `3f9b42c8` |
+| `diff_view/hunks_light` | 10,000 lines, 1 in 100 changed | 748 µs | 2026-12-01 | `3f9b42c8` |
+| `diff_view/hunks_light` | 100,000 lines, 1 in 100 changed | 10.8 ms | 2026-12-01 | `3f9b42c8` |
+| `diff_view/hunks_rewrite` | 2,000 lines, every line changed | 122 µs | 2026-12-01 | `3f9b42c8` |
+| `find_panel/matches_plain` | 100,000 lines | 16.1 ms | 2026-12-01 | `3f9b42c8` |
+| `find_panel/matches_plain` | 1,000,000 lines | 194 ms | 2026-12-01 | `3f9b42c8` |
+| `find_panel/matches_regex` | 100,000 lines | 20.6 ms | 2026-12-01 | `3f9b42c8` |
+| `find_panel/matches_regex` | 1,000,000 lines | 235 ms | 2026-12-01 | `3f9b42c8` |
+| `find_panel/next_match_near_end` | 100,000 lines | 2.80 ms | 2026-12-01 | `3f9b42c8` |
+| `find_panel/next_match_near_end` | 1,000,000 lines | 29.5 ms | 2026-12-01 | `3f9b42c8` |
+| `find_panel/replace_all` | 100,000 lines | 466 µs | 2026-12-01 | `3f9b42c8` |
+| `find_panel/replace_all` | 1,000,000 lines | 4.66 ms | 2026-12-01 | `3f9b42c8` |
+| `find_panel/substitute_plan_apply` | 100,000 lines | 11.3 ms | 2026-12-01 | `3f9b42c8` |
+| `find_panel/substitute_plan_apply` | 1,000,000 lines | 106 ms | 2026-12-01 | `3f9b42c8` |
+| `greedy_wrap/one_long_word` | 100,000 chars, width 80 | 285 µs | 2026-12-01 | `3f9b42c8` |
+| `greedy_wrap/words` | 1,000 chars, width 80 | 3.26 µs | 2026-12-01 | `3f9b42c8` |
+| `greedy_wrap/words` | 100,000 chars, width 80 | 317 µs | 2026-12-01 | `3f9b42c8` |
+| `org/cycle_todo` | 10,000 lines | 261 µs | 2026-12-01 | `3f9b42c8` |
+| `org/cycle_todo` | 100,000 lines | 2.62 ms | 2026-12-01 | `3f9b42c8` |
+| `org/fold_ranges` | 10,000 lines | 98.7 µs | 2026-12-01 | `3f9b42c8` |
+| `org/fold_ranges` | 100,000 lines | 937 µs | 2026-12-01 | `3f9b42c8` |
+| `org/headlines` | 10,000 lines | 161 µs | 2026-12-01 | `3f9b42c8` |
+| `org/headlines` | 100,000 lines | 1.61 ms | 2026-12-01 | `3f9b42c8` |
+| `org/to_html` | 10,000 lines | 9.36 ms | 2026-12-01 | `3f9b42c8` |
+| `org/to_html` | 100,000 lines | 95.1 ms | 2026-12-01 | `3f9b42c8` |
+| `org/update_statistics` | 10,000 lines | 1.27 ms | 2026-12-01 | `3f9b42c8` |
+| `org/update_statistics` | 100,000 lines | 12.7 ms | 2026-12-01 | `3f9b42c8` |
+| `palette/rank/non_ascii` | 10,000 paths | 1.38 ms | 2026-12-01 | `3f9b42c8` |
+| `palette/rank/one_letter` | 10,000 paths | 1.27 ms | 2026-12-01 | `3f9b42c8` |
+| `palette/rank/one_letter` | 100,000 paths | 15.5 ms | 2026-12-01 | `3f9b42c8` |
+| `palette/rank/short` | 10,000 paths | 580 µs | 2026-12-01 | `3f9b42c8` |
+| `palette/rank/short` | 100,000 paths | 6.66 ms | 2026-12-01 | `3f9b42c8` |
+| `palette/rank/terms` | 10,000 paths | 465 µs | 2026-12-01 | `3f9b42c8` |
+| `palette/rank/terms` | 100,000 paths | 4.78 ms | 2026-12-01 | `3f9b42c8` |
+| `review/parse` | ~10,000-line diff | 290 µs | 2026-12-01 | `3f9b42c8` |
+| `review/parse` | ~100,000-line diff | 2.93 ms | 2026-12-01 | `3f9b42c8` |
+| `review/render` | ~10,000-line diff | 569 µs | 2026-12-01 | `3f9b42c8` |
+| `review/render` | ~100,000-line diff | 5.61 ms | 2026-12-01 | `3f9b42c8` |
+| `review/side_by_side` | ~10,000-line diff | 11.4 ms | 2026-12-01 | `3f9b42c8` |
+| `review/side_by_side` | ~100,000-line diff | 115 ms | 2026-12-01 | `3f9b42c8` |
+| `textops/units/cleanup` | 10,000 lines | 159 µs | 2026-12-01 | `3f9b42c8` |
+| `textops/units/cleanup` | 100,000 lines | 1.60 ms | 2026-12-01 | `3f9b42c8` |
+| `textops/units/line_ranges` | 10,000 lines | 165 µs | 2026-12-01 | `3f9b42c8` |
+| `textops/units/line_ranges` | 100,000 lines | 1.61 ms | 2026-12-01 | `3f9b42c8` |
+| `textops/units/paragraph_units` | 10,000 lines | 179 µs | 2026-12-01 | `3f9b42c8` |
+| `textops/units/paragraph_units` | 100,000 lines | 1.96 ms | 2026-12-01 | `3f9b42c8` |
+| `textops/units/sentence_starts` | 10,000 lines | 328 µs | 2026-12-01 | `3f9b42c8` |
+| `textops/units/sentence_starts` | 100,000 lines | 3.10 ms | 2026-12-01 | `3f9b42c8` |
+| `textops/units/symbols` | 10,000 lines | 572 µs | 2026-12-01 | `3f9b42c8` |
+| `textops/units/symbols` | 100,000 lines | 5.71 ms | 2026-12-01 | `3f9b42c8` |
+| `textops/units/whole_word_matches` | 10,000 lines | 231 µs | 2026-12-01 | `3f9b42c8` |
+| `textops/units/whole_word_matches` | 100,000 lines (stops at the 10,000-match cap) | 337 µs | 2026-12-01 | `3f9b42c8` |
+| `textops/units/word_units` | 10,000 lines | 305 µs | 2026-12-01 | `3f9b42c8` |
+| `textops/units/word_units` | 100,000 lines | 4.15 ms | 2026-12-01 | `3f9b42c8` |
+
+What the numbers say:
+
+- **Everything scales linearly.** Each tenfold step in input size costs about
+  ten times as much, and the widget's frame (`core/render`) is flat from
+  10,000 to 100,000 lines, wrapped or not: drawing reads only the viewport.
+- **Undo-tree pruning used to rescan every pruned slot.** Pruned states are
+  left as empty slots, never reused, and once the tree had a branch each `push` looked
+  for the oldest prunable leaf from slot 1 of the whole arena, so a long
+  session of undo-then-type edits paid more per keystroke the longer it ran
+  (`branchy` after 20,000 pushes: 49.7 µs, against 14.7 µs after 1,000).
+  `History` now keeps a floor below which every slot is a tombstone and starts
+  the search there (32.5 µs; test
+  `branchy_pruning_skips_the_tombstones_below_the_floor`). What remains is
+  building the protected root-to-current path, bounded by the cap. Plain
+  typing never took this path (58 ns).
+- **Find's next match (F3) scans from the start of the buffer**, not from the
+  cursor: `next_match` walks `find_iter` from byte 0 and converts offsets
+  with `chars().count()`, so it costs as much near the end of a buffer as a
+  full scan (29.5 ms at 1,000,000 lines). It is linear and well under a frame
+  below about 300,000 lines; searching from the cursor's byte
+  (`Regex::find_at`) would make it proportional to the distance, but it
+  changes which overlapping match is found, so it is left for a change that
+  owns that behavior.
+- **Review's side-by-side layout is the heaviest per line here** (115 ms for a
+  100,000-line diff, 20 times the inline layout): it pairs removed and added
+  lines and computes word marks per pair. Linear, but the first thing to look
+  at if a large review feels slow to open or resize.
+
 ## Reading the numbers
 
 Benchmark what the user waits for — a keystroke, a frame, a file open — not
