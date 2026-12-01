@@ -29,6 +29,9 @@ mod cowork;
 mod db;
 #[cfg(feature = "dap")]
 mod debugger;
+// Debug targets run their prerequisite through the task runner (T821).
+#[cfg(all(feature = "dap", feature = "tasks"))]
+mod debug_target;
 mod dir_edit;
 mod editing;
 #[cfg(feature = "http")]

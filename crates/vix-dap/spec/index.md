@@ -36,6 +36,25 @@ numeric ids and ports. `launch` values stay strings.
 - **Start** / **Stop** — launch or terminate the session for the active file.
 - **Attach** (`run.attach`, T617) — start the active file's adapter and send
   `attach` with its `debug_adapters.attach` table instead of `launch`.
+- **Debug Target…** (`run.debug_target`, T821) — pick a named target from
+  `.vix/run.toml` (`[[debug]]`: adapter id, prerequisite, program, args,
+  working directory, environment); its prerequisite runs first and must exit
+  0, then its adapter starts with `Dap::start_launch_with`, whatever file is
+  active. **Start or Continue** (`run.start_or_continue`, `F5` in the VS Code
+  keymaps) continues a paused session or starts the last, the only or a picked
+  target, falling back to **Start**. See
+  [`crates/vix-tasks/spec`](../../vix-tasks/spec/index.md) "Debug targets".
+- **rust-analyzer Debug lens** (`rust-analyzer.debugSingle` /
+  `rust-analyzer.debug`, T821) — the runnable's cargo command is rebuilt to
+  compile without running (`cargo test --no-run …` for a test or bench,
+  `cargo build …` for `run`) with `--message-format=json`, run as a task in
+  the runnable's `cwd` (else its `workspaceRoot`); when it exits 0 the last
+  executable artifact it printed (`vix_tasks::debug_target::cargo_executable`)
+  is launched under the adapter configured for `rs` files, with the
+  runnable's `executableArgs` as `args` and that directory as `cwd`. A
+  failed build starts nothing; a build that printed no executable reports
+  `status.debug_lens_no_executable`; no `rs` adapter reports
+  `status.debug_no_adapter` before anything is built.
 - **Project → CMake → Debug** (`project.cmake.debug`, T799) — after the launch
   target builds, `Dap::start_launch_with` starts the C/C++ adapter with
   `program` set to the artifact and typed `args` (array), `cwd` and `env`
@@ -220,7 +239,8 @@ Exception-filter choices are about one adapter and are not saved.
 
 ## Limitations
 
-- A single debug session at a time.
+- A single debug session at a time. Compound (multi-session) debugging waits
+  until a real two-process workflow needs it (T821).
 - Breakpoints are line, function, data and instruction breakpoints; only the
   line and function ones are persisted across runs of Vix. Data and
   instruction breakpoints have no row in the Debug panel (the status line

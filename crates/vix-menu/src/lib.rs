@@ -2714,6 +2714,11 @@ const PROJECT: &[Item] = &[
         "project.run_config_edit",
         "",
     ),
+    Item::leaf(
+        "menu.item.project.import_vscode",
+        "project.import_vscode",
+        "",
+    ),
     SEP,
     Item::sub("menu.item.project.subproject", PROJECT_SUBPROJECT),
     Item::sub("menu.item.project.cmake", PROJECT_CMAKE),
@@ -2920,6 +2925,7 @@ fn time_zone_submenu() -> &'static [Item] {
 const RUN: &[Item] = &[
     Item::leaf("menu.item.run.start", "run.start", ""),
     Item::leaf("menu.item.run.attach", "run.attach", ""),
+    Item::leaf("menu.item.run.debug_target", "run.debug_target", ""),
     Item::leaf("menu.item.run.stop", "run.stop", ""),
     SEP,
     Item::leaf(

@@ -145,6 +145,16 @@ const NORMAL: &[Binding] = &[
         key_token: "C-`",
         action_id: "tools.terminal",
     },
+    // T821: VS Code's F5 starts the debug target or continues a paused
+    // session; Shift+F5 stops it. Looked up by `App::vscode_function_key`.
+    Binding {
+        key_token: "F5",
+        action_id: "run.start_or_continue",
+    },
+    Binding {
+        key_token: "S-F5",
+        action_id: "run.stop",
+    },
 ];
 
 /// VS Code's chord contexts, shared by `vscode-macos` and `vscode-windows` in [`crate::TABLES`].

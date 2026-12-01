@@ -118,8 +118,10 @@ itself with your package manager (the same binaries your old editor used:
 
 ## 4. Debugging
 
-Vix does not read VS Code's `launch.json` or nvim-dap configurations. Each
-debug adapter is listed in `config.toml`, with the `launch` request's
+Vix does not read nvim-dap configurations, and reads VS Code's `launch.json`
+only through **Project → Import VS Code Tasks and Launch…** (a preview, then
+`.vix/run.toml`; see [Debug targets](../debugger/index.md#debug-targets)).
+Each debug adapter is listed in `config.toml`, with the `launch` request's
 arguments beside it:
 
 ```toml
@@ -165,8 +167,9 @@ theme in **View → Edit Theme…**, which saves your version to `themes/`. See
 
 Vix finds tasks without configuration in `package.json`, `deno.json`,
 `composer.json`, a `justfile`, `Taskfile.yml`, a `Rakefile` and a
-`Makefile`. VS Code's `tasks.json` is not read: add anything else to
-`tasks.toml` in the project. The **Project** menu's configure, compile,
+`Makefile`. VS Code's `tasks.json` is not read as it is: import its `shell`
+and `process` tasks once with **Project → Import VS Code Tasks and Launch…**,
+or add anything else to `tasks.toml` in the project. The **Project** menu's configure, compile,
 test, install, package and run commands can be fixed for a team in
 `.vix/project.toml`. See [Tasks](../tasks/index.md).
 
@@ -183,8 +186,9 @@ the workspace. See [Scripting](../scripting/index.md).
 
 - Extensions and plugins, and any configuration written in Lua, Vimscript,
   Emacs Lisp, Python or JavaScript.
-- VS Code's `settings.json`, `keybindings.json`, `tasks.json` and
-  `launch.json`. Copy the settings by hand (step 2).
+- VS Code's `settings.json` and `keybindings.json`. Copy the settings by
+  hand (step 2). `tasks.json` and `launch.json` come across only in part,
+  through the import (steps 4 and 7).
 - Color schemes from other editors (step 6).
 - Snippet variables and other editors' snippet formats (step 5).
 

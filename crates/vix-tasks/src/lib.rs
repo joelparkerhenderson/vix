@@ -128,6 +128,12 @@ pub mod cmake;
 /// compounds, and rendering to one shell line.
 pub mod run_config;
 
+/// Named debug targets in `.vix/run.toml` (T821).
+pub mod debug_target;
+
+/// Importing `.vscode/tasks.json` and `launch.json` (T821).
+pub mod vscode_import;
+
 /// Command run history: push-with-dedup policies.
 pub mod history;
 

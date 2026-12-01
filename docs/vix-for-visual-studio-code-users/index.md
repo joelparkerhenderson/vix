@@ -74,10 +74,13 @@ colorization; word-occurrence highlighting; format-on-save and auto-save.
 
 Credit where due:
 
-- **One-key run/debug (`F5`).** The debugger itself is real (breakpoints,
-  stepping, watches, a REPL), but there's no `F5` binding yet — start it
-  from the **Run** menu or the palette. **Move Line Up/Down** is likewise
-  menu-only (**Edit**) for now, with no keybinding in any keymap.
+- **Launch configurations.** `F5` starts a named debug target (or continues
+  a paused session) in the VS Code keymaps, but targets live in
+  `.vix/run.toml`: `launch.json` and `tasks.json` are imported once, and only
+  a documented subset (no extension task types, no `attach` or compound
+  launches, no variables but `${workspaceFolder}`); see
+  [Debug targets](../debugger/index.md#debug-targets). **Move Line Up/Down**
+  is menu-only (**Edit**) for now, with no keybinding in any keymap.
 - **The extension marketplace.** Fifty thousand extensions cover long-tail
   needs Vix never will. If your workflow depends on a specific extension
   (Jupyter, remote containers, a proprietary language pack), VS Code keeps it.

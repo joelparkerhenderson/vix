@@ -14,7 +14,8 @@
 //! Running: a lens command a language server advertised goes back to it as
 //! `workspace/executeCommand`; well-known client-side commands map to Vix's
 //! own actions (rust-analyzer's `runSingle` runs its cargo command through
-//! the command pipeline, `showReferences` opens the references list); any
+//! the command pipeline, `debugSingle` builds it and debugs the artifact
+//! (T821), `showReferences` opens the references list); any
 //! other command is refused with a translated message.
 
 #![cfg_attr(
@@ -241,6 +242,57 @@ pub(crate) fn runnable_command(runnable: &Value) -> Option<(String, Option<PathB
         parts.join(" ")
     };
     Some((cmd, dir))
+}
+
+/// The build behind a rust-analyzer **Debug** lens (T821): its cargo
+/// runnable rebuilt to compile without running and print JSON
+/// (`cargo test --no-run …` for `test`/`bench`, `cargo build …` for
+/// `run`), the `executableArgs` the program is then launched with, and the
+/// directory to build and debug in. `None` for a shell runnable or another
+/// cargo subcommand.
+pub(crate) fn debug_runnable_build(
+    runnable: &Value,
+) -> Option<(String, Vec<String>, Option<PathBuf>)> {
+    if runnable
+        .get("kind")
+        .and_then(Value::as_str)
+        .unwrap_or("cargo")
+        != "cargo"
+    {
+        return None;
+    }
+    let args = runnable.get("args")?;
+    let strings = |key: &str| -> Vec<String> {
+        args.get(key).and_then(Value::as_array).map_or_default(|a| {
+            a.iter()
+                .filter_map(Value::as_str)
+                .map(str::to_string)
+                .collect()
+        })
+    };
+    let cargo_args = strings("cargoArgs");
+    let (sub, rest) = cargo_args.split_first()?;
+    let lead: &[&str] = match sub.as_str() {
+        "test" => &["test", "--no-run"],
+        "bench" => &["bench", "--no-run"],
+        "run" => &["build"],
+        _ => return None,
+    };
+    let program = args
+        .get("overrideCargo")
+        .and_then(Value::as_str)
+        .unwrap_or("cargo");
+    let mut parts = vec![shell_quote(program)];
+    parts.extend(lead.iter().map(|s| (*s).to_string()));
+    parts.extend(rest.iter().map(|s| shell_quote(s)));
+    parts.extend(strings("cargoExtraArgs").iter().map(|s| shell_quote(s)));
+    parts.push("--message-format=json".to_string());
+    let dir = args
+        .get("cwd")
+        .or_else(|| args.get("workspaceRoot"))
+        .and_then(Value::as_str)
+        .map(PathBuf::from);
+    Some((parts.join(" "), strings("executableArgs"), dir))
 }
 
 /// The locations of a `showReferences`-style lens command
@@ -563,6 +615,17 @@ impl App {
                     return;
                 }
             }
+            "rust-analyzer.debugSingle" | "rust-analyzer.debug" => {
+                if let Some((build, exe_args, dir)) =
+                    arguments.get(0).and_then(debug_runnable_build)
+                {
+                    let dir = dir
+                        .filter(|d| crate::authority::current().is_dir(d))
+                        .unwrap_or_else(|| self.root.clone());
+                    self.debug_cargo_runnable(title, &dir, &build, exe_args);
+                    return;
+                }
+            }
             "rust-analyzer.showReferences" | "editor.action.showReferences" => {
                 let locs = reference_locations(arguments);
                 if !locs.is_empty() {
@@ -707,6 +770,61 @@ mod tests {
         let shell = json!({"kind": "shell", "args": {"program": "npm", "args": ["run", "a b"]}});
         assert_eq!(runnable_command(&shell).unwrap().0, "npm run 'a b'");
         assert_eq!(runnable_command(&json!({})), None);
+    }
+
+    #[test]
+    fn a_debug_lens_without_an_rs_adapter_builds_nothing() {
+        let s = crate::test_scratch::Scratch::new("t821-lens");
+        let mut app = crate::app::cov4::app_at(s.path());
+        let args = serde_json::json!([{
+            "kind": "cargo",
+            "args": {"cargoArgs": ["test"], "workspaceRoot": s.path().to_string_lossy()}
+        }]);
+        app.run_lsp_lens_command("Debug", "rust-analyzer.debugSingle", &args);
+        assert_eq!(app.status, t!("status.debug_no_adapter").to_string());
+        assert!(app.running_command.is_none());
+    }
+
+    #[test]
+    fn rust_analyzer_debug_runnables_become_no_run_builds() {
+        let r = json!({
+            "kind": "cargo",
+            "args": {
+                "workspaceRoot": "/w",
+                "cwd": "/w/demo",
+                "cargoArgs": ["test", "--package", "demo", "--lib"],
+                "executableArgs": ["tests::it_works", "--exact"]
+            }
+        });
+        let (cmd, exe, dir) = debug_runnable_build(&r).unwrap();
+        assert_eq!(
+            cmd,
+            "cargo test --no-run --package demo --lib --message-format=json"
+        );
+        assert_eq!(exe, ["tests::it_works", "--exact"]);
+        assert_eq!(dir, Some(PathBuf::from("/w/demo")));
+        let run = json!({"args": {"cargoArgs": ["run", "--bin", "a b"], "cargoExtraArgs": ["-q"]}});
+        assert_eq!(
+            debug_runnable_build(&run).unwrap().0,
+            "cargo build --bin 'a b' -q --message-format=json"
+        );
+        let bench = json!({"args": {"cargoArgs": ["bench"]}});
+        assert_eq!(
+            debug_runnable_build(&bench).unwrap().0,
+            "cargo bench --no-run --message-format=json"
+        );
+        assert_eq!(
+            debug_runnable_build(&json!({"args": {"cargoArgs": ["check"]}})),
+            None
+        );
+        assert_eq!(
+            debug_runnable_build(&json!({"args": {"cargoArgs": []}})),
+            None
+        );
+        assert_eq!(
+            debug_runnable_build(&json!({"kind": "shell", "args": {}})),
+            None
+        );
     }
 
     #[test]

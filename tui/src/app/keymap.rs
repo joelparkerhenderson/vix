@@ -717,7 +717,24 @@ impl App {
     /// chords, then the shared menu mnemonics and function keys. Returns true if
     /// the key was consumed.
     fn vscode_key(&mut self, key: KeyEvent) -> bool {
-        self.vscode_ctrl_key(key) || self.global_shared_key(key)
+        self.vscode_ctrl_key(key) || self.vscode_function_key(key) || self.global_shared_key(key)
+    }
+
+    /// The VS Code keymap's own function keys (T821: `F5` Start or
+    /// Continue, `Shift+F5` Stop), from the same `vix-keybindings` table,
+    /// ahead of the shared function keys. Returns true if consumed.
+    fn vscode_function_key(&mut self, key: KeyEvent) -> bool {
+        if !matches!(key.code, KeyCode::F(_)) {
+            return false;
+        }
+        let Some(token) = Self::shared_token(&key) else {
+            return false;
+        };
+        if let Some(action) = vix_keybindings::lookup(&self.settings.keymap, "", &token) {
+            self.run_action(action);
+            return true;
+        }
+        false
     }
 
     /// The VS Code keymap's `Ctrl`-key shortcuts (VS Code's `Cmd` bindings,
