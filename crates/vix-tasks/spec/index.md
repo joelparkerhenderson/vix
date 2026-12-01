@@ -399,6 +399,103 @@ members succeeding — the dependent's marker, the exit status and the failed
 member's name. Pure: no I/O besides
 `load`. Documented in `docs/ide-parity/index.md`.
 
+## Debug targets (T821)
+
+The debugger's **Run → Start** picks an adapter from the active file and runs
+that file. A *debug target* names what to debug instead, so a session can be
+started from any file in the workspace. Targets live beside the run
+configurations in `.vix/run.toml` (tracked, so a team shares them):
+
+```toml
+[[debug]]
+name = "server"
+adapter = "lldb"                 # a debug_adapters entry's adapter_id
+before = ["build"]               # run configurations or tasks.toml tasks
+program = "target/debug/server"  # relative to the project root
+args = ["--port", "8080"]
+cwd = "services/api"             # optional, relative to the project root
+env = { RUST_LOG = "debug" }     # optional
+```
+
+`debug_target::parse` validates the `[[debug]]` tables (a non-empty `name`,
+unique among the targets, a non-empty `adapter` and `program`;
+`RunConfigError::{Parse, Duplicate, Invalid}`) and ignores `[[config]]`, as
+`run_config::parse` ignores `[[debug]]`. `debug_target::prerequisite` plans
+`before` with the run-configuration planner (`run_config::plan_before`: each
+name is a configuration or a task, shared dependencies run once, `Unknown` and
+`Cycle` as for `plan`). `DebugTarget::program_path` and `cwd_path` resolve
+against the project root (an absolute path stays as written; no `cwd` is the
+root), and `DebugTarget::launch_arguments` gives the `launch` arguments the
+host merges last: `args` (an array), `cwd` and, when set, `env` (an object).
+
+The host (`tui/src/app/debug_target.rs`):
+
+- **Run → Debug Target…** (`run.debug_target`) lists the targets; Enter runs
+  the highlighted one. With none it says so (`status.debug_target_none`).
+- Starting a target looks its adapter up by `adapter_id` in the
+  `debug_adapters` setting, never by the active file
+  (`status.debug_target_no_adapter` when no entry has that id). With a
+  prerequisite it runs the plan through the task runner (output in the bottom
+  dock) and starts the adapter only when the command exits 0; a failed or
+  cancelled prerequisite leaves the adapter unstarted and reports
+  `status.debug_target_prerequisite_failed` in the status line and Messages.
+  Without one the adapter starts at once. The adapter receives `launch` with
+  `program` set to `program_path` and the `launch_arguments` merged last
+  (`vix_dap::Dap::start_launch_with`), and every breakpoint in the workspace,
+  so a breakpoint in another package's file stops there.
+- **Start or Continue** (`run.start_or_continue`, `F5` in both VS Code
+  keymaps, palette *Debug: Start or Continue*): a paused session continues; a
+  running one is left alone (`status.debug_already_running`); otherwise the
+  last target started in this run of Vix starts again, else the only target,
+  else the target picker when there are several, else **Run → Start** for the
+  active file. `Shift+F5` in the VS Code keymaps is **Run → Stop**.
+- **Project → Edit Run Configurations** opens the same file.
+- In an untrusted remote workspace both actions wait for trust, like
+  `run.start` (T714).
+
+`debug_target::cargo_executable` reads `cargo … --message-format=json` output
+and returns the last `compiler-artifact` executable; the rust-analyzer
+**Debug** lens uses it (see `crates/vix-dap/spec`).
+
+## Importing VS Code tasks and launch configurations (T821)
+
+**Project → Import VS Code Tasks and Launch…** (`project.import_vscode`) reads
+`tasks.json` and `launch.json` from the project's `.vscode` directory (JSON with comments and
+trailing commas) and shows a preview before anything is written:
+`vscode_import::preview` turns a documented subset of fields into
+`[[config]]` and `[[debug]]` tables and lists everything it could not carry
+over; `vscode_import::render` writes the TOML that Enter appends to
+`.vix/run.toml` (Esc saves nothing). The combined file is parsed before it is
+written, so an import never leaves a file `run.toml` cannot read.
+
+| VS Code | Vix | Notes |
+| --- | --- | --- |
+| task `label` | `[[config]] name` | |
+| task `type` `shell` / `process` | `command` | any other `type` is an *extension task type* (`npm`, `cargo`, `typescript`, …): skipped and listed |
+| task `command` + `args` | `command` | each argument quoted as one POSIX word when it needs it |
+| task `options.cwd` / `options.env` | `cwd` / `env` | |
+| task `dependsOn` (string or list) | `before`, or `compound` for a task with no `command` | a dependency that is not imported is dropped and listed |
+| launch `name` | `[[debug]] name` | |
+| launch `type` | `adapter` | `python` becomes `debugpy`; a type with no `debug_adapters` entry is listed |
+| launch `request` `launch` | | `attach` configurations are skipped and listed |
+| launch `program`, `args`, `cwd`, `env` | the same | no `program` (for example a `module` or `cargo` launch): skipped and listed |
+| launch `preLaunchTask` | `before` | |
+
+`${workspaceFolder}` (and the older `${workspaceRoot}`) is resolved: a
+leading `${workspaceFolder}/` is dropped (paths are relative to the project
+root anyway) and a bare one becomes `.`. Every other variable (`${file}`,
+`${env:NAME}`, `${input:…}`, …) is an *unresolved variable*: the entry is
+imported with the text as written and the preview lists it. Any other field
+(`problemMatcher`, `group`, `presentation`, `console`, `stopOnEntry`,
+per-platform `windows`/`osx`/`linux` blocks, `compounds`, `inputs`, …) is an
+*unsupported field*: ignored and listed. A name already in `run.toml` (or
+repeated in the source) is skipped and listed.
+
+Workspace trust: in a remote workspace the action waits for trust (T714). A
+local workspace whose trust was declined shows the preview but refuses to save
+(`msg.vscode_import_untrusted`): importing makes the repository's commands one
+key away.
+
 ## CMake projects (T799)
 
 A workspace whose root holds `CMakeLists.txt` is a CMake project. **Project →

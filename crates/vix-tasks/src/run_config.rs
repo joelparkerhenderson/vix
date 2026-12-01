@@ -165,6 +165,37 @@ pub fn plan(configs: &[RunConfig], tasks: &[Task], name: &str) -> Result<Plan, R
     Ok(plan)
 }
 
+/// Plan the `names` that `referrer` must run first (a debug target's
+/// `before`, T821), in order, as [`plan`] plans a configuration's `before`:
+/// each is a configuration or a `tasks.toml` task, a shared dependency runs
+/// once. No names is an empty plan.
+///
+/// # Errors
+/// [`RunConfigError::Unknown`] (naming `referrer`) or
+/// [`RunConfigError::Cycle`].
+pub fn plan_before(
+    configs: &[RunConfig],
+    tasks: &[Task],
+    referrer: &str,
+    names: &[String],
+) -> Result<Plan, RunConfigError> {
+    let mut plan = Plan::default();
+    let mut done = BTreeSet::new();
+    let mut stack = Vec::new();
+    for name in names {
+        expand(
+            configs,
+            tasks,
+            name,
+            Some(referrer),
+            &mut plan,
+            &mut done,
+            &mut stack,
+        )?;
+    }
+    Ok(plan)
+}
+
 /// Depth-first expansion of `name` and its `before` dependencies into `plan`
 /// stages, dependencies first. `done` memoizes finished names (diamond
 /// dependencies run once); `stack` is the current path, so revisiting a name on
@@ -552,6 +583,33 @@ mod tests {
             "web _dev_ _ _api__50__"
         );
         assert_eq!(cmd_echo_safe("api-v2.1"), "api-v2.1");
+    }
+
+    #[test]
+    fn plan_before_plans_each_name_once_and_names_the_referrer() {
+        let c = parse(SAMPLE).unwrap();
+        let tasks = [Task {
+            name: "lint".into(),
+            command: "make lint".into(),
+            matcher: None,
+        }];
+        let p = plan_before(
+            &c,
+            &tasks,
+            "dbg",
+            &["api".into(), "build".into(), "lint".into()],
+        )
+        .unwrap();
+        let names: Vec<&str> = p.stages.iter().map(|s| s[0].name.as_str()).collect();
+        assert_eq!(names, ["build", "api", "lint"]);
+        assert_eq!(plan_before(&c, &[], "dbg", &[]).unwrap(), Plan::default());
+        assert_eq!(
+            plan_before(&c, &[], "dbg", &["zzz".into()]).unwrap_err(),
+            RunConfigError::Unknown {
+                config: "dbg".into(),
+                name: "zzz".into()
+            }
+        );
     }
 
     #[test]

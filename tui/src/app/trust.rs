@@ -32,6 +32,14 @@ impl App {
             .is_some_and(|w| w.scripts_trusted == Some(true))
     }
 
+    /// Whether the user explicitly declined to trust this workspace (never
+    /// asked is not declined). The VS Code import refuses to save then (T821).
+    pub(super) fn project_trust_declined(&self) -> bool {
+        self.load_session()
+            .workspace(&self.session_key())
+            .is_some_and(|w| w.scripts_trusted == Some(false))
+    }
+
     /// Queue the trust prompt if this workspace has project scripts or a
     /// project settings file and it has never been decided either way —
     /// called once at startup ([`App::start`], right after

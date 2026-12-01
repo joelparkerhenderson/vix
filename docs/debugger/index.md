@@ -59,6 +59,52 @@ crates/vix-dap/spec/index.md (Behavior: output events, one session);
 tui/tests/integration/debugger.rs
 (debugger_actions_need_a_file_and_lsp_actions_run_without_a_server). -->
 
+## Debug targets
+
+**Run → Start** debugs the active file. A *debug target* names what to debug
+instead, so you can start it from any file: put `[[debug]]` tables in the
+project's `.vix/run.toml` (beside the run configurations; **Project → Edit
+Run Configurations** opens it), and commit it to share it.
+
+```toml
+[[config]]
+name = "build"
+command = "cargo build -p server"
+
+[[debug]]
+name = "server"
+adapter = "lldb"                 # the adapter_id of a [[debug_adapters]] entry
+before = ["build"]               # run configurations or tasks.toml tasks
+program = "target/debug/server"  # relative to the project root
+args = ["--port", "8080"]
+cwd = "services/api"
+env = { RUST_LOG = "debug" }
+```
+
+- **Run → Debug Target…** (`run.debug_target`) lists the targets; Enter runs
+  the target's `before` steps in the bottom dock and, only when they succeed,
+  starts its adapter with `program`, `args`, `cwd` and `env`. A failed step
+  leaves the debugger unstarted and says so.
+- **Start or Continue** (`run.start_or_continue`, `F5` in the VS Code
+  keymaps) continues a paused session; otherwise it starts the last target,
+  the only one, or offers the list, and with none it is **Run → Start**.
+  `Shift+F5` stops.
+- The rust-analyzer **Debug** lens builds the test or binary (`cargo test
+  --no-run`, `cargo build`) and debugs the executable it produced with the
+  adapter configured for `rs` files.
+- **Project → Import VS Code Tasks and Launch…** turns the `.vscode`
+  directory's `tasks.json` and `launch.json` into run configurations and debug targets. It shows a
+  preview first, listing unresolved variables (`${file}`, `${env:…}`),
+  extension task types (`npm`, `cargo`, …) and fields it does not support;
+  Enter appends the result to `.vix/run.toml`, Esc saves nothing.
+
+One session runs at a time: compound (multi-process) launches are not
+supported.
+
+<!-- Sources: crates/vix-tasks/spec/index.md (Debug targets, Importing VS Code
+tasks and launch configurations); tui/src/app/debug_target.rs;
+tui/tests/integration/debug_target.rs. -->
+
 ## Breakpoints
 
 Vix has four kinds. Line, function and instruction breakpoints can be set

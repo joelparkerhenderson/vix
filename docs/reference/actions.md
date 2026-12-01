@@ -661,6 +661,7 @@ A handful of ids are dynamically suffixed (`view.theme:Dark`, `script:my_script`
 | `project.compile` | Compile | Menu |
 | `project.configure` | Configure | Menu |
 | `project.discard_command_cache` | Discard Command Cache | Menu |
+| `project.import_vscode` | Import VS Code Tasks and Launch… | Menu |
 | `project.install` | Install | Menu |
 | `project.package` | Package | Menu |
 | `project.reload_env` | Reload Environment | Menu |
@@ -705,6 +706,7 @@ A handful of ids are dynamically suffixed (`view.theme:Dark`, `script:my_script`
 | `run.attach` | Attach | Menu |
 | `run.continue` | Continue | Menu |
 | `run.data_breakpoint` | Data Breakpoint on Variable | Menu |
+| `run.debug_target` | Debug Target… | Menu |
 | `run.edit_breakpoint` | Edit Breakpoint… | Menu |
 | `run.exception_filters` | Exception Breakpoints… | Menu |
 | `run.focus_panel` | Focus Debug Panel | Menu |
@@ -714,6 +716,7 @@ A handful of ids are dynamically suffixed (`view.theme:Dark`, `script:my_script`
 | `run.pause` | Pause | Menu |
 | `run.repl` | Evaluate… | Menu |
 | `run.start` | Start | Menu |
+| `run.start_or_continue` | Debug: Start or Continue | Palette |
 | `run.step_into` | Step Into | Menu |
 | `run.step_out` | Step Out | Menu |
 | `run.step_over` | Step Over | Menu |
@@ -1036,4 +1039,4 @@ A handful of ids are dynamically suffixed (`view.theme:Dark`, `script:my_script`
 | `workspace.open` | Open Workspace from File… | Menu |
 | `workspace.save` | Save Workspace into File… | Menu |
 
-**1029 actions.**
+**1032 actions.**
