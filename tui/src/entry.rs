@@ -12,6 +12,7 @@ use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
 use clap::Parser;
+use crossterm::cursor::SetCursorStyle;
 use crossterm::event::{
     self, DisableBracketedPaste, DisableFocusChange, DisableMouseCapture, EnableBracketedPaste,
     EnableFocusChange, EnableMouseCapture, Event,
@@ -28,7 +29,7 @@ use crossterm::{execute, queue};
 use crate::app::{App, AppFlags};
 use crate::cli::Cli;
 use crate::profile::{Phase, Profiler};
-use crate::settings::Settings;
+use crate::settings::{Settings, TerminalCursor};
 use crate::ui;
 
 /// Ask the terminal for its background colour (OSC 11) and classify it,
@@ -289,6 +290,7 @@ pub fn run() -> io::Result<()> {
     // terminal is restored (`spec/crash-reports`).
     crate::crash::install_hook();
     enable_extra_terminal_modes();
+    set_cursor_shape(app.settings.accessibility.terminal_cursor);
     // Draw once before the (comparatively expensive, git-subprocess-based)
     // initial refresh, so the terminal shows real content immediately
     // rather than sitting on whatever was on screen before Vix started for
@@ -455,7 +457,7 @@ fn event_loop(
         }
         if app.flags.contains(AppFlags::SUSPEND_REQUESTED) {
             app.flags.remove(AppFlags::SUSPEND_REQUESTED);
-            suspend(terminal);
+            suspend(terminal, app.settings.accessibility.terminal_cursor);
         }
     }
 }
@@ -499,6 +501,15 @@ fn enable_extra_terminal_modes() {
     let _ = io::stdout().flush();
 }
 
+/// Ask the terminal not to blink its cursor when `cursor` is
+/// [`TerminalCursor::Steady`] (`spec/accessibility`, reduced motion); the
+/// other modes leave the user's own cursor shape alone.
+fn set_cursor_shape(cursor: TerminalCursor) {
+    if cursor == TerminalCursor::Steady {
+        let _ = execute!(io::stdout(), SetCursorStyle::SteadyBlock);
+    }
+}
+
 /// Disable every extra terminal mode Vix enabled, plus synchronized update
 /// (in case a panic happened mid-frame). Safe to call from both normal
 /// teardown and the panic hook.
@@ -511,14 +522,16 @@ fn disable_extra_terminal_modes() {
         io::stdout(),
         DisableFocusChange,
         DisableBracketedPaste,
-        DisableMouseCapture
+        DisableMouseCapture,
+        // Give back the user's own cursor shape (`set_cursor_shape`).
+        SetCursorStyle::DefaultUserShape
     );
     let _ = io::stdout().flush();
 }
 
 /// Suspend the process to the shell (`Ctrl+Z` style): tear down the terminal,
 /// raise `SIGTSTP`, then re-initialize when resumed with `fg`. A no-op off Unix.
-fn suspend(terminal: &mut ratatui::DefaultTerminal) {
+fn suspend(terminal: &mut ratatui::DefaultTerminal, cursor: TerminalCursor) {
     #[cfg(unix)]
     {
         disable_extra_terminal_modes();
@@ -531,9 +544,10 @@ fn suspend(terminal: &mut ratatui::DefaultTerminal) {
         let _ = execute!(io::stdout(), EnterAlternateScreen);
         let _ = terminal.clear();
         enable_extra_terminal_modes();
+        set_cursor_shape(cursor);
     }
     #[cfg(not(unix))]
-    let _ = terminal;
+    let _ = (terminal, cursor);
 }
 
 /// Print the `--doctor` report to stdout.

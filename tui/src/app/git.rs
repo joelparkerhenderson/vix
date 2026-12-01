@@ -29,7 +29,7 @@ use super::git_refresh::{GitSnapshot, SlowStatus};
 #[cfg(feature = "ai")]
 use super::{AiDest, AiReplace};
 use super::{
-    App, AppFlags, BranchChooser, Confirm, ConfirmKind, GitPanel, Prompt, PromptKind, gutter_hex,
+    App, AppFlags, BranchChooser, Confirm, ConfirmKind, GitPanel, Prompt, PromptKind, gutter_sign,
 };
 use crate::editor::Tab;
 
@@ -271,12 +271,20 @@ impl App {
         let current = self.editor.active_tab().map_or_default(Tab::text);
         let base_text = self.gutter_base_text(&path, &base);
         let marks = crate::git::diff_marks(&base_text, &current);
-        let styled: Vec<(usize, &str)> = marks
+        let signs: Vec<_> = marks
             .iter()
-            .map(|&(line, m)| (line, gutter_hex(m)))
+            .map(|&(line, m)| {
+                let (hex, glyph) = gutter_sign(m);
+                (line, hex, glyph)
+            })
             .collect();
         if let Some(t) = self.editor.active_tab_mut() {
-            t.editor.set_gutter_marks(styled);
+            t.editor.set_gutter_signs(
+                signs
+                    .iter()
+                    .map(|(line, hex, glyph)| (*line, hex.as_ref(), *glyph))
+                    .collect(),
+            );
         }
     }
 

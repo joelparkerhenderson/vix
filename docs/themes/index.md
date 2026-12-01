@@ -46,7 +46,8 @@ directory) and appears in **View → Theme…** automatically — no installatio
 needed: `Dark`, `Light`, `Darker`, `Darkest`, `Lighter`, `Lightest`,
 `Turbo`, `Solarized Dark`, `Solarized Light`, `Dracula`, `Nord`, `Gruvbox Dark`,
 `Monokai`, `One Dark`, `Tokyo Night`, `Catppuccin Mocha`, `High Contrast`
-(WCAG AA, 11:1 or better on every text color), and four single-color
+(WCAG AAA: 7:1 or better for every color pair it defines, state colors and
+dimmed text included), and four single-color
 themes: `Phosphor Green Monochrome`, `Phosphor Amber Monochrome`,
 `Phosphor White Monochrome` and `Safelight Red Monochrome`. Each draws the
 whole screen in one color on black, with no syntax colors and a reverse-video
@@ -114,6 +115,17 @@ Each region takes `foreground` and `background`, and optional font attributes:
 `editor` additionally takes a `cursor` color (drawn as the block-cursor cell).
 The optional `syntax` block colors Tree-sitter tokens — `keyword`, `string`,
 `comment`, and `number` are recognized.
+
+The optional `semantic` block colors UI states: `dim` (hints, line numbers,
+unfocused borders; when set it replaces the terminal's dim attribute, so its
+contrast is yours to choose), the diagnostic severities `error`, `warning`,
+`info`, `hint`, and the version-control states `added`, `modified`,
+`deleted`, `renamed`, `conflicted` (change gutters, explorer badges). Unset
+ones keep Vix's built-in colors. `High Contrast` sets them all:
+
+```json
+"semantic": { "dim": [190, 190, 190], "error": [255, 102, 102], "added": [0, 255, 0] }
+```
 
 The bundled Dark/Light themes use no italic or bold; those effects appear only
 under a theme that opts in.

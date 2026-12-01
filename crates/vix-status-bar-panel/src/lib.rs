@@ -30,7 +30,14 @@ pub fn fit_left_segment(mode: &str, path: &str, dirty: &str, status: &str, width
     if fits(&short) || status.is_empty() {
         return cut(&short, width);
     }
-    cut(&format!(" {mode}{status}"), width)
+    // The unsaved mark outlives the path: it is the buffer's state, and in
+    // screen-reader mode it carries the word "modified" (spec/accessibility).
+    let dirty = dirty.trim_start();
+    if dirty.is_empty() {
+        cut(&format!(" {mode}{status}"), width)
+    } else {
+        cut(&format!(" {mode}{dirty}  \u{2014}  {status}"), width)
+    }
 }
 
 /// `s` cut to `width` chars, ending in `…` when anything was cut.
@@ -90,6 +97,18 @@ pub fn git_segment(branch: Option<&str>, glyph: &str, dirty: bool) -> String {
     }
 }
 
+/// [`git_segment`] with `label` after the dirty bullet, so the working
+/// tree's state reads as a word too (screen-reader mode,
+/// `spec/accessibility`): `"{glyph} {branch} • {label}   "`. An empty
+/// `label` gives exactly [`git_segment`].
+#[must_use]
+pub fn git_segment_labelled(branch: Option<&str>, glyph: &str, dirty: bool, label: &str) -> String {
+    match branch {
+        Some(b) if dirty && !label.is_empty() => format!("{glyph} {b} \u{2022} {label}   "),
+        _ => git_segment(branch, glyph, dirty),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -115,12 +134,34 @@ mod tests {
             fit_left_segment("", "a.rs", "", "a long status message", 10),
             " a long s\u{2026}"
         );
+        // The unsaved mark is kept when the path has to go.
+        assert_eq!(
+            fit_left_segment("", "src/app/main.rs", " * modified", "Saved", 22),
+            " * modified  \u{2014}  Saved"
+        );
         // No message: the path is only ever cut.
         assert_eq!(
             fit_left_segment("", "src/app/main.rs", "", "", 9),
             " main.rs\u{2026}"
         );
         assert_eq!(fit_left_segment("", "x", "", "y", 0), "");
+    }
+
+    #[test]
+    fn a_labelled_git_segment_says_the_tree_has_changes() {
+        assert_eq!(
+            git_segment_labelled(Some("main"), "G", true, "changes"),
+            "G main \u{2022} changes   "
+        );
+        assert_eq!(
+            git_segment_labelled(Some("main"), "G", false, "changes"),
+            git_segment(Some("main"), "G", false)
+        );
+        assert_eq!(
+            git_segment_labelled(Some("main"), "G", true, ""),
+            git_segment(Some("main"), "G", true)
+        );
+        assert_eq!(git_segment_labelled(None, "G", true, "changes"), "");
     }
 
     #[test]

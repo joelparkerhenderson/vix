@@ -93,26 +93,10 @@ fn high_contrast_meets_wcag_aa_for_every_text_color() {
     );
 }
 
-/// WCAG 2.1 relative luminance of an sRGB color.
-fn relative_luminance(rgb: [u8; 3]) -> f64 {
-    let channel = |c: u8| {
-        let c = f64::from(c) / 255.0;
-        if c <= 0.039_28 {
-            c / 12.92
-        } else {
-            ((c + 0.055) / 1.055).powf(2.4)
-        }
-    };
-    0.0722f64.mul_add(
-        channel(rgb[2]),
-        0.2126f64.mul_add(channel(rgb[0]), 0.7152 * channel(rgb[1])),
-    )
-}
-
-/// WCAG 2.1 contrast ratio between two colors, from 1.0 to 21.0.
+/// WCAG 2.1 contrast ratio between two colors, from 1.0 to 21.0 (the
+/// library's own, which the theme editor and these checks share).
 fn contrast_ratio(a: [u8; 3], b: [u8; 3]) -> f64 {
-    let (la, lb) = (relative_luminance(a), relative_luminance(b));
-    (la.max(lb) + 0.05) / (la.min(lb) + 0.05)
+    vix::theme_model::contrast_ratio(a, b)
 }
 
 /// Every slot of `t` that falls below WCAG AA: 4.5:1 for text (each region's
@@ -148,6 +132,91 @@ fn wcag_aa_failures(t: &vix::theme_model::CustomTheme) -> Vec<String> {
     check("syntax.number", t.syntax.number, bg, 4.5);
     check("editor.cursor", t.editor.cursor, bg, 3.0);
     failures
+}
+
+/// Every color pair the High Contrast theme draws that is under WCAG AAA's
+/// 7:1 (`spec/accessibility`): each region's text on its background, each
+/// syntax and state color on the editor background and on every region
+/// background, and the glyph under the cursor (drawn in the editor
+/// background color) on the cursor color.
+fn wcag_aaa_failures(t: &vix::theme_model::CustomTheme) -> Vec<String> {
+    use vix::theme_model::Semantic;
+    let mut failures = Vec::new();
+    let regions = [
+        ("menu-bar", &t.menu_bar),
+        ("status-bar", &t.status_bar),
+        ("left-dock", &t.left_dock),
+        ("right-dock", &t.right_dock),
+    ];
+    let mut backgrounds = vec![("editor", t.editor.background)];
+    backgrounds.extend(regions.iter().map(|(slot, r)| (*slot, r.background)));
+    let mut check = |slot: String, fg: Option<[u8; 3]>, bg: Option<[u8; 3]>| {
+        let (Some(fg), Some(bg)) = (fg, bg) else {
+            failures.push(format!("{slot}: color not set"));
+            return;
+        };
+        let ratio = contrast_ratio(fg, bg);
+        if ratio < 7.0 {
+            failures.push(format!("{slot}: {fg:?} on {bg:?} is {ratio:.2}:1"));
+        }
+    };
+    for (slot, region) in regions {
+        check(slot.to_string(), region.foreground, region.background);
+    }
+    check("editor".into(), t.editor.foreground, t.editor.background);
+    check("editor.cursor".into(), t.editor.background, t.editor.cursor);
+    let syntax = [
+        ("syntax.keyword", t.syntax.keyword),
+        ("syntax.string", t.syntax.string),
+        ("syntax.comment", t.syntax.comment),
+        ("syntax.number", t.syntax.number),
+    ];
+    let states = [
+        ("dim", Semantic::Dim),
+        ("error", Semantic::Error),
+        ("warning", Semantic::Warning),
+        ("info", Semantic::Info),
+        ("hint", Semantic::Hint),
+        ("added", Semantic::Added),
+        ("modified", Semantic::Modified),
+        ("deleted", Semantic::Deleted),
+        ("renamed", Semantic::Renamed),
+        ("conflicted", Semantic::Conflicted),
+    ];
+    for (bg_slot, bg) in &backgrounds {
+        for (slot, color) in syntax {
+            check(format!("{slot} on {bg_slot}"), color, *bg);
+        }
+        for (name, state) in states {
+            check(
+                format!("semantic.{name} on {bg_slot}"),
+                t.semantic.get(state),
+                *bg,
+            );
+        }
+    }
+    failures
+}
+
+#[test]
+fn high_contrast_meets_wcag_aaa_for_every_pair_it_draws() {
+    let t = theme(include_str!("../../themes/high-contrast.json"));
+    assert_eq!(wcag_aaa_failures(&t), Vec::<String>::new());
+    // The checker does catch a failing pair (and an unset state color).
+    let mut weak = t;
+    weak.semantic.error = Some([205, 0, 0]);
+    weak.semantic.hint = None;
+    let failures = wcag_aaa_failures(&weak);
+    assert!(
+        failures
+            .iter()
+            .any(|f| f.starts_with("semantic.error on editor")),
+        "{failures:?}"
+    );
+    assert!(
+        failures.iter().any(|f| f.starts_with("semantic.hint")),
+        "{failures:?}"
+    );
 }
 
 #[test]

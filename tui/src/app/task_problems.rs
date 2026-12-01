@@ -39,11 +39,12 @@ pub(super) struct TaskScan {
 
 /// The inline color for a problem's severity, matching the LSP colors.
 fn severity_color(severity: Severity) -> ratatui::style::Color {
+    use crate::theme::Semantic;
     use ratatui::style::Color;
     match severity {
-        Severity::Error => Color::Red,
-        Severity::Warning => Color::Yellow,
-        Severity::Info => Color::Cyan,
+        Severity::Error => super::state_color(Semantic::Error, Color::Red),
+        Severity::Warning => super::state_color(Semantic::Warning, Color::Yellow),
+        Severity::Info => super::state_color(Semantic::Info, Color::Cyan),
     }
 }
 

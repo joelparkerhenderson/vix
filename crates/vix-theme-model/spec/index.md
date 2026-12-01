@@ -21,9 +21,27 @@ luminance), `set_detected`/`detected` (the session's one answer) and `resolve_th
 (`"auto"` → `theme_light` or `theme_dark`; dark when nothing was detected). The
 terminal I/O that asks lives in the binary.
 
+## State colors and contrast
+
+A theme's optional `"semantic"` section ([`SemanticColors`]) colors UI states:
+`dim` (de-emphasized text), the diagnostic severities `error`, `warning`,
+`info` and `hint`, and the version-control states `added`, `modified`,
+`deleted`, `renamed` and `conflicted`. [`semantic`] returns the active
+theme's color for a [`Semantic`] state, `None` when unset (the host then uses
+its built-in color). When `dim` is set, [`dim`], [`title`]`(false)` and
+[`region_title`]`(_, false)` draw in that color instead of adding the
+terminal's dim attribute, whose real color each terminal picks; so a
+high-contrast theme's de-emphasized text has a contrast it can promise. An
+empty section is not written back by [`to_json`].
+
+[`contrast_ratio`] is the WCAG 2 contrast ratio of two colors (1 to 21), used
+to hold the bundled High Contrast theme to 7:1 for every pair it draws
+(`spec/accessibility`).
+
 ## See also
 
 - [theme spec](../../vix-theme/spec/) — shared theme model
+- [accessibility spec](../../../spec/accessibility/index.md) — contrast and color-only rules
 
 ## Checked arithmetic
 

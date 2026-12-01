@@ -83,6 +83,49 @@ trying), and its actual announcement behavior is genuinely uncertain
 across screen readers/terminals in a way the bell mostly isn't — a
 real follow-on, not a "ran out of time" gap.
 
+## Second pass: the cursor, color, contrast, keyboard and kept messages
+
+A later pass drove the real binary in a terminal and fixed what it found.
+The rules are in [`spec/accessibility`](../../spec/accessibility/index.md).
+
+- **The terminal cursor was hidden everywhere.** Vix painted its own caret
+  (a reversed cell, or a `█` glyph in prompts) and ratatui hid the real
+  cursor on every frame, so a terminal screen reader or magnifier, which
+  tracks the real cursor, had nowhere to be. Now every frame puts the real
+  cursor at the logical focus: the editor caret, the end of a find or
+  prompt field, the highlighted item of a menu, chooser or list, or the
+  top-left of a dialog with neither. `terminal_cursor = "steady"` also stops
+  it blinking; `"hidden"` restores the old behavior.
+- **Change gutters were color-only.** Added, modified and deleted lines (and
+  covered / uncovered lines) all drew the same `▎` bar in different colors,
+  which a color-blind reader or any single-color theme could not tell apart.
+  They now draw `+`, `~`, `_` (and `▎`, `~`, `!` for coverage).
+- **High Contrast was only AA, and not everywhere.** Its text colors were
+  fine, but the colors Vix adds itself were not: error red (`#cd0000` on
+  black, 3.6:1), hint blue (2.2:1), conflict magenta (4.5:1), the deleted-line
+  red (6.3:1), and everything dimmed with the terminal's dim attribute
+  (about 5:1, and terminal-dependent). Themes can now set these state colors
+  and a real `dim` color (`"semantic"`, see [Themes](../themes/index.md)), and
+  High Contrast sets all of them to 7:1 or better, checked by a test over
+  every pair it defines. The debugger's gutter signs, rainbow brackets and
+  scroll-bar markers still use fixed colors no theme sets.
+- **Resizing docks needed a mouse.** View → **Grow Panel** / **Shrink Panel**
+  resize the focused explorer, messages or bottom dock from the keyboard.
+- **Status messages vanished when replaced.** The status line never times a
+  message out, but the next one overwrites it. **Screen-reader mode**
+  (`screen_reader = true`) also keeps every status message in the Messages
+  dock, and adds words to icon-only marks: the unsaved mark reads
+  "modified", the git dot "changes".
+- **Motion:** Vix has no spinner, smooth scrolling or blinking text, so the
+  only motion is the cursor's blink (above).
+
+Still open, each a product decision rather than a bug: whether
+`terminal_cursor` should stay on by default (it changes nothing for most
+sighted users, but the real cursor now shows over Vix's drawn caret); the
+tab strip's unsaved mark is still an icon only (the tab layout's mouse
+mapping measures titles, so a word there needs care); resizing a split
+divider is still mouse-only; and the linear "screen-reader rendering" below.
+
 ## What would actually move the needle (a real, sized follow-on — not undertaken here)
 
 Other real TUI/CLI tools facing this same problem have converged on the
@@ -108,8 +151,10 @@ on.
 
 ## Bottom line
 
-Vix is **not** meaningfully accessible to a screen reader today, and this
-audit's job was to say that plainly and explain why, rather than let a
+Vix is still not comfortable with a screen reader: the second pass gives the
+reader a cursor to follow and keeps messages where they can be re-read, but
+the full-screen redraw described above remains. This audit's job was to say
+that plainly and explain why, rather than let a
 small bell setting stand in for having actually solved it. The bell
 change is real and worth keeping; the structural fix is a genuine,
 separately-sized project for whenever it's prioritized.

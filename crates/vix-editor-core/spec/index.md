@@ -122,7 +122,18 @@ first visual row only):
    winning; `comment_marks`, `comment_mark(line)` and `clear_comment_marks`
    complete the API;
 4. `▎` — the diff or coverage bar (`set_gutter_marks`; the host shows git
-   diff, coverage or a comparison there, one at a time).
+   diff, coverage or a comparison there, one at a time). `set_gutter_signs`
+   gives each marked line its own glyph instead of the bar, so the kinds
+   differ in shape and not only in color (`spec/accessibility`): the host
+   draws `+` / `~` / `_` for added / modified / deleted lines and `▎` / `~`
+   / `!` for covered / partly covered / uncovered ones. `gutter_glyph(line)`
+   reads it back; `set_gutter_marks` and `clear_gutter_marks` forget the
+   glyphs.
+
+Each render also records the screen cell the primary caret was painted at
+(`drawn_caret()`, `None` when it is out of view or no cursor style is set),
+in the soft-wrap and unwrapped layouts alike; the host puts the terminal's
+own cursor there so a screen reader follows it.
 
 A thread outranks the bar because someone put it on that line on purpose,
 while the bar is ambient; every other changed line still shows its bar.

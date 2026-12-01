@@ -193,6 +193,7 @@ the repo-root `spec/`. Notable ones:
 | `spec/mcp-server`, `spec/jupyter`       | `vix --mcp`; the Jupyter design (spike only)  |
 | `spec/ide-parity`, `spec/open-container` | IDE-parity features; the OC container menu   |
 | `spec/worldwide`                        | No feature may favor one country or region    |
+| `spec/accessibility`                    | Cursor follows focus, no color-only state, contrast, keyboard |
 | `spec/llms-json-and-llms-txt`, `spec/monorepo-github-pages` | AI maps; the website subproject |
 | `crates/vix-menu/spec`                  | Menu bar structure and every item             |
 | `crates/vix-keymap-model/spec`          | The fourteen keymaps and how keys dispatch         |

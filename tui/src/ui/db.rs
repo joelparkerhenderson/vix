@@ -18,6 +18,7 @@ use crate::geo::{Geo, chunk};
 use ratatui::prelude::*;
 use ratatui::widgets::{Block, BorderType, Borders, Clear, Paragraph, Wrap};
 
+use super::focus_cursor::FocusAt;
 use super::trunc;
 use crate::app::App;
 use crate::theme::{self, icon};
@@ -260,7 +261,7 @@ fn draw_db_password(app: &mut App, frame: &mut Frame, area: Rect) {
     ];
     frame.render_widget(Paragraph::new(lines), area);
     let col = u16::try_from(masked.chars().count().plus(1)).unwrap_or(u16::MAX);
-    frame.set_cursor_position((area.x.plus(col.min(area.width.minus(1))), area.y.plus(1)));
+    frame.focus_at((area.x.plus(col.min(area.width.minus(1))), area.y.plus(1)));
 }
 
 /// The query-history / saved-queries list of the DB overlay.
@@ -335,7 +336,7 @@ fn draw_db_save_name(app: &mut App, frame: &mut Frame, area: Rect) {
     ];
     frame.render_widget(Paragraph::new(lines), area);
     let col = u16::try_from(b.save_name.chars().count().plus(1)).unwrap_or(u16::MAX);
-    frame.set_cursor_position((area.x.plus(col.min(area.width.minus(1))), area.y.plus(1)));
+    frame.focus_at((area.x.plus(col.min(area.width.minus(1))), area.y.plus(1)));
 }
 
 /// The inline cell editor prompt (stages a new value for the selected cell),
@@ -369,7 +370,7 @@ fn draw_db_cell_edit(app: &mut App, frame: &mut Frame, area: Rect) {
     }
     frame.render_widget(Paragraph::new(lines), area);
     let col = u16::try_from(b.edit_input.chars().count().plus(1)).unwrap_or(u16::MAX);
-    frame.set_cursor_position((area.x.plus(col.min(area.width.minus(1))), area.y.plus(1)));
+    frame.focus_at((area.x.plus(col.min(area.width.minus(1))), area.y.plus(1)));
 }
 
 /// The server-side row search form: column, operator and value rows, and the
@@ -420,7 +421,7 @@ fn draw_db_row_filter(app: &mut App, frame: &mut Frame, area: Rect) {
     frame.render_widget(Paragraph::new(lines).wrap(Wrap { trim: false }), area);
     if form.field == 2 {
         let col = u16::try_from(width.plus(3).plus(form.value.chars().count())).unwrap_or(u16::MAX);
-        frame.set_cursor_position((area.x.plus(col.min(area.width.minus(1))), area.y.plus(3)));
+        frame.focus_at((area.x.plus(col.min(area.width.minus(1))), area.y.plus(3)));
     }
 }
 
@@ -440,7 +441,7 @@ fn draw_db_import(app: &mut App, frame: &mut Frame, area: Rect) {
     ];
     frame.render_widget(Paragraph::new(lines), area);
     let col = u16::try_from(b.import_path.chars().count().plus(1)).unwrap_or(u16::MAX);
-    frame.set_cursor_position((area.x.plus(col.min(area.width.minus(1))), area.y.plus(1)));
+    frame.focus_at((area.x.plus(col.min(area.width.minus(1))), area.y.plus(1)));
 }
 
 /// The bind-parameter prompt: one value at a time, showing progress.
@@ -464,7 +465,7 @@ fn draw_db_params(app: &mut App, frame: &mut Frame, area: Rect) {
     ];
     frame.render_widget(Paragraph::new(lines), area);
     let col = u16::try_from(p.input.chars().count().plus(1)).unwrap_or(u16::MAX);
-    frame.set_cursor_position((area.x.plus(col.min(area.width.minus(1))), area.y.plus(1)));
+    frame.focus_at((area.x.plus(col.min(area.width.minus(1))), area.y.plus(1)));
 }
 
 /// The natural-language "Ask AI" prompt of the DB overlay.
@@ -481,7 +482,7 @@ fn draw_db_ask(app: &mut App, frame: &mut Frame, area: Rect) {
     ];
     frame.render_widget(Paragraph::new(lines), area);
     let col = u16::try_from(b.ask_input.chars().count().plus(1)).unwrap_or(u16::MAX);
-    frame.set_cursor_position((area.x.plus(col.min(area.width.minus(1))), area.y.plus(1)));
+    frame.focus_at((area.x.plus(col.min(area.width.minus(1))), area.y.plus(1)));
 }
 
 /// The write/DDL confirmation of the DB overlay.
@@ -856,7 +857,7 @@ fn draw_db_editor(app: &App, frame: &mut Frame, area: Rect) {
     if focused {
         let row = b.query.row.minus(b.query.scroll);
         let col = b.query.col.min(usize::from(body.width.minus(1)));
-        frame.set_cursor_position((
+        frame.focus_at((
             body.x.plus(u16::try_from(col).unwrap_or(u16::MAX)),
             body.y.plus(
                 u16::try_from(row)
@@ -1206,7 +1207,7 @@ fn draw_db_compare(app: &mut App, frame: &mut Frame, area: Rect) {
     if let Some((row, col)) = cursor {
         let col = u16::try_from(col).unwrap_or(u16::MAX);
         let row = u16::try_from(row).unwrap_or(u16::MAX);
-        frame.set_cursor_position((
+        frame.focus_at((
             area.x.plus(col.min(area.width.minus(1))),
             area.y.plus(row.min(area.height.minus(1))),
         ));
