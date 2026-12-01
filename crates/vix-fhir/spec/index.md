@@ -49,7 +49,7 @@ Measured in [the performance guide](../../../docs/performance/index.md) (§ Larg
 
 A Bundle can hold records of different people with the same name, and the same `Type/id` from two servers. Names come from every part of the world, so no single name order is right. `Entry::context()` returns an `EntryContext` (read from the parsed resource, or from only the `name`, `identifier` and `meta` members of a lazy entry's text):
 
-- `name: Option<PersonName>`. Supplied display text wins: a plain-string `name`, else the `text` of the first `HumanName` that has one (`PersonName::Text`, shown exactly as written, so a right-to-left or family-first name keeps its own order). Names whose `use` is `old` are skipped while a current one exists. With no text anywhere, the first name with parts gives `PersonName::Parts { family, given }`; nothing here implies an order, and a single part (a mononym in `given`, or only `family`) is kept as that one part.
+- `name: Option<PersonName>`. Supplied display text wins: a plain-string `name`, else the `text` of the first `HumanName` that has one (`PersonName::Text`, shown exactly as written, so a right-to-left or family-first name keeps its own order). Names whose `use` is `old` are skipped while a current one exists. With no text anywhere, the first name with parts gives `PersonName::Parts { family, given }`; nothing here implies an order, and a single part (a one-part name in `given`, or only `family`) is kept as that one part.
 - `identifiers: Vec<Identifier>`, each with `value`, `system` and a `label` from its type (`type.text`, else a `type.coding` display, else its code). Identifiers without a value are dropped.
 - `source`: `meta.source`, the system the record came from.
 
