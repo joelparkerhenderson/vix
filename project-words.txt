@@ -582,6 +582,7 @@ unactioned
 unasserted
 unbuilt
 unconfigured
+Unencodable
 uncontended
 undelegated
 Undelete
