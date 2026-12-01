@@ -459,7 +459,7 @@ fn isolated_config_writers_cover_snippets_themes_spell_macros_import_and_db_stor
         app.messages
             .items
             .iter()
-            .any(|m| m.text == t!("msg.settings_import_command_fields_preserved"))
+            .any(|m| m.text == expected_preserved.as_ref())
     );
 
     #[cfg(feature = "sql")]
@@ -526,7 +526,6 @@ fn ui_scrollbars_and_terminal_copy_cover_remaining_overlay_branches() {
 
 #[test]
 fn settings_apply_theme_fallback_reroot_and_keybinding_editor_ui() {
-    use vix_keybinding_editor_panel::{Panel as KbPanel, Row as KbRow, Source as KbSource};
     let dir = temp("cov5-settings-kb");
     let other = temp("cov5-settings-kb-other");
     let mut app = app_at(&dir);
