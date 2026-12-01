@@ -426,5 +426,8 @@ mod tests {
         assert_eq!(absolute_unresolved(&link).unwrap(), link);
         assert!(absolute_unresolved(Path::new("/")).is_err());
         assert!(absolute_unresolved(&dir.join("..")).is_err());
+        // Trashing a path with no file name (root `/`) is `InvalidInput`.
+        let err = put(&dir, Path::new("/"), "root", "2026-11-30T00:00:00").unwrap_err();
+        assert_eq!(err.kind(), io::ErrorKind::InvalidInput);
     }
 }

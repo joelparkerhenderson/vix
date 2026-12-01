@@ -63,12 +63,21 @@ pub fn install_hook() {
 /// first thing in `main`; the hook it chains to is then the standard one,
 /// which prints the panic to stderr.
 pub fn install_hook_for(frontend: &'static str) {
+    install_hook_with_dir(frontend, crashes_dir);
+}
+
+/// Internal seam for [`install_hook_for`] so tests can supply an isolated crash
+/// directory without writing to the developer's real data directory.
+fn install_hook_with_dir(
+    frontend: &'static str,
+    dir_fn: impl Fn() -> Option<PathBuf> + Send + Sync + 'static,
+) {
     // Parse the active locale's messages now, not inside the hook (see
     // [`saved_notice`]).
     let _ = saved_notice(Path::new(""));
     let previous = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |info| {
-        let saved = crashes_dir().and_then(|dir| {
+        let saved = dir_fn().and_then(|dir| {
             let message = info
                 .payload()
                 .downcast_ref::<&str>()
@@ -506,48 +515,46 @@ mod tests {
     }
 
     /// The panic hook writes a scrubbed report under the data directory and
-    /// still chains to the previous hook. Only runs against a throwaway data
-    /// dir (`XDG_DATA_HOME` set and honoured); otherwise it would write into
-    /// the developer's real one.
+    /// still chains to the previous hook, on every platform without touching
+    /// the developer's real data directory.
     #[test]
     fn the_installed_hook_saves_a_report_and_chains_to_the_previous_hook() {
         use std::sync::Arc;
         use std::sync::atomic::{AtomicBool, Ordering};
-        let Some(xdg) = std::env::var_os("XDG_DATA_HOME").filter(|v| !v.is_empty()) else {
-            return;
-        };
-        let Some(dir) = crashes_dir().filter(|d| d.starts_with(&xdg)) else {
-            return;
-        };
-        let before = reports(&dir).len();
+        let dir = crate::app::cov4::temp("hook");
+        let dir_for_hook = dir.clone();
 
         let original = std::panic::take_hook();
         let chained = Arc::new(AtomicBool::new(false));
         let flag = Arc::clone(&chained);
         std::panic::set_hook(Box::new(move |_| flag.store(true, Ordering::SeqCst)));
-        install_hook();
-        let caught = std::panic::catch_unwind(|| {
+        install_hook_with_dir("vix-test", move || Some(dir_for_hook.clone()));
+        let caught_str = std::panic::catch_unwind(|| {
             panic!("r4 hook test \"short secret\"");
+        });
+        let caught_owned = std::panic::catch_unwind(|| {
+            panic!("{}", String::from("r4 owned panic payload"));
         });
         // Restore: drop our hook, put back the harness's.
         let _ = std::panic::take_hook();
         std::panic::set_hook(original);
 
-        assert!(caught.is_err());
+        assert!(caught_str.is_err());
+        assert!(caught_owned.is_err());
         assert!(
             chained.load(Ordering::SeqCst),
             "the previous hook still ran"
         );
         let after = reports(&dir);
         assert!(after.len() <= KEEP);
-        assert!(!after.is_empty() && (before < KEEP || after.len() == KEEP));
-        // Another test panicking at the same moment may have written a
-        // newer report, so look for ours among them.
+        assert_ne!(after, [] as [std::path::PathBuf; 0]);
         let ours = after
             .iter()
             .filter_map(|p| fs::read_to_string(p).ok())
-            .find(|text| text.contains("r4 hook test"))
+            .find(|text| text.contains("r4 hook test") || text.contains("r4 owned panic payload"))
             .expect("a report for this panic was written");
         assert!(ours.starts_with("Vix crash report"), "{ours}");
+        assert!(ours.contains("frontend: vix-test"), "{ours}");
+        let _ = fs::remove_dir_all(&dir);
     }
 }

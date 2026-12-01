@@ -7,10 +7,18 @@ automatically: Vix's "no telemetry, no phone-home" promise
 
 ## Behavior
 
-- **Saving.** `vix::crash::install_hook` (called in `main` right after
-  `ratatui::init`) runs before the terminal-restoring hook. A desktop GUI
-  calls `vix::crash::install_hook_for(<its name>)` first in its `main`
-  instead (`vix-egui` does, T871); its hook chains to the standard one. It writes
+- **Saving.** The terminal app (`tui/src/entry.rs`) installs its panic hooks
+  right after `ratatui::init`: first a wrapper around ratatui's hook that
+  turns off the extra terminal modes Vix enables (hover tracking, mouse
+  capture, bracketed paste, focus change, the macOS kitty keyboard flags,
+  synchronized update), then `vix::crash::install_hook` in front of it. So on
+  a panic the report is saved first, then the extra modes are turned off, then
+  ratatui's hook restores the terminal and prints the panic. Every desktop
+  GUI under `gui/` (`vix-egui`, `vix-gpui`, `vix-iced`, `vix-gtk4`,
+  `vix-slint`, `vix-bui`, `vix-zgui`) calls
+  `startup::install_crash_reporting`, that is
+  `vix::crash::install_hook_for(<its name>)`, at the start of its `run`
+  (right after re-reading the login shell's `PATH`; T871 for `vix-egui`); its hook chains to the standard one. It writes
   `crash-<UTC timestamp>.txt` to `<data dir>/crashes/` (for example
   `~/.local/share/vix/crashes/`) and keeps the newest ten. A new report is
   owner-only (`0600` on Unix, whatever the umask), written with
@@ -44,8 +52,8 @@ automatically: Vix's "no telemetry, no phone-home" promise
 
 ## Not done
 
-- Of the desktop GUIs only `vix-egui` installs the hook (T871, the
-  production candidate in `gui/spec/index.md`); the other six do not yet.
+- Only `vix-egui` has an end-to-end crash test (below); the other six GUIs
+  install the same hook but have no subprocess test of it yet.
 - Reports are not symbolized off-machine: a release build's backtrace has
   function names but may lack line numbers.
 

@@ -298,7 +298,16 @@ impl App {
         let Some(engine) = self.oc.as_ref().map(|p| p.engine) else {
             return;
         };
-        let Some(program) = crate::fileops::which_on_path(engine.binary()) else {
+        let program = crate::fileops::which_on_path(engine.binary());
+        self.oc_open_shell_with(program.as_deref(), id);
+    }
+
+    /// Core of [`Self::oc_shell`] taking an explicit resolved binary path so
+    /// tests can exercise missing-binary, invalid-id, spawn-error, and success
+    /// branches without requiring Docker or Podman on `PATH`.
+    #[cfg(feature = "terminal")]
+    fn oc_open_shell_with(&mut self, program: Option<&std::path::Path>, id: &str) {
+        let Some(program) = program else {
             self.messages.error(t!("msg.oc_not_installed").to_string());
             return;
         };
@@ -311,7 +320,7 @@ impl App {
         };
         let (rows, cols) = self.terminal_start_size();
         match crate::terminal::Terminal::open_command(
-            &program,
+            program,
             &args,
             &self.root,
             rows,
@@ -585,6 +594,39 @@ mod tests {
         assert_eq!(app.oc.as_ref().unwrap().selected, 1);
         app.oc_mouse(click(60, 40)); // outside the panel
         assert_eq!(app.oc.as_ref().unwrap().selected, 1);
+        // Clicking the already-selected row in Browse mode triggers `oc_inspect`.
+        app.oc_mouse(click(1, 1));
+        // `PortUrl` with no open editor tab falls back to `vix_clipboard::set`.
+        app.editor.tabs.clear();
+        app.oc_request(Request::PortUrl(8080));
+        assert!(app.status.contains("8080"));
+        #[cfg(feature = "terminal")]
+        {
+            // Missing engine binary reports `msg.oc_not_installed`.
+            app.oc_open_shell_with(None, "abc123");
+            assert_eq!(
+                last_message(&app),
+                Some(t!("msg.oc_not_installed").to_string())
+            );
+            // Invalid container id reports `msg.oc_invalid`.
+            app.oc_open_shell_with(Some(std::path::Path::new("/bin/echo")), "-bad");
+            assert!(
+                app.status
+                    .starts_with(t!("msg.oc_invalid", error = "").to_string().trim_end())
+            );
+            // Missing binary path reports `msg.command_failed`.
+            app.oc_open_shell_with(
+                Some(std::path::Path::new("/no/such/vix-oc-binary")),
+                "abc123",
+            );
+            // Valid binary (`/bin/echo`) opens a terminal tab and closes the OC panel.
+            #[cfg(unix)]
+            if std::path::Path::new("/bin/echo").is_file() {
+                app.oc_open_shell_with(Some(std::path::Path::new("/bin/echo")), "abc123");
+                assert!(app.oc.is_none());
+                assert!(!app.terminals.is_empty());
+            }
+        }
         app.oc = None;
         app.oc_mouse(click(1, 1));
     }

@@ -23,6 +23,17 @@ Several requests per buffer, separated by `###` lines; the action sends the one 
 
 Not yet: `$aadToken` blocks the UI thread for the CLI call (about a second); there is no `$aadV2Token`, token caching, or full XPath (functions, axes, unions).
 
+## Redirects and credential headers
+
+`send_response_with` follows redirects as `ureq` does by default, and
+`ureq` drops `Authorization` when a redirect leaves the origin. A request
+that carries any other credential header -- `Cookie`, `X-API-Key`,
+`Api-Key`, `X-Auth-Token` or `Proxy-Authorization` (any case) -- is sent
+with redirects turned off (`max_redirects(0)`), so the header can never be
+forwarded to a redirect target; the 3xx response itself is returned and shown.
+An `< file` body is canonicalized (symbolic links resolved) and must still lie
+inside the `.http` file's folder (`BodyFileError::Outside` otherwise).
+
 ## Timeouts (T848)
 
 `ureq` sets no timeouts by default, so a server that accepted the

@@ -177,11 +177,13 @@ impl Handle {
                 for request in requests {
                     let mut line = encode_request(&request);
                     line.push('\n');
-                    if stdin
+                    let write_res = stdin
                         .write_all(line.as_bytes())
-                        .and_then(|()| stdin.flush())
-                        .is_err()
-                    {
+                        .and_then(|()| stdin.flush());
+                    // Scrub serialized login credentials from memory right
+                    // after writing to the helper's stdin.
+                    zeroize::Zeroize::zeroize(&mut line);
+                    if write_res.is_err() {
                         break;
                     }
                 }

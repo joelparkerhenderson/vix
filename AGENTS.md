@@ -140,10 +140,11 @@ bins, tests, benches, examples and build scripts (T599). Therefore:
 - **One action, one implementation.** Menu items, palette commands, and
   shortcuts all dispatch through `App::run_action` using string action ids
   (`file.save`, `view.theme`, …). Add the behavior there once.
-- **Built-in themes are monochrome.** One fg, one bg; emphasis via dim and full
-  intensity (no bold or italic); reversed video only for selections and the
-  cursor. Color belongs only to custom JSON themes. See
-  [`docs/themes/index.md`](docs/themes/index.md).
+- **Built-in monochrome defaults, plus bundled JSON themes.** The default
+  monochrome themes use one fg and one bg with emphasis via dim and full
+  intensity (no bold or italic) and reversed video for selections/cursor; full
+  color palettes live in the bundled and user JSON themes under `tui/themes/`
+  and `~/.config/vix/themes/`. See [`docs/themes/index.md`](docs/themes/index.md).
 - **Keep the logic terminal-independent.** Editing/state logic lives in the
   library and is tested without a TTY. Rendering lives only in `tui/src/ui.rs`.
 - **Input dispatch is keymap-aware.** Raw keys route through the active _keymap_

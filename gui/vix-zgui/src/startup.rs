@@ -10,6 +10,15 @@ use vix::app::App;
 use vix::cli::Cli;
 use vix::settings::Settings;
 
+/// The front end's name in a crash report (`frontend: vix-zgui`).
+pub const FRONTEND: &str = "vix-zgui";
+
+/// Install the local crash-report hook (`spec/crash-reports`): a panic writes
+/// a scrubbed, owner-only report to `<data dir>/crashes/`. Call first in `run`.
+pub fn install_crash_reporting() {
+    vix::crash::install_hook_for(FRONTEND);
+}
+
 /// Settings as loaded, plus the load error to report once the App exists.
 pub struct Loaded {
     /// The settings (defaults if loading failed).

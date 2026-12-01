@@ -84,13 +84,57 @@ fn pump(mut src: impl Read + Send + 'static, cap: Arc<Mutex<Captured>>, limit: u
     });
 }
 
+/// Environment variable prefixes that inject code into a program as it starts
+/// (the dynamic loader's `LD_*` and `DYLD_*` hooks, and Bash's exported
+/// `BASH_FUNC_*` functions); an ACP agent may never set them.
+const DENIED_ENV_PREFIXES: &[&str] = &["LD_", "DYLD_", "BASH_FUNC_"];
+
+/// Exact environment variable names (matched ASCII case-insensitively) that
+/// make a shell or language runtime load and run extra code at startup, before
+/// the approved command itself; an ACP agent may never set them. Ordinary
+/// variables (`PATH`, `EDITOR`, proxies, …) are allowed: the approval prompt
+/// shows every override, so the user decides on those.
+const DENIED_ENV_NAMES: &[&str] = &[
+    "BASH_ENV",
+    "ENV",
+    "ZDOTDIR",
+    "SHELLOPTS",
+    "BASHOPTS",
+    "PYTHONSTARTUP",
+    "NODE_OPTIONS",
+    "PERL5OPT",
+    "RUBYOPT",
+    "JAVA_TOOL_OPTIONS",
+    "_JAVA_OPTIONS",
+    "JDK_JAVA_OPTIONS",
+];
+
+/// Whether an ACP agent is allowed to set the environment variable `name` on
+/// a `terminal/create` command. Rejects empty or malformed names (containing
+/// `=` or NUL) and loader/startup injection hooks: `LD_*`, `DYLD_*`,
+/// `BASH_FUNC_*`, and the shell and runtime startup variables in
+/// `DENIED_ENV_NAMES` (`BASH_ENV`, `NODE_OPTIONS`, …). Everything else,
+/// `PATH` included, is left to the user's approval.
+#[must_use]
+pub fn is_safe_env_name(name: &str) -> bool {
+    if name.is_empty() || name.contains('=') || name.contains('\0') {
+        return false;
+    }
+    let upper = name.to_ascii_uppercase();
+    if DENIED_ENV_PREFIXES.iter().any(|p| upper.starts_with(p)) {
+        return false;
+    }
+    !DENIED_ENV_NAMES.contains(&upper.as_str())
+}
+
 impl Terminal {
     /// Start `argv` (program then arguments, no shell) in `cwd` with the extra
     /// environment `env`. `output_limit` bytes of output are kept (clamped to
     /// [`MAX_OUTPUT_LIMIT`]; `None` means [`DEFAULT_OUTPUT_LIMIT`]).
     ///
     /// # Errors
-    /// An empty `argv`, or the OS refusing to start the program.
+    /// An empty `argv`, an unsafe environment variable name (see
+    /// [`is_safe_env_name`]), or the OS refusing to start the program.
     pub fn spawn(
         argv: &[String],
         cwd: &Path,
@@ -100,6 +144,14 @@ impl Terminal {
         let (exe, rest) = argv
             .split_first()
             .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "empty command"))?;
+        for (k, v) in env {
+            if !is_safe_env_name(k) || v.contains('\0') {
+                return Err(io::Error::new(
+                    io::ErrorKind::PermissionDenied,
+                    format!("unsafe environment variable: {k}"),
+                ));
+            }
+        }
         let limit = output_limit
             .map_or(DEFAULT_OUTPUT_LIMIT, |l| {
                 usize::try_from(l).unwrap_or(MAX_OUTPUT_LIMIT)
@@ -276,5 +328,54 @@ mod tests {
         let dir = std::env::temp_dir();
         assert!(Terminal::spawn(&[], &dir, &[], None).is_err());
         assert!(Terminal::spawn(&argv(&["/nonexistent/vix-t635"]), &dir, &[], None).is_err());
+    }
+
+    #[test]
+    fn unsafe_env_vars_are_rejected() {
+        for bad in [
+            "",
+            "A=B",
+            "NUL\0",
+            "LD_PRELOAD",
+            "ld_library_path",
+            "DYLD_INSERT_LIBRARIES",
+            "BASH_FUNC_ls%%",
+            "BASH_ENV",
+            "ENV",
+            "ZDOTDIR",
+            "PYTHONSTARTUP",
+            "NODE_OPTIONS",
+            "perl5opt",
+            "RUBYOPT",
+            "JAVA_TOOL_OPTIONS",
+        ] {
+            assert!(!is_safe_env_name(bad), "should reject {bad}");
+        }
+        // Ordinary variables an agent legitimately sets stay allowed; the
+        // approval prompt shows them to the user.
+        for good in [
+            "VIX_T635",
+            "CARGO_TERM_COLOR",
+            "PATH",
+            "HOME",
+            "RUST_LOG",
+            "EDITOR",
+            "HTTPS_PROXY",
+            "ENVIRONMENT",
+            "LD",
+        ] {
+            assert!(is_safe_env_name(good), "should allow {good}");
+        }
+
+        let dir = std::env::temp_dir();
+        let err = Terminal::spawn(
+            &argv(&["true"]),
+            &dir,
+            &[("LD_PRELOAD".to_string(), "/tmp/evil.so".to_string())],
+            None,
+        )
+        .err()
+        .expect("LD_PRELOAD must be refused");
+        assert_eq!(err.kind(), io::ErrorKind::PermissionDenied);
     }
 }

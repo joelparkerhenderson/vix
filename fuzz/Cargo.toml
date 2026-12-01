@@ -23,6 +23,7 @@ regex = "1"
 serde_json = "1"
 toml = "1.2"
 
+vix-acp = { path = "../crates/vix-acp" }
 vix-authority = { path = "../crates/vix-authority" }
 vix-conflict-tool = { path = "../crates/vix-conflict-tool" }
 vix-convert-from-json-into-toml-tool = { path = "../crates/vix-convert-from-json-into-toml-tool" }
@@ -30,17 +31,26 @@ vix-convert-from-json-into-yaml-tool = { path = "../crates/vix-convert-from-json
 vix-convert-from-toml-into-json-tool = { path = "../crates/vix-convert-from-toml-into-json-tool" }
 vix-convert-from-yaml-into-json-tool = { path = "../crates/vix-convert-from-yaml-into-json-tool" }
 vix-convert-tabular = { path = "../crates/vix-convert-tabular" }
+vix-cowork-net = { path = "../crates/vix-cowork-net" }
 vix-edit-sql = { path = "../crates/vix-edit-sql" }
 vix-edit-value = { path = "../crates/vix-edit-value" }
+vix-editorconfig = { path = "../crates/vix-editorconfig" }
+vix-fhir = { path = "../crates/vix-fhir" }
 vix-find-panel = { path = "../crates/vix-find-panel" }
 vix-git = { path = "../crates/vix-git", default-features = false }
+vix-hl7 = { path = "../crates/vix-hl7" }
 vix-http-client = { path = "../crates/vix-http-client" }
 vix-im = { path = "../crates/vix-im" }
+vix-im-irc = { path = "../crates/vix-im-irc" }
 vix-jupyter-core = { path = "../crates/vix-jupyter-core" }
+vix-jwt-tool = { path = "../crates/vix-jwt-tool" }
 vix-lsp-core = { path = "../crates/vix-lsp-core" }
 vix-macros = { path = "../crates/vix-macros" }
+vix-mcp-server = { path = "../crates/vix-mcp-server" }
+vix-org = { path = "../crates/vix-org" }
 vix-org-table = { path = "../crates/vix-org-table" }
 vix-settings = { path = "../crates/vix-settings" }
+vix-snippets = { path = "../crates/vix-snippets" }
 vix-textops = { path = "../crates/vix-textops" }
 vix-vcard-parser = { path = "../crates/vix-vcard-parser" }
 
@@ -166,6 +176,76 @@ bench = false
 [[bin]]
 name = "codeowners"
 path = "fuzz_targets/codeowners.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "irc_wire"
+path = "fuzz_targets/irc_wire.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "hl7_message"
+path = "fuzz_targets/hl7_message.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "fhir_parse"
+path = "fuzz_targets/fhir_parse.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "modeline"
+path = "fuzz_targets/modeline.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "acp_wire"
+path = "fuzz_targets/acp_wire.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "cowork_invite"
+path = "fuzz_targets/cowork_invite.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "jwt_decode"
+path = "fuzz_targets/jwt_decode.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "snippets_json"
+path = "fuzz_targets/snippets_json.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "org_parse"
+path = "fuzz_targets/org_parse.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "mcp_jsonrpc"
+path = "fuzz_targets/mcp_jsonrpc.rs"
 test = false
 doc = false
 bench = false

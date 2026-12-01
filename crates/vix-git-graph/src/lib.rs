@@ -1031,6 +1031,15 @@ mod tests {
             commit.checkout_target(),
             CheckoutTarget::Branch("topic".to_string())
         );
+        // Invalid commit SHA fails validation before running git.
+        #[cfg(feature = "process")]
+        {
+            let bad = c("--bad", &[]);
+            assert!(matches!(
+                checkout(std::path::Path::new("."), &bad),
+                Err(GraphError::InvalidArgument(_))
+            ));
+        }
     }
 
     #[test]
@@ -1041,5 +1050,39 @@ mod tests {
         assert!(valid_name("feature/x"));
         assert!(!valid_name("-x"));
         assert!(!valid_name("a b"));
+    }
+
+    #[test]
+    fn graph_error_display_source_and_io_conversion() {
+        use std::error::Error as _;
+        let not_found: GraphError = std::io::Error::from(std::io::ErrorKind::NotFound).into();
+        assert!(matches!(not_found, GraphError::NotInstalled));
+        assert!(not_found.source().is_none());
+        assert!(not_found.to_string().contains("git"));
+
+        let other_io: GraphError = std::io::Error::other("disk").into();
+        assert!(other_io.source().is_some());
+        assert!(other_io.to_string().contains("disk"));
+
+        let cases = [
+            GraphError::Failed {
+                code: Some(128),
+                stderr: "fatal: bad rev".into(),
+            },
+            GraphError::Failed {
+                code: Some(1),
+                stderr: String::new(),
+            },
+            GraphError::Failed {
+                code: None,
+                stderr: String::new(),
+            },
+            GraphError::InvalidArgument("bad arg".into()),
+            GraphError::Parse("bad rec".into()),
+        ];
+        for e in &cases {
+            assert_ne!(e.to_string(), "");
+            assert!(e.source().is_none());
+        }
     }
 }

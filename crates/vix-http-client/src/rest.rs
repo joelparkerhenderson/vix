@@ -770,8 +770,29 @@ pub fn load_body_file(req: &mut Request, base: &Path) -> Result<(), BodyFileErro
         });
     }
     let full: PathBuf = base.join(path);
-    req.body = vix_authority::current()
-        .read_to_string(&full)
+    let auth = vix_authority::current();
+    // Resolve symlinks and verify the canonical target stays inside `base`,
+    // so a symlink checked into a repo cannot exfiltrate files outside the
+    // `.http` directory (e.g. `~/.ssh/id_ed25519`).
+    let real_base = auth
+        .canonicalize(base)
+        .map_err(|source| BodyFileError::Read {
+            path: base.to_path_buf(),
+            source,
+        })?;
+    let real_full = auth
+        .canonicalize(&full)
+        .map_err(|source| BodyFileError::Read {
+            path: full.clone(),
+            source,
+        })?;
+    if !real_full.starts_with(&real_base) {
+        return Err(BodyFileError::Outside {
+            path: rel.to_string(),
+        });
+    }
+    req.body = auth
+        .read_to_string_guarded(&real_full)
         .map_err(|source| BodyFileError::Read { path: full, source })?;
     Ok(())
 }
@@ -1459,5 +1480,40 @@ mod t848_tests {
             assert!(err.to_string().contains(bad));
         }
         assert!(timeouts("# @timeout 99999999999999999999 m\nGET https://e.com").is_err());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn load_body_file_refuses_symlinks_escaping_base() {
+        let root = std::env::temp_dir().join(format!("vix-http-symlink-{}", std::process::id()));
+        let base = root.join("http");
+        let outside = root.join("secret.txt");
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&base).unwrap();
+        std::fs::write(&outside, "top-secret").unwrap();
+        std::os::unix::fs::symlink(&outside, base.join("escape.json")).unwrap();
+
+        let mut req = Request {
+            method: "POST".to_string(),
+            url: "https://example.com".to_string(),
+            headers: Vec::new(),
+            body: "< escape.json".to_string(),
+        };
+        let err = load_body_file(&mut req, &base).unwrap_err();
+        assert!(matches!(err, BodyFileError::Outside { .. }), "{err:?}");
+        assert!(std::error::Error::source(&err).is_none());
+
+        // Missing base directory -> BodyFileError::Read on base canonicalize.
+        let err = load_body_file(&mut req, &root.join("missing-base")).unwrap_err();
+        assert!(matches!(err, BodyFileError::Read { .. }), "{err:?}");
+        assert!(std::error::Error::source(&err).is_some());
+
+        // Directory inside base -> canonicalizes ok, fails read_to_string_guarded.
+        std::fs::create_dir_all(base.join("subdir")).unwrap();
+        req.body = "< subdir".to_string();
+        let err = load_body_file(&mut req, &base).unwrap_err();
+        assert!(matches!(err, BodyFileError::Read { .. }), "{err:?}");
+        assert!(std::error::Error::source(&err).is_some());
+        let _ = std::fs::remove_dir_all(&root);
     }
 }

@@ -262,5 +262,7 @@ mod tests {
         assert_eq!(p.selected_value(), "5"); // Characters row: "a b c" = 5 chars
         p.down();
         assert_eq!(p.selected_value(), "3"); // Words = 3
+        assert!(!p.is_empty());
+        assert!(!p.select_index(999));
     }
 }

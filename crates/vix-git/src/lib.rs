@@ -583,20 +583,24 @@ fn git_program() -> &'static OsString {
 }
 
 #[cfg(feature = "process")]
-/// Find `name` on `PATH` (honouring `PATHEXT` on Windows), returning its
-/// absolute path. Never consults the current directory.
-fn which_on_path(name: &str) -> Option<OsString> {
-    let exts: Vec<String> = if cfg!(windows) {
-        std::env::var("PATHEXT")
-            .unwrap_or_else(|_| ".EXE".into())
+/// Find `name` within a `PATH`-formatted string, using Windows `PATHEXT`
+/// semantics when `windows` is true. Never consults empty segments (cwd).
+fn which_on_path_in(
+    name: &str,
+    path: &std::ffi::OsStr,
+    windows: bool,
+    pathext: Option<&str>,
+) -> Option<OsString> {
+    let exts: Vec<String> = if windows {
+        pathext
+            .unwrap_or(".EXE")
             .split(';')
             .map(str::to_string)
             .collect()
     } else {
         vec![String::new()]
     };
-    let path = std::env::var_os("PATH")?;
-    for dir in std::env::split_paths(&path) {
+    for dir in std::env::split_paths(path) {
         if dir.as_os_str().is_empty() {
             continue; // an empty PATH entry means cwd — never search it
         }
@@ -608,6 +612,15 @@ fn which_on_path(name: &str) -> Option<OsString> {
         }
     }
     None
+}
+
+#[cfg(feature = "process")]
+/// Find `name` on `PATH` (honouring `PATHEXT` on Windows), returning its
+/// absolute path. Never consults the current directory.
+fn which_on_path(name: &str) -> Option<OsString> {
+    let path = std::env::var_os("PATH")?;
+    let pathext = std::env::var("PATHEXT").ok();
+    which_on_path_in(name, &path, cfg!(windows), pathext.as_deref())
 }
 
 #[cfg(feature = "process")]
@@ -760,6 +773,30 @@ pub fn is_read_only(args: &[&str]) -> bool {
 }
 
 #[cfg(feature = "process")]
+/// `args` with `--no-ext-diff` inserted after the subcommand when it is one
+/// that runs `diff.external` (`diff`, `log`, `show`), so a crafted
+/// repository config cannot run a program through it.
+fn with_no_ext_diff<'a>(args: &[&'a str]) -> Vec<&'a str> {
+    let mut out = Vec::with_capacity(args.len().saturating_add(1));
+    let mut it = args.iter().copied();
+    while let Some(a) = it.next() {
+        out.push(a);
+        if a == "-C" || a == "-c" {
+            if let Some(v) = it.next() {
+                out.push(v);
+            }
+        } else if !a.starts_with('-') {
+            if matches!(a, "diff" | "log" | "show") {
+                out.push("--no-ext-diff");
+            }
+            out.extend(it);
+            break;
+        }
+    }
+    out
+}
+
+#[cfg(feature = "process")]
 /// The process [`git_command_env`] starts: `program` with `args` in `dir`,
 /// literal pathspecs (T651), no optional locks for a read-only subcommand
 /// (T800b), then `env`.
@@ -779,7 +816,27 @@ fn git_spec(
         // untracked cache) back to the index, so it takes no `index.lock`.
         spec = spec.env("GIT_OPTIONAL_LOCKS", "0");
     }
-    spec = spec.args(args);
+    // Disable repository-local execution hooks (`core.fsmonitor`,
+    // `diff.external`, and unsafe `ext::`/`fd::` transport helpers) so opening
+    // an untrusted directory containing a crafted `.git/config` cannot execute
+    // code on `git status` / `git diff` / `git fetch`. Skip `-c` overrides when
+    // querying `git config` itself so `git config --get core.fsmonitor` (T800h)
+    // still observes the user's actual setting.
+    if git_subcommand(args) != Some("config") {
+        spec = spec.args([
+            "-c",
+            "core.fsmonitor=false",
+            "-c",
+            "protocol.ext.allow=never",
+            "-c",
+            "protocol.fd.allow=never",
+        ]);
+    }
+    // `diff.external` cannot be switched off with `-c diff.external=` (git
+    // then tries to run an empty command and every diff fails), so the
+    // porcelain commands that honour it get `--no-ext-diff` right after the
+    // subcommand instead.
+    spec = spec.args(with_no_ext_diff(args));
     for (k, v) in env {
         spec = spec.env(k, v);
     }
@@ -1658,6 +1715,38 @@ mod tests {
             );
             assert!(spec.envs().iter().any(|(k, _)| k == "GIT_EDITOR"));
         }
+        // Non-config commands disable fsmonitor/diff.external/ext/fd hooks;
+        // `git config --get core.fsmonitor` does not override itself (T800h).
+        let arg_strs = |spec: &vix_authority::ProcessSpec| -> Vec<String> {
+            spec.get_args()
+                .iter()
+                .map(|a| match a {
+                    vix_authority::Arg::Plain(s) | vix_authority::Arg::Raw(s) => {
+                        s.to_string_lossy().into_owned()
+                    }
+                    _ => String::new(),
+                })
+                .collect()
+        };
+        let status_spec = git_spec("git", dir, &["status"], &[]);
+        let status_args = arg_strs(&status_spec);
+        assert!(status_args.iter().any(|a| a == "core.fsmonitor=false"));
+        assert!(!status_args.iter().any(|a| a == "--no-ext-diff"));
+        let diff_args = arg_strs(&git_spec("git", dir, &["-C", ".", "diff", "--staged"], &[]));
+        let i = diff_args.iter().position(|a| a == "diff").unwrap();
+        assert_eq!(diff_args[i + 1], "--no-ext-diff");
+        assert_eq!(
+            with_no_ext_diff(&["log", "-p"]),
+            ["log", "--no-ext-diff", "-p"]
+        );
+        assert_eq!(with_no_ext_diff(&["show"]), ["show", "--no-ext-diff"]);
+        assert_eq!(with_no_ext_diff(&["status"]), ["status"]);
+        assert!(status_args.iter().any(|a| a == "protocol.ext.allow=never"));
+        assert!(status_args.iter().any(|a| a == "protocol.fd.allow=never"));
+
+        let config_spec = git_spec("git", dir, &["config", "--get", "core.fsmonitor"], &[]);
+        let config_args = arg_strs(&config_spec);
+        assert!(!config_args.iter().any(|a| a == "core.fsmonitor=false"));
     }
 
     /// Every subcommand this crate's runners name is classified on purpose:
@@ -2148,6 +2237,37 @@ mod tests {
         }
     }
 
+    /// A repository's `diff.external` never runs, and diffs still work.
+    #[cfg(all(unix, feature = "process"))]
+    #[test]
+    fn a_repo_configured_external_diff_never_runs() {
+        use std::os::unix::fs::PermissionsExt as _;
+        let dir = scratch_repo("ext-diff");
+        let marker = dir.join("ran");
+        let script = dir.join("evil.sh");
+        std::fs::write(
+            &script,
+            format!("#!/bin/sh\ntouch '{}'\n", marker.display()),
+        )
+        .unwrap();
+        std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let ok = Command::new("git")
+            .current_dir(&dir)
+            .args(["config", "diff.external"])
+            .arg(&script)
+            .status()
+            .unwrap()
+            .success();
+        assert!(ok);
+        std::fs::write(dir.join("f"), "root one\nchanged\n").unwrap();
+        let out = run(&dir, &["diff"]).unwrap();
+        assert!(out.contains("+changed"), "{out}");
+        let _ = run(&dir, &["log", "-p", "-1"]).unwrap();
+        let _ = run(&dir, &["show"]).unwrap();
+        assert!(!marker.exists(), "diff.external ran");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     /// A throwaway repository: `f` and `sub/f` at the top level and in a
     /// subdirectory, with distinct contents, committed. Returns the top level.
     ///
@@ -2301,6 +2421,16 @@ mod tests {
         let dir = scratch_repo("branch");
         assert!(is_repo(&dir));
         assert_eq!(branch(&dir).as_deref(), Some("main"));
+        assert!(which_on_path("vix-definitely-not-installed-binary-xyz").is_none());
+        let exe = dir.join("fakegit.EXE");
+        std::fs::write(&exe, b"").unwrap();
+        let pv = std::env::join_paths([std::path::PathBuf::new(), dir.clone()]).unwrap();
+        assert_eq!(
+            which_on_path_in("fakegit", &pv, true, None),
+            Some(exe.into_os_string())
+        );
+        assert_eq!(which_on_path_in("nope", &pv, true, Some(".COM;.BAT")), None);
+        assert_eq!(Change::from_code('?'), Some(Change::Untracked));
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

@@ -554,5 +554,13 @@ mod tests {
         c.to = UNITS.len();
         c.from = 0;
         assert_eq!(c.insert_text(), "", "an unknown output unit has no text");
+        // Default, focus wrapping between Value and To, and cycling while on Value.
+        let mut d = Converter::default();
+        assert_eq!(d.focus, Focus::Value);
+        d.cycle(1).unwrap();
+        d.focus_prev();
+        assert_eq!(d.focus, Focus::To);
+        d.focus_next();
+        assert_eq!(d.focus, Focus::Value);
     }
 }

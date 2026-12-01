@@ -273,6 +273,10 @@ mod tests {
     use super::*;
 
     #[test]
+    #[allow(
+        clippy::too_many_lines,
+        reason = "one fixture covering every sorted collection"
+    )]
     fn sort_orders_by_name_but_keeps_column_order() {
         let mut s = Snapshot::new(Kind::Postgres, "public");
         s.tables = vec![
@@ -288,6 +292,50 @@ mod tests {
                         ..Column::default()
                     },
                 ],
+                uniques: vec![
+                    Constraint {
+                        name: "u2".into(),
+                        definition: "UNIQUE (a)".into(),
+                        ..Constraint::default()
+                    },
+                    Constraint {
+                        name: "u1".into(),
+                        definition: "UNIQUE (z)".into(),
+                        ..Constraint::default()
+                    },
+                ],
+                checks: vec![
+                    Constraint {
+                        name: "c2".into(),
+                        definition: "CHECK (a > 0)".into(),
+                        ..Constraint::default()
+                    },
+                    Constraint {
+                        name: "c1".into(),
+                        definition: "CHECK (z > 0)".into(),
+                        ..Constraint::default()
+                    },
+                ],
+                foreign_keys: vec![
+                    Constraint {
+                        name: "fk2".into(),
+                        ..Constraint::default()
+                    },
+                    Constraint {
+                        name: "fk1".into(),
+                        ..Constraint::default()
+                    },
+                ],
+                indexes: vec![
+                    Index {
+                        name: "ix2".into(),
+                        ..Index::default()
+                    },
+                    Index {
+                        name: "ix1".into(),
+                        ..Index::default()
+                    },
+                ],
                 ..Table::default()
             },
             Table {
@@ -295,10 +343,83 @@ mod tests {
                 ..Table::default()
             },
         ];
+        s.views = vec![
+            View {
+                name: "vb".into(),
+                depends_on: vec![
+                    ("t2".into(), String::new()),
+                    ("t1".into(), String::new()),
+                    ("t2".into(), String::new()),
+                ],
+                ..View::default()
+            },
+            View {
+                name: "va".into(),
+                ..View::default()
+            },
+        ];
+        s.routines = vec![
+            Routine {
+                name: "r2".into(),
+                arguments: "int".into(),
+                ..Routine::default()
+            },
+            Routine {
+                name: "r1".into(),
+                arguments: "text".into(),
+                ..Routine::default()
+            },
+        ];
+        s.triggers = vec![
+            Trigger {
+                table: "tb".into(),
+                name: "tr2".into(),
+                ..Trigger::default()
+            },
+            Trigger {
+                table: "ta".into(),
+                name: "tr1".into(),
+                ..Trigger::default()
+            },
+        ];
+        s.enums = vec![
+            EnumType {
+                name: "e2".into(),
+                values: vec!["a".into()],
+            },
+            EnumType {
+                name: "e1".into(),
+                values: vec!["b".into()],
+            },
+        ];
+        s.sequences = vec![
+            Sequence {
+                name: "s2".into(),
+                ..Sequence::default()
+            },
+            Sequence {
+                name: "s1".into(),
+                ..Sequence::default()
+            },
+        ];
         s.sort();
         assert_eq!(s.tables[0].name, "a");
         assert_eq!(s.tables[1].columns[0].name, "z");
+        assert_eq!(s.tables[1].uniques[0].name, "u1");
+        assert_eq!(s.tables[1].checks[0].name, "c1");
+        assert_eq!(s.tables[1].foreign_keys[0].name, "fk1");
+        assert_eq!(s.tables[1].indexes[0].name, "ix1");
+        assert_eq!(s.views[0].name, "va");
+        assert_eq!(
+            s.views[1].depends_on,
+            vec![("t1".into(), String::new()), ("t2".into(), String::new())]
+        );
+        assert_eq!(s.routines[0].name, "r1");
+        assert_eq!(s.triggers[0].name, "tr1");
+        assert_eq!(s.enums[0].name, "e1");
+        assert_eq!(s.sequences[0].name, "s1");
         assert!(s.table("b").is_some());
+        assert!(s.view("va").is_some());
     }
 
     #[test]
@@ -317,5 +438,29 @@ mod tests {
             seq.options(),
             "AS bigint INCREMENT BY 1 MINVALUE 1 MAXVALUE 100 START WITH 1 CACHE 1 NO CYCLE"
         );
+        let cycle_seq = Sequence {
+            cycle: true,
+            ..seq.clone()
+        };
+        assert!(cycle_seq.options().ends_with(" CYCLE"));
+        // Exercise derived Debug / Clone / PartialEq across every snapshot model struct.
+        let snap = Snapshot {
+            schema: "public".into(),
+            tables: vec![Table {
+                name: "t".into(),
+                columns: vec![Column::default()],
+                primary_key: Some(Constraint::default()),
+                indexes: vec![Index::default()],
+                ..Table::default()
+            }],
+            views: vec![View::default()],
+            routines: vec![Routine::default()],
+            triggers: vec![Trigger::default()],
+            enums: vec![EnumType::default()],
+            sequences: vec![seq, cycle_seq],
+            ..Snapshot::default()
+        };
+        assert_eq!(snap.clone(), snap);
+        assert_ne!(format!("{snap:?}"), "");
     }
 }

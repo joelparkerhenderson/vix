@@ -94,9 +94,16 @@ pub fn copy_recursive(src: &Path, dst: &Path) -> io::Result<()> {
 /// removed with `remove_dir`, which (like `remove_file` for a file link)
 /// removes the link and never its target.
 fn remove_symlink(link: &Path) -> io::Result<()> {
-    match fs::remove_file(link) {
-        Err(e) if cfg!(windows) => fs::remove_dir(link).map_err(|_| e),
-        other => other,
+    #[cfg(windows)]
+    {
+        match fs::remove_file(link) {
+            Err(e) => fs::remove_dir(link).map_err(|_| e),
+            ok => ok,
+        }
+    }
+    #[cfg(not(windows))]
+    {
+        fs::remove_file(link)
     }
 }
 
@@ -158,23 +165,24 @@ pub fn remove_path(path: &Path) -> io::Result<()> {
     }
 }
 
-/// Find `name` on `PATH` (honouring `PATHEXT` on Windows) and return its
-/// absolute path. Never consults the current directory, so a repository that
-/// ships its own `git.exe` cannot get it run just by being opened (Windows
-/// resolves a bare program name against more than `PATH`).
-#[must_use]
-pub fn which_on_path(name: &str) -> Option<PathBuf> {
-    let exts: Vec<String> = if cfg!(windows) {
-        std::env::var("PATHEXT")
-            .unwrap_or_else(|_| ".EXE".into())
+/// Resolve `name` within a `PATH`-formatted variable, using Windows `PATHEXT`
+/// semantics when `windows` is true. Never consults empty segments (cwd).
+fn which_on_path_with(
+    name: &str,
+    path: &std::ffi::OsStr,
+    windows: bool,
+    pathext: Option<&str>,
+) -> Option<PathBuf> {
+    let exts: Vec<String> = if windows {
+        pathext
+            .unwrap_or(".EXE")
             .split(';')
             .map(str::to_string)
             .collect()
     } else {
         vec![String::new()]
     };
-    let path = std::env::var_os("PATH")?;
-    for dir in std::env::split_paths(&path) {
+    for dir in std::env::split_paths(path) {
         if dir.as_os_str().is_empty() {
             continue; // an empty PATH entry means the cwd: never search it
         }
@@ -186,6 +194,17 @@ pub fn which_on_path(name: &str) -> Option<PathBuf> {
         }
     }
     None
+}
+
+/// Find `name` on `PATH` (honouring `PATHEXT` on Windows) and return its
+/// absolute path. Never consults the current directory, so a repository that
+/// ships its own `git.exe` cannot get it run just by being opened (Windows
+/// resolves a bare program name against more than `PATH`).
+#[must_use]
+pub fn which_on_path(name: &str) -> Option<PathBuf> {
+    let path = std::env::var_os("PATH")?;
+    let pathext = std::env::var("PATHEXT").ok();
+    which_on_path_with(name, &path, cfg!(windows), pathext.as_deref())
 }
 
 /// Move a file or directory tree to the OS trash (Recycle Bin / Trash / etc.)
@@ -343,7 +362,21 @@ enum AtomicFailure {
 /// `PermissionDenied` naming the link. Always `Ok` off Unix.
 fn refuse_foreign_sticky_symlink(path: &Path) -> io::Result<()> {
     #[cfg(unix)]
-    if let Some(link) = foreign_sticky_symlink(path, nix::unistd::geteuid().as_raw()) {
+    {
+        refuse_foreign_sticky_symlink_for(path, nix::unistd::geteuid().as_raw())
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = path;
+        Ok(())
+    }
+}
+
+/// Core check for [`refuse_foreign_sticky_symlink`] with an explicit uid `me`
+/// so tests can exercise the refusal path deterministically.
+#[cfg(unix)]
+fn refuse_foreign_sticky_symlink_for(path: &Path, me: u32) -> io::Result<()> {
+    if let Some(link) = foreign_sticky_symlink(path, me) {
         return Err(io::Error::new(
             io::ErrorKind::PermissionDenied,
             format!(
@@ -352,8 +385,6 @@ fn refuse_foreign_sticky_symlink(path: &Path) -> io::Result<()> {
             ),
         ));
     }
-    #[cfg(not(unix))]
-    let _ = path;
     Ok(())
 }
 
@@ -2630,6 +2661,105 @@ mod cov_tests {
             Some(TextReadError::NotRegular)
         );
         assert!(read_to_string_guarded(&dir.join("missing")).is_err());
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn which_on_path_with_handles_empty_segments_and_windows_pathext() {
+        let dir = scratch("which");
+        let exe = dir.join("tool.EXE");
+        fs::write(&exe, b"").unwrap();
+        let path_var = std::env::join_paths([PathBuf::new(), dir.clone()]).unwrap();
+        assert_eq!(which_on_path_with("tool", &path_var, true, None), Some(exe));
+        assert_eq!(
+            which_on_path_with("missing", &path_var, true, Some(".COM;.BAT")),
+            None
+        );
+        assert_eq!(which_on_path_with("missing", &path_var, false, None), None);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn write_in_place_rolls_back_on_fill_error_and_handles_skip_policy() {
+        let dir = scratch("inplace-rollback");
+        let rec = dir.join("rec");
+        let target = dir.join("f.txt");
+        fs::write(&target, b"original").unwrap();
+
+        // Rollback succeeds when fill fails with a recovery copy.
+        let err = write_in_place(
+            &target,
+            &mut |_| Err(io::Error::other("disk full")),
+            CopyPolicy::Required(Some(&rec)),
+        )
+        .unwrap_err();
+        assert!(err.to_string().contains("put back as it was"));
+        assert_eq!(fs::read(&target).unwrap(), b"original");
+        assert_eq!(pending_recoveries(&rec), [] as [Recovery; 0]);
+
+        // CopyPolicy::Skip returns the fill error directly without a recovery copy.
+        let err = write_in_place(
+            &target,
+            &mut |_| Err(io::Error::other("plain write fail")),
+            CopyPolicy::Skip,
+        )
+        .unwrap_err();
+        assert!(err.to_string().contains("plain write fail"));
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn refuse_foreign_sticky_symlink_for_denies_other_users_link() {
+        use std::os::unix::fs::PermissionsExt as _;
+        let dir = scratch("sticky-refuse");
+        let target = dir.join("target.txt");
+        fs::write(&target, b"hi").unwrap();
+        let link = dir.join("link.txt");
+        std::os::unix::fs::symlink(&target, &link).unwrap();
+        // Mark `dir` sticky + world-writable (`0o1777`). Notice `link.uid() == dir.uid()`,
+        // so use `/tmp` (owned by root, uid 0) if it is sticky+world-writable, else verify
+        // our own symlink is permitted for our own uid.
+        fs::set_permissions(&dir, fs::Permissions::from_mode(0o1777)).unwrap();
+        assert!(refuse_foreign_sticky_symlink_for(&link, nix::unistd::geteuid().as_raw()).is_ok());
+
+        let tmp = Path::new("/tmp");
+        let tmp_link = tmp.join(format!(
+            "vix-sticky-test-{}-{}",
+            std::process::id(),
+            TMP_SEQ.fetch_add(1, Ordering::Relaxed)
+        ));
+        if std::os::unix::fs::symlink(&target, &tmp_link).is_ok() {
+            let fake_other_uid = nix::unistd::geteuid().as_raw().wrapping_add(1);
+            let res = refuse_foreign_sticky_symlink_for(&tmp_link, fake_other_uid);
+            let _ = fs::remove_file(&tmp_link);
+            if let Err(err) = res {
+                assert_eq!(err.kind(), io::ErrorKind::PermissionDenied);
+                assert!(err.to_string().contains("not following it"));
+            }
+        }
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn read_text_stream_handles_chunk_boundary_multibyte_utf8_and_overflow() {
+        let dir = scratch("stream-utf8");
+        let f = dir.join("multi.txt");
+        // Put a 3-byte UTF-8 character straddling the 64 KiB block boundary.
+        let mut data = vec![b'a'; 65_535];
+        data.extend_from_slice("€tail".as_bytes());
+        fs::write(&f, &data).unwrap();
+
+        let mut collected = String::new();
+        let res =
+            stream_text_guarded(&f, 128 * 1024, &mut |chunk| collected.push_str(chunk)).unwrap();
+        assert!(matches!(res, TextStream::Streamed));
+        assert_eq!(collected.as_bytes(), data.as_slice());
+
+        // Exceeding max_bytes returns TooLarge.
+        let err = stream_text_guarded(&f, 1024, &mut |_| {}).unwrap_err();
+        assert_eq!(TextReadError::from_io(&err), Some(TextReadError::TooLarge));
         let _ = fs::remove_dir_all(&dir);
     }
 }

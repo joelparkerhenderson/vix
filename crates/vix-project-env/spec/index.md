@@ -16,7 +16,7 @@ Tried in this order; the first that yields variables wins. User-defined detector
 | ------ | ----------- | --------------- | ------------------ |
 | direnv | `.envrc` | `direnv export json` in the root | yes |
 | mise   | `.mise.toml`, `mise.toml`, `.tool-versions` | `mise env --json` in the root | yes |
-| venv   | `.venv/pyvenv.cfg` or `venv/pyvenv.cfg` | `VIRTUAL_ENV` set, `<venv>/bin` (`Scripts` on Windows) prefixed onto `PATH`, `PYTHONHOME` removed | no, reads files only |
+| venv   | `.venv/pyvenv.cfg` or `venv/pyvenv.cfg` | `VIRTUAL_ENV` set, `<venv>/bin` (`Scripts` on Windows) prefixed onto `PATH`, `PYTHONHOME` removed | no, reads files only; still activates only in a trusted workspace (its `bin` on `PATH` could shadow tools) |
 | custom | a `[[detector]]` in `.vix/env.toml` or the user-level `env.toml` | its own `command`, no shell | yes |
 
 ## User-defined detectors
@@ -85,16 +85,19 @@ A missing or invalid file is ignored whole.
 ## Trust
 
 **Nothing runs or loads an environment from an untrusted workspace.**
-`direnv` and `mise` execute project-controlled code, so `resolve(root,
-trusted)` calls the runner only when `trusted` is true. An untrusted
-workspace with such a source reports it in `Resolved::blocked` (the app shows
-a status message) and falls back to the `.venv` source, which only reads
-files. The app passes the workspace-trust decision (T132/T627, stored in
+`direnv`, `mise`, and custom detectors execute project-controlled code during
+resolution, and `.venv` / `venv` prepends workspace-controlled executables onto
+`PATH` (which could shadow language servers, `sh`, or terminal tools).
+Accordingly `resolve(root, trusted)` activates **any** source only when
+`trusted` is true. An untrusted workspace reports the first applicable source in
+`Resolved::blocked` (the app shows a status message) and leaves `Resolved::env`
+empty. The app passes the workspace-trust decision (T132/T627, stored in
 `vix-session` as `scripts_trusted`, and also requiring a trusted remote
 workspace: `App::workspace_trusted`). Accepting the trust prompt re-resolves
-the environment. The trust prompt is also raised for a workspace that has an `.envrc`, a
-mise config or `.vix/env.toml` (`ScriptTrustPrompt::env`), so such a
-workspace no longer stays untrusted silently. Commands that run on a remote authority are not given the local
+the environment. The trust prompt is raised for a workspace that has an
+`.envrc`, a mise config, a `.venv`/`venv`, or `.vix/env.toml`
+(`ScriptTrustPrompt::env`), so such a workspace no longer stays untrusted
+silently. Commands that run on a remote authority are not given the local
 environment (local paths mean nothing there).
 
 ## Applying it

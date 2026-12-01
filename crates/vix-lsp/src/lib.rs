@@ -573,6 +573,15 @@ fn missing_rustup_component<'a>(
         .then(|| name.to_string())
 }
 
+/// Ensure no language server subprocess is orphaned if a [`Server`] is dropped
+/// without an explicit [`Lsp::shutdown`].
+impl Drop for Server {
+    fn drop(&mut self) {
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+    }
+}
+
 /// How far a server supports code lenses (T726).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum LensSupport {
@@ -3015,8 +3024,21 @@ impl Lsp {
         for (_, mut server) in self.servers.drain() {
             server.write_now(&message::request(server.next_id, "shutdown", &Value::Null));
             server.write_now(&message::notification("exit", &Value::Null));
-            let _ = server.child.kill();
-            let _ = server.child.wait(); // reap so no zombie is left behind
+            // Give the writer thread and server a brief window to flush and
+            // exit cleanly before falling back to SIGKILL.
+            let start = std::time::Instant::now();
+            let timeout = std::time::Duration::from_millis(150);
+            loop {
+                if matches!(server.child.try_wait(), Ok(Some(_)) | Err(_)) {
+                    break;
+                }
+                if start.elapsed() >= timeout {
+                    let _ = server.child.kill();
+                    let _ = server.child.wait(); // reap so no zombie is left behind
+                    break;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(10));
+            }
         }
     }
 }

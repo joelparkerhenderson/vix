@@ -127,12 +127,40 @@ pub(crate) fn accept_stream(
     timeout: Duration,
 ) -> Result<(Link, LinkReader), NetError> {
     stream.set_nodelay(true)?;
-    stream.set_read_timeout(Some(timeout))?;
     stream.set_write_timeout(Some(timeout))?;
+    // Enforce a cumulative deadline across the entire handshake so a slowloris
+    // peer trickling 1 byte every `timeout - ε` cannot pin a handshake slot.
+    let deadline = std::time::Instant::now().checked_add(timeout);
+    let set_remaining = |s: &TcpStream| -> Result<(), NetError> {
+        if let Some(dl) = deadline {
+            let now = std::time::Instant::now();
+            if now >= dl {
+                return Err(NetError::Io(std::io::ErrorKind::TimedOut));
+            }
+            let remaining = dl.saturating_duration_since(now);
+            s.set_read_timeout(Some(remaining))?;
+        } else {
+            s.set_read_timeout(Some(timeout))?;
+        }
+        Ok(())
+    };
+    let read_exact_bounded = |s: &mut TcpStream, buf: &mut [u8]| -> Result<(), NetError> {
+        let mut filled = 0usize;
+        while filled < buf.len() {
+            set_remaining(s)?;
+            let slice = buf.get_mut(filled..).ok_or(NetError::Protocol)?;
+            let n = std::io::Read::read(s, slice)?;
+            if n == 0 {
+                return Err(NetError::Io(std::io::ErrorKind::UnexpectedEof));
+            }
+            filled = filled.checked_add(n).ok_or(NetError::Protocol)?;
+        }
+        Ok(())
+    };
 
     // Cheap checks first: wrong magic or version never reaches the crypto.
     let mut pre = [0u8; 13];
-    std::io::Read::read_exact(&mut stream, &mut pre)?;
+    read_exact_bounded(&mut stream, &mut pre)?;
     if &pre[..4] != MAGIC || pre[4] != WIRE_VERSION {
         return Err(NetError::Protocol);
     }
@@ -149,10 +177,14 @@ pub(crate) fn accept_stream(
             .psk(0, &secret)?
             .prologue(&pro)?
             .build_responder()?;
-        let first = read_frame(&mut stream)?;
-        if first.len() > MAX_HANDSHAKE_FRAME {
+        let mut len_buf = [0u8; 2];
+        read_exact_bounded(&mut stream, &mut len_buf)?;
+        let len = usize::from(u16::from_be_bytes(len_buf));
+        if len > MAX_HANDSHAKE_FRAME {
             return Err(NetError::Protocol);
         }
+        let mut first = vec![0u8; len];
+        read_exact_bounded(&mut stream, &mut first)?;
         let mut payload = [0u8; 1024];
         hs.read_message(&first, &mut payload)?;
         let mut buf = [0u8; 1024];

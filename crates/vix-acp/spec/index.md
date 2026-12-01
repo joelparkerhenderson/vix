@@ -103,8 +103,20 @@ Agents can write files and run commands, so:
 - **Terminals run only on a yes.** `terminal/create` asks to run a command.
   The host checks the working directory (absolute, inside the workspace, an
   existing directory; none given means the root) and refuses an escaping one
-  without asking. Otherwise it opens the same prompt as a permission request,
-  naming the full command line (`prompt.acp_terminal`); only `y`/`yes` starts
+  without asking. It also refuses, without asking, an environment override
+  that injects code at startup (`terminal::is_safe_env_name`, matched ASCII
+  case-insensitively): an empty name or one holding `=` or NUL, a value
+  holding NUL, the loader hooks `LD_*` and `DYLD_*`, Bash's exported
+  functions `BASH_FUNC_*`, and the shell and runtime startup variables
+  `BASH_ENV`, `ENV`, `ZDOTDIR`, `SHELLOPTS`, `BASHOPTS`, `PYTHONSTARTUP`,
+  `NODE_OPTIONS`, `PERL5OPT`, `RUBYOPT`, `JAVA_TOOL_OPTIONS`,
+  `_JAVA_OPTIONS` and `JDK_JAVA_OPTIONS`; the status line names the variable
+  (`status.acp_env_refused`) and `Terminal::spawn` refuses them again.
+  Ordinary variables (`PATH`, `EDITOR`, proxies, …) are not refused: the
+  prompt shows every override and the working directory, so the user decides.
+  Otherwise it opens the same prompt as a permission request,
+  naming the full command line with its `NAME=value` overrides and working
+  directory (`prompt.acp_terminal`); only `y`/`yes` starts
   it, and Esc, anything else, or the agent stopping answers with an error and
   starts nothing. The command is the program plus its arguments, executed as
   argv with no shell and no stdin; stdout and stderr merge into one buffer kept

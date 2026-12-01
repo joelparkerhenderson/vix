@@ -417,5 +417,13 @@ mod tests {
         // The same hunk against much shorter text is out of range, not clamped.
         assert_eq!(copy_hunk(&h, 0, Side::Left, "", ""), None);
         assert_eq!(copy_hunk(&h, 5, Side::Left, "a\nb\n", "a\nX\n"), None);
+        // Copy a hunk into a CRLF buffer without a trailing newline exercises `newline_of`.
+        let h2 = hunks("a\r\nb", "a\r\nb\r\nc");
+        assert_eq!(
+            copy_hunk(&h2, 0, Side::Right, "a\r\nb", "a\r\nb\r\nc").unwrap(),
+            "a\r\nb\r\nc"
+        );
+        assert_eq!(newline_of("a\r\nb"), "\r\n");
+        assert_eq!(newline_of("a\nb"), "\n");
     }
 }

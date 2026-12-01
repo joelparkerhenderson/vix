@@ -817,6 +817,35 @@ fn picker_row(kind: ExecKind) -> String {
     }
 }
 
+/// Format a connect or canonicalize failure from [`connect_worker`] using the
+/// SSH or container error message template.
+#[cfg(feature = "tasks")]
+fn format_remote_connect_error(is_ssh: bool, host: &str, error: &io::Error) -> String {
+    if is_ssh {
+        t!(
+            "msg.remote_connect_failed_batch",
+            host = host,
+            error = error
+        )
+        .to_string()
+    } else {
+        t!("msg.remote_container_failed", name = host, error = error).to_string()
+    }
+}
+
+/// Split a canonicalized remote path into `(workspace_root, optional_file)`.
+#[cfg(feature = "tasks")]
+fn split_remote_target_path(path: PathBuf, is_dir: bool) -> (PathBuf, Option<PathBuf>) {
+    if is_dir {
+        (path, None)
+    } else {
+        let root = path
+            .parent()
+            .map_or_else(|| PathBuf::from("/"), Path::to_path_buf);
+        (root, Some(path))
+    }
+}
+
 /// Connect to `target` without prompting (`ssh`'s `BatchMode`; a container
 /// engine never prompts), resolve its path, and split it into a workspace
 /// root and an optional file to open.
@@ -828,35 +857,13 @@ pub(super) fn connect_worker(
 ) -> Result<Connected, String> {
     let host = target.host();
     let is_ssh = matches!(target, RemoteTarget::Ssh(_));
-    let failed = |e: io::Error| {
-        if is_ssh {
-            t!(
-                "msg.remote_connect_failed_batch",
-                host = host.clone(),
-                error = e
-            )
-            .to_string()
-        } else {
-            t!(
-                "msg.remote_container_failed",
-                name = host.clone(),
-                error = e
-            )
-            .to_string()
-        }
-    };
+    let failed = |e: io::Error| format_remote_connect_error(is_ssh, &host, &e);
     let remote_path = PathBuf::from(target.path());
     let connection = target.connect(options, false).map_err(failed)?;
     let auth = connection.authority;
     let path = auth.canonicalize(&remote_path).map_err(failed)?;
-    let (root, file) = if auth.is_dir(&path) {
-        (path, None)
-    } else {
-        let root = path
-            .parent()
-            .map_or_else(|| PathBuf::from("/"), Path::to_path_buf);
-        (root, Some(path))
-    };
+    let is_dir = auth.is_dir(&path);
+    let (root, file) = split_remote_target_path(path, is_dir);
     let agent_note = crate::remote::agent_note(&target.label(), &connection.agent);
     let mut target = target;
     target.set_path(root.to_string_lossy().into_owned());
@@ -1316,5 +1323,31 @@ mod tests {
         app.choose_recent_remote(&[], &names, 5);
         assert!(app.prompt.is_some());
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[cfg(feature = "tasks")]
+    #[test]
+    fn remote_error_messages_and_target_path_splitting_cover_both_kinds() {
+        let err = io::Error::other("refused");
+        let ssh_msg = format_remote_connect_error(true, "box.example", &err);
+        assert!(ssh_msg.contains("box.example"));
+        let ctr_msg = format_remote_connect_error(false, "devbox", &err);
+        assert!(ctr_msg.contains("devbox"));
+
+        assert_eq!(
+            split_remote_target_path(PathBuf::from("/srv/app"), true),
+            (PathBuf::from("/srv/app"), None)
+        );
+        assert_eq!(
+            split_remote_target_path(PathBuf::from("/srv/app/main.rs"), false),
+            (
+                PathBuf::from("/srv/app"),
+                Some(PathBuf::from("/srv/app/main.rs"))
+            )
+        );
+        assert_eq!(
+            split_remote_target_path(PathBuf::from("/"), false),
+            (PathBuf::from("/"), Some(PathBuf::from("/")))
+        );
     }
 }

@@ -92,6 +92,7 @@ job_examples() {
 	run cargo run --example render_frame -- index.md >/dev/null
 	run cargo run --example textops_pipeline -- index.md >/dev/null
 	run cargo run --example query_search -- tui/examples/demo-workspace TODO >/dev/null
+	run cargo run --example chaos_monkey -- --seed 1 --iterations 3 --events 150 >/dev/null
 }
 job_doc() { RUSTDOCFLAGS="-D warnings" run cargo doc --workspace --no-deps; }
 job_reference_docs() {
@@ -115,6 +116,7 @@ job_check() {
 	job_licenses
 }
 job_feature_combos() {
+	run cargo check --workspace --all-targets --no-default-features
 	run cargo clippy -p vix-tui --no-default-features --all-targets -- -D warnings
 	run cargo test -p vix-tui --no-default-features
 	run cargo test -p vix-editor-core --features syntax-all --lib textobject
@@ -128,6 +130,7 @@ job_feature_combos() {
 	run cargo clippy -p vix-tui --features matrix --all-targets -- -D warnings
 	run cargo test -p vix-tui --features matrix --lib matrix
 	run cargo test -p vix-matrix-protocol --features net
+	run cargo test -p vix-tui --features cowork,jupyter,matrix,ai-agents --lib
 	run cargo hack check -p vix-tui --each-feature --no-dev-deps
 }
 job_docs_check() { run python3 scripts/check-docs; }

@@ -487,6 +487,16 @@ mod tests {
         assert_eq!(apply("é-é", &[(2, 3)], "e"), "é-e");
         assert_eq!(apply("abab", &[(0, 2), (2, 4)], "x"), "xx");
         assert_eq!(err("s/a/b/q").to_string(), "unsupported flag 'q'");
+        for e in [
+            SubstituteError::Range("1,2".into()),
+            SubstituteError::Delimiter('a'),
+            SubstituteError::EmptyPattern,
+            SubstituteError::Pattern(".*".into()),
+            SubstituteError::Replacement("&".into()),
+            SubstituteError::Flag('x'),
+        ] {
+            assert_ne!(e.to_string(), "");
+        }
     }
 
     #[test]

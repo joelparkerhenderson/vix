@@ -301,8 +301,8 @@ if [ "$tier" = fast ]; then
 	fi
 fi
 
-step_begin "cargo fmt --check" fmt
-cargo fmt --check
+step_begin "cargo fmt --all --check" fmt
+cargo fmt --all --check
 step_end
 
 if in_tier push; then
@@ -390,7 +390,7 @@ print(" ".join("-p " + n for n in sorted(want)))
 }
 
 semver_target=${VIX_SEMVER_TARGET:-${XDG_CACHE_HOME:-$HOME/.cache}/vix/semver-target}
-semver_excludes="--exclude vix-cowork --exclude vix-cowork-net --exclude vix-encoding --exclude vix-fhir --exclude vix-git-graph --exclude vix-hl7 --exclude vix-im --exclude vix-im-irc --exclude vix-im-panel --exclude vix-oci --exclude vix-oci-panel --exclude vix-todo-tree --exclude vix-choice-list --exclude vix-mcp-server --exclude vix-authority --exclude vix-large-file --exclude vix-jupyter --exclude vix-jupyter-core --exclude vix-undo-tree-panel --exclude vix-review --exclude vix-project-env --exclude vix-acp --exclude vix-ai-agents"
+semver_excludes=""
 
 # Run cargo-semver-checks on the whole workspace (minus the crates that have no
 # release yet) or, with --scope changed, only on the changed crates and their

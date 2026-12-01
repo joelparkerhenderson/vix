@@ -276,6 +276,19 @@ and never a glob: staging `app/[id]/p` (a Next.js-style route folder) no longer
 also stages `app/i/p`. No caller relies on pathspec magic; one that ever needs
 it opts back in with `:(glob)`.
 
+## Repository config cannot run code
+
+A repository's own `.git/config` is untrusted input: opening a folder must
+not run a program it names. Every runner except `git config` itself (so
+`git config --get core.fsmonitor` still reads the real value, T800h) passes
+`-c core.fsmonitor=false -c protocol.ext.allow=never -c protocol.fd.allow=never`,
+and `diff`, `log` and `show` get `--no-ext-diff` right after the
+subcommand (`with_no_ext_diff`). `diff.external` is not overridden with
+`-c diff.external=`: git then runs an empty command and every diff fails.
+Tests: `git_spec`'s argument checks and `a_repo_configured_external_diff_never_runs`
+(a repository whose `diff.external` would leave a marker file: `diff`,
+`log -p` and `show` all work and the marker never appears).
+
 ## When git state is read (T830, T800a)
 
 The App keeps a snapshot of the workspace's git state: whether it is a

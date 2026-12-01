@@ -202,8 +202,14 @@ pub fn complete(
     let body = provider.request_body(model, instruction, input);
     // A provider's HTTP error status carries a JSON error body that
     // `parse_response` reports, so a status is not a transport error.
+    // Enforce explicit connect/global timeouts so a hung endpoint cannot leak
+    // background threads, and disable automatic redirects so provider API key
+    // headers (`x-api-key`, `Authorization`) can never leak across origins.
     let agent: ureq::Agent = ureq::Agent::config_builder()
         .http_status_as_error(false)
+        .timeout_connect(Some(std::time::Duration::from_secs(15)))
+        .timeout_global(Some(std::time::Duration::from_secs(120)))
+        .max_redirects(0)
         .build()
         .into();
     // Serialized here (compact) rather than via `send_json`, which pretty-prints.
@@ -248,5 +254,21 @@ mod tests {
         assert!(Provider::Anthropic.requires_api_key());
         assert!(Provider::OpenAi.requires_api_key());
         assert!(!Provider::Ollama.requires_api_key());
+        assert!(
+            Provider::Anthropic
+                .default_endpoint()
+                .contains("anthropic.com")
+        );
+        assert!(Provider::Ollama.default_endpoint().contains("11434"));
+        assert!(Provider::Anthropic.default_model().contains("claude"));
+        let req = Provider::Anthropic.request_body("claude-sonnet-5", "hi", "code");
+        assert_eq!(req["model"], "claude-sonnet-5");
+        let hdrs = Provider::Anthropic.headers("sk-test");
+        assert!(hdrs.iter().any(|(k, _)| *k == "x-api-key"));
+        let parsed = Provider::Anthropic
+            .parse_response(&serde_json::json!({"content": [{"type": "text", "text": "ok"}]}))
+            .unwrap();
+        assert_eq!(parsed, "ok");
+        assert_eq!(AiError::NoContent("empty").to_string(), "empty");
     }
 }

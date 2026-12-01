@@ -401,5 +401,9 @@ mod tests {
         assert_eq!(parse_result_line("just some prose"), None);
         assert_eq!(parse_result_line("a.rs no colon at all"), None);
         assert_eq!(parse_result_line("a.rs:not-a-number: text"), None);
+        let mut ws = WorkspaceSearch::new(false);
+        ws.field = Field::ExcludePath;
+        ws.toggle_field();
+        assert_eq!(ws.field, Field::Query);
     }
 }

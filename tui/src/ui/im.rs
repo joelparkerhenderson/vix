@@ -423,6 +423,22 @@ mod tests {
         assert_eq!(wrap("漢字漢字", 4), vec!["漢字", "漢字"]);
         assert_eq!(wrap("", 4), vec![""]);
     }
+
+    #[test]
+    fn draw_roster_renders_rows_and_skips_zero_height() {
+        use ratatui::Terminal;
+        use ratatui::backend::TestBackend;
+        let roster = vec!["alice".to_string(), "bob".to_string()];
+        let mut term = Terminal::new(TestBackend::new(20, 4)).unwrap();
+        term.draw(|frame| {
+            super::draw_roster(&roster, frame, ratatui::layout::Rect::new(0, 0, 20, 0));
+            super::draw_roster(&roster, frame, ratatui::layout::Rect::new(0, 0, 20, 2));
+        })
+        .unwrap();
+        let buf = term.backend().buffer();
+        let text: String = (0..20).map(|x| buf[(x, 0)].symbol()).collect();
+        assert!(text.contains("alice"), "{text:?}");
+    }
 }
 
 #[cfg(test)]

@@ -27,6 +27,16 @@ use std::thread::JoinHandle;
 use std::time::Duration;
 use vix_cowork::peer::sanitize_name;
 use vix_cowork::wire::{ErrorCode, Message, PROTOCOL_VERSION};
+use zeroize::Zeroize;
+
+/// Session static Noise keypair whose private bytes are zeroized on drop.
+struct ZeroizingKeypair(Keypair);
+
+impl Drop for ZeroizingKeypair {
+    fn drop(&mut self) {
+        self.0.private.zeroize();
+    }
+}
 
 /// Concurrent in-flight handshakes; further connections are dropped.
 pub const MAX_HANDSHAKES: usize = 8;
@@ -139,7 +149,7 @@ impl Listener {
         let thread = {
             let invites = Arc::clone(&invites);
             let stop = Arc::clone(&stop);
-            std::thread::spawn(move || accept_loop(&socket, &keypair, &invites, &stop, &tx))
+            std::thread::spawn(move || accept_loop(&socket, keypair, &invites, &stop, &tx))
         };
         Ok(Self {
             local,
@@ -218,17 +228,14 @@ impl Drop for Listener {
 /// into an `Arc` because the handshake threads outlive this borrow.
 fn accept_loop(
     socket: &TcpListener,
-    keypair: &Keypair,
+    keypair: Keypair,
     invites: &Arc<InviteTable>,
     stop: &AtomicBool,
     tx: &Sender<Knock>,
 ) {
     let handshakes = Arc::new(AtomicUsize::new(0));
     let pending = Arc::new(AtomicUsize::new(0));
-    let key = Arc::new(Keypair {
-        private: keypair.private.clone(),
-        public: keypair.public.clone(),
-    });
+    let key = Arc::new(ZeroizingKeypair(keypair));
     while !stop.load(Ordering::SeqCst) {
         match socket.accept() {
             Ok((stream, _)) => {
@@ -249,13 +256,14 @@ fn accept_loop(
                 std::thread::spawn(move || {
                     let _hs_slot = hs_slot;
                     let Ok((link, mut reader)) =
-                        accept_stream(stream, &key, &invites, HANDSHAKE_TIMEOUT)
+                        accept_stream(stream, &key.0, &invites, HANDSHAKE_TIMEOUT)
                     else {
                         return;
                     };
-                    let _ = reader.set_timeout(Some(HANDSHAKE_TIMEOUT));
-                    // The guest must speak first, within the same deadline.
-                    let Ok(Message::Hello { version, name }) = reader.recv() else {
+                    // The guest must speak first, within one cumulative deadline.
+                    let Ok(Message::Hello { version, name }) =
+                        reader.recv_with_timeout(HANDSHAKE_TIMEOUT)
+                    else {
                         link.close();
                         return;
                     };
@@ -328,11 +336,10 @@ pub fn join(
         version: PROTOCOL_VERSION,
         name: name.to_string(),
     })?;
-    // The host's human may take a while; wait up to `consent_timeout` only for
-    // the decision, then go back to waiting indefinitely.
-    reader.set_timeout(Some(consent_timeout))?;
-    let welcome = reader.recv()?;
-    reader.set_timeout(None)?;
+    // The host's human may take a while; wait up to a cumulative
+    // `consent_timeout` only for the decision, then go back to waiting
+    // indefinitely.
+    let welcome = reader.recv_with_timeout(consent_timeout)?;
     match welcome {
         Message::Welcome { .. } => Ok(Joined {
             link,
@@ -341,5 +348,65 @@ pub fn join(
         }),
         Message::Error { code } => Err(NetError::Refused(code)),
         _ => Err(NetError::Protocol),
+    }
+}
+
+#[cfg(test)]
+mod slot_tests {
+    use super::*;
+
+    #[test]
+    fn slot_respects_cap_and_formats_debug() {
+        let counter = Arc::new(AtomicUsize::new(0));
+        let s1 = take_slot(&counter, 1).expect("first slot");
+        assert_eq!(format!("{s1:?}"), "Slot");
+        assert!(take_slot(&counter, 1).is_none(), "second slot exceeds cap");
+        assert_eq!(counter.load(Ordering::SeqCst), 1);
+        drop(s1);
+        assert_eq!(counter.load(Ordering::SeqCst), 0);
+        assert!(take_slot(&counter, 1).is_some(), "slot freed on drop");
+    }
+
+    #[test]
+    fn excess_pending_knocks_are_declined() {
+        let listener = Listener::bind("127.0.0.1:0".parse().unwrap()).unwrap();
+        let addr = listener.local_addr().to_string();
+        let mut handles = Vec::new();
+        // Fill all MAX_PENDING_KNOCKS slots without approving or declining.
+        for i in 0..MAX_PENDING_KNOCKS {
+            let invite = listener.new_invite(&addr, Duration::from_secs(30)).unwrap();
+            handles.push(std::thread::spawn(move || {
+                let _ = join(
+                    &invite,
+                    &format!("g{i}"),
+                    Duration::from_secs(2),
+                    Duration::from_millis(500),
+                );
+            }));
+        }
+        // Drain the queued knocks into a vec so their slots remain held.
+        let mut held = Vec::new();
+        let deadline = std::time::Instant::now() + Duration::from_secs(3);
+        while held.len() < MAX_PENDING_KNOCKS && std::time::Instant::now() < deadline {
+            if let Some(k) = listener.try_knock() {
+                held.push(k);
+            } else {
+                std::thread::sleep(Duration::from_millis(10));
+            }
+        }
+        assert_eq!(held.len(), MAX_PENDING_KNOCKS);
+        // The next guest exceeds MAX_PENDING_KNOCKS and gets ErrorCode::Declined immediately.
+        let overflow_invite = listener.new_invite(&addr, Duration::from_secs(30)).unwrap();
+        let res = join(
+            &overflow_invite,
+            "overflow",
+            Duration::from_secs(2),
+            Duration::from_secs(2),
+        );
+        assert!(matches!(res, Err(NetError::Refused(ErrorCode::Declined))));
+        drop(held);
+        for h in handles {
+            let _ = h.join();
+        }
     }
 }

@@ -1249,4 +1249,27 @@ mod tests {
         let p = parse("a ${99999999999:x} b");
         assert!(p.stops.is_empty(), "{:?}", p.stops);
     }
+
+    #[test]
+    fn transform_format_handles_escapes_conditionals_and_literal_dollars() {
+        // Escapes inside format text and outside, `${1}` plain group,
+        // `${1:?then:else}`, `${1:?missing_colon}`, literal `$`, unknown `\q`.
+        assert!(parse_format(r"\$ \\ \/ \} \: \q $ ${1} ${1:?a\:b:c} ${1:fallback}").is_some());
+        assert!(parse_format("${1:?no_colon}").is_none());
+        assert!(parse_format("${1:/bogus}").is_none());
+        assert!(parse_format("${1!bad}").is_none());
+        // Choice escape (`\,`, `\|`) + `skip_to_brace` with `\}` and unterminated `{` + unknown syntax.
+        let empty = std::collections::HashMap::new();
+        assert_eq!(parse(r"${1|a\,b,c|}").text, "a,b");
+        assert_eq!(parse(r"${1|a\|b,c|}").text, "a|b");
+        assert_eq!(parse_lsp(r"${VAR}").text, "");
+        assert_eq!(parse_lsp(r"${VAR/a/\}/g}").text, "");
+        assert_eq!(parse_lsp(r"${VAR/unterminated").text, "${VAR/unterminated");
+        assert_eq!(parse_lsp(r"${VAR!bad}").text, "${VAR!bad}");
+        assert_eq!(parse_lsp(r"${1!bad}").text, "${1!bad}");
+        assert_eq!(
+            parse_with_variables(r"${TM_FILENAME!bad}", &empty).text,
+            "${TM_FILENAME!bad}"
+        );
+    }
 }

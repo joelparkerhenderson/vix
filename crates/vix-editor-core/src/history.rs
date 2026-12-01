@@ -10,8 +10,11 @@
 //!
 //! Invariants: node `0` is the root and is never pruned; `current` always
 //! indexes a live node; every live node's `parent`/`children` point at live
-//! nodes. Pruning ([`History::new`]'s `max_items`) only removes off-path
-//! leaves, so the root-to-current path is always intact. See
+//! nodes. Pruning ([`History::new`]'s `max_items`) first removes off-path
+//! leaves; once only the root-to-current path is left it drops the oldest
+//! state after the root and re-parents its child onto the root, so the root
+//! then stands for that dropped state's text (undo stops there) and the path
+//! from the root to `current` still replays exactly. See
 //! `crates/vix-editor-core/spec/index.md`.
 
 use std::collections::HashSet;
@@ -72,9 +75,18 @@ pub struct History {
     nodes: Vec<Option<Node>>,
     /// Arena index of the current state.
     current: usize,
-    /// Soft cap on the number of live nodes; the oldest off-path leaves are
-    /// pruned beyond it.
+    /// Cap on the number of live nodes; off-path leaves are pruned first, and
+    /// when the history is strictly linear the oldest state past the root is
+    /// dropped so linear editing stays O(1) and bounded in memory.
     max_items: usize,
+    /// Cached count of live (`Some`) slots in `nodes`; `0` means uncomputed
+    /// (e.g. right after deserialization or `squash_since`).
+    #[serde(skip)]
+    live_count: usize,
+    /// Whether any live node may have more than one child (`None` = unknown
+    /// after deserialization, `Some(false)` = strictly linear fast path).
+    #[serde(skip)]
+    has_branches: Option<bool>,
 }
 
 impl History {
@@ -112,6 +124,8 @@ impl History {
             nodes: vec![Some(root)],
             current: 0,
             max_items,
+            live_count: 1,
+            has_branches: Some(false),
         }
     }
 
@@ -128,9 +142,15 @@ impl History {
             active_child: None,
             at: now_secs(),
         }));
+        if self.live_count > 0 {
+            self.live_count = self.live_count.saturating_add(1);
+        }
         if let Some(cur) = self.node_mut(self.current) {
             cur.children.push(new);
             cur.active_child = Some(new);
+            if cur.children.len() > 1 {
+                self.has_branches = Some(true);
+            }
         }
         self.current = new;
         self.prune();
@@ -198,6 +218,7 @@ impl History {
             }
         }
         self.current = first;
+        self.live_count = 0;
         true
     }
 
@@ -324,16 +345,25 @@ impl History {
         set
     }
 
-    /// Drop the oldest off-path leaf states until the live count is within
+    /// Drop the oldest off-path leaf states (or, when strictly linear, the
+    /// oldest state right after the root) until the live count is within
     /// `max_items` (a no-op when `max_items` is 0 or already within bounds).
     fn prune(&mut self) {
         if self.max_items == 0 {
             return;
         }
-        loop {
-            let alive = self.nodes.iter().filter(|n| n.is_some()).count();
-            if alive <= self.max_items {
-                return;
+        if self.live_count == 0 {
+            self.live_count = self.nodes.iter().filter(|n| n.is_some()).count();
+        }
+        while self.live_count > self.max_items {
+            // Fast path: when no branches exist, drop the single oldest child
+            // of the root (`0 -> oldest -> next` becomes `0 -> next`) in O(1)
+            // without scanning the arena or allocating a `HashSet`.
+            if self.has_branches == Some(false) {
+                if !self.prune_linear_stem() {
+                    return;
+                }
+                continue;
             }
             let protected = self.protected();
             // Lowest index == oldest. Only leaves go, so no node is ever
@@ -343,9 +373,16 @@ impl History {
                     .filter(|nd| nd.children.is_empty() && !protected.contains(&i))
                     .map(|_| i)
             });
-            // Everything left is on the current path or has children: the cap
-            // is soft, so give up rather than break the tree.
-            let Some(v) = victim else { return };
+            let Some(v) = victim else {
+                // Every remaining live node is on the root-to-current path:
+                // the history is now strictly linear, so trim the oldest stem
+                // after the root instead of growing without bound.
+                self.has_branches = Some(false);
+                if !self.prune_linear_stem() {
+                    return;
+                }
+                continue;
+            };
             if let Some(parent) = self.node(v).and_then(|n| n.parent)
                 && let Some(p) = self.node_mut(parent)
             {
@@ -357,7 +394,49 @@ impl History {
             }
             if let Some(slot) = self.nodes.get_mut(v) {
                 *slot = None;
+                self.live_count = self.live_count.saturating_sub(1);
             }
+        }
+    }
+
+    /// Rebase a strictly linear root stem `0 -> oldest -> next` to `0 -> next`,
+    /// freeing `oldest` in O(1). The root now stands for the state `oldest`
+    /// produced, so it takes over `oldest`'s timestamp. Returns `false` if
+    /// the root has no prunable linear child (e.g. `max_items < 2` or
+    /// `oldest == current`).
+    fn prune_linear_stem(&mut self) -> bool {
+        let Some(oldest) = self
+            .node(0)
+            .filter(|root| root.children.len() == 1)
+            .and_then(|root| root.children.first().copied())
+        else {
+            return false;
+        };
+        if oldest == self.current {
+            return false;
+        }
+        let Some((next, oldest_at)) = self
+            .node(oldest)
+            .filter(|nd| nd.children.len() == 1)
+            .and_then(|nd| nd.children.first().map(|&c| (c, nd.at)))
+        else {
+            return false;
+        };
+        if let Some(root) = self.node_mut(0) {
+            root.children.clear();
+            root.children.push(next);
+            root.active_child = Some(next);
+            root.at = oldest_at;
+        }
+        if let Some(nd) = self.node_mut(next) {
+            nd.parent = Some(0);
+        }
+        if let Some(slot) = self.nodes.get_mut(oldest) {
+            *slot = None;
+            self.live_count = self.live_count.saturating_sub(1);
+            true
+        } else {
+            false
         }
     }
 }
@@ -509,13 +588,30 @@ mod tests {
 
     #[test]
     fn prune_keeps_the_current_path() {
-        // Cap of 2 live nodes: a long linear chain keeps the most recent states.
+        // Cap of 2 live nodes: a long linear chain keeps the most recent states
+        // and actually bounds live memory to `max_items`.
         let mut h = History::new(2);
         for c in ["a", "b", "c", "d"] {
             h.push(batch(c));
         }
-        // The current path is protected; undo still works and never panics.
+        assert_eq!(
+            h.nodes().len(),
+            2,
+            "linear history stays capped at max_items"
+        );
+        // The most recent edit still undoes cleanly without panicking.
         assert_eq!(h.undo().map(|b| first_text(&b)), Some("d".into()));
+        assert!(h.undo().is_none(), "older edits past the cap were pruned");
+    }
+
+    #[test]
+    fn linear_history_bounds_live_nodes_at_scale() {
+        let mut h = History::new(100);
+        for i in 0..5_000 {
+            h.push(batch(&format!("e{i}")));
+        }
+        assert_eq!(h.nodes().len(), 100);
+        assert_eq!(h.undo().map(|b| first_text(&b)), Some("e4999".into()));
     }
 
     #[test]
@@ -567,5 +663,101 @@ mod tests {
         h.undo();
         assert!(!h.switch_branch(), "one child is not a choice");
         assert!(!h.select_redo_branch(99));
+    }
+
+    #[test]
+    fn linear_stem_pruning_preserves_undo_redo_and_jump_to() {
+        let mut h = History::new(4);
+        for i in 0..10 {
+            h.push(batch(&format!("e{i}")));
+        }
+        assert!(h.nodes().len() <= 5);
+        // Undo all the way to the rebased root, then redo back to tip.
+        let mut undone = 0usize;
+        while h.undo().is_some() {
+            undone += 1;
+        }
+        assert!(undone >= 3);
+        let mut redone = 0usize;
+        while h.redo().is_some() {
+            redone += 1;
+        }
+        assert_eq!(redone, undone);
+        // `path_to` a non-existent or pruned seq returns None.
+        assert!(h.path_to(999_999).is_none());
+        let root_seq = h.nodes()[0].seq;
+        assert!(h.path_to(root_seq).is_some());
+
+        // Branching once then continuing linearly prunes the side branch first,
+        // then flips `has_branches` back to `Some(false)` and trims the linear stem.
+        let mut branched = History::new(4);
+        branched.push(batch("b1"));
+        branched.push(batch("side"));
+        branched.undo();
+        for i in 0..8 {
+            branched.push(batch(&format!("main{i}")));
+        }
+        assert!(branched.nodes().len() <= 5);
+
+        // `squash_since` when `last` has a child re-parents that child to `first`.
+        let mut sq = History::new(10);
+        sq.push(batch("a")); // 1
+        sq.push(batch("b")); // 2
+        sq.push(batch("c")); // 3
+        sq.undo(); // current = 2, which has child 3
+        assert!(sq.squash_since(0));
+        assert_eq!(sq.current(), 1);
+        assert_eq!(sq.redo().map(|b| first_text(&b)), Some("c".into()));
+
+        // `prune_linear_stem` refuses when current is root's only child or root has 2 children.
+        let mut one = History::new(10);
+        assert!(!one.prune_linear_stem());
+        one.push(batch("only"));
+        assert!(!one.prune_linear_stem());
+        one.undo();
+        one.push(batch("alt"));
+        assert!(!one.prune_linear_stem());
+    }
+
+    #[test]
+    fn stem_pruning_moves_the_root_timestamp_to_the_dropped_state() {
+        let mut h = History::new(2);
+        h.push(batch("a")); // 1
+        // Make the pruned state's time distinct from the root's.
+        if let Some(n) = h.node_mut(1) {
+            n.at = 42;
+        }
+        h.push(batch("b")); // 2: drops 1, root now stands for state 1
+        let nodes = h.nodes();
+        assert_eq!(nodes.len(), 2);
+        assert_eq!(nodes[0].seq, 0);
+        assert_eq!(nodes[0].timestamp, 42, "the root is now state 1's text");
+        assert_eq!(nodes[0].children, vec![2]);
+        assert_eq!(nodes[1].parent, Some(0));
+        assert_eq!(h.path_to(2), Some(vec![0, 2]));
+    }
+
+    #[test]
+    fn a_capped_history_survives_serde_and_keeps_its_cap() {
+        // Persistent undo (vix-undo-store) serializes the history after the
+        // root moved; the skipped caches must be rebuilt on load so the cap
+        // keeps holding and the tree stays walkable.
+        let mut h = History::new(3);
+        for i in 0..6 {
+            h.push(batch(&format!("e{i}")));
+        }
+        assert_eq!(h.nodes().len(), 3);
+        let json = serde_json::to_string(&h).unwrap();
+        let mut back: History = serde_json::from_str(&json).unwrap();
+        assert_eq!(back.nodes(), h.nodes());
+        assert_eq!(back.current(), h.current());
+        for i in 6..10 {
+            back.push(batch(&format!("e{i}")));
+        }
+        assert_eq!(back.nodes().len(), 3, "the cap holds after a reload");
+        assert_eq!(back.undo().map(|b| first_text(&b)), Some("e9".into()));
+        assert_eq!(back.undo().map(|b| first_text(&b)), Some("e8".into()));
+        assert!(back.undo().is_none(), "the rebased root is the floor");
+        assert_eq!(back.redo().map(|b| first_text(&b)), Some("e8".into()));
     }
 }

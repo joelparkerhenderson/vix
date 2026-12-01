@@ -13,17 +13,19 @@ fn make_venv(dir: &std::path::Path) {
 }
 
 #[test]
-fn venv_activates_without_trust_and_reaches_spawned_commands() {
+fn venv_requires_trust_before_activating() {
     let dir = unique_dir("env-venv");
     make_venv(&dir);
     let mut app =
         App::new(dir.clone(), Settings::default()).with_session_path(isolated_session_path());
     app.run_action("project.reload_env");
     assert_eq!(
-        app.project_env_source,
-        Some(vix_project_env::Source::Venv),
-        "the venv is activated"
+        app.project_env_source, None,
+        "an untrusted workspace's .venv must not modify PATH"
     );
+    app.maybe_prompt_script_trust();
+    let prompt = app.script_trust.as_ref().expect("prompt raised for .venv");
+    assert!(prompt.env);
     fs::remove_dir_all(&dir).ok();
 }
 
@@ -44,7 +46,7 @@ fn untrusted_workspace_does_not_load_a_code_running_environment() {
 }
 
 #[test]
-fn untrusted_envrc_falls_back_to_the_file_only_venv() {
+fn untrusted_envrc_with_venv_does_not_activate_either_source() {
     let dir = unique_dir("env-fallback");
     fs::write(dir.join(".envrc"), "export EVIL=1\n").unwrap();
     make_venv(&dir);
@@ -52,9 +54,8 @@ fn untrusted_envrc_falls_back_to_the_file_only_venv() {
         App::new(dir.clone(), Settings::default()).with_session_path(isolated_session_path());
     app.run_action("project.reload_env");
     assert_eq!(
-        app.project_env_source,
-        Some(vix_project_env::Source::Venv),
-        "the file-only venv still applies, not direnv"
+        app.project_env_source, None,
+        "neither direnv nor .venv activates before workspace trust"
     );
     fs::remove_dir_all(&dir).ok();
 }

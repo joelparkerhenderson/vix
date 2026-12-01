@@ -187,6 +187,17 @@ mod tests {
         assert_eq!(s.range_string(1, 4), "éll");
         assert_eq!(rope.range_string(4, 1), "", "an inverted range is empty");
         assert_eq!(rope.whole_string(), s);
+        assert_eq!(s.whole_string(), s);
+        assert_eq!(owned.whole_string(), s);
         assert_eq!(s.chars_before(2).collect::<String>(), "éh", "nearest first");
+
+        // RopeSlice implements the same Text contract.
+        let slice = rope.slice(..);
+        assert_eq!(Text::len_chars(&slice), s.len_chars());
+        assert_eq!(slice.char_at(1), Some('é'));
+        assert_eq!(slice.chars_from(1).collect::<String>(), "éllo\nwörld");
+        assert_eq!(slice.chars_before(2).collect::<String>(), "éh");
+        assert_eq!(slice.range_string(1, 4), "éll");
+        assert_eq!(slice.whole_string(), s);
     }
 }

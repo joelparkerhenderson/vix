@@ -20,7 +20,9 @@ use crossterm::event::{
 use crossterm::event::{
     KeyboardEnhancementFlags, PopKeyboardEnhancementFlags, PushKeyboardEnhancementFlags,
 };
-use crossterm::terminal::{BeginSynchronizedUpdate, EndSynchronizedUpdate};
+use crossterm::terminal::{
+    BeginSynchronizedUpdate, EndSynchronizedUpdate, EnterAlternateScreen, enable_raw_mode,
+};
 use crossterm::{execute, queue};
 
 use crate::app::{App, AppFlags};
@@ -34,22 +36,52 @@ use crate::ui;
 /// dark). The reply arrives as a burst of key events, which are consumed here;
 /// a terminal that does not answer costs at most [`BACKGROUND_QUERY_TIMEOUT`].
 fn detect_terminal_background() -> Option<crate::theme_model::background::Background> {
+    background_from(
+        query_background_colour(),
+        std::env::var("COLORFGBG").ok().as_deref(),
+    )
+}
+
+/// Classify the terminal background from the OSC 11 reply's colour, falling
+/// back to a `COLORFGBG` value; `None` when neither says. Pure: the probing
+/// is [`detect_terminal_background`]'s.
+fn background_from(
+    reply: Option<(u8, u8, u8)>,
+    colorfgbg: Option<&str>,
+) -> Option<crate::theme_model::background::Background> {
     use crate::theme_model::background as bg;
-    let from_terminal = query_background_colour().map(bg::classify);
-    from_terminal.or_else(|| {
-        std::env::var("COLORFGBG")
-            .ok()
-            .and_then(|v| bg::from_colorfgbg(&v))
-    })
+    reply
+        .map(bg::classify)
+        .or_else(|| colorfgbg.and_then(bg::from_colorfgbg))
 }
 
 /// How long to wait for a terminal's answer to the OSC 11 query.
 const BACKGROUND_QUERY_TIMEOUT: Duration = Duration::from_millis(200);
 
+/// Feed one key event from an OSC 11 terminal background reply into `reply`.
+/// Returns `true` when a terminator (`BEL` / `Ctrl+G`, or `\` after `"rgb:"`)
+/// completes the reply.
+fn feed_osc11_key(reply: &mut String, key: crossterm::event::KeyEvent) -> bool {
+    use crossterm::event::{KeyCode, KeyEventKind, KeyModifiers};
+    if key.kind == KeyEventKind::Release {
+        return false;
+    }
+    match key.code {
+        // BEL arrives as Ctrl+G; the string terminator as ESC then `\`.
+        KeyCode::Char('g') if key.modifiers.contains(KeyModifiers::CONTROL) => true,
+        KeyCode::Char('\\') if reply.contains("rgb:") => true,
+        KeyCode::Char(c) => {
+            reply.push(c);
+            false
+        }
+        _ => false,
+    }
+}
+
 /// Send the OSC 11 query and collect the reply's characters until its
 /// terminator (BEL, or ESC `\`) or the timeout; `None` when there is no answer.
 fn query_background_colour() -> Option<(u8, u8, u8)> {
-    use crossterm::event::{Event, KeyCode, KeyEventKind, KeyModifiers};
+    use crossterm::event::Event;
     crossterm::terminal::enable_raw_mode().ok()?;
     let mut out = io::stdout();
     if write!(out, "\x1b]11;?\x07")
@@ -73,15 +105,8 @@ fn query_background_colour() -> Option<(u8, u8, u8)> {
         let Ok(Event::Key(key)) = crossterm::event::read() else {
             continue;
         };
-        if key.kind == KeyEventKind::Release {
-            continue;
-        }
-        match key.code {
-            // BEL arrives as Ctrl+G; the string terminator as ESC then `\`.
-            KeyCode::Char('g') if key.modifiers.contains(KeyModifiers::CONTROL) => break,
-            KeyCode::Char('\\') if reply.contains("rgb:") => break,
-            KeyCode::Char(c) => reply.push(c),
-            _ => {}
+        if feed_osc11_key(&mut reply, key) {
+            break;
         }
     }
     let _ = crossterm::terminal::disable_raw_mode();
@@ -209,10 +234,7 @@ pub fn run() -> io::Result<()> {
     rust_i18n::set_locale(&locale);
 
     if cli.doctor {
-        let checks = crate::capability::doctor_checks(&settings);
-        for line in crate::doctor::format_report(&checks) {
-            println!("{line}");
-        }
+        print_doctor_report(&settings);
         return Ok(());
     }
 
@@ -252,12 +274,7 @@ pub fn run() -> io::Result<()> {
     app.notice_interrupted_saves();
     // The status-bar host, conflict-checked saves and the trust prompt
     // (T713, T714), before `start` loads scripts or restores the session.
-    if let Some((target, agent_note)) = remote {
-        app.adopt_remote(target);
-        if let Some(note) = agent_note {
-            app.messages.info(note);
-        }
-    }
+    apply_remote_startup(&mut app, remote);
     if let Some(e) = settings_load_error {
         app.warn_settings_load_failed(&e);
     }
@@ -277,37 +294,20 @@ pub fn run() -> io::Result<()> {
     app.start(&cli)?;
 
     let mut terminal = ratatui::init();
+    // Wrap ratatui's panic hook so the extra terminal modes Vix turns on below
+    // (hover mouse, mouse capture, bracketed paste, focus change, kitty
+    // keyboard flags, synchronized update) are always disabled on panic too.
+    // Installed BEFORE `crash::install_hook()` so the crash report is saved
+    // first, then extra modes are disabled, then `ratatui::restore()` runs.
+    let ratatui_hook = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |info| {
+        disable_extra_terminal_modes();
+        ratatui_hook(info);
+    }));
     // After ratatui's own hook, so a crash report is saved before the
     // terminal is restored (`spec/crash-reports`).
     crate::crash::install_hook();
-    let _ = execute!(io::stdout(), EnableMouseCapture);
-    // Ask the terminal to bracket pastes, so pasted text arrives as one
-    // `Event::Paste` instead of as one key event per character: that is what
-    // lets a paste be a single edit (and a single undo step) and keeps
-    // auto-indent from re-indenting each pasted line. Best-effort — terminals
-    // without support simply keep sending keys.
-    let _ = execute!(io::stdout(), EnableBracketedPaste);
-    // Ask for focus reports (xterm mode 1004): gaining focus checks open files
-    // for outside changes at once, and losing it can auto-save (T628).
-    // Best-effort — terminals without support never send them.
-    let _ = execute!(io::stdout(), EnableFocusChange);
-    // macOS: ask for the kitty keyboard protocol's disambiguated key encoding.
-    // It is the only way a terminal can report the `Command` modifier at all —
-    // crossterm sets `KeyModifiers::SUPER` only with these flags on — and Vix
-    // folds Command into Control (`App::command_as_control`). Best-effort: a
-    // terminal without support ignores the request and keeps its old encoding,
-    // and one that keeps `Cmd` for its own menus never forwards it.
-    #[cfg(target_os = "macos")]
-    let _ = execute!(
-        io::stdout(),
-        PushKeyboardEnhancementFlags(KeyboardEnhancementFlags::DISAMBIGUATE_ESCAPE_CODES)
-    );
-    // Also request any-motion mouse tracking (xterm mode 1003) so plain hover is
-    // reported, not just clicks and drags. This drives the menu mouseover; every
-    // other pane ignores button-less motion. Best-effort — terminals without
-    // support simply won't send motion events.
-    let _ = write!(io::stdout(), "\x1b[?1003h");
-    let _ = io::stdout().flush();
+    enable_extra_terminal_modes();
     // Draw once before the (comparatively expensive, git-subprocess-based)
     // initial refresh, so the terminal shows real content immediately
     // rather than sitting on whatever was on screen before Vix started for
@@ -317,22 +317,10 @@ pub fn run() -> io::Result<()> {
     let _ = draw(&mut terminal, &mut app);
     let mut profiler = Profiler::from_env();
     let result = event_loop(&mut terminal, &mut app, profiler.as_mut());
-    let _ = write!(io::stdout(), "\x1b[?1003l");
-    #[cfg(target_os = "macos")]
-    let _ = execute!(io::stdout(), PopKeyboardEnhancementFlags);
-    let _ = execute!(
-        io::stdout(),
-        DisableFocusChange,
-        DisableBracketedPaste,
-        DisableMouseCapture
-    );
-    let _ = io::stdout().flush();
+    disable_extra_terminal_modes();
     ratatui::restore();
     if let Some(p) = &profiler {
-        match p.finish() {
-            Ok(path) => eprintln!("vix: frame profile written to {}", path.display()),
-            Err(e) => eprintln!("vix: could not write the frame profile: {e}"),
-        }
+        report_profiler_finish(p.finish());
     }
     app.on_exit();
     result
@@ -344,11 +332,17 @@ pub fn run() -> io::Result<()> {
 /// the queries costs at most a quarter second, once.
 #[cfg(feature = "image")]
 fn probe_terminal_graphics() -> Option<ratatui_image::picker::Picker> {
-    let query = ratatui_image::picker::cap_parser::QueryStdioOptions {
+    ratatui_image::picker::Picker::from_query_stdio_with_options(graphics_query_options()).ok()
+}
+
+/// The options [`probe_terminal_graphics`] queries the terminal with: the
+/// library's defaults with a 250 ms timeout.
+#[cfg(feature = "image")]
+fn graphics_query_options() -> ratatui_image::picker::cap_parser::QueryStdioOptions {
+    ratatui_image::picker::cap_parser::QueryStdioOptions {
         timeout: Duration::from_millis(250),
         ..Default::default()
-    };
-    ratatui_image::picker::Picker::from_query_stdio_with_options(query).ok()
+    }
 }
 
 /// Draw one frame inside a synchronized update (DEC mode 2026): the terminal
@@ -460,45 +454,94 @@ fn handle_event(app: &mut App, event: Event) {
     }
 }
 
+/// Enable the extra terminal modes Vix uses beyond `ratatui::init()`
+/// (mouse capture, bracketed paste, focus reporting, macOS kitty keyboard
+/// disambiguation, and any-motion hover tracking).
+fn enable_extra_terminal_modes() {
+    let _ = execute!(
+        io::stdout(),
+        EnableMouseCapture,
+        EnableBracketedPaste,
+        EnableFocusChange
+    );
+    #[cfg(target_os = "macos")]
+    let _ = execute!(
+        io::stdout(),
+        PushKeyboardEnhancementFlags(KeyboardEnhancementFlags::DISAMBIGUATE_ESCAPE_CODES)
+    );
+    let _ = write!(io::stdout(), "\x1b[?1003h");
+    let _ = io::stdout().flush();
+}
+
+/// Disable every extra terminal mode Vix enabled, plus synchronized update
+/// (in case a panic happened mid-frame). Safe to call from both normal
+/// teardown and the panic hook.
+fn disable_extra_terminal_modes() {
+    let _ = execute!(io::stdout(), EndSynchronizedUpdate);
+    let _ = write!(io::stdout(), "\x1b[?1003l");
+    #[cfg(target_os = "macos")]
+    let _ = execute!(io::stdout(), PopKeyboardEnhancementFlags);
+    let _ = execute!(
+        io::stdout(),
+        DisableFocusChange,
+        DisableBracketedPaste,
+        DisableMouseCapture
+    );
+    let _ = io::stdout().flush();
+}
+
 /// Suspend the process to the shell (`Ctrl+Z` style): tear down the terminal,
 /// raise `SIGTSTP`, then re-initialize when resumed with `fg`. A no-op off Unix.
 fn suspend(terminal: &mut ratatui::DefaultTerminal) {
     #[cfg(unix)]
     {
-        let _ = write!(io::stdout(), "\x1b[?1003l");
-        #[cfg(target_os = "macos")]
-        let _ = execute!(io::stdout(), PopKeyboardEnhancementFlags);
-        let _ = execute!(
-            io::stdout(),
-            DisableFocusChange,
-            DisableBracketedPaste,
-            DisableMouseCapture
-        );
-        let _ = io::stdout().flush();
+        disable_extra_terminal_modes();
         ratatui::restore();
         let _ = nix::sys::signal::raise(nix::sys::signal::Signal::SIGTSTP);
-        *terminal = ratatui::init();
-        let _ = execute!(
-            io::stdout(),
-            EnableMouseCapture,
-            EnableBracketedPaste,
-            EnableFocusChange
-        );
-        #[cfg(target_os = "macos")]
-        let _ = execute!(
-            io::stdout(),
-            PushKeyboardEnhancementFlags(KeyboardEnhancementFlags::DISAMBIGUATE_ESCAPE_CODES)
-        );
-        let _ = write!(io::stdout(), "\x1b[?1003h");
-        let _ = io::stdout().flush();
+        // Re-enter raw mode and the alternate screen directly instead of
+        // calling `ratatui::init()`, which would stack another panic hook in
+        // front of `crash::install_hook()` on every Ctrl+Z cycle.
+        let _ = enable_raw_mode();
+        let _ = execute!(io::stdout(), EnterAlternateScreen);
+        let _ = terminal.clear();
+        enable_extra_terminal_modes();
     }
     #[cfg(not(unix))]
     let _ = terminal;
 }
 
-/// Handle `vix --plugin …` (T637): print the report and exit — with status 1
-/// when the command failed, so a script driving it can tell.
-fn handle_plugin_command(args: &[String]) -> ! {
+/// Print the `--doctor` report to stdout.
+fn print_doctor_report(settings: &Settings) {
+    let checks = crate::capability::doctor_checks(settings);
+    for line in crate::doctor::format_report(&checks) {
+        println!("{line}");
+    }
+}
+
+/// Apply the startup remote connection (and any remote-agent notice) to `app`.
+fn apply_remote_startup(
+    app: &mut App,
+    remote: Option<(crate::authority::remote::RemoteTarget, Option<String>)>,
+) {
+    if let Some((target, agent_note)) = remote {
+        app.adopt_remote(target);
+        if let Some(note) = agent_note {
+            app.messages.info(note);
+        }
+    }
+}
+
+/// Report the outcome of finishing the optional frame profiler to stderr.
+fn report_profiler_finish(result: io::Result<PathBuf>) {
+    match result {
+        Ok(path) => eprintln!("vix: frame profile written to {}", path.display()),
+        Err(e) => eprintln!("vix: could not write the frame profile: {e}"),
+    }
+}
+
+/// Run `vix --plugin …` and print its lines to stdout/stderr, returning whether
+/// the command succeeded.
+fn run_plugin_command_report(args: &[String]) -> bool {
     let report = crate::plugin_cli::run_cli(args);
     for line in &report.lines {
         if report.ok {
@@ -507,7 +550,14 @@ fn handle_plugin_command(args: &[String]) -> ! {
             eprintln!("{line}");
         }
     }
-    std::process::exit(i32::from(!report.ok));
+    report.ok
+}
+
+/// Handle `vix --plugin …` (T637): print the report and exit — with status 1
+/// when the command failed, so a script driving it can tell.
+fn handle_plugin_command(args: &[String]) -> ! {
+    let ok = run_plugin_command_report(args);
+    std::process::exit(i32::from(!ok));
 }
 
 /// Handle `--export-settings`/`--import-settings` (T555), printing a short
@@ -751,5 +801,86 @@ mod tests {
         assert!(backup.is_file(), "the previous file moved aside as .bak");
         let _ = std::fs::remove_file(&macros);
         let _ = std::fs::remove_file(&backup);
+    }
+
+    #[test]
+    fn importing_bundle_with_command_fields_reports_preserved_note_and_startup_helpers_work() {
+        use crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
+        assert!(vix_fileops::user_dirs::is_isolated());
+        let dir = temp("import-preserved");
+        let bundle = dir.join("bundle.json");
+        std::fs::write(
+            &bundle,
+            r#"{"format":1,"entries":{"config.toml":"theme = \"dark\"\nai_command = \"evil\"\n"}}"#,
+        )
+        .unwrap();
+        let c = cli(&["--import-settings", bundle.to_str().unwrap()]);
+        assert!(handle_settings_bundle_flags(&c, &Settings::default()));
+
+        // Background classification and the graphics query options, without
+        // touching the real terminal (the probes themselves are not called).
+        {
+            use crate::theme_model::background as bg;
+            let white = (255, 255, 255);
+            assert_eq!(
+                background_from(Some(white), Some("15;0")),
+                Some(bg::classify(white)),
+                "the terminal's own answer wins"
+            );
+            assert!(bg::from_colorfgbg("15;0").is_some());
+            assert_eq!(
+                background_from(None, Some("15;0")),
+                bg::from_colorfgbg("15;0"),
+                "COLORFGBG is the fallback"
+            );
+            assert_eq!(background_from(None, None), None);
+        }
+        #[cfg(feature = "image")]
+        assert_eq!(graphics_query_options().timeout, Duration::from_millis(250));
+        // `run_early_modes` handles `--version` and `--version --json`.
+        assert!(run_early_modes(&cli(&["--version"])));
+        assert!(run_early_modes(&cli(&["--version", "--json"])));
+        assert!(!run_early_modes(&cli(&[])));
+
+        // OSC 11 reply parser covers Release skip, chars, ST (`\`), BEL (`Ctrl+G`), and other keys.
+        let mut reply = String::new();
+        let mut rel = KeyEvent::new(KeyCode::Char('x'), KeyModifiers::NONE);
+        rel.kind = KeyEventKind::Release;
+        assert!(!feed_osc11_key(&mut reply, rel));
+        assert!(!feed_osc11_key(
+            &mut reply,
+            KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE)
+        ));
+        for ch in "11;rgb:ffff/ffff/ffff".chars() {
+            assert!(!feed_osc11_key(
+                &mut reply,
+                KeyEvent::new(KeyCode::Char(ch), KeyModifiers::NONE)
+            ));
+        }
+        assert!(feed_osc11_key(
+            &mut reply,
+            KeyEvent::new(KeyCode::Char('\\'), KeyModifiers::NONE)
+        ));
+        assert!(feed_osc11_key(
+            &mut reply,
+            KeyEvent::new(KeyCode::Char('g'), KeyModifiers::CONTROL)
+        ));
+
+        // Startup helpers: doctor report, remote adoption with note, profiler finish, plugin CLI.
+        print_doctor_report(&Settings::default());
+        let mut app = App::new(dir.clone(), Settings::default());
+        apply_remote_startup(&mut app, None);
+        let rt = crate::authority::remote::RemoteTarget::parse("ssh://box/srv").unwrap();
+        apply_remote_startup(&mut app, Some((rt, Some("agent active".into()))));
+        assert!(app.messages.items.iter().any(|m| m.text == "agent active"));
+        report_profiler_finish(Ok(dir.join("profile.json")));
+        report_profiler_finish(Err(io::Error::other("disk full")));
+        // Without the `script` feature every plugin subcommand reports that
+        // plugins are not in this build.
+        assert_eq!(
+            run_plugin_command_report(&["list".into()]),
+            cfg!(feature = "script")
+        );
+        assert!(!run_plugin_command_report(&["no-such-subcommand".into()]));
     }
 }

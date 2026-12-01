@@ -230,6 +230,39 @@ jobs:
         run: |
           sudo unshare -n -- sh -c "ip link set lo up && exec sudo -u $USER env PATH=$PATH HOME=$HOME GIT_TERMINAL_PROMPT=0 cargo test --workspace --offline"
 
+  # Self-tests for the shell and Python scripts in `scripts/` (run locally by
+  # `scripts/check` and here on hosted CI so script regressions never slip past
+  # forge runs).
+  scripts-tests:
+    name: scripts self-tests
+    needs: plan
+    if: needs.plan.outputs.rust == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: run scripts/test-* suites
+        run: |
+          set -e
+          for t in \
+            scripts/test-attest \
+            scripts/test-secret-scan-history \
+            scripts/test-ci \
+            scripts/test-check-linux \
+            scripts/test-check-alpine \
+            scripts/test-build-linux-packages \
+            scripts/test-build-package-repos \
+            scripts/test-release-local \
+            scripts/test-verify-release \
+            scripts/test-desktop-apps \
+            scripts/test-clean-room \
+            scripts/test-check-groups \
+            scripts/test-flaky-hunt; do
+            echo "==> $t"
+            sh "$t"
+          done
+
   # T844: the Vim-parity table's stock-Vim rows, typed into a real,
   # unconfigured Vim (`vim -u NONE`) built from a pinned tag, must still give
   # the result each row records (the Vix side runs in `check` on every push).
@@ -307,7 +340,7 @@ jobs:
       - name: cargo semver-checks
         # A crate with no crates.io release yet has no baseline to compare
         # against: add `--exclude <crate>` until its first publish.
-        run: cargo semver-checks --workspace --exclude vix-cowork --exclude vix-cowork-net --exclude vix-encoding --exclude vix-fhir --exclude vix-git-graph --exclude vix-hl7 --exclude vix-im --exclude vix-im-irc --exclude vix-im-panel --exclude vix-oci --exclude vix-oci-panel --exclude vix-todo-tree --exclude vix-choice-list --exclude vix-mcp-server --exclude vix-jupyter --exclude vix-jupyter-core --exclude vix-undo-tree-panel --exclude vix-review --exclude vix-project-env --exclude vix-acp --exclude vix-ai-agents
+        run: cargo semver-checks --workspace
 
   # Broken-link gate for the docs (T002, spec/ci/index.md). The offline pass
   # only walks local files (deterministic, no network) and is part of the
@@ -394,20 +427,8 @@ jobs:
           key: ${{ matrix.os }}
       - name: cargo build --all-targets
         run: cargo build --workspace --all-targets
-      # T604: nextest on Linux only. Per-test process spawn is cheap there; on
-      # macOS (XProtect scans each spawn) it measured ~2x slower than cargo test.
-      - uses: taiki-e/install-action@v2
-        if: runner.os == 'Linux'
-        with:
-          tool: nextest
       - name: cargo test
-        run: |
-          if [ "$RUNNER_OS" = Linux ]; then
-            cargo nextest run --workspace --profile ci
-            cargo test --workspace --doc
-          else
-            cargo test --workspace --no-fail-fast
-          fi
+        run: cargo test --workspace --no-fail-fast
       # T505 (tasks.md): every example must keep running, not just compiling
       # (--all-targets above already builds them all, examples included).
       # Only the headless ones -- no real terminal, no external service, no
@@ -485,22 +506,13 @@ jobs:
   # user's `cargo install`/download actually gets — the whole reason
   # `[profile.release]` sets `strip = true`.
   #
-  # "Recorded": the size of every push to `main` is saved under a
-  # `binary-size-main-<sha>`-prefixed cache entry. A cache key can't be
-  # overwritten, so `restore-keys` prefix matching is used to fetch the most
-  # recent one instead — the same trick `Swatinem/rust-cache` uses internally.
-  # A PR run only *reads* that prefix (never writes under it), so a PR's
-  # speculative size can never become the next baseline.
-  #
-  # "Comments... per PR": a sticky comment (found and edited by its HTML
-  # marker, not reposted every push) with the current size and the delta
-  # against that baseline. Best-effort (`continue-on-error`): a PR from a
-  # fork gets a read-only `GITHUB_TOKEN` regardless of this job's declared
-  # permissions — a hard GitHub restriction, not a bug here — so the comment
-  # step simply no-ops rather than failing the job. `pull_request_target`
-  # would avoid that, but runs workflow code with base-repo permissions
-  # against the PR's own (untrusted) content, which is not a trade worth
-  # making just for a size comment.
+  # A full run only (schedule, version tag, manual dispatch), so it never
+  # runs for a pull request and posts no PR comment. A run on `main` saves
+  # its size under a `binary-size-main-<sha>`-prefixed cache entry. A cache
+  # key can't be overwritten, so `restore-keys` prefix matching fetches the
+  # most recent one instead — the same trick `Swatinem/rust-cache` uses
+  # internally. Any other ref only *reads* that prefix, so it can never become
+  # the next baseline. The size and the delta go to the job summary.
   binary-size:
     name: binary size (release)
     needs: plan
@@ -508,7 +520,6 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: read
-      pull-requests: write
     steps:
       - uses: actions/checkout@v7
         with:
@@ -535,6 +546,19 @@ jobs:
         run: |
           bytes=$(stat -c%s target/release/vix)
           echo "bytes=$bytes" >> "$GITHUB_OUTPUT"
+      - name: Report the size (and delta) in the job summary
+        env:
+          BYTES: ${{ steps.size.outputs.bytes }}
+        run: |
+          line="Binary size (release, default features): $BYTES bytes"
+          if [ -f previous-binary-size.txt ]; then
+            prev=$(cat previous-binary-size.txt)
+            line="$line ($((BYTES - prev)) bytes vs the last main baseline, $prev bytes)"
+          else
+            line="$line (no main baseline recorded yet)"
+          fi
+          echo "$line"
+          echo "$line" >> "$GITHUB_STEP_SUMMARY"
       # Only main writes the next baseline — never a PR run, speculative or
       # not, and never for a manual workflow_dispatch off some other branch.
       - name: Save this size as the new main baseline
@@ -546,49 +570,8 @@ jobs:
         with:
           path: previous-binary-size.txt
           key: binary-size-main-${{ github.sha }}
-      - name: Comment the size (and delta) on the PR
-        if: github.event_name == 'pull_request'
-        continue-on-error: true
-        uses: actions/github-script@v9
-        with:
-          script: |
-            const fs = require('fs');
-            const bytes = ${{ steps.size.outputs.bytes }};
-            const fmt = (n) => n.toLocaleString('en-US');
-            const mb = (n) => (n / (1024 * 1024)).toFixed(2);
-            let deltaLine = '_No baseline recorded yet from `main`._';
-            if (fs.existsSync('previous-binary-size.txt')) {
-              const prev = parseInt(fs.readFileSync('previous-binary-size.txt', 'utf8').trim(), 10);
-              const delta = bytes - prev;
-              const pct = ((delta / prev) * 100).toFixed(2);
-              const sign = delta >= 0 ? '+' : '';
-              deltaLine = `vs \`main\`: **${sign}${fmt(delta)} bytes** (${sign}${pct}%) — was ${fmt(prev)} bytes`;
-            }
-            const marker = '<!-- vix-binary-size-report -->';
-            const body = `${marker}\n### 📦 Binary size (release, default features)\n\n**${fmt(bytes)} bytes** (${mb(bytes)} MB)\n\n${deltaLine}`;
-            const { data: comments } = await github.rest.issues.listComments({
-              owner: context.repo.owner,
-              repo: context.repo.repo,
-              issue_number: context.issue.number,
-            });
-            const existing = comments.find((c) => c.body && c.body.includes(marker));
-            if (existing) {
-              await github.rest.issues.updateComment({
-                owner: context.repo.owner,
-                repo: context.repo.repo,
-                comment_id: existing.id,
-                body,
-              });
-            } else {
-              await github.rest.issues.createComment({
-                owner: context.repo.owner,
-                repo: context.repo.repo,
-                issue_number: context.issue.number,
-                body,
-              });
-            }
 
-  # mdBook site (T301, tasks.md): builds docs/ (via book.toml's `tui/src`) into
+  # mdBook site (T301, tasks.md): builds docs/ (via book.toml's `src`) into
   # a static site and deploys it to GitHub Pages. GitHub-only — GitLab Pages
   # and Codeberg Pages are separate products with their own config, and this
   # repo doesn't publish through them, so there is no GitLab/Codeberg

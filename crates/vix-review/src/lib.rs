@@ -1789,4 +1789,21 @@ mod tests {
         );
         assert_eq!(none.patch_counts(), (0, 0));
     }
+
+    #[test]
+    fn side_by_side_renders_comments_attached_to_context_lines() {
+        let mut r = Review::new("a..b", DIFF);
+        r.set_comment("src/a.rs", Side::New, 1, "ctx", "context note");
+        let sbs = r.side_by_side();
+        let comments: Vec<&str> = sbs
+            .rows
+            .iter()
+            .filter(|row| row.kind == PaneKind::Comment)
+            .map(|row| row.text.as_str())
+            .collect();
+        assert!(
+            comments.iter().any(|c| c.contains("context note")),
+            "expected context-line comment in {comments:?}"
+        );
+    }
 }

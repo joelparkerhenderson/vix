@@ -353,6 +353,7 @@ fn launch_cwd_and_clangd() {
 
 #[test]
 fn file_api_paths() {
+    use std::error::Error as _;
     let b = Path::new("/b");
     assert_eq!(query_dir(b), Path::new("/b/.cmake/api/v1/query"));
     assert_eq!(reply_dir(b), Path::new("/b/.cmake/api/v1/reply"));
@@ -365,6 +366,33 @@ fn file_api_paths() {
         Vec::<String>::new()
     );
     assert!(CmakeError::NoReply.to_string().contains("configure"));
+
+    // Invalid presets JSON shapes + MODULE/OBJECT/Other TargetKind parsing & labels.
+    assert!(presets_from(Some("[]"), None, Path::new("/r")).is_err());
+    assert!(presets_from(Some(r#"{"configurePresets": 1}"#), None, Path::new("/r")).is_err());
+    assert!(presets_from(Some(r#"{"configurePresets": [{}]}"#), None, Path::new("/r")).is_err());
+    let mod_t = parse_target(r#"{"name":"m","type":"MODULE_LIBRARY"}"#, Path::new("/b")).unwrap();
+    assert_eq!(mod_t.kind, TargetKind::ModuleLibrary);
+    let obj_t = parse_target(r#"{"name":"o","type":"OBJECT_LIBRARY"}"#, Path::new("/b")).unwrap();
+    assert_eq!(obj_t.kind, TargetKind::ObjectLibrary);
+    assert_eq!(TargetKind::Other.label(), "other");
+
+    let io_err: CmakeError = std::io::Error::other("disk").into();
+    assert!(io_err.source().is_some());
+    assert!(io_err.to_string().contains("disk"));
+    for e in [
+        CmakeError::Presets {
+            file: "CMakePresets.json".into(),
+            message: "bad".into(),
+        },
+        CmakeError::Inherits("base".into()),
+        CmakeError::ProjectFile("toml".into()),
+        CmakeError::NoReply,
+        CmakeError::Reply("index".into()),
+    ] {
+        assert_ne!(e.to_string(), "");
+        assert!(e.source().is_none());
+    }
 }
 
 proptest! {

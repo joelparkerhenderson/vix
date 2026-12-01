@@ -154,13 +154,14 @@ jobs:
     runs-on: ubuntu-24.04
     container: archlinux:base-devel
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
         with:
-          persist-credentials: false
+          name: packaging-manifests
+          path: rendered
       - name: makepkg as an unprivileged user
         run: |
           useradd -m builder
-          cp -r packaging/aur/vix-tui-bin /home/builder/pkg
+          cp -r rendered/aur/vix-tui-bin /home/builder/pkg
           chown -R builder /home/builder/pkg
           su builder -c 'cd ~/pkg && makepkg --syncdeps --noconfirm --cleanbuild'
           su builder -c 'cd ~/pkg && bsdtar -tf vix-tui-bin-*.pkg.tar.zst | grep -q usr/bin/vix'

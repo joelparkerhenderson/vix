@@ -237,7 +237,9 @@ mod tests {
 
     #[test]
     fn push_resets_scroll_to_bottom() {
-        let mut p = Panel::open();
+        let mut p = Panel::default();
+        p.push(Role::User, "");
+        assert_eq!(p.visible(10, 4), vec![(Role::User, String::new())]);
         p.push(Role::User, "x");
         p.scroll = 5;
         p.push(Role::Assistant, "y");

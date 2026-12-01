@@ -552,4 +552,62 @@ mod tests {
         assert_eq!(Color::from_hex("#aé"), None);
         assert_eq!(Color::from_hex("é1"), None);
     }
+
+    #[test]
+    fn hsl_sectors_gray_focus_wrap_and_rgb_editing_all_work() {
+        // Cover every HSL hue sector (0..=5), gray (delta == 0), and green-max RGB.
+        for c in [
+            Color {
+                r: 128,
+                g: 128,
+                b: 128,
+            },
+            Color {
+                r: 10,
+                g: 220,
+                b: 30,
+            },
+            Color {
+                r: 160,
+                g: 20,
+                b: 220,
+            },
+            Color {
+                r: 220,
+                g: 20,
+                b: 120,
+            },
+        ] {
+            let back = Color::from_hsl(&c.to_hsl()).unwrap();
+            assert!((i32::from(back.r) - i32::from(c.r)).unsigned_abs() <= 3);
+            assert!((i32::from(back.g) - i32::from(c.g)).unsigned_abs() <= 3);
+            assert!((i32::from(back.b) - i32::from(c.b)).unsigned_abs() <= 3);
+        }
+        assert_eq!(Color::from_hsl("hsl(10, 50%, 50%, 1)"), None);
+        assert_eq!(Color::from_rgb("rgb(999999999999, 0, 0)"), None);
+
+        // `Default`, wrapping focus prev/next across Hex <-> Rgb <-> Hsl, and editing RGB.
+        let mut conv = Converter::default();
+        assert_eq!(conv.focus, Field::Hex);
+        conv.focus_prev();
+        assert_eq!(conv.focus, Field::Hsl);
+        conv.focus_next();
+        assert_eq!(conv.focus, Field::Hex);
+        conv.focus_next();
+        assert_eq!(conv.focus, Field::Rgb);
+        for ch in "rgb(10, 20, 30)".chars() {
+            conv.push(ch);
+        }
+        assert_eq!(conv.current(), "rgb(10, 20, 30)");
+        assert_eq!(
+            conv.color(),
+            Some(Color {
+                r: 10,
+                g: 20,
+                b: 30
+            })
+        );
+        conv.focus_next();
+        assert_eq!(conv.focus, Field::Hsl);
+    }
 }

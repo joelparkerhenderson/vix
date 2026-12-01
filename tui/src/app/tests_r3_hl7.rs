@@ -260,3 +260,51 @@ fn send_failures_say_why_without_echoing_message_content() {
     assert!(error_text(&app).contains(&t!("msg.hl7_err_closed").to_string()));
     app.poll_hl7(); // nothing pending: no-op
 }
+
+#[cfg(feature = "http")]
+#[test]
+fn poll_hl7_maps_every_send_error_and_ack_variant() {
+    use crate::hl7::mllp::MllpError;
+    use crate::hl7::net::SendError;
+    use std::io::ErrorKind;
+
+    let mut app = app_at(&temp("hl7-variants"));
+    for err in [
+        SendError::Resolve,
+        SendError::Connect(ErrorKind::ConnectionRefused),
+        SendError::Timeout,
+        SendError::Closed,
+        SendError::Framing(MllpError::TooLarge),
+        SendError::Write(ErrorKind::BrokenPipe),
+    ] {
+        let (tx, rx) = std::sync::mpsc::channel();
+        tx.send(Err(err)).unwrap();
+        app.hl7_rx = Some(super::Hl7Pending {
+            endpoint: "x:1".into(),
+            control_id: Some("ID1".into()),
+            rx,
+        });
+        app.poll_hl7();
+        assert!(!app.hl7_running());
+    }
+
+    for (ctrl_id, msa) in [
+        ("EXPECTED", "MSA|AA|WRONG\r"),
+        ("ID1", "MSA|CA|ID1\r"),
+        ("ID1", "MSA|AA|ID1\r"),
+        ("ID1", "MSA|AE|ID1\r"),
+        ("ID1", "MSA|ZZ|ID1\r"),
+        ("ID1", "PID|1||P1\r"),
+    ] {
+        let reply = format!("MSH|^~\\&|A|B|C|D|2026||ACK|R1|P|2.5\r{msa}");
+        let (tx, rx) = std::sync::mpsc::channel();
+        tx.send(Ok(reply.into_bytes())).unwrap();
+        app.hl7_rx = Some(super::Hl7Pending {
+            endpoint: "x:1".into(),
+            control_id: Some(ctrl_id.into()),
+            rx,
+        });
+        app.poll_hl7();
+        assert_ne!(app.status, "");
+    }
+}

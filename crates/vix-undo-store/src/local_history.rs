@@ -515,5 +515,28 @@ mod tests {
             .to_string(),
             "line range: outside the text"
         );
+        // `HistoryError::Io` From + Display and `unified_diff` without trailing newlines.
+        let io_err = HistoryError::from(std::io::Error::other("disk"));
+        assert!(io_err.to_string().contains("disk"));
+        let diff = unified_diff("a", "b");
+        assert!(diff.contains("-a\n") && diff.contains("+b\n"));
+        // Labelled snapshot round-trips its label file too.
+        let dir = std::env::temp_dir().join(format!("vix-lh-lbl-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("note.txt");
+        let store = LocalHistory::at(dir.clone());
+        let snap = store
+            .snapshot(&file, "hello", Some("before refactor"))
+            .unwrap()
+            .unwrap();
+        store.set_label(&file, snap.id, "renamed").unwrap();
+        let snaps = store.list(&file);
+        assert_eq!(snaps.len(), 1);
+        assert_eq!(snaps[0].label.as_deref(), Some("renamed"));
+        // Oversized content is skipped cleanly without error.
+        let huge = "x".repeat(MAX_SNAPSHOT_BYTES + 1);
+        assert!(store.snapshot(&file, &huge, None).unwrap().is_none());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

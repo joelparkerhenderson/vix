@@ -835,6 +835,7 @@ mod tests {
         assert_eq!(strip_line_suffix("a/b.rs"), "a/b.rs");
         assert_eq!(strip_line_suffix("c:x"), "c:x");
         let p = panel(Vec::new());
+        // HOME may be unset (a bare Windows environment): then `~` is not expanded.
         if let Some(home) = std::env::var_os("HOME") {
             assert_eq!(p.resolve("~/n.org"), PathBuf::from(&home).join("n.org"));
             assert_eq!(p.resolve("~"), PathBuf::from(home));
@@ -860,5 +861,37 @@ mod tests {
         assert_eq!(size_label(973), "973 B");
         assert_eq!(size_label(4200), "4.1 KB");
         assert_eq!(size_label(12 * 1024 * 1024), "12 MB");
+    }
+
+    #[test]
+    fn sort_key_cycles_labels_and_handles_pre_epoch_timestamps() {
+        assert_eq!(SortKey::Created.next(), SortKey::Modified);
+        assert_eq!(SortKey::Modified.next(), SortKey::Name);
+        assert_eq!(
+            SortKey::Modified.label_key(),
+            "ui.file_browser_sort_modified"
+        );
+        let pre_epoch = std::time::UNIX_EPOCH - std::time::Duration::from_secs(42);
+        assert_eq!(unix_secs(Some(pre_epoch)), Some(-42));
+        // Equal sizes, created, modified, and case-insensitive names fall back cleanly.
+        let a = file("Alpha.txt", 10, 1, 1);
+        let b = file("alpha.txt", 10, 1, 1);
+        assert_eq!(cmp_key(&a, &b, SortKey::Name), std::cmp::Ordering::Less);
+        assert_eq!(cmp_key(&a, &b, SortKey::Size), std::cmp::Ordering::Less);
+        assert_eq!(cmp_key(&a, &b, SortKey::Created), std::cmp::Ordering::Less);
+        assert_eq!(cmp_key(&a, &b, SortKey::Modified), std::cmp::Ordering::Less);
+
+        // Fuzzy score tie breaks by name.
+        let mut tied = panel(vec![file("bx.rs", 1, 1, 1), file("ax.rs", 1, 1, 1)]);
+        tied.query = "x".to_string();
+        assert_eq!(rels(&tied), ["ax.rs", "bx.rs"]);
+
+        // Missing directory walk & parent() at filesystem root are safe no-ops.
+        let missing = Panel::open(Path::new("/no/such/vix-file-browser-dir"));
+        assert!(missing.is_empty());
+        let mut at_root = panel(Vec::new());
+        at_root.root = PathBuf::from("/");
+        at_root.parent();
+        assert_eq!(at_root.root, PathBuf::from("/"));
     }
 }

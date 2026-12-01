@@ -8,6 +8,18 @@
 //! in and re-filters an open palette. Owning spec:
 //! `crates/vix-palette/spec/index.md` ("File index").
 
+#![cfg_attr(
+    not(test),
+    deny(
+        clippy::arithmetic_side_effects,
+        clippy::integer_division,
+        clippy::modulo_arithmetic,
+        clippy::as_conversions,
+        clippy::indexing_slicing,
+        clippy::string_slice
+    )
+)]
+
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{self, TryRecvError};
 

@@ -6,6 +6,18 @@
 //! knowledge across an edit for the lines above it
 //! ([`vix_editor_core::code::Code::changed_since`]).
 
+#![cfg_attr(
+    not(test),
+    deny(
+        clippy::arithmetic_side_effects,
+        clippy::integer_division,
+        clippy::modulo_arithmetic,
+        clippy::as_conversions,
+        clippy::indexing_slicing,
+        clippy::string_slice
+    )
+)]
+
 use std::borrow::Cow;
 use std::path::PathBuf;
 

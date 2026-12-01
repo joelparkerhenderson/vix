@@ -20,7 +20,7 @@ use std::net::{Shutdown, SocketAddr, TcpStream};
 use std::sync::mpsc::Sender;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::thread::JoinHandle;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use vix_cowork::wire::{self, MAX_MESSAGE_BYTES, Message};
 
 /// Plaintext bytes per chunk (plus one flag byte and a 16-byte tag stays under
@@ -216,8 +216,36 @@ impl LinkReader {
     /// `vix_cowork::wire::RESERVED_CHAT_TAGS`) is skipped, not an error, so a
     /// newer peer's chat does not end an older peer's session.
     pub fn recv(&mut self) -> Result<Message, NetError> {
+        self.recv_inner(None)
+    }
+
+    /// Receive the next message within a **cumulative** `timeout` across all
+    /// chunks and skipped reserved frames, then clear the socket read timeout
+    /// so subsequent [`recv`](Self::recv) calls wait indefinitely.
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::recv`], returning [`NetError::Timeout`] if the cumulative
+    /// budget expires before a complete non-reserved message arrives.
+    pub fn recv_with_timeout(&mut self, timeout: Duration) -> Result<Message, NetError> {
+        let res = self.recv_inner(Some((Instant::now(), timeout)));
+        let _ = self.set_timeout(None);
+        res
+    }
+
+    /// Shared implementation of [`Self::recv`] and [`Self::recv_with_timeout`].
+    fn recv_inner(&mut self, budget: Option<(Instant, Duration)>) -> Result<Message, NetError> {
         let mut assembled: Vec<u8> = Vec::new();
         loop {
+            if let Some((started, limit)) = budget {
+                let Some(rem) = limit.checked_sub(started.elapsed()) else {
+                    return Err(NetError::Timeout);
+                };
+                if rem.is_zero() {
+                    return Err(NetError::Timeout);
+                }
+                self.set_timeout(Some(rem))?;
+            }
             let ct = read_frame(&mut self.stream)?;
             // A valid frame holds at least the flag byte plus the auth tag.
             if ct.len() < TAG + 1 {
@@ -248,7 +276,10 @@ impl LinkReader {
                     Err(e) if e.is_reserved_message() => assembled.clear(),
                     decoded => return Ok(decoded?),
                 },
-                0 => {}
+                // Continuation chunks must carry payload bytes; rejecting empty
+                // continuation frames prevents a peer from trickling infinite
+                // zero-byte chunks without advancing toward `MAX_MESSAGE_BYTES`.
+                0 if !body.is_empty() => {}
                 _ => return Err(NetError::Protocol),
             }
         }

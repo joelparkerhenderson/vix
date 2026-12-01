@@ -536,5 +536,21 @@ mod tests {
         let _ = bg();
         set_custom(Some(theme(r#"{ "name": "after-poison" }"#)));
         assert_eq!(custom_name().as_deref(), Some("after-poison"));
+
+        // `load_custom_themes` loads valid `.json`, skips non-json and invalid json,
+        // and sorts by name; `apply` installs one as active.
+        let dir = std::env::temp_dir().join(format!("vix-theme-load-{}", std::process::id()));
+        let _ = std::fs::create_dir_all(&dir);
+        std::fs::write(dir.join("notes.txt"), "not a theme").unwrap();
+        std::fs::write(dir.join("broken.json"), "{ invalid").unwrap();
+        std::fs::write(dir.join("z.json"), r#"{ "name": "Zulu" }"#).unwrap();
+        std::fs::write(dir.join("a.json"), r#"{ "name": "Alpha" }"#).unwrap();
+        let loaded = load_custom_themes(&dir);
+        assert_eq!(loaded.len(), 2);
+        assert_eq!(loaded[0].name, "Alpha");
+        assert_eq!(loaded[1].name, "Zulu");
+        apply(&loaded[0]);
+        assert_eq!(custom_name().as_deref(), Some("Alpha"));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

@@ -326,6 +326,10 @@ mod tests {
         assert_eq!(p.selected, last);
         p.down();
         assert_eq!(p.selected, last);
+        p.page_up(1_000_000);
+        assert_eq!(p.selected, 0);
+        let d = Panel::default();
+        assert!(!d.is_empty());
     }
 
     proptest::proptest! {

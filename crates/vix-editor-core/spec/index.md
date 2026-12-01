@@ -460,6 +460,35 @@ or a folded state other than the last has another branch (folding would
 lose it). `Code::squash_history_since` wraps it and is refused while the
 edit log is on, as Undo is.
 
+### History cap (`max_items`)
+
+`History::new(max_items)` bounds the number of live states (`0` means
+unlimited; `Code` uses 1000). When a `push` takes the count past the cap,
+pruning first drops the oldest **off-path leaves** (states not on the
+root-to-current path), one at a time, so side branches go before any
+state the current text depends on. Once only the root-to-current path is
+left, the history is strictly linear and pruning drops the **oldest state
+after the root**: `0 -> oldest -> next` becomes `0 -> next`, in O(1), so
+linear editing stays bounded in memory. Consequences:
+
+- The root (`seq` `0`) is never removed, but after such a prune it stands
+  for the text the dropped state produced, not the buffer's original
+  text; it takes over the dropped state's `timestamp`. Undo stops there:
+  edits older than the cap can no longer be undone. Every remaining
+  state's batch still replays exactly along the path from the root, so
+  undo/redo, `path_to` and `goto_undo_state` keep working, and `seq`s
+  stay stable (pruned ones become gaps).
+- The cap is still soft where the path itself is short: the current state
+  and the state right after the root (when it is the current one) are
+  never dropped, so a cap below 2 cannot shrink the path further.
+- Persistent undo (`vix-undo-store`) saves the history with a hash of the
+  *current* text, and the cap's caches (live count, linear flag) are not
+  serialized: they are recomputed on the first prune after loading, so a
+  restored history keeps its cap and undoes back to its rebased root.
+- A buffer's modified flag is the host's own (`vix-editor`'s `Tab::dirty`,
+  cleared on save or reload), not derived from the history, so moving the
+  root does not change it.
+
 Property tests (`crates/vix-editor-core/tests/undo_props.rs`, T831) drive `Code` with arbitrary
 batches of Unicode inserts and removes: undoing everything visits every
 committed state in reverse and ends on the original text, redoing

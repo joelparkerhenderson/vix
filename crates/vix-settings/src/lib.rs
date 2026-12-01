@@ -1148,17 +1148,60 @@ impl Settings {
         } else {
             self.ai_command.as_str()
         };
-        let quote = if cfg!(windows) {
-            cmd_double_quote
-        } else {
-            sh_single_quote
-        };
+        #[cfg(windows)]
+        let quote = cmd_double_quote;
+        #[cfg(not(windows))]
+        let quote = sh_single_quote;
         let template = unquote_placeholders(template);
-        let with_prompt = template.replace("{prompt}", &quote(prompt));
-        if with_prompt.contains("{file}") {
-            with_prompt.replace("{file}", &quote(file))
+        let has_file = template.contains("{file}");
+        let quoted_prompt = quote(prompt);
+        let quoted_file = quote(file);
+        // Single-pass substitution so a `{file}` substring inside `prompt`
+        // is never re-expanded into the quoted prompt (which would invert
+        // shell quote parity and suppress the stdin redirect).
+        let mut out = String::with_capacity(template.len());
+        let mut rest = template.as_str();
+        while !rest.is_empty() {
+            let next_prompt = rest.find("{prompt}");
+            let next_file = rest.find("{file}");
+            match (next_prompt, next_file) {
+                (Some(p), Some(f)) if p <= f => {
+                    if let Some((head, tail)) = rest.split_once("{prompt}") {
+                        out.push_str(head);
+                        out.push_str(&quoted_prompt);
+                        rest = tail;
+                    } else {
+                        break;
+                    }
+                }
+                (Some(_), None) => {
+                    if let Some((head, tail)) = rest.split_once("{prompt}") {
+                        out.push_str(head);
+                        out.push_str(&quoted_prompt);
+                        rest = tail;
+                    } else {
+                        break;
+                    }
+                }
+                (_, Some(_)) => {
+                    if let Some((head, tail)) = rest.split_once("{file}") {
+                        out.push_str(head);
+                        out.push_str(&quoted_file);
+                        rest = tail;
+                    } else {
+                        break;
+                    }
+                }
+                (None, None) => {
+                    out.push_str(rest);
+                    break;
+                }
+            }
+        }
+        if has_file {
+            out
         } else {
-            format!("{with_prompt} < {}", quote(file))
+            format!("{out} < {quoted_file}")
         }
     }
 
@@ -1322,6 +1365,7 @@ fn sh_single_quote(s: &str) -> String {
 ///   environment variable whose name it happens to spell;
 /// - replaces an embedded CR/LF with a space, so a multi-line prompt can't
 ///   be read as more than one `cmd.exe` statement.
+#[cfg(any(windows, test))]
 fn cmd_double_quote(s: &str) -> String {
     // SET-F1: the capacity is only a hint, so a size that does not fit is 0.
     let mut out = String::with_capacity(s.len().checked_add(2).unwrap_or(0));
@@ -1509,9 +1553,12 @@ clock_in = true
     /// on Windows (T547) — same function `ai_command_line` itself picks by, so
     /// these tests check the platform-appropriate quoting rather than assume one.
     fn quote(s: &str) -> String {
-        if cfg!(windows) {
+        #[cfg(windows)]
+        {
             cmd_double_quote(s)
-        } else {
+        }
+        #[cfg(not(windows))]
+        {
             sh_single_quote(s)
         }
     }
@@ -1846,5 +1893,19 @@ theme = "light"
         assert_eq!(back.editor_behavior.auto_save, AutoSave::FocusLost);
         assert!(back.editor_behavior.auto_save.is_on());
         assert!(!AutoSave::Off.is_on());
+    }
+
+    #[test]
+    fn ai_command_line_does_not_reexpand_file_placeholder_inside_prompt() {
+        let s = Settings::default();
+        let line = s.ai_command_line("explain {file} please", "/tmp/in.txt");
+        assert_eq!(
+            line,
+            format!(
+                "claude -p {} < {}",
+                quote("explain {file} please"),
+                quote("/tmp/in.txt")
+            )
+        );
     }
 }

@@ -413,32 +413,22 @@ impl App {
         };
         let stdout = child.stdout.take().expect("piped stdout");
         let child = std::sync::Arc::new(std::sync::Mutex::new(child));
+        self.ai_cli_child = Some(std::sync::Arc::clone(&child));
         let (tx, rx) = std::sync::mpsc::channel();
         let reader_child = child;
         std::thread::spawn(move || {
-            use std::io::Read;
-            let mut out = String::new();
-            let ok = std::io::BufReader::new(stdout)
-                .read_to_string(&mut out)
-                .is_ok();
-            let status = reader_child
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner)
-                .wait()
-                .ok();
+            let (out, status) = read_capped_and_reap(stdout, &reader_child, MAX_AI_CLI_OUTPUT);
             // The input file is no longer needed once the CLI has exited.
             let _ = std::fs::remove_file(&tmp);
-            let success = ok && status.and_then(|s| s.code()) == Some(0);
+            let success = status.and_then(|s| s.code()) == Some(0);
             // Normalize CRLF to LF unconditionally, not `cfg(windows)`-gated:
             // a Windows console command's text-mode output can be
             // CRLF-terminated regardless of what actually produced it (T547),
             // and no downstream consumer (the diff view, the buffer) wants a
             // visible `\r` in text that's conceptually just lines.
-            let out = out.replace("\r\n", "\n");
-            let _ = tx.send(if success {
-                AiMsg::Done(out)
-            } else {
-                AiMsg::Failed(None)
+            let _ = tx.send(match out {
+                Some(out) if success => AiMsg::Done(out.replace("\r\n", "\n")),
+                _ => AiMsg::Failed(None),
             });
         });
         Some(rx)
@@ -467,18 +457,36 @@ impl App {
         } else {
             self.settings.ai_model.clone()
         };
-        let api_key =
-            vix_ai_core::secret::resolve(provider.name(), &self.settings.ai_api_key_command)
-                .unwrap_or_default();
-        if provider.requires_api_key() && api_key.is_empty() {
-            self.messages
-                .error(t!("msg.ai_no_api_key", provider = provider.name()).to_string());
-            return None;
-        }
+        let key_cmd = self.settings.ai_api_key_command.clone();
+        // Fast path when no shell key-command is configured: check the OS
+        // keyring immediately so a missing key fails synchronously without
+        // starting a worker thread. When `ai_api_key_command` IS configured
+        // (e.g. `op read` or `pass`), run it inside the worker thread so a
+        // slow external command never freezes the UI thread (audit R4).
+        let pre_resolved_key = if key_cmd.trim().is_empty() {
+            let key = vix_ai_core::secret::resolve(provider.name(), "").unwrap_or_default();
+            if provider.requires_api_key() && key.is_empty() {
+                self.messages
+                    .error(t!("msg.ai_no_api_key", provider = provider.name()).to_string());
+                return None;
+            }
+            Some(key)
+        } else {
+            None
+        };
+        let no_key_msg = t!("msg.ai_no_api_key", provider = provider.name()).to_string();
         let instruction = instruction.to_string();
         let input = input.to_string();
         let (tx, rx) = std::sync::mpsc::channel();
         std::thread::spawn(move || {
+            let api_key = match pre_resolved_key {
+                Some(k) => k,
+                None => vix_ai_core::secret::resolve(provider.name(), &key_cmd).unwrap_or_default(),
+            };
+            if provider.requires_api_key() && api_key.is_empty() {
+                let _ = tx.send(AiMsg::Failed(Some(no_key_msg)));
+                return;
+            }
             let result =
                 vix_ai_core::complete(provider, &endpoint, &model, &api_key, &instruction, &input);
             let _ = tx.send(match result {
@@ -878,6 +886,57 @@ impl App {
         self.apply_ai_replace(state.tab, state.target, &text);
         self.status = t!("status.ai_done", action = t!("menu.ai")).to_string();
     }
+}
+
+/// Cap on an AI CLI's captured stdout, so a runaway command cannot exhaust RAM.
+const MAX_AI_CLI_OUTPUT: u64 = 16 * 1024 * 1024;
+
+/// How long [`read_capped_and_reap`] sleeps between `try_wait` polls.
+const AI_CLI_REAP_POLL: std::time::Duration = std::time::Duration::from_millis(20);
+
+/// Read an AI CLI's `stdout` (at most `cap` bytes), then reap `child`.
+///
+/// Returns the output -- `None` when reading failed, it was not UTF-8, or it
+/// went past `cap` -- and the exit status (`None` when it could not be read).
+/// Past the cap the child is killed: it would otherwise block writing to a
+/// pipe nobody reads and never exit. The child's lock is never held across a
+/// blocking call (it polls `try_wait`, sleeping between polls with the lock
+/// released), so [`App::on_exit`] can always take it to `kill()` the child --
+/// the same rule [`App::cancel_command`] documents for shell commands.
+fn read_capped_and_reap(
+    stdout: impl std::io::Read,
+    child: &std::sync::Mutex<std::process::Child>,
+    cap: u64,
+) -> (Option<String>, Option<std::process::ExitStatus>) {
+    use std::io::Read;
+    let lock = || {
+        child
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    };
+    let mut bytes = Vec::new();
+    // One byte past the cap tells "exactly `cap` bytes" from "more".
+    let read_ok = stdout
+        .take(cap.saturating_add(1))
+        .read_to_end(&mut bytes)
+        .is_ok();
+    let over_cap = u64::try_from(bytes.len()).map_or(true, |n| n > cap);
+    if over_cap {
+        let _ = lock().kill();
+    }
+    let status = loop {
+        // Bound first, so the guard is dropped before the sleep below.
+        let polled = lock().try_wait();
+        match polled {
+            Ok(Some(status)) => break Some(status),
+            Ok(None) => std::thread::sleep(AI_CLI_REAP_POLL),
+            Err(_) => break None,
+        }
+    };
+    let out = (read_ok && !over_cap)
+        .then(|| String::from_utf8(bytes).ok())
+        .flatten();
+    (out, status)
 }
 
 #[cfg(test)]
@@ -1532,6 +1591,84 @@ mod tests {
             .editor
             .set_selection(None);
         assert_eq!(app.selected_or_word_text(), "");
+    }
+
+    /// A child running `script` under `sh`, its stdout piped, started the
+    /// way `spawn_ai_cli` starts the AI CLI (`spawn_shell_on`).
+    #[cfg(all(unix, feature = "tasks"))]
+    fn sh_child(
+        script: &str,
+    ) -> (
+        std::process::ChildStdout,
+        std::sync::Mutex<std::process::Child>,
+    ) {
+        let mut child = spawn_shell_on(
+            &crate::authority::LocalAuthority,
+            script,
+            &std::env::temp_dir(),
+            false,
+        )
+        .unwrap();
+        let stdout = child.stdout.take().unwrap();
+        (stdout, std::sync::Mutex::new(child))
+    }
+
+    #[cfg(all(unix, feature = "tasks"))]
+    #[test]
+    fn ai_cli_reader_returns_output_and_status_of_a_normal_run() {
+        let (stdout, child) = sh_child("printf 'hi\\n'");
+        let (out, status) = read_capped_and_reap(stdout, &child, 1024);
+        assert_eq!(out.as_deref(), Some("hi\n"));
+        assert_eq!(status.and_then(|s| s.code()), Some(0));
+    }
+
+    #[cfg(all(unix, feature = "tasks"))]
+    #[test]
+    fn ai_cli_reader_kills_a_child_that_writes_past_the_cap() {
+        // `yes` never stops on its own: without the kill this never returns.
+        let (stdout, child) = sh_child("exec yes");
+        let (tx, rx) = mpsc::channel();
+        std::thread::spawn(move || {
+            let _ = tx.send(read_capped_and_reap(stdout, &child, 4096));
+        });
+        let (out, status) = rx
+            .recv_timeout(std::time::Duration::from_secs(20))
+            .expect("the capped child is killed and reaped");
+        assert_eq!(out, None, "output past the cap is not used");
+        assert_ne!(status.and_then(|s| s.code()), Some(0));
+    }
+
+    #[cfg(all(unix, feature = "tasks"))]
+    #[test]
+    fn ai_cli_reader_never_holds_the_child_lock_while_waiting() {
+        // Closes its stdout and keeps running: the reader is then reaping.
+        let (stdout, child) = sh_child("exec >&-; exec sleep 30");
+        let child = std::sync::Arc::new(child);
+        let reader_child = std::sync::Arc::clone(&child);
+        let (tx, rx) = mpsc::channel();
+        std::thread::spawn(move || {
+            let _ = tx.send(read_capped_and_reap(stdout, &reader_child, 1024));
+        });
+        // Give the reader time to reach its reaping loop.
+        std::thread::sleep(std::time::Duration::from_millis(300));
+        // What `App::on_exit` does: take the lock and kill. Polled with
+        // `try_lock` so a reader that held the lock fails here, not hangs.
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+        loop {
+            if let Ok(mut guard) = child.try_lock() {
+                guard.kill().unwrap();
+                break;
+            }
+            assert!(
+                std::time::Instant::now() < deadline,
+                "the reader held the child lock while waiting"
+            );
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        let (_, status) = rx
+            .recv_timeout(std::time::Duration::from_secs(20))
+            .expect("the killed child is reaped");
+        assert_ne!(status.and_then(|s| s.code()), Some(0));
     }
 }
 

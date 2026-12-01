@@ -1093,16 +1093,22 @@ impl App {
         }
     }
 
-    /// Whether signing this commit would run a terminal pinentry, which draws
-    /// over Vix's screen and steals its keystrokes (T570). Warns instead of
-    /// committing, so nothing is half-done.
-    pub(super) fn commit_signing_blocked(&mut self) -> bool {
-        if !crate::git::commit_signing_needs_tty(&self.root) {
+    /// Warn and block a commit when `needs_tty` is true.
+    pub(super) fn warn_commit_signing_blocked(&mut self, needs_tty: bool) -> bool {
+        if !needs_tty {
             return false;
         }
         self.messages
             .warn(t!("msg.git_signing_needs_tty").to_string());
         true
+    }
+
+    /// Whether signing this commit would run a terminal pinentry, which draws
+    /// over Vix's screen and steals its keystrokes (T570). Warns instead of
+    /// committing, so nothing is half-done.
+    pub(super) fn commit_signing_blocked(&mut self) -> bool {
+        let needs_tty = crate::git::commit_signing_needs_tty(&self.root);
+        self.warn_commit_signing_blocked(needs_tty)
     }
 
     /// Run `git commit -m <message>` and report the outcome.
@@ -1493,10 +1499,10 @@ impl App {
             self.status = t!("status.git_not_repo").into();
             return;
         };
-        let path = tmp.display();
+        let quoted_path = format!("'{}'", tmp.display().to_string().replace('\'', "'\\''"));
         self.git_panel = None;
         self.run_command(&format!(
-            "GIT_EDITOR='cp \"{path}\"' git branch --edit-description"
+            "VIX_BRANCH_DESC={quoted_path} GIT_EDITOR='cp -- \"$VIX_BRANCH_DESC\"' git branch --edit-description"
         ));
     }
 

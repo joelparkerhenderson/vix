@@ -122,6 +122,9 @@ use replace_guard::{ReplaceReview, ReviewOrigin};
 #[cfg(test)]
 #[path = "app/tests_cov4.rs"]
 pub(crate) mod cov4;
+#[cfg(test)]
+#[path = "app/tests_cov5.rs"]
+mod cov5;
 mod enclosing_symbol;
 mod large_file;
 mod lsp_dap;
@@ -2457,6 +2460,9 @@ pub struct App {
     acp_written: std::collections::HashMap<PathBuf, PathBuf>,
     /// Receiver for the dashboard's background metric computations.
     dashboard_rx: Option<std::sync::mpsc::Receiver<DashMsg>>,
+    /// Cancellation flag shared with the in-flight Workspace Dashboard workers
+    /// so closing or reopening the dashboard stops previous directory walks.
+    dashboard_cancel: Option<std::sync::Arc<std::sync::atomic::AtomicBool>>,
     /// Code outline overlay, when open.
     pub(crate) outline: Option<Outline>,
     /// Conflict overlay (T556, `git.conflict_list`): every merge conflict in
@@ -2849,6 +2855,10 @@ pub struct App {
     compare: Option<compare::CompareState>,
     /// A background AI transform whose result will replace editor text, if any.
     ai_replace: Option<AiReplace>,
+    /// Handle to the latest spawned AI CLI child process so `App::on_exit` can
+    /// terminate it cleanly instead of orphaning it on quit.
+    #[cfg(feature = "ai")]
+    ai_cli_child: Option<std::sync::Arc<std::sync::Mutex<std::process::Child>>>,
     /// The theme name currently applied as a menu hover/keyboard preview (reverted
     /// to the committed theme when the menu closes or the pointer leaves it).
     theme_preview: Option<String>,
@@ -3179,6 +3189,7 @@ impl App {
             html_panel: None,
             dashboard: None,
             dashboard_rx: None,
+            dashboard_cancel: None,
             outline: None,
             conflict_list: None,
             outline_dock: None,
@@ -3326,6 +3337,8 @@ impl App {
             running_command: None,
             compare: None,
             ai_replace: None,
+            #[cfg(feature = "ai")]
+            ai_cli_child: None,
             ai_panel: None,
             terminals: crate::terminal::Tabs::default(),
             ai_diff: None,
@@ -8230,98 +8243,7 @@ impl App {
         // T615: semantic tokens for a change or a newly scrolled-to window.
         self.poll_semantic_tokens();
         for event in self.lsp.poll() {
-            match event {
-                crate::lsp::LspEvent::Hover(text) | crate::lsp::LspEvent::SignatureHelp(text) => {
-                    self.hover = Some(HoverPopup { text });
-                }
-                crate::lsp::LspEvent::Definition {
-                    path,
-                    line,
-                    character,
-                } => {
-                    if !self.finish_peek(&path, line) {
-                        self.lsp_jump(&path, line, character);
-                    }
-                }
-                crate::lsp::LspEvent::Completion(list) => self.on_completion_list(list),
-                crate::lsp::LspEvent::CompletionDetail(text) => {
-                    if let Some(item) = self
-                        .completion
-                        .as_mut()
-                        .and_then(CompletionPopup::selected_item_mut)
-                    {
-                        item.detail = Some(text);
-                    }
-                }
-                crate::lsp::LspEvent::References(locs) => self.show_references(&locs),
-                crate::lsp::LspEvent::CallHierarchyPrepared(item) => {
-                    self.on_hierarchy_prepared(item, true);
-                }
-                crate::lsp::LspEvent::TypeHierarchyPrepared(item) => {
-                    self.on_hierarchy_prepared(item, false);
-                }
-                crate::lsp::LspEvent::Hierarchy {
-                    direction,
-                    locations,
-                } => self.on_hierarchy_results(direction, &locations),
-                crate::lsp::LspEvent::DocumentSymbols(syms) => self.show_document_symbols(&syms),
-                crate::lsp::LspEvent::WorkspaceSymbols(syms) => self.show_workspace_symbols(&syms),
-                crate::lsp::LspEvent::WorkspaceEdit(edits) => self.apply_workspace_edit(&edits),
-                crate::lsp::LspEvent::WillFileOperations { edits, last } => {
-                    self.on_will_file_ops_reply(&edits, last);
-                }
-                crate::lsp::LspEvent::CodeActions(actions) => self.on_code_actions(actions),
-                crate::lsp::LspEvent::CodeLenses(lenses) => self.on_code_lenses(lenses),
-                ev if is_doc_extras_event(&ev) => self.on_document_extras_event(ev),
-                ev @ (crate::lsp::LspEvent::CodeLensUpdate { .. }
-                | crate::lsp::LspEvent::CodeLensResolved { .. }
-                | crate::lsp::LspEvent::CodeLensRefresh) => self.on_code_lens_event(ev),
-                crate::lsp::LspEvent::SelectionRanges(ranges) => {
-                    self.apply_selection_range(&ranges);
-                }
-                crate::lsp::LspEvent::Highlights(ranges) => self.apply_document_highlights(&ranges),
-                crate::lsp::LspEvent::InlayHints(hints) => self.apply_inlay_hints(&hints),
-                crate::lsp::LspEvent::InlineCompletion { path, items } => {
-                    self.on_ghost_lsp(&path, items);
-                }
-                crate::lsp::LspEvent::FoldingRanges(ranges) => self.apply_folding_ranges(&ranges),
-                crate::lsp::LspEvent::RequestFailed(message) => {
-                    self.status = t!("status.lsp_request_failed", message = message).to_string();
-                }
-                crate::lsp::LspEvent::RenamePrepared(outcome) => match outcome {
-                    crate::lsp::RenamePrepared::Placeholder(text) => {
-                        self.open_lsp_rename_prompt(Some(text));
-                    }
-                    crate::lsp::RenamePrepared::Default => self.open_lsp_rename_prompt(None),
-                    crate::lsp::RenamePrepared::NotRenameable => {
-                        self.rename_at = None;
-                        self.status = t!("status.lsp_not_renameable").to_string();
-                    }
-                },
-                crate::lsp::LspEvent::ServerRestarted(paths) => {
-                    // Forget these paths were ever synced so the very next
-                    // `lsp_sync_active` tick treats the active one (if it's
-                    // among them) as a fresh open, replaying `didOpen` with
-                    // its real, current content; a background tab self-heals
-                    // the same way whenever it next becomes active.
-                    for path in paths {
-                        self.lsp_synced.remove(&path);
-                    }
-                }
-                event @ (crate::lsp::LspEvent::ServerCrashed(_)
-                | crate::lsp::LspEvent::ServerNotInstalled { .. }
-                | crate::lsp::LspEvent::ServerDropped { .. }) => {
-                    self.report_lsp_server_down(&event);
-                }
-                crate::lsp::LspEvent::SemanticTokens(tokens) => {
-                    self.apply_semantic_tokens(&tokens);
-                }
-                // `Diagnostics` are read from the client directly, formatting
-                // and linked-editing replies arrive from `take_edit_replies`
-                // below (T652), and `LspEvent` is `#[non_exhaustive]`, so any
-                // other variant is ignored.
-                _ => {}
-            }
+            self.handle_lsp_event(event);
         }
         for reply in self.lsp.take_edit_replies() {
             self.apply_edit_reply(reply);
@@ -8331,6 +8253,102 @@ impl App {
         // just maps the stored diagnostics for the active file).
         self.refresh_diagnostic_marks();
         self.refresh_inline_diagnostics();
+    }
+
+    /// Dispatch one drained [`crate::lsp::LspEvent`] onto app state.
+    fn handle_lsp_event(&mut self, event: crate::lsp::LspEvent) {
+        match event {
+            crate::lsp::LspEvent::Hover(text) | crate::lsp::LspEvent::SignatureHelp(text) => {
+                self.hover = Some(HoverPopup { text });
+            }
+            crate::lsp::LspEvent::Definition {
+                path,
+                line,
+                character,
+            } => {
+                if !self.finish_peek(&path, line) {
+                    self.lsp_jump(&path, line, character);
+                }
+            }
+            crate::lsp::LspEvent::Completion(list) => self.on_completion_list(list),
+            crate::lsp::LspEvent::CompletionDetail(text) => {
+                if let Some(item) = self
+                    .completion
+                    .as_mut()
+                    .and_then(CompletionPopup::selected_item_mut)
+                {
+                    item.detail = Some(text);
+                }
+            }
+            crate::lsp::LspEvent::References(locs) => self.show_references(&locs),
+            crate::lsp::LspEvent::CallHierarchyPrepared(item) => {
+                self.on_hierarchy_prepared(item, true);
+            }
+            crate::lsp::LspEvent::TypeHierarchyPrepared(item) => {
+                self.on_hierarchy_prepared(item, false);
+            }
+            crate::lsp::LspEvent::Hierarchy {
+                direction,
+                locations,
+            } => self.on_hierarchy_results(direction, &locations),
+            crate::lsp::LspEvent::DocumentSymbols(syms) => self.show_document_symbols(&syms),
+            crate::lsp::LspEvent::WorkspaceSymbols(syms) => self.show_workspace_symbols(&syms),
+            crate::lsp::LspEvent::WorkspaceEdit(edits) => self.apply_workspace_edit(&edits),
+            crate::lsp::LspEvent::WillFileOperations { edits, last } => {
+                self.on_will_file_ops_reply(&edits, last);
+            }
+            crate::lsp::LspEvent::CodeActions(actions) => self.on_code_actions(actions),
+            crate::lsp::LspEvent::CodeLenses(lenses) => self.on_code_lenses(lenses),
+            ev if is_doc_extras_event(&ev) => self.on_document_extras_event(ev),
+            ev @ (crate::lsp::LspEvent::CodeLensUpdate { .. }
+            | crate::lsp::LspEvent::CodeLensResolved { .. }
+            | crate::lsp::LspEvent::CodeLensRefresh) => self.on_code_lens_event(ev),
+            crate::lsp::LspEvent::SelectionRanges(ranges) => {
+                self.apply_selection_range(&ranges);
+            }
+            crate::lsp::LspEvent::Highlights(ranges) => self.apply_document_highlights(&ranges),
+            crate::lsp::LspEvent::InlayHints(hints) => self.apply_inlay_hints(&hints),
+            crate::lsp::LspEvent::InlineCompletion { path, items } => {
+                self.on_ghost_lsp(&path, items);
+            }
+            crate::lsp::LspEvent::FoldingRanges(ranges) => self.apply_folding_ranges(&ranges),
+            crate::lsp::LspEvent::RequestFailed(message) => {
+                self.status = t!("status.lsp_request_failed", message = message).to_string();
+            }
+            crate::lsp::LspEvent::RenamePrepared(outcome) => match outcome {
+                crate::lsp::RenamePrepared::Placeholder(text) => {
+                    self.open_lsp_rename_prompt(Some(text));
+                }
+                crate::lsp::RenamePrepared::Default => self.open_lsp_rename_prompt(None),
+                crate::lsp::RenamePrepared::NotRenameable => {
+                    self.rename_at = None;
+                    self.status = t!("status.lsp_not_renameable").to_string();
+                }
+            },
+            crate::lsp::LspEvent::ServerRestarted(paths) => {
+                // Forget these paths were ever synced so the very next
+                // `lsp_sync_active` tick treats the active one (if it's
+                // among them) as a fresh open, replaying `didOpen` with
+                // its real, current content; a background tab self-heals
+                // the same way whenever it next becomes active.
+                for path in paths {
+                    self.lsp_synced.remove(&path);
+                }
+            }
+            event @ (crate::lsp::LspEvent::ServerCrashed(_)
+            | crate::lsp::LspEvent::ServerNotInstalled { .. }
+            | crate::lsp::LspEvent::ServerDropped { .. }) => {
+                self.report_lsp_server_down(&event);
+            }
+            crate::lsp::LspEvent::SemanticTokens(tokens) => {
+                self.apply_semantic_tokens(&tokens);
+            }
+            // `Diagnostics` are read from the client directly, formatting
+            // and linked-editing replies arrive from `take_edit_replies`
+            // below (T652), and `LspEvent` is `#[non_exhaustive]`, so any
+            // other variant is ignored.
+            _ => {}
+        }
     }
 
     /// The identifier characters immediately before the cursor (the typed prefix
@@ -9399,15 +9417,10 @@ impl App {
         let _ = out.flush();
     }
 
-    /// Best-effort terminal font zoom. A TUI cannot portably resize the font, so
-    /// this emits the escape sequence for terminals that support one (xterm
-    /// `OSC 50`, urxvt `OSC 720/721`) based on `$TERM`; on other terminals it
-    /// reports that font size is controlled by the terminal itself. `delta`: +1
-    /// larger, -1 smaller, 0 reset.
-    fn terminal_zoom(&mut self, delta: i32) {
-        use std::io::Write;
-        let term = std::env::var("TERM").unwrap_or_default();
-        let seq: Option<&[u8]> = if term.contains("rxvt") {
+    /// Escape sequence for terminal font zoom, by `$TERM` and direction
+    /// (`+1` larger, `-1` smaller, `0` reset).
+    fn zoom_sequence(term: &str, delta: i32) -> Option<&'static [u8]> {
+        if term.contains("rxvt") {
             match delta {
                 d if d > 0 => Some(b"\x1b]720;1\x07"),
                 d if d < 0 => Some(b"\x1b]721;1\x07"),
@@ -9421,8 +9434,18 @@ impl App {
             }
         } else {
             None
-        };
-        if let Some(bytes) = seq {
+        }
+    }
+
+    /// Best-effort terminal font zoom. A TUI cannot portably resize the font, so
+    /// this emits the escape sequence for terminals that support one (xterm
+    /// `OSC 50`, urxvt `OSC 720/721`) based on `$TERM`; on other terminals it
+    /// reports that font size is controlled by the terminal itself. `delta`: +1
+    /// larger, -1 smaller, 0 reset.
+    fn terminal_zoom(&mut self, delta: i32) {
+        use std::io::Write;
+        let term = std::env::var("TERM").unwrap_or_default();
+        if let Some(bytes) = Self::zoom_sequence(&term, delta) {
             let mut out = std::io::stdout();
             let _ = out.write_all(bytes);
             let _ = out.flush();
@@ -11999,36 +12022,54 @@ impl App {
             .unwrap_or_else(|| self.root.display().to_string());
         self.dashboard = Some(Dashboard::new(folder));
 
+        if let Some(prev) = self.dashboard_cancel.take() {
+            prev.store(true, std::sync::atomic::Ordering::Relaxed);
+        }
+        let cancel = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
         let (tx, rx) = std::sync::mpsc::channel();
         let root = self.root.clone();
 
         let dtx = tx.clone();
         let droot = root.clone();
         let dlocale = rust_i18n::locale().to_string();
+        let disk_cancel = std::sync::Arc::clone(&cancel);
         std::thread::spawn(move || {
-            let _ = dtx.send(DashMsg::Disk(vix_byte_size::human_bytes_for_locale(
-                dir_size(&droot),
-                &dlocale,
-            )));
+            let size = dir_size(&droot, &disk_cancel);
+            if !disk_cancel.load(std::sync::atomic::Ordering::Relaxed) {
+                let _ = dtx.send(DashMsg::Disk(vix_byte_size::human_bytes_for_locale(
+                    size, &dlocale,
+                )));
+            }
         });
 
         let ftx = tx.clone();
         let froot = root.clone();
+        let files_cancel = std::sync::Arc::clone(&cancel);
         std::thread::spawn(move || {
-            let _ = ftx.send(DashMsg::Files(count_files(&froot)));
+            let files = count_files(&froot, &files_cancel);
+            if !files_cancel.load(std::sync::atomic::Ordering::Relaxed) {
+                let _ = ftx.send(DashMsg::Files(files));
+            }
         });
 
+        let commits_cancel = std::sync::Arc::clone(&cancel);
         std::thread::spawn(move || {
-            let _ = tx.send(DashMsg::Commits(repo_commit_count(&root)));
+            if !commits_cancel.load(std::sync::atomic::Ordering::Relaxed) {
+                let _ = tx.send(DashMsg::Commits(repo_commit_count(&root)));
+            }
         });
 
         self.dashboard_rx = Some(rx);
+        self.dashboard_cancel = Some(cancel);
     }
 
     /// Close the dashboard and drop its pending metrics channel so late results are discarded.
     fn close_dashboard(&mut self) {
         self.dashboard = None;
         self.dashboard_rx = None;
+        if let Some(cancel) = self.dashboard_cancel.take() {
+            cancel.store(true, std::sync::atomic::Ordering::Relaxed);
+        }
     }
 
     /// Whether the dashboard is open with metrics still computing (the run loop
@@ -12694,14 +12735,19 @@ impl App {
         crate::calendar::parse_first_weekday(&self.settings.calendar_first_weekday)
     }
 
-    /// `strftime` pattern for inserting a clicked calendar day, by active locale.
-    fn locale_date_pattern() -> &'static str {
-        match &*rust_i18n::locale() {
+    /// `strftime` pattern for inserting a clicked calendar day, by locale code.
+    fn locale_date_pattern_for(locale: &str) -> &'static str {
+        match locale {
             "en" => "%m/%d/%Y",
             "de" => "%d.%m.%Y",
             "fr" | "es" | "cy" => "%d/%m/%Y",
             _ => "%Y-%m-%d",
         }
+    }
+
+    /// `strftime` pattern for inserting a clicked calendar day, by active locale.
+    fn locale_date_pattern() -> &'static str {
+        Self::locale_date_pattern_for(&rust_i18n::locale())
     }
 
     /// A left click in the clock box inserts the clicked time row into the active
@@ -14664,15 +14710,20 @@ impl App {
     }
 
     /// Drain any streamed command output into the bottom dock. Called once per
-    /// event-loop iteration; cheap when no command is running.
+    /// event-loop iteration; cheap when no command is running. Capped per tick
+    /// so a noisy command cannot starve keyboard input or rendering.
     pub fn poll_command(&mut self) {
+        const MAX_MSGS_PER_TICK: usize = 512;
         let msgs: Vec<CmdMsg> = {
             let Some(rc) = self.running_command.as_ref() else {
                 return;
             };
             let mut v = Vec::new();
-            while let Ok(m) = rc.rx.try_recv() {
-                v.push(m);
+            while v.len() < MAX_MSGS_PER_TICK {
+                match rc.rx.try_recv() {
+                    Ok(m) => v.push(m),
+                    Err(_) => break,
+                }
             }
             v
         };
@@ -14839,6 +14890,15 @@ impl App {
         self.cancel_undo_tree();
         self.flush_hot_exit();
         self.lsp.shutdown();
+        self.dap.stop();
+        self.cancel_command();
+        #[cfg(feature = "ai")]
+        if let Some(child) = self.ai_cli_child.take() {
+            let _ = child
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .kill();
+        }
         // A native agent's turn is interrupted, and it and its tools stopped.
         #[cfg(feature = "ai-agents")]
         self.close_native_agents();
@@ -15005,11 +15065,8 @@ fn display_key(k: &str) -> String {
 /// already exactly the text `cmd.exe` itself should parse, not user input
 /// reaching this function unquoted.
 #[cfg(feature = "tasks")]
-fn shell_command(
-    auth: &dyn crate::authority::Authority,
-    script: &str,
-) -> crate::authority::ProcessSpec {
-    if auth.shell_is_posix() {
+fn shell_command_for(posix: bool, script: &str) -> crate::authority::ProcessSpec {
+    if posix {
         crate::authority::ProcessSpec::new("sh")
             .arg("-c")
             .arg(script)
@@ -15018,6 +15075,14 @@ fn shell_command(
             .arg("/C")
             .raw_arg(script)
     }
+}
+
+#[cfg(feature = "tasks")]
+fn shell_command(
+    auth: &dyn crate::authority::Authority,
+    script: &str,
+) -> crate::authority::ProcessSpec {
+    shell_command_for(auth.shell_is_posix(), script)
 }
 
 /// Apply the workspace's activated project environment (venv/direnv/mise;
@@ -15477,19 +15542,25 @@ fn do_replace(
 /// shelling out to `du` (Run H, T549: `du` doesn't exist on stock Windows,
 /// so the Workspace Dashboard's disk-size figure silently never populated
 /// there). Best-effort: unreadable entries are skipped.
-fn dir_size(dir: &Path) -> u64 {
+fn dir_size(dir: &Path, cancel: &std::sync::atomic::AtomicBool) -> u64 {
+    if cancel.load(std::sync::atomic::Ordering::Relaxed) {
+        return 0;
+    }
     let auth = crate::authority::current();
     let Ok(entries) = auth.read_dir(dir) else {
         return 0;
     };
     let mut total = 0;
     for entry in entries {
+        if cancel.load(std::sync::atomic::Ordering::Relaxed) {
+            return total;
+        }
         let name = entry.name();
         if name == ".git" || name == "target" {
             continue;
         }
         match entry.kind {
-            crate::authority::FileKind::Dir => total = total.plus(dir_size(&entry.path)),
+            crate::authority::FileKind::Dir => total = total.plus(dir_size(&entry.path, cancel)),
             crate::authority::FileKind::File => {
                 total = total.plus(auth.symlink_metadata(&entry.path).map_or(0, |m| m.len));
             }
@@ -15501,18 +15572,24 @@ fn dir_size(dir: &Path) -> u64 {
 
 /// Recursively count regular files under `dir`, skipping `.git` and `target`
 /// (the large generated trees). Best-effort: unreadable entries are skipped.
-fn count_files(dir: &Path) -> u64 {
+fn count_files(dir: &Path, cancel: &std::sync::atomic::AtomicBool) -> u64 {
+    if cancel.load(std::sync::atomic::Ordering::Relaxed) {
+        return 0;
+    }
     let Ok(entries) = crate::authority::current().read_dir(dir) else {
         return 0;
     };
     let mut count = 0;
     for entry in entries {
+        if cancel.load(std::sync::atomic::Ordering::Relaxed) {
+            return count;
+        }
         let name = entry.name();
         if name == ".git" || name == "target" {
             continue;
         }
         match entry.kind {
-            crate::authority::FileKind::Dir => count = count.plus(count_files(&entry.path)),
+            crate::authority::FileKind::Dir => count = count.plus(count_files(&entry.path, cancel)),
             crate::authority::FileKind::File => count = count.plus(1),
             _ => {}
         }
@@ -15948,7 +16025,8 @@ mod tests {
             KeyModifiers::SUPER | KeyModifiers::SHIFT,
         );
         let folded = App::command_as_control(cmd_shift).modifiers;
-        if cfg!(target_os = "macos") {
+        #[cfg(target_os = "macos")]
+        {
             assert!(
                 folded.contains(KeyModifiers::CONTROL),
                 "Command acts as Control"
@@ -15958,7 +16036,9 @@ mod tests {
                 folded.contains(KeyModifiers::SHIFT),
                 "the rest of the chord survives"
             );
-        } else {
+        }
+        #[cfg(not(target_os = "macos"))]
+        {
             assert_eq!(
                 folded,
                 KeyModifiers::SUPER | KeyModifiers::SHIFT,

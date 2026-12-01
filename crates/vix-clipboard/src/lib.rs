@@ -236,6 +236,50 @@ fn set_osc52(text: &str, tmux: bool) -> Result<()> {
     Ok(())
 }
 
+/// Internal dispatch for [`set`] taking explicit backend state and system
+/// writer so every provider/fallback branch is testable without touching the
+/// platform pasteboard.
+fn set_with(
+    text: &str,
+    system: bool,
+    provider: Provider,
+    env: Environment,
+    write_system: impl FnOnce(&str) -> Result<()>,
+) -> Result<()> {
+    if !system {
+        set_memory(text);
+        return Ok(());
+    }
+    if select_backend(provider, &env) == Backend::Osc52 {
+        return set_osc52(text, env.tmux);
+    }
+    match write_system(text) {
+        Err(_) if provider == Provider::Auto => set_osc52(text, env.tmux),
+        other => other,
+    }
+}
+
+/// Internal dispatch for [`get`] taking explicit backend state and system
+/// reader so every provider/fallback branch is testable without touching the
+/// platform pasteboard.
+fn get_with(
+    system: bool,
+    provider: Provider,
+    env: Environment,
+    read_system: impl FnOnce() -> Result<String>,
+) -> Result<String> {
+    if !system {
+        return get_memory();
+    }
+    if select_backend(provider, &env) == Backend::Osc52 {
+        return get_memory();
+    }
+    match read_system() {
+        Err(e) if provider == Provider::Auto => get_memory().map_err(|_| e),
+        other => other,
+    }
+}
+
 /// Write `text` to the clipboard, serialized behind the shared lock. With the
 /// platform clipboard on, the configured [`Provider`] decides between
 /// `arboard` and OSC 52 (see [`select_backend`]).
@@ -246,27 +290,18 @@ fn set_osc52(text: &str, tmux: bool) -> Result<()> {
 /// The in-memory clipboard never fails.
 pub fn set(text: &str) -> Result<()> {
     let _guard = lock(&CLIPBOARD_LOCK);
-    if !is_system() {
-        set_memory(text);
-        return Ok(());
-    }
     let (provider, env) = configured();
-    if select_backend(provider, &env) == Backend::Osc52 {
-        return set_osc52(text, env.tmux);
-    }
-    let result = arboard::Clipboard::new()
-        .and_then(|mut c| c.set_text(text.to_string()))
-        // T542 (Run H): keep the real `arboard::Error` as the source instead
-        // of collapsing it to a plain string via `anyhow!(e.to_string())` --
-        // a future caller that wants to distinguish e.g. `ClipboardOccupied`
-        // (transient, worth retrying) from `ClipboardNotSupported` can
-        // `downcast_ref::<arboard::Error>()`; today's callers still just
-        // `Display` it, unaffected either way.
-        .map_err(anyhow::Error::from);
-    match result {
-        Err(_) if provider == Provider::Auto => set_osc52(text, env.tmux),
-        other => other,
-    }
+    set_with(text, is_system(), provider, env, |s| {
+        arboard::Clipboard::new()
+            .and_then(|mut c| c.set_text(s.to_string()))
+            // T542 (Run H): keep the real `arboard::Error` as the source instead
+            // of collapsing it to a plain string via `anyhow!(e.to_string())` --
+            // a future caller that wants to distinguish e.g. `ClipboardOccupied`
+            // (transient, worth retrying) from `ClipboardNotSupported` can
+            // `downcast_ref::<arboard::Error>()`; today's callers still just
+            // `Display` it, unaffected either way.
+            .map_err(anyhow::Error::from)
+    })
 }
 
 /// Read the clipboard text, serialized behind the shared lock. Under OSC 52
@@ -278,21 +313,13 @@ pub fn set(text: &str) -> Result<()> {
 /// no fallback holds text), or an error when the internal register is empty.
 pub fn get() -> Result<String> {
     let _guard = lock(&CLIPBOARD_LOCK);
-    if !is_system() {
-        return get_memory();
-    }
     let (provider, env) = configured();
-    if select_backend(provider, &env) == Backend::Osc52 {
-        return get_memory();
-    }
-    let result = arboard::Clipboard::new()
-        .and_then(|mut c| c.get_text())
-        // See the matching comment in `set` (T542, Run H).
-        .map_err(anyhow::Error::from);
-    match result {
-        Err(e) if provider == Provider::Auto => get_memory().map_err(|_| e),
-        other => other,
-    }
+    get_with(is_system(), provider, env, || {
+        arboard::Clipboard::new()
+            .and_then(|mut c| c.get_text())
+            // See the matching comment in `set` (T542, Run H).
+            .map_err(anyhow::Error::from)
+    })
 }
 
 #[cfg(test)]
@@ -397,5 +424,82 @@ mod tests {
         for p in [Provider::Auto, Provider::System, Provider::Osc52] {
             assert_eq!(Provider::from_tag(p.tag()), p);
         }
+    }
+
+    #[test]
+    fn set_osc52_writes_sequence_and_updates_in_memory_fallback() {
+        set_osc52("hello-osc52", false).unwrap();
+        assert_eq!(get_memory().unwrap(), "hello-osc52");
+        set_osc52("tmux-osc52", true).unwrap();
+        assert_eq!(get_memory().unwrap(), "tmux-osc52");
+    }
+
+    #[test]
+    fn set_with_and_get_with_cover_osc52_system_and_auto_fallback() {
+        let local = Environment::default();
+        let ssh = Environment {
+            ssh: true,
+            tmux: false,
+        };
+        // Explicit OSC 52 provider routes writes to OSC 52 and reads to memory.
+        let writes = std::cell::Cell::new(0usize);
+        let reads = std::cell::Cell::new(0usize);
+        let write_sys = |s: &str| -> Result<()> {
+            writes.set(writes.get() + 1);
+            let _ = s;
+            Ok(())
+        };
+        let read_sys = || -> Result<String> {
+            reads.set(reads.get() + 1);
+            Ok("sys-read".into())
+        };
+        set_with("via-osc52", true, Provider::Osc52, local, write_sys).unwrap();
+        assert_eq!(writes.get(), 0);
+        assert_eq!(
+            get_with(true, Provider::Osc52, local, read_sys).unwrap(),
+            "via-osc52"
+        );
+        assert_eq!(reads.get(), 0);
+        // Auto over SSH also selects OSC 52.
+        set_with("via-ssh", true, Provider::Auto, ssh, write_sys).unwrap();
+        assert_eq!(writes.get(), 0);
+        assert_eq!(
+            get_with(true, Provider::Auto, ssh, read_sys).unwrap(),
+            "via-ssh"
+        );
+        assert_eq!(reads.get(), 0);
+        // System succeeds when writer/reader succeed.
+        set_with("sys-ok", true, Provider::System, local, write_sys).unwrap();
+        assert_eq!(writes.get(), 1);
+        assert_eq!(
+            get_with(true, Provider::System, local, read_sys).unwrap(),
+            "sys-read"
+        );
+        assert_eq!(reads.get(), 1);
+        // System provider propagates errors without fallback.
+        let err = set_with("fail", true, Provider::System, local, |_| {
+            Err(anyhow!("no display"))
+        })
+        .unwrap_err();
+        assert!(err.to_string().contains("no display"));
+        let err =
+            get_with(true, Provider::System, local, || Err(anyhow!("no display"))).unwrap_err();
+        assert!(err.to_string().contains("no display"));
+        // Auto falls back to OSC 52 / memory when system errors.
+        set_with("auto-fallback", true, Provider::Auto, local, |_| {
+            Err(anyhow!("unavailable"))
+        })
+        .unwrap();
+        assert_eq!(
+            get_with(true, Provider::Auto, local, || Err(anyhow!("unavailable"))).unwrap(),
+            "auto-fallback"
+        );
+        // Auto read with empty memory propagates the original system error.
+        MEMORY.with_borrow_mut(|m| *m = None);
+        let err = get_with(true, Provider::Auto, local, || {
+            Err(anyhow!("clipboard missing"))
+        })
+        .unwrap_err();
+        assert!(err.to_string().contains("clipboard missing"));
     }
 }

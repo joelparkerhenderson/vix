@@ -45,3 +45,14 @@ impl Provider {
         }
     }
 }
+
+#[cfg(test)]
+mod lib_tests {
+    use super::Provider;
+
+    #[test]
+    fn agent_names_are_stable() {
+        assert_eq!(Provider::Codex.name(), "Codex");
+        assert_eq!(Provider::Claude.name(), "Claude Code");
+    }
+}

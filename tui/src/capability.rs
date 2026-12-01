@@ -62,11 +62,14 @@ pub enum Capability {
     Jupyter,
     /// The workspace coding-agent conversation picker (`ai-agents`).
     AiAgents,
+    /// Matrix accounts in the IM menu (`matrix`): starts the `vix-matrix`
+    /// helper and pumps its JSON-line protocol. Off by default.
+    Matrix,
 }
 
 impl Capability {
     /// Every capability, in a stable order.
-    pub const ALL: [Capability; 17] = [
+    pub const ALL: [Capability; 18] = [
         Capability::Sql,
         Capability::Image,
         Capability::Script,
@@ -84,6 +87,7 @@ impl Capability {
         Capability::Cowork,
         Capability::Jupyter,
         Capability::AiAgents,
+        Capability::Matrix,
     ];
 
     /// The Cargo feature (and user-visible) name.
@@ -107,6 +111,7 @@ impl Capability {
             Capability::Hunspell => "hunspell",
             Capability::Cowork => "cowork",
             Capability::Jupyter => "jupyter",
+            Capability::Matrix => "matrix",
         }
     }
 
@@ -131,6 +136,7 @@ impl Capability {
             Capability::Hunspell => cfg!(feature = "hunspell"),
             Capability::Cowork => cfg!(feature = "cowork"),
             Capability::Jupyter => cfg!(feature = "jupyter"),
+            Capability::Matrix => cfg!(feature = "matrix"),
         }
     }
 

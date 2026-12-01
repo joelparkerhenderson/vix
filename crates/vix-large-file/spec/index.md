@@ -89,9 +89,30 @@ says line numbers are unavailable; everything else keeps working.
 - A long line is cut to the view's width, with `›` marking more to the
   right. **←/→** scroll horizontally by 8 bytes (a `‹` marks hidden text to
   the left); after a scroll, a window never starts mid-character. **0**
-  scrolls back to the left edge. A single line of hundreds of megabytes is
-  shown, but stepping past it means scanning it for its end.
+  scrolls back to the left edge.
 - A dimmed gutter shows each line's starting byte offset.
+
+### Very long lines
+
+A line longer than the virtual-line cap (`COPY_LIMIT` + 64 KiB, about
+16 MiB) is shown, navigated, and copied as several **virtual lines**, so no
+key ever scans more than about twice the cap — a multi-gigabyte minified or
+`\r`-only file with no `\n` cannot freeze the view.
+
+- The breaks sit on absolute byte offsets: a real line `[r, e)` is split at
+  every multiple of the cap in `[r + cap, e)`. A break never falls on the
+  `\n` itself, so there is no empty virtual line.
+- Because whether offset `g` starts a virtual line depends only on the cap
+  bytes below it (no `\n` in `[g - cap, g]`, and `g` before the end of the
+  file), every navigation agrees on the same starts: stepping forward
+  (`forward`, `forward_exact`, `lines_from`), stepping back (`back`), and
+  `line_start_containing` at any offset (goto-percent, goto-byte, search
+  hits), without finding where the real line began.
+- Every virtual line but a real line's last is at least the cap long, more
+  than `COPY_LIMIT`, so copying one is refused as too large.
+- Line **numbers** count real lines only: the line index counts `\n`s, a
+  goto-line lands on a real line's start, and each virtual line shows the
+  number of the real line it is part of.
 
 ## Keys
 

@@ -426,6 +426,16 @@ fn quote_str(name: &str) -> String {
     name.replace('\'', "''")
 }
 
+/// Escape a name for embedding in a single-quoted SQL string literal for
+/// `kind`: `MySQL` also interprets `\` as an escape inside single-quoted
+/// strings under default `sql_mode`, so backslashes are doubled there too.
+fn quote_str_for(kind: Kind, name: &str) -> String {
+    match kind {
+        Kind::Mysql => name.replace('\\', "\\\\").replace('\'', "''"),
+        Kind::Sqlite | Kind::Postgres => quote_str(name),
+    }
+}
+
 /// Whether `s` is a plain integer or decimal number (optionally signed) — the
 /// only shape safe to emit as a bare SQL literal. Deliberately excludes the
 /// forms `f64::parse` also accepts (`inf`, `nan`, `1e3`, `0x…`), which some
@@ -782,7 +792,7 @@ pub fn relationships_sql(kind: Kind) -> &'static str {
 /// ⇒ the table is not editable).
 #[must_use]
 pub fn primary_key_sql(kind: Kind, schema: &str, table: &str) -> String {
-    let (s, t) = (quote_str(schema), quote_str(table));
+    let (s, t) = (quote_str_for(kind, schema), quote_str_for(kind, table));
     match kind {
         Kind::Sqlite => {
             format!("SELECT name FROM pragma_table_info('{t}') WHERE pk > 0 ORDER BY pk;")
@@ -831,7 +841,7 @@ pub fn ddl_sql(kind: Kind, schema: &str, table: &str) -> String {
 /// lookups); the tree only offers names the catalog itself returned.
 #[must_use]
 pub fn detail_sql(kind: Kind, detail: Detail, schema: &str, table: &str) -> String {
-    let (s, t) = (quote_str(schema), quote_str(table));
+    let (s, t) = (quote_str_for(kind, schema), quote_str_for(kind, table));
     match kind {
         Kind::Sqlite => sqlite_detail_sql(detail, &t),
         Kind::Postgres => postgres_detail_sql(detail, &s, &t),

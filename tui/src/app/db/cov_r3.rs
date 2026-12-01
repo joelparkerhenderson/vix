@@ -223,3 +223,43 @@ fn a_connected_workbench_opens_the_query_view_and_runs_the_buffer() {
     );
     assert!(!app.db_query_running());
 }
+
+#[cfg(feature = "ai")]
+#[test]
+fn db_ai_request_handles_refused_busy_and_running_assistant() {
+    let (_d, mut app) = connected_app("db-ai");
+    assert!(app.db_action("db.query"));
+    let submit_ask = |app: &mut App, q: &str| {
+        app.db.as_mut().unwrap().open_ask();
+        for ch in q.chars() {
+            app.db_key(key(ch));
+        }
+        app.db_key(code(KeyCode::Enter));
+    };
+
+    // With AI off -> queued request immediately fails in workbench.
+    app.settings.ai = "off".to_string();
+    submit_ask(&mut app, "list tables");
+    assert!(app.ai_replace.is_none());
+
+    // With AI enabled and a fast CLI command -> spawns AiReplace(AiDest::Db).
+    app.settings.ai = "on".to_string();
+    app.settings.ai_provider = "command".to_string();
+    app.settings.ai_command = "printf 'SELECT 1;'".to_string();
+    submit_ask(&mut app, "select one");
+    assert!(app.ai_replace.is_some());
+
+    // Drain the spawned AI command.
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    while app.ai_replace.is_some() {
+        app.poll_ai_replace();
+        assert!(std::time::Instant::now() < deadline, "AI replace stalled");
+        std::thread::yield_now();
+    }
+
+    // Provider needing an API key with none set -> spawn_ai_cmd returns None -> ai_failed path.
+    app.settings.ai_provider = "openai".to_string();
+    app.settings.ai_api_key_command.clear();
+    submit_ask(&mut app, "no key");
+    assert!(app.ai_replace.is_none());
+}

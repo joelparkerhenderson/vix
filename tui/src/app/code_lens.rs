@@ -718,6 +718,27 @@ mod tests {
             vec![(PathBuf::from("/b.rs"), 4, 2)]
         );
     }
+
+    #[test]
+    fn run_lsp_lens_command_handles_rust_analyzer_run_single() {
+        let dir = std::env::temp_dir().join(format!("vix-cl-run-{}", std::process::id()));
+        let _ = std::fs::create_dir_all(&dir);
+        let mut app = crate::app::App::new(dir.clone(), crate::settings::Settings::default());
+        let args = json!([{
+            "label": "test_one",
+            "kind": "shell",
+            "args": {
+                "program": "true",
+                "args": []
+            }
+        }]);
+        app.run_lsp_lens_command("Run One", "rust-analyzer.runSingle", &args);
+        assert_eq!(
+            app.status,
+            t!("status.lens_run", title = "Run One").to_string()
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }
 
 #[cfg(test)]

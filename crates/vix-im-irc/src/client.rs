@@ -260,6 +260,17 @@ pub struct Step {
 }
 
 impl Step {
+    /// Wipe every outgoing wire line in `send` (e.g. base64 SASL
+    /// `AUTHENTICATE` payloads or `PASS` / `NickServ` credentials) in place.
+    pub fn zeroize_send(&mut self) {
+        for line in &mut self.send {
+            line.zeroize();
+        }
+        self.send.clear();
+    }
+}
+
+impl Step {
     /// Queue one outgoing protocol line (already without its CRLF).
     ///
     /// Encoding can only fail on a programming error (every name was validated or

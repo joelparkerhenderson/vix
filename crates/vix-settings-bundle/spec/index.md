@@ -72,19 +72,22 @@ against a real crafted malicious bundle, not just reasoned about:
   `theme/../../../../.ssh/authorized_keys` would resolve outside
   `Settings::themes_dir()` entirely on import — a real arbitrary-file-
   write, not a theoretical one.
-- **`config.toml`'s command-bearing fields are never silently imported
-  if they differ.** `ai_command`, `ai_api_key_command`, `test_command`,
-  and every `lsp_servers[].command` are free-text shell command lines/
-  argv the running editor executes on an ordinary action (an AI query,
-  "Run Tests", opening a matching file for LSP) — exactly the class of
-  risk this spec already reasoned through for `.rhai` scripts above, and
-  `config.toml`'s own command fields deserve the identical treatment,
-  not a silent overwrite on every import. On import, if any of these
-  differ from the *current* settings, they're reset back to the current
-  values before the rest of `config.toml` is applied, and the caller is
-  told so (the CLI prints a note; the menu action shows a message-drawer
-  warning) — everything else in `config.toml` (theme name, locale, UI
-  toggles, …) still imports normally either way.
+- **`config.toml`'s command-bearing, endpoint, credential, and trust fields
+  are never silently imported if they differ.** `ai_command`,
+  `ai_api_key_command`, `test_command`, `lsp_servers`, `db_connections`
+  (which carry `password_command`), `db_mcp_shared`, `ai_agents`,
+  `debug_adapters`, `remote_agent`, `ai`, `ai_provider`, `ai_endpoint`,
+  `im.matrix_helper`, `im.accounts`, `jupyter_confirm_evaluate`, and
+  `save.format_on_save` / `save.prettier_languages` can trigger code
+  execution, redirect API keys, or weaken trust boundaries — exactly the class
+  of risk this spec already reasoned through for `.rhai` scripts above. On
+  import, if any of these differ from the *current* settings, they're reset
+  back to the current values before the rest of `config.toml` is applied, and
+  the caller is told so (the CLI prints a note; the menu action shows a
+  message-drawer warning) — everything else in `config.toml` (theme name,
+  locale, UI toggles, …) still imports normally either way. Imported
+  `config.toml` files are also restricted to owner-only permissions (`0o600`
+  on Unix), matching `Settings::save`.
 
 ## Design notes
 

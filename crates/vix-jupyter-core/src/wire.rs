@@ -434,6 +434,19 @@ mod tests {
 
     #[test]
     fn debug_hides_key() {
-        assert_eq!(format!("{:?}", signer()), "Signer { .. }");
+        let s = signer();
+        let s2 = s.clone();
+        assert_eq!(format!("{s:?}"), "Signer { .. }");
+        assert_eq!(format!("{s2:?}"), "Signer { .. }");
+        let ke = KeyError;
+        assert_eq!(ke.clone(), ke);
+        assert!(format!("{ke:?}").contains("KeyError"));
+        assert_ne!(ke.to_string(), "");
+        let lim = Limits::default();
+        assert_eq!(lim.clone(), lim);
+        assert!(format!("{lim:?}").contains("Limits"));
+        let de = DecodeError::BadSignature;
+        assert_eq!(de.clone(), de);
+        assert_ne!(de.to_string(), "");
     }
 }

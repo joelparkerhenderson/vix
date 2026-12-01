@@ -1,0 +1,7 @@
+@host = https://example.com
+### Get item
+GET {{host}}/items/1
+Accept: application/json
+Authorization: Bearer token123
+
+{"hello": "world"}

@@ -452,36 +452,35 @@ fn pane_tree_session_conversion_round_trips() {
         }),
     };
     let pane = node_to_pane(&node, 2);
-    let Pane::Split {
-        dir, ratio, second, ..
-    } = &pane
-    else {
-        panic!("split");
-    };
-    assert_eq!(*dir, crate::editor::SplitDir::Horizontal);
-    assert_eq!(*ratio, 90, "ratio clamped to 10..=90");
-    let Pane::Split {
-        ratio: r2,
-        second: leaf,
-        ..
-    } = &**second
-    else {
-        panic!("inner split");
-    };
-    assert_eq!(*r2, 10);
-    assert!(matches!(**leaf, Pane::Leaf(1)), "leaf clamped to tab count");
+    assert!(matches!(
+        &pane,
+        Pane::Split {
+            dir: crate::editor::SplitDir::Horizontal,
+            ratio: 90,
+            second,
+            ..
+        } if matches!(
+            &**second,
+            Pane::Split {
+                ratio: 10,
+                second: leaf,
+                ..
+            } if matches!(**leaf, Pane::Leaf(1))
+        )
+    ));
 
     // Back to a node: tabs map to file indices; an unmapped tab aborts.
     let back = pane_to_node(&pane, &[Some(0), Some(5)]).expect("all mapped");
-    let PaneNode::Split { dir, second, .. } = back else {
-        panic!("split");
-    };
-    assert_eq!(dir, "horizontal");
-    let PaneNode::Split { dir, second, .. } = *second else {
-        panic!("split");
-    };
-    assert_eq!(dir, "vertical");
-    assert!(matches!(*second, PaneNode::Leaf(5)));
+    assert!(matches!(
+        &back,
+        PaneNode::Split { dir, second, .. }
+            if dir == "horizontal"
+                && matches!(
+                    &**second,
+                    PaneNode::Split { dir: d2, second: leaf, .. }
+                        if d2 == "vertical" && matches!(**leaf, PaneNode::Leaf(5))
+                )
+    ));
     assert!(pane_to_node(&pane, &[Some(0), None]).is_none());
 }
 
@@ -3796,18 +3795,20 @@ fn view_toggles_flip_visibility_flags_and_mirror_into_settings() {
     assert!(!a.visible.contains(Visible::BOTTOM_DOCK));
     assert_eq!(a.focus, Focus::Editor, "focus leaves a hidden dock");
 
-    let before = a.visible.contains(Visible::SCROLLBAR);
-    a.run_action("view.scrollbar");
-    assert_eq!(a.visible.contains(Visible::SCROLLBAR), !before);
-    assert_eq!(
-        a.status,
-        t!(if before {
-            "status.scrollbar_off"
-        } else {
-            "status.scrollbar_on"
-        })
-        .to_string()
-    );
+    for _ in 0..2 {
+        let before = a.visible.contains(Visible::SCROLLBAR);
+        a.run_action("view.scrollbar");
+        assert_eq!(a.visible.contains(Visible::SCROLLBAR), !before);
+        assert_eq!(
+            a.status,
+            t!(if before {
+                "status.scrollbar_off"
+            } else {
+                "status.scrollbar_on"
+            })
+            .to_string()
+        );
+    }
 
     let before = a.settings.viewport.show_menu_tooltips;
     a.run_action("view.menu_tooltips");
@@ -3862,48 +3863,54 @@ fn gutter_and_wrap_toggles_mirror_across_tabs_and_status() {
         t!("status.relative_line_numbers", on = !before).to_string()
     );
 
-    let before = a.settings.gutter.show_whitespace;
-    a.run_action("view.whitespace");
-    assert_eq!(a.settings.gutter.show_whitespace, !before);
-    assert_eq!(
-        a.status,
-        t!(if before {
-            "status.whitespace_off"
-        } else {
-            "status.whitespace_on"
-        })
-        .to_string()
-    );
+    for _ in 0..2 {
+        let before = a.settings.gutter.show_whitespace;
+        a.run_action("view.whitespace");
+        assert_eq!(a.settings.gutter.show_whitespace, !before);
+        assert_eq!(
+            a.status,
+            t!(if before {
+                "status.whitespace_off"
+            } else {
+                "status.whitespace_on"
+            })
+            .to_string()
+        );
+    }
 
-    let before = a.settings.editor_visual.soft_wrap;
-    a.run_action("view.soft_wrap");
-    assert_eq!(a.settings.editor_visual.soft_wrap, !before);
-    assert_eq!(
-        a.status,
-        t!(if before {
-            "status.soft_wrap_off"
-        } else {
-            "status.soft_wrap_on"
-        })
-        .to_string()
-    );
+    for _ in 0..2 {
+        let before = a.settings.editor_visual.soft_wrap;
+        a.run_action("view.soft_wrap");
+        assert_eq!(a.settings.editor_visual.soft_wrap, !before);
+        assert_eq!(
+            a.status,
+            t!(if before {
+                "status.soft_wrap_off"
+            } else {
+                "status.soft_wrap_on"
+            })
+            .to_string()
+        );
+    }
 }
 
 #[test]
 fn typing_aid_toggles_apply_to_every_open_buffer() {
     let mut a = app_with("x");
-    let before = a.settings.typing.auto_pair;
-    a.run_action("view.auto_pair");
-    assert_eq!(a.settings.typing.auto_pair, !before);
-    assert_eq!(
-        a.status,
-        t!(if before {
-            "status.auto_pair_off"
-        } else {
-            "status.auto_pair_on"
-        })
-        .to_string()
-    );
+    for _ in 0..2 {
+        let before = a.settings.typing.auto_pair;
+        a.run_action("view.auto_pair");
+        assert_eq!(a.settings.typing.auto_pair, !before);
+        assert_eq!(
+            a.status,
+            t!(if before {
+                "status.auto_pair_off"
+            } else {
+                "status.auto_pair_on"
+            })
+            .to_string()
+        );
+    }
     let before = a.settings.editor_visual.rainbow_brackets;
     a.run_action("view.rainbow_brackets");
     assert_eq!(a.settings.editor_visual.rainbow_brackets, !before);

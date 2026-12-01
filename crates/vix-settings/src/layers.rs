@@ -308,6 +308,15 @@ mod tests {
             read_layer(&project_settings_path(&dir)),
             Err(LayerError::Parse(_))
         ));
+        // Reading a directory as a settings file triggers `LayerError::Io`.
+        let io_err = read_layer(&dir).unwrap_err();
+        assert_ne!(io_err.to_string(), "");
+        // `for_language` on an unconfigured language borrows `self` unchanged.
+        let s = Settings::default();
+        assert!(matches!(
+            s.for_language("unknown"),
+            std::borrow::Cow::Borrowed(_)
+        ));
         std::fs::remove_dir_all(&dir).ok();
     }
 }

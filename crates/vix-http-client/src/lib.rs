@@ -297,14 +297,27 @@ pub fn send_response_with(req: &Request, timeouts: Timeouts) -> Result<Response,
     // the UI, but ureq itself would wait forever (T848): the lookup and the
     // connection get `timeouts.connect`, and every transport read and write
     // after that gets `timeouts.read` (an inactivity bound, not a total).
-    let agent: ureq::Agent = ureq::Agent::config_builder()
+    // Avoid leaking custom secret headers (Cookie, X-API-Key, etc.) across
+    // cross-origin redirects; ureq strips `Authorization` automatically, but
+    // custom credential headers would otherwise be forwarded to the redirect
+    // target.
+    let has_custom_secret_header = req.headers.iter().any(|(name, _)| {
+        let lower = name.to_ascii_lowercase();
+        matches!(
+            lower.as_str(),
+            "cookie" | "x-api-key" | "api-key" | "x-auth-token" | "proxy-authorization"
+        )
+    });
+    let mut cfg = ureq::Agent::config_builder()
         .http_status_as_error(false)
         .timeout_resolve(Some(timeouts.connect))
         .timeout_connect(Some(timeouts.connect))
         .timeout_per_read(Some(timeouts.read))
-        .timeout_per_write(Some(timeouts.read))
-        .build()
-        .into();
+        .timeout_per_write(Some(timeouts.read));
+    if has_custom_secret_header {
+        cfg = cfg.max_redirects(0);
+    }
+    let agent: ureq::Agent = cfg.build().into();
     let mut builder = ureq::http::Request::builder()
         .method(req.method.as_str())
         .uri(&req.url);

@@ -956,10 +956,9 @@ mod tests {
 
     #[test]
     fn pending_helpers_render() {
-        let c = compose_pending(Engine::Podman, &ComposeOp::Up, Some("compose.yaml"))
-            .unwrap_or_else(|_| panic!());
+        let c = compose_pending(Engine::Podman, &ComposeOp::Up, Some("compose.yaml")).unwrap();
         assert_eq!(c.rendered, "podman compose -f compose.yaml up -d");
-        let r = prune_pending(Engine::Docker, Kind::Image).unwrap_or_else(|_| panic!());
+        let r = prune_pending(Engine::Docker, Kind::Image).unwrap();
         assert_eq!(r.rendered, "docker image prune -f");
         assert!(!r.stream);
     }

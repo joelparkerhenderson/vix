@@ -842,6 +842,17 @@ mod tests {
             ..Message::text("a", 0, "")
         };
         assert_eq!(loc.code_ref().unwrap().to_string(), "a.rs:2:5");
+        let snip = Message {
+            kind: MessageKind::Snippet {
+                path: "b.rs".into(),
+                start_line: 3,
+                end_line: 7,
+                language: "rust".into(),
+                code: "let x = 1;".into(),
+            },
+            ..Message::text("a", 0, "")
+        };
+        assert_eq!(snip.code_ref().unwrap().end_line, Some(7));
         assert_eq!(Message::system(0, "hi").code_ref(), None);
     }
 

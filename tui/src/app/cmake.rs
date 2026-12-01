@@ -556,3 +556,201 @@ impl App {
         cmake::clangd_args(&r.build_path)
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::app::cov4::{app_at, buffer_with, temp};
+
+    fn write_reply(build: &Path, with_exe: bool) {
+        let reply = build.join(".cmake/api/v1/reply");
+        std::fs::create_dir_all(&reply).unwrap();
+        std::fs::write(
+            reply.join("index-2026-01-01T00-00-00-0000.json"),
+            r#"{"objects":[{"kind":"codemodel","version":{"major":2},"jsonFile":"codemodel-v2.json"}]}"#,
+        )
+        .unwrap();
+        let targets = if with_exe {
+            r#"[{"name":"app","jsonFile":"target-app.json"},{"name":"libfoo","jsonFile":"target-lib.json"}]"#
+        } else {
+            r#"[{"name":"libfoo","jsonFile":"target-lib.json"}]"#
+        };
+        std::fs::write(
+            reply.join("codemodel-v2.json"),
+            format!(r#"{{"configurations":[{{"name":"Debug","targets":{targets}}}]}}"#),
+        )
+        .unwrap();
+        if with_exe {
+            std::fs::write(
+                reply.join("target-app.json"),
+                r#"{"name":"app","type":"EXECUTABLE","artifacts":[{"path":"bin/app"}]}"#,
+            )
+            .unwrap();
+        }
+        std::fs::write(
+            reply.join("target-lib.json"),
+            r#"{"name":"libfoo","type":"STATIC_LIBRARY","artifacts":[{"path":"lib/libfoo.a"}]}"#,
+        )
+        .unwrap();
+    }
+
+    #[test]
+    #[allow(
+        clippy::too_many_lines,
+        reason = "one coverage sweep over a single App"
+    )]
+    fn cmake_actions_presets_reply_lifecycle_and_errors() {
+        let dir = temp("cmake-full");
+        let mut app = app_at(&dir);
+
+        // Non-CMake workspace: guarded actions say not a CMake project.
+        assert!(!app.run_cmake_action("project.cmake.unknown"));
+        assert!(app.run_cmake_action("project.cmake.configure"));
+        assert_eq!(app.status, t!("status.cmake_not_project").to_string());
+        assert_eq!(app.cmake_clangd_args(), [] as [std::string::String; 0]);
+        app.refresh_cmake_segment();
+        assert_eq!(app.cmake_status_segment(), "");
+
+        // Turn into a CMake project with malformed presets first to hit the error branch.
+        std::fs::write(
+            dir.join("CMakeLists.txt"),
+            "cmake_minimum_required(VERSION 3.20)\n",
+        )
+        .unwrap();
+        std::fs::write(dir.join("CMakePresets.json"), "{ not json").unwrap();
+        let (_, presets, _) = app.cmake_state();
+        assert_eq!(presets, [] as [vix_tasks::cmake::ConfigurePreset; 0]);
+        assert!(!app.messages.items.is_empty());
+
+        // Valid presets + segment variants (None/None, None/Some, Some/None, Some/Some).
+        std::fs::write(
+            dir.join("CMakePresets.json"),
+            r#"{"version":3,"configurePresets":[{"name":"dev","binaryDir":"${sourceDir}/build"}]}"#,
+        )
+        .unwrap();
+        app.refresh_cmake_segment();
+        assert_ne!(app.cmake_status_segment(), "");
+        assert_ne!(app.cmake_clangd_args(), [] as [std::string::String; 0]);
+
+        // Pick build type & preset via cmake_chosen.
+        app.cmake_chosen(CmakePick::BuildType, Some("Debug".to_string()));
+        assert_ne!(app.cmake_status_segment(), "");
+        app.cmake_chosen(CmakePick::Preset, Some("dev".to_string()));
+        app.cmake_chosen(CmakePick::BuildTarget, Some("app".to_string()));
+        app.cmake_chosen(CmakePick::LaunchTarget, None);
+        app.cmake_chosen(CmakePick::LaunchTarget, Some("app".to_string()));
+        app.cmake_chosen(CmakePick::Test, None);
+
+        // No reply yet -> configure_first status.
+        assert!(app.run_cmake_action("project.cmake.select_build_target"));
+        assert_eq!(app.status, t!("status.cmake_configure_first").to_string());
+        assert!(app.run_cmake_action("project.cmake.run"));
+        assert_eq!(app.status, t!("status.cmake_configure_first").to_string());
+
+        // Corrupt reply -> error message.
+        let reply = dir.join("build/.cmake/api/v1/reply");
+        std::fs::create_dir_all(&reply).unwrap();
+        std::fs::write(reply.join("index-1.json"), "{bad").unwrap();
+        assert!(app.run_cmake_action("project.cmake.select_launch_target"));
+
+        // Reply with no executables -> no_executables status.
+        std::fs::remove_dir_all(&reply).unwrap();
+        write_reply(&dir.join("build"), false);
+        assert!(app.run_cmake_action("project.cmake.select_launch_target"));
+        assert_eq!(app.status, t!("status.cmake_no_executables").to_string());
+        // Launch target missing from reply -> launch_missing status.
+        assert!(app.run_cmake_action("project.cmake.run"));
+        assert_eq!(
+            app.status,
+            t!("status.cmake_launch_missing", name = "app").to_string()
+        );
+
+        // Full reply with executable -> pickers, lifecycle, run, and debug.
+        write_reply(&dir.join("build"), true);
+        let lc = app.cmake_lifecycle_over(LifecycleCommands::default());
+        assert!(lc.run.is_some());
+        assert!(app.run_cmake_action("project.cmake.select_build_target"));
+        assert!(app.choice_list.is_some());
+        assert!(app.run_cmake_action("project.cmake.select_launch_target"));
+        assert!(app.choice_list.is_some());
+        assert!(app.run_cmake_action("project.cmake.select_preset"));
+        assert!(app.run_cmake_action("project.cmake.select_build_type"));
+        assert!(app.run_cmake_action("project.cmake.select_test"));
+        assert_eq!(app.status, t!("status.cmake_no_tests").to_string());
+
+        // CMake test_at_point: no file, non-C++, C++ without test, C++ with TEST().
+        app.editor.tabs.clear();
+        assert!(app.run_cmake_action("project.cmake.test_at_point"));
+        assert_eq!(app.status, t!("status.project_test_no_file").to_string());
+        let txt = dir.join("notes.txt");
+        std::fs::write(&txt, "hello\n").unwrap();
+        app.open_path(&txt, false);
+        assert!(app.run_cmake_action("project.cmake.test_at_point"));
+        assert_eq!(
+            app.status,
+            t!("status.project_no_test_at_point").to_string()
+        );
+        let cpp = dir.join("test.cpp");
+        std::fs::write(&cpp, "TEST(Math, Adds) {\n  return;\n}\n").unwrap();
+        app.open_path(&cpp, false);
+        buffer_with(&mut app, "TEST(Math, Adds) {\n  return;\n}\n", 5);
+        assert!(app.run_cmake_action("project.cmake.test_at_point"));
+        app.cancel_command();
+
+        // Configure, test selection, run, and debug launch + command_finished.
+        assert!(app.run_cmake_action("project.cmake.configure"));
+        app.cancel_command();
+        app.cmake_chosen(CmakePick::Test, Some("Math.Adds".to_string()));
+        app.cancel_command();
+        assert!(app.run_cmake_action("project.cmake.run"));
+        app.cancel_command();
+        assert!(app.run_cmake_action("project.cmake.debug"));
+        app.cancel_command();
+
+        // Exercise cmake_command_finished: none, non-zero exit, missing adapter,
+        // and configured adapter (with args & env) failing to spawn.
+        app.cmake_debug_after_build = None;
+        app.cmake_command_finished(0);
+        let make_pending = || {
+            let mut launch = cmake::LaunchSettings::default();
+            launch.args = vec!["--flag".to_string()];
+            launch.env.insert("FOO".to_string(), "BAR".to_string());
+            CmakeDebugLaunch {
+                program: dir.join("build/bin/app"),
+                launch,
+            }
+        };
+        app.cmake_debug_after_build = Some(make_pending());
+        app.cmake_command_finished(1);
+        assert!(app.cmake_debug_after_build.is_none());
+
+        app.settings.debug_adapters.clear();
+        app.cmake_debug_after_build = Some(make_pending());
+        app.cmake_command_finished(0);
+        assert_eq!(app.status, t!("status.debug_no_adapter").to_string());
+
+        let da = vix_settings::DebugAdapter::new(
+            "lldb",
+            vec!["cpp".to_string()],
+            vec!["/nonexistent-vix-dap-adapter-for-test".to_string()],
+        );
+        app.settings.debug_adapters.push(da);
+        app.cmake_debug_after_build = Some(make_pending());
+        app.cmake_command_finished(0);
+        assert_eq!(app.status, t!("status.debug_failed").to_string());
+
+        // Edit settings (creates starter, then re-opens existing).
+        assert!(app.run_cmake_action("project.cmake.edit_settings"));
+        assert!(dir.join(".vix/project.toml").is_file());
+
+        // Error branches when `.vix` and `build` are regular files.
+        let blocked = temp("cmake-blocked");
+        std::fs::write(blocked.join("CMakeLists.txt"), "").unwrap();
+        std::fs::write(blocked.join(".vix"), "file-not-dir").unwrap();
+        std::fs::write(blocked.join("build"), "file-not-dir").unwrap();
+        let mut bapp = app_at(&blocked);
+        assert!(!bapp.cmake_save(&CmakeSettings::default()));
+        bapp.cmake_prepare_queries();
+        assert!(bapp.run_cmake_action("project.cmake.edit_settings"));
+    }
+}

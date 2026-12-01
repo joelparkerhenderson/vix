@@ -4,11 +4,12 @@
 //! macro embeds the whole translation table into whichever crate invokes it.
 //! In a multi-crate workspace that would embed the `locales/` directory once
 //! per crate.
-//! To avoid that, this crate invokes `i18n!` exactly once and re-exposes a
-//! drop-in [`t!`] plus a [`surface!`] helper; consumer crates call
-//! `vix_i18n::surface!()` at their root and use `vix_i18n::t!` (or bring it in
-//! unqualified with `#[macro_use] extern crate vix_i18n;`). The full API is
-//! documented because the workspace forbids missing docs.
+//! To avoid that, this crate embeds the locale catalog once (via `build.rs`
+//! and lazy per-locale JSON blobs — see below) and re-exposes a drop-in [`t!`]
+//! plus a [`surface!`] helper; consumer crates call `vix_i18n::surface!()` at
+//! their root and use `vix_i18n::t!` (or bring it in unqualified with
+//! `#[macro_use] extern crate vix_i18n;`). The full API is documented because
+//! the workspace forbids missing docs.
 //!
 //! ## Lazy per-locale loading (T517)
 //!
@@ -363,5 +364,16 @@ mod tests {
             backend.messages(LOCALE_BLOBS.len()).is_none(),
             "out of range"
         );
+        assert!(
+            backend
+                .messages_for_locale("en")
+                .is_some_and(|m| !m.is_empty())
+        );
+        assert!(backend.messages_for_locale("zz-unknown").is_none());
+        // Tag-truncation fallback walks `en-GB` -> `en`.
+        assert!(_rust_i18n_try_translate("en-GB", "status.locale").is_some());
+        assert!(_rust_i18n_try_translate("zz-x-foo", "status.locale").is_some());
+        assert_eq!(_rust_i18n_translate("", "missing.key"), "missing.key");
+        assert_eq!(_rust_i18n_translate("en", "missing.key"), "en.missing.key");
     }
 }
