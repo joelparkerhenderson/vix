@@ -10511,7 +10511,7 @@ every task does; none is started.
   150 ms), drop an answer for a line the cursor has left, and cache per
   (file, revision, line). Measure the key-to-return time of `j` held down,
   before and after.
-- [ ] **T800f — Partial clones: measure, then keep blob fetches off the UI thread.**
+- [x] **T800f — Partial clones: measure, then keep blob fetches off the UI thread.** (Done: measured against a local `uploadpack.allowFilter` remote with `GIT_TRACE2_PERF`: blaming an old line made 297 separate lazy fetches (43.9 s), a recent one 12 (1.1 s); `log --follow`, `show rev:path` and a commit diff one batched fetch each (64–139 ms); numbers in `spec/git-monorepos`. In a partial clone (`vix_git::is_partial_clone`, asked once per directory) Blame Line, File History, its and the Git log/graph commit diffs, and Open File at Revision run on a worker (`tui/src/app/git_fetch.rs`) with a *Fetching…* status; the action returns in about 14 ms; full clones unchanged; 7 tests in `git_fetch_tests.rs` incl. a real `--filter=blob:none` clone; `monorepo_probe --fetch`.)
   T800 finding 6, unmeasured: in a `--filter=blob:none` clone, blame, File
   History (`--follow`) and Open File at Revision fetch missing blobs on
   demand. Measure each against a local filtering remote

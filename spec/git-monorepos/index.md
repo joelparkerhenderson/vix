@@ -65,8 +65,9 @@ exact commands Vix runs; a `±` below 5 % is left out.
 | `App::refresh_git` | `rev-parse --is-inside-work-tree`, `rev-parse --abbrev-ref HEAD`, `status --porcelain` (and `rev-parse --show-cdup --show-prefix` once per directory) | opening the Git panel, any git action, switching the workspace; before T800a also after **every save**, a rename and every finished terminal command | **UI** |
 | `App::start_git_refresh` (T830, T800a) | the same | startup; since T800a also after a save, a rename and a finished command (`App::request_git_refresh`, coalesced) | worker |
 | `App::refresh_inline_blame` (T800e) | `rev-parse --verify -q HEAD`, `blame --line-porcelain -L n,n` | when `inline_blame` is on (off by default): before T800e every cursor move to another line; since T800e once the cursor has rested 150 ms on a line not already cached | before T800e **UI**, now worker |
-| `git.file_history` | `log --follow -n 200 -- path` | on demand | UI |
-| `git.blame` | `blame --line-porcelain -L n,n` | on demand | UI |
+| `git.file_history` | `log --follow -n 200 -- path` | on demand | UI; since T800f a worker in a partial clone |
+| `git.blame` | `blame --line-porcelain -L n,n` | on demand | UI; since T800f a worker in a partial clone |
+| `git.open_at_revision`, a commit's diff from the log or graph | `show rev:path`, `show sha [-- path]` | on demand | UI; since T800f a worker in a partial clone |
 | File index (T845) | `ignore` walk, single-threaded, first 5,000 files at once, the rest in the background, capped at 150,000 | Quick Open, Search in Workspace, **Project → Subproject** | UI, then worker |
 | Search in Workspace (T869) | reads every indexed file | each keystroke | worker |
 
@@ -149,13 +150,57 @@ held key. After, no blame starts while the key is held; the note for the
 line the cursor stops on appears about 320 ms after the last key (150 ms
 rest, up to one 50 ms tick, about 110 ms of blame; 537 ms on a first run).
 
+### Partial clone (T800f)
+
+T800 could not configure a filtering `upload-pack`; T800f did, locally. A
+smaller generated repository (2,001 files under `src/`, 301 commits, each
+appending to one file and to a "hot" file renamed from `src/hot.rs` to
+`src/renamed.rs` at commit 150), with `uploadpack.allowFilter true`, cloned
+with `git clone --filter=blob:none file://…`: the clone holds only `HEAD`'s
+blobs, 600 older ones missing. Each command ran once on a fresh copy of the
+clone with `GIT_TRACE2_PERF` set, counting the `git fetch` children git
+starts for missing objects (`child_start … fetch`):
+
+| Command (as Vix runs it) | Lazy fetches | Time, local remote |
+| ------------------------ | -----------: | -----------------: |
+| `blame -L 5,5 -- renamed.rs` (a line from the first commits) | 297 | 43.9 s |
+| `blame -L 290,290 -- renamed.rs` (a recent line) | 12 | 1.1 s |
+| `blame -L 3,3 -- f13.rs` (touched once) | 1 | 76 ms |
+| `log --follow -n 200 -- renamed.rs` | 1 (152 blobs in one batch) | 139 ms |
+| `log --follow -n 200 -- f13.rs` (no rename to find) | 0 | 23 ms |
+| `log -n 200 -- renamed.rs` (no `--follow`) | 0 | 33 ms |
+| `show HEAD~200:src/hot.rs` (**Open File at Revision…**) | 1 | 64 ms |
+| `show <sha> -- src/hot.rs` (a File History diff) | 1 | 70 ms |
+| `show <sha>` (a Git → Log or graph diff) | 1 | 82 ms |
+
+**Blame fetches one blob per step back through history**, each a separate
+`git fetch` (a new process and a new connection), so an old line of a
+long-lived file costs hundreds of round trips: 44 s against a remote on the
+same disk, minutes against a real one. `log --follow` and `show` batch
+what they need into one fetch, one round trip each, but a round trip to a
+real remote (connection, TLS, authentication) is 100 ms to seconds, all of
+it on the UI thread before T800f. Every one of these therefore runs on a
+worker in a partial clone (finding 6). Through the real App
+(`monorepo_probe --fetch FILE LINE REVISION COMMAND`, bench profile, fresh
+copy each time):
+
+| Action | Before (UI thread) | After: the action returns | After: the answer is shown | Lazy fetches |
+| ------ | -----------------: | ------------------------: | -------------------------: | -----------: |
+| **Blame Line**, line 5 of `renamed.rs` | 43.9 s | 14.9 ms | 30.4 s | 297 |
+| **Blame Line**, line 290 | 1.1 s | 13.6 ms | 0.8–1.4 s | 12 |
+| **File History** of `renamed.rs` | 139 ms | 12.5–14.0 ms | 125–133 ms | 1 |
+| **Open File at Revision…** `HEAD~100` (the Enter) | 64 ms | 6.7 ms | 125 ms | 1 |
+
+What remains on the UI thread is two short `git` runs: the
+`rev-parse --is-inside-work-tree` every git action makes, and once per
+directory the `git config --get-regexp` that tells a partial clone
+(`remote.<name>.promisor`, `extensions.partialClone`). Single runs
+under other load reached 107–158 ms. The *Fetching from the partial clone's
+remote…* status shows meanwhile. A full clone fetches nothing, so there the
+commands still run where they did.
+
 ### Not measured
 
-- **Partial clone** (`--filter=blob:none`): the sandbox this research ran in
-  refused to configure a filtering `upload-pack`. In such a clone `git blame`
-  and `git log --follow` (rename detection compares contents) fetch missing
-  blobs from the promisor remote on demand, so each of the UI-thread calls
-  above can wait on the network. T800f measures it.
 - **The real code paths.** `tui/examples/monorepo_probe.rs` times
   `App::refresh_git`, the complete file index, a no-hit workspace search
   and **Project → Subproject** straight after opening a file, through the
@@ -247,9 +292,13 @@ the next run of the probe records them here.
    more with longer history, and a network round trip per line in a partial
    clone. Off by default, so ranked below the save path. Held `j`, below:
    about 115 ms per key before, under 0.1 ms after.
-6. **Partial clones (T800f).** Blame, File History (`--follow`) and
-   **Open File at Revision** can fetch blobs on demand from the UI thread.
-   Unmeasured; see above.
+6. **Partial clones (T800f, fixed: in a partial clone these run on a
+   worker with a *Fetching…* status).** Blame, File History (`--follow`),
+   a commit's diff and **Open File at Revision** fetch missing blobs from the
+   promisor remote on demand. Blaming an old line made 297 separate fetches
+   (44 s from a local remote); the others make one each. Measured above
+   (*Partial clone*); the behavior is in the
+   [`vix-git` spec](../../crates/vix-git/spec/index.md#partial-clones-t800f).
 7. **Subproject manifests are not watched for the language servers
    (T800g).** `workspace/didChangeWatchedFiles` is sent for the
    workspace-root `Cargo.toml`, `package.json`, `go.mod` and the rest, not

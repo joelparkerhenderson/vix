@@ -414,6 +414,46 @@ key took 113–116 ms p50 (p90 127–157 ms) before, and under 0.1 ms p50
 (max 0.5 ms) after; the note for the line it stopped on appears about
 320 ms after the last key (numbers in `spec/git-monorepos`).
 
+## Partial clones (T800f)
+
+In a partial clone (`git clone --filter=blob:none`) the blobs of past
+revisions are not on disk, and git fetches each from the promisor remote
+the first time a command needs it. **Git → Blame Line** (`git blame` steps
+back through history one blob at a time, each a separate `git fetch`),
+**File History** (`git log --follow` compares contents to find renames),
+the commit diff Enter opens from the Git log, File History or the commit
+graph (`git show`), and **Open File at Revision…** (`git show rev:path`)
+can therefore wait on the network: blaming an old line of a 301-commit file
+made 297 fetches and took 44 s from a remote on the same disk (numbers in
+[`spec/git-monorepos`](../../../spec/git-monorepos/index.md#partial-clone-t800f)).
+
+- **Which repositories.** `vix_git::is_partial_clone(dir)` reads
+  `git config --get-regexp` for a true `remote.<name>.promisor` or an
+  `extensions.partialClone` (`vix_git::parse_partial_clone`, pure). The App
+  asks once per directory the command runs in and remembers the answer
+  (`tui/src/app/git_fetch.rs`).
+- **Partial clone: on a worker.** The action returns at once with the status
+  *Fetching from the partial clone's remote…*, and the loop ticks every
+  50 ms (`App::git_fetch_busy`) until `App::poll_git_fetch` (from
+  `App::tick`) installs the answer exactly as the synchronous path would:
+  the blame in the status line, the File History panel, the read-only diff
+  or revision tab (closing the log or graph it came from), or the same
+  error. The *Fetching…* status is cleared when the answer lands.
+- **One at a time.** A newer request replaces the one in flight; the older
+  one's answer is dropped (its `git` still finishes, and what it fetched
+  stays in the clone).
+- **Full clone: unchanged.** Nothing is fetched, so the commands run
+  synchronously as before.
+- Inline blame (T800e) already runs on a worker; in a partial clone its
+  first answer for an old line takes as long as the fetches do.
+
+`App::wait_for_git_fetch` blocks until the answer is installed, for tests
+and probes. Tests in `tui/src/app/git_fetch_tests.rs`: the full-clone path
+stays synchronous; blame, File History and its diff, Open File at Revision
+and a graph diff land from a worker in a repository marked partial; a newer
+request replaces an older one; and a real `--filter=blob:none` clone of a
+local filtering remote is detected and blamed from a worker.
+
 ## Path scopes (T800d)
 
 In a monorepo a whole-repository `git status`, `git grep` or `git log` pays
