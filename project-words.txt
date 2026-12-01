@@ -1005,3 +1005,7 @@ RUBYOPT
 DECSCUSR
 gitgutter
 subshell
+# T815 (synthetic names in the FHIR Bundle viewer docs)
+García
+Lucía
+Sukarno

@@ -10731,7 +10731,8 @@ evaluation and a site safety assessment). FHIR R4 is the comparison point.
   Bundles of increasing size on a named machine, then choose paging, lazy row
   formatting or a size cap. Treat a partial or unreadable response as its own
   result state.
-- [ ] **T815 — Bundle summaries for worldwide names and same-name records.**
+- [x] **T815 — Bundle summaries for worldwide names and same-name records.**
+  (Done: `vix_fhir::Entry::context()` gives an `EntryContext` {`PersonName` (supplied text from any current name, else unordered `Parts`), labelled `Identifier`s with system, `meta.source`}; `summary` prefers text from any current name; the viewer labels name parts (`García (family), Lucía (given)`), shows the first identifier per row and a detail area with every identifier + system and reference/status/`fullUrl`/`meta.source` together; columns narrow and cut by screen width; two-space gaps keep the right-to-left pass per field. Tests: `crates/vix-fhir/src/bundle.rs` unit, `tui/src/ui/fhir.rs` unit, e2e `tui/tests/integration/fhir.rs` (same-name records from two sources, a single-part name, an Arabic supplied name, keyboard selection at 40 columns).)
   The summary prefers the first supplied name, else "family, given" (one
   imposed ordering). Prefer supplied display text, label identifier systems,
   show resource reference and source context together. Test same-name

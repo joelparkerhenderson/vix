@@ -80,6 +80,32 @@ impl Entry {
         (!value.is_null()).then_some(std::borrow::Cow::Owned(value))
     }
 
+    /// The record's name as supplied, its identifiers and `meta.source`
+    /// (T815). A lazily read entry parses only its `name`, `identifier` and
+    /// `meta` members, so this costs one scan of the resource text.
+    ///
+    /// # Examples
+    /// ```
+    /// let b = vix_fhir::parse_bundle_lazy(
+    ///     r#"{"resourceType":"Bundle","entry":[{"resource":{"resourceType":"Patient",
+    ///     "name":[{"given":["Sukarno"]}],
+    ///     "identifier":[{"type":{"text":"MRN"},"system":"urn:x","value":"7"}]}}]}"#,
+    /// ).unwrap();
+    /// let c = b.entries[0].context();
+    /// assert_eq!(c.identifiers[0].label.as_deref(), Some("MRN"));
+    /// assert!(matches!(c.name, Some(vix_fhir::PersonName::Parts { family: None, .. })));
+    /// ```
+    #[must_use]
+    pub fn context(&self) -> EntryContext {
+        if !self.resource.is_null() {
+            return context_of(&self.resource);
+        }
+        match self.resource_raw.as_deref() {
+            Some(raw) => context_of(&pick(raw, &["name", "identifier", "meta"])),
+            None => EntryContext::default(),
+        }
+    }
+
     /// The resource pretty-printed, or `None` for an entry with no resource.
     #[must_use]
     pub fn resource_pretty(&self) -> Option<String> {
@@ -125,27 +151,145 @@ fn first_string(v: &Value, paths: &[&[&str]]) -> Option<String> {
     })
 }
 
-/// `family, given given` from a `HumanName` list, or a plain `name` string.
-fn name_of(resource: &Value) -> Option<String> {
-    let name = resource.get("name")?;
-    if let Some(s) = name.as_str() {
-        return Some(s.to_string());
-    }
-    let first = name.as_array()?.first()?;
-    if let Some(text) = first.get("text").and_then(Value::as_str) {
-        return Some(text.to_string());
-    }
-    let family = first.get("family").and_then(Value::as_str).unwrap_or("");
-    let given: Vec<&str> = first
+/// A person's name as the resource supplies it (T815).
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum PersonName {
+    /// Supplied display text (a plain-string `name` or `HumanName.text`),
+    /// to be shown exactly as written, in its own order and direction.
+    Text(String),
+    /// Only parts were supplied. No order between them is implied, so a host
+    /// labels each part rather than choosing one.
+    Parts {
+        /// `family`, when given and non-empty.
+        family: Option<String>,
+        /// The non-empty `given` parts, in their order.
+        given: Vec<String>,
+    },
+}
+
+/// One `identifier` of a resource, with what names its system (T815).
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct Identifier {
+    /// A label from the identifier's type: `type.text`, else the first
+    /// `type.coding` display, else the first coding's code.
+    pub label: Option<String>,
+    /// The namespace URI (`system`), when stated.
+    pub system: Option<String>,
+    /// The identifier itself.
+    pub value: String,
+}
+
+/// What tells one entry's record apart from another with the same name
+/// (T815): its name as supplied, its identifiers and the system it came from.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+#[non_exhaustive]
+pub struct EntryContext {
+    /// The person's name, when the resource has a `name`.
+    pub name: Option<PersonName>,
+    /// Every identifier that has a value, in order.
+    pub identifiers: Vec<Identifier>,
+    /// `meta.source`: the system the record came from.
+    pub source: Option<String>,
+}
+
+/// A non-empty string member.
+fn str_member<'a>(v: &'a Value, key: &str) -> Option<&'a str> {
+    v.get(key)
+        .and_then(Value::as_str)
+        .filter(|s| !s.trim().is_empty())
+}
+
+/// The parts of one `HumanName`, or `None` when it has none.
+fn name_parts(name: &Value) -> Option<PersonName> {
+    let family = str_member(name, "family").map(String::from);
+    let given: Vec<String> = name
         .get("given")
         .and_then(Value::as_array)
-        .map_or_default(|g| g.iter().filter_map(Value::as_str).collect());
-    let given = given.join(" ");
-    match (family.is_empty(), given.is_empty()) {
-        (true, true) => None,
-        (false, true) => Some(family.to_string()),
-        (true, false) => Some(given),
-        (false, false) => Some(format!("{family}, {given}")),
+        .map_or_default(|g| {
+            g.iter()
+                .filter_map(Value::as_str)
+                .filter(|s| !s.trim().is_empty())
+                .map(String::from)
+                .collect()
+        });
+    (family.is_some() || !given.is_empty()).then_some(PersonName::Parts { family, given })
+}
+
+/// The resource's name: supplied text first (a plain string, else the first
+/// `HumanName` with `text`), else the first name's parts. Names in `use`
+/// `old` count only when no other name exists.
+fn person_name(resource: &Value) -> Option<PersonName> {
+    let name = resource.get("name")?;
+    if let Some(s) = name.as_str() {
+        return (!s.is_empty()).then(|| PersonName::Text(s.to_owned()));
+    }
+    let names: Vec<&Value> = name.as_array()?.iter().filter(|n| n.is_object()).collect();
+    let current: Vec<&Value> = names
+        .iter()
+        .copied()
+        .filter(|n| n.get("use").and_then(Value::as_str) != Some("old"))
+        .collect();
+    let pool = if current.is_empty() { names } else { current };
+    if let Some(text) = pool.iter().find_map(|n| str_member(n, "text")) {
+        return Some(PersonName::Text(text.to_owned()));
+    }
+    pool.iter().find_map(|n| name_parts(n))
+}
+
+/// The resource's identifiers that have a value.
+fn identifiers_of(resource: &Value) -> Vec<Identifier> {
+    let Some(list) = resource.get("identifier").and_then(Value::as_array) else {
+        return Vec::new();
+    };
+    list.iter()
+        .filter_map(|id| {
+            let value = str_member(id, "value")?.to_owned();
+            let ty = id.get("type");
+            let codings = ty
+                .and_then(|t| t.get("coding"))
+                .and_then(Value::as_array)
+                .map_or(&[][..], Vec::as_slice);
+            let label = ty
+                .and_then(|t| str_member(t, "text"))
+                .or_else(|| codings.iter().find_map(|c| str_member(c, "display")))
+                .or_else(|| codings.iter().find_map(|c| str_member(c, "code")))
+                .map(String::from);
+            Some(Identifier {
+                label,
+                system: str_member(id, "system").map(String::from),
+                value,
+            })
+        })
+        .collect()
+}
+
+/// The [`EntryContext`] of a resource value.
+fn context_of(resource: &Value) -> EntryContext {
+    EntryContext {
+        name: person_name(resource),
+        identifiers: identifiers_of(resource),
+        source: resource
+            .get("meta")
+            .and_then(|m| str_member(m, "source"))
+            .map(String::from),
+    }
+}
+
+/// The name as one plain string: supplied text as written, else
+/// `family, given given` (the hosts that label parts use [`PersonName`]).
+fn name_of(resource: &Value) -> Option<String> {
+    match person_name(resource)? {
+        PersonName::Text(text) => Some(text),
+        PersonName::Parts { family, given } => {
+            let given = given.join(" ");
+            match family {
+                Some(family) if given.is_empty() => Some(family),
+                Some(family) => Some(format!("{family}, {given}")),
+                None => Some(given),
+            }
+        }
     }
 }
 
@@ -208,21 +352,28 @@ fn nested_text(m: &HashMap<String, &RawValue>, outer: &str, key: &str) -> Option
 /// The resource members a row reads ([`summary_of`], type and id), parsed
 /// into a small object; everything else in the resource stays unread.
 fn brief(resource: &str) -> Value {
-    const KEYS: [&str; 8] = [
-        "resourceType",
-        "id",
-        "name",
-        "code",
-        "title",
-        "description",
-        "type",
-        "status",
-    ];
+    pick(
+        resource,
+        &[
+            "resourceType",
+            "id",
+            "name",
+            "code",
+            "title",
+            "description",
+            "type",
+            "status",
+        ],
+    )
+}
+
+/// Only the `keys` members of a resource's text, parsed into a small object.
+fn pick(resource: &str, keys: &[&str]) -> Value {
     let Some(m) = members(resource) else {
         return Value::Null;
     };
     let mut out = serde_json::Map::new();
-    for key in KEYS {
+    for &key in keys {
         if let Some(v) = m
             .get(key)
             .and_then(|r| serde_json::from_str::<Value>(r.get()).ok())
@@ -490,5 +641,100 @@ mod tests {
         without_raw.resource_raw = None;
         let pretty = without_raw.resource_pretty().unwrap();
         assert!(pretty.contains("Dr. Ada"));
+    }
+
+    /// Same-name synthetic records (T815): one name, two sources, told apart
+    /// by labelled identifiers, `fullUrl` and `meta.source`.
+    const SAME_NAME: &str = r##"{"resourceType":"Bundle","entry":[
+      {"fullUrl":"https://a.example/fhir/Patient/p1","resource":{"resourceType":"Patient","id":"p1",
+        "meta":{"source":"#clinic-a"},
+        "identifier":[{"type":{"text":"MRN"},"system":"https://a.example/mrn","value":"A-100"}],
+        "name":[{"family":"García","given":["Lucía"]}]}},
+      {"fullUrl":"https://b.example/fhir/Patient/p1","resource":{"resourceType":"Patient","id":"p1",
+        "meta":{"source":"#clinic-b"},
+        "identifier":[{"value":""},{"type":{"coding":[{"code":"MR"}]},"value":"B-200"},
+                      {"type":{"coding":[{"code":"NI"},{"display":"National id"}]},"system":"urn:oid:9","value":"9"}],
+        "name":[{"family":"García","given":["Lucía"]}]}}
+    ]}"##;
+
+    #[test]
+    fn same_name_records_differ_by_identifier_and_source() {
+        for b in [
+            parse_bundle(SAME_NAME).unwrap(),
+            parse_bundle_lazy(SAME_NAME).unwrap(),
+        ] {
+            let (a, c) = (b.entries[0].context(), b.entries[1].context());
+            assert_eq!(a.name, c.name);
+            assert_eq!(b.entries[0].reference(), b.entries[1].reference());
+            assert_eq!(a.source.as_deref(), Some("#clinic-a"));
+            assert_eq!(c.source.as_deref(), Some("#clinic-b"));
+            assert_eq!(
+                a.identifiers,
+                vec![Identifier {
+                    label: Some("MRN".into()),
+                    system: Some("https://a.example/mrn".into()),
+                    value: "A-100".into(),
+                }]
+            );
+            // The empty value is dropped; a coding's code labels when no text;
+            // a display wins over a code.
+            assert_eq!(c.identifiers.len(), 2);
+            assert_eq!(c.identifiers[0].label.as_deref(), Some("MR"));
+            assert_eq!(c.identifiers[0].system, None);
+            assert_eq!(c.identifiers[1].label.as_deref(), Some("National id"));
+        }
+    }
+
+    #[test]
+    fn supplied_text_wins_and_parts_carry_no_order() {
+        let b = parse_bundle_lazy(
+            r#"{"resourceType":"Bundle","entry":[
+              {"resource":{"resourceType":"Patient","name":[
+                {"family":"عبد الله","given":["محمد"]},{"text":"محمد عبد الله"}]}},
+              {"resource":{"resourceType":"Patient","name":[{"given":["Sukarno"]}]}},
+              {"resource":{"resourceType":"Patient","name":[{"family":"山田"}]}},
+              {"resource":{"resourceType":"Patient","name":[
+                {"use":"old","text":"Old Name"},{"family":"Okafor","given":["Ngozi"]}]}},
+              {"resource":{"resourceType":"Patient","name":[{"use":"old","text":"Only Old"}]}},
+              {"resource":{"resourceType":"Organization","name":"Clínica Norte"}},
+              {"resource":{"resourceType":"Patient","name":[{"text":" "},5,{"given":[""]}]}},
+              {"resource":{"resourceType":"Observation"}}
+            ]}"#,
+        )
+        .unwrap();
+        let name = |i: usize| b.entries[i].context().name;
+        assert_eq!(name(0), Some(PersonName::Text("محمد عبد الله".into())));
+        assert_eq!(b.entries[0].summary, "محمد عبد الله");
+        assert_eq!(
+            name(1),
+            Some(PersonName::Parts {
+                family: None,
+                given: vec!["Sukarno".into()]
+            })
+        );
+        assert_eq!(b.entries[1].summary, "Sukarno");
+        assert_eq!(
+            name(2),
+            Some(PersonName::Parts {
+                family: Some("山田".into()),
+                given: vec![]
+            })
+        );
+        assert_eq!(b.entries[2].summary, "山田");
+        assert_eq!(
+            name(3),
+            Some(PersonName::Parts {
+                family: Some("Okafor".into()),
+                given: vec!["Ngozi".into()]
+            })
+        );
+        assert_eq!(name(4), Some(PersonName::Text("Only Old".into())));
+        assert_eq!(name(5), Some(PersonName::Text("Clínica Norte".into())));
+        assert_eq!(name(6), None);
+        assert_eq!(b.entries[7].context(), EntryContext::default());
+        let none =
+            parse_bundle(r#"{"resourceType":"Bundle","entry":[{"response":{"status":"200"}}]}"#)
+                .unwrap();
+        assert_eq!(none.entries[0].context(), EntryContext::default());
     }
 }
