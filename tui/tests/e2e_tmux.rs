@@ -31,6 +31,11 @@ impl Session {
     /// Start `vix args…` in a 120×40 session, in `dir`, or `None` when tmux
     /// is not installed.
     fn start(name: &str, dir: &Path, args: &[&str]) -> Option<Session> {
+        Self::start_sized(name, dir, args, (120, 40))
+    }
+
+    /// [`Session::start`] in a terminal of `(columns, rows)`.
+    fn start_sized(name: &str, dir: &Path, args: &[&str], size: (u16, u16)) -> Option<Session> {
         if Command::new("tmux").arg("-V").output().is_err() {
             eprintln!("tmux not installed; skipping");
             return None;
@@ -52,7 +57,8 @@ impl Session {
                 "new-session",
                 "-d",
             ])
-            .args(["-x", "120", "-y", "40", "-s", "e2e", "-c"])
+            .args(["-x", &size.0.to_string(), "-y", &size.1.to_string()])
+            .args(["-s", "e2e", "-c"])
             .arg(dir)
             .args(["-e", &env("HOME", &session.home)])
             .args(["-e", &env("XDG_CONFIG_HOME", &session.home.join("config"))])
@@ -199,6 +205,32 @@ fn a_folder_argument_opens_that_folder_as_the_workspace() {
     };
     let screen = s.wait_for("proj_file.txt");
     assert!(!screen.contains("Open failed"), "{screen}");
+    s.keys(&["Escape"]);
+    s.quit();
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// In an 80×24 terminal every top-level menu stays on the menu bar (Help used
+/// to be cut off past column 80) and the command palette's key hint keeps its
+/// end ("Esc close" used to fall off the right edge).
+#[test]
+fn an_80_column_terminal_keeps_every_menu_and_the_palette_hint() {
+    let dir = workspace("narrow");
+    std::fs::write(dir.join("narrow.txt"), "x\n").unwrap();
+    let Some(s) = Session::start_sized("narrow", &dir, &["narrow.txt"], (80, 24)) else {
+        return;
+    };
+    s.wait_for("narrow.txt");
+    s.keys(&["Escape"]);
+    let screen = s.screen();
+    let bar = screen.lines().next().unwrap_or_default();
+    // Feature sets with fewer menus keep the roomy padding; either way Help
+    // is on screen.
+    assert!(bar.contains(" Help"), "the whole menu bar fits:\n{screen}");
+    // Let the Escape land on its own before the next chord (see `quit`).
+    std::thread::sleep(Duration::from_millis(300));
+    s.keys(&["C-p"]);
+    s.wait_for("Esc close");
     s.keys(&["Escape"]);
     s.quit();
     let _ = std::fs::remove_dir_all(&dir);

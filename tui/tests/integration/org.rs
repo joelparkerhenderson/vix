@@ -261,9 +261,10 @@ fn org_checkbox_toggle_updates_parents_and_cookies() {
     }
 
     let mut app = app_at(Path::new("."));
+    // Enter keeps the previous line's indent, so Sarah needs none typed.
     type_str(
         &mut app,
-        "* Tasks [/]\n- [ ] call people\n  - [ ] Peter\n  - [ ] Sarah\n",
+        "* Tasks [/]\n- [ ] call people\n  - [ ] Peter\n- [ ] Sarah\n",
     );
 
     // Toggle the "Peter" child (line 2): parent becomes partial, child checked.

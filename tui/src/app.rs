@@ -8230,6 +8230,10 @@ impl App {
             ),
             _ => return,
         };
+        // Also on the status line: the Messages dock is narrow, and this is
+        // the one message that says why hover, completion and diagnostics
+        // never arrive (and, for a rustup proxy, how to fix it).
+        self.status = text.to_string();
         self.messages.error(text.to_string());
     }
 
@@ -9145,12 +9149,12 @@ impl App {
                     // Too large for Tree-sitter (T830): say why it is plain.
                     t!(
                         "status.opened_syntax_off",
-                        path = path.display(),
+                        path = self.root_relative(path),
                         mb = crate::editor_core::code::SYNTAX_MAX_BYTES >> 20
                     )
                     .to_string()
                 } else {
-                    t!("status.opened", path = path.display()).to_string()
+                    t!("status.opened", path = self.root_relative(path)).to_string()
                 };
                 // A built-in language server would start for it: ask first
                 // (not for a preview, such as arrowing through the explorer).
@@ -10763,8 +10767,9 @@ impl App {
         let mirrored = crate::ui::layout_mirrored(self);
         let defs = self.menu.defs();
         (0..defs.len()).find(|&i| {
-            let x = crate::ui::menu_title_x(defs, self.layout.menu, i, mirrored);
-            col >= x && col < x.plus(crate::ui::menu_title_width(defs, i))
+            let bar = self.layout.menu;
+            let x = crate::ui::menu_title_x_in(defs, bar, i, mirrored);
+            col >= x && col < x.plus(crate::ui::menu_title_width_in(defs, bar, i))
         })
     }
 
@@ -14043,6 +14048,9 @@ impl App {
                     }
                 }
             }
+            // A Ctrl chord is a command, never text: Ctrl+U used to type a
+            // literal "u". (Ctrl+Alt is AltGr on some layouts, which types.)
+            KeyCode::Char(_) if Self::ctrl(&key) && !Self::alt(&key) => {}
             KeyCode::Char(c) => {
                 if let Some(p) = self.prompt.as_mut() {
                     p.input.push(c);

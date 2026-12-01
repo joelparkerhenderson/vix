@@ -25,8 +25,8 @@ expression: screen
 (no output yet)     │ Undo                                Ctrl Z               │
                     │ Redo                                Ctrl Shift Z         │
                     │ Cut                                 Ctrl X               │
-                    │ Copy                                Ctrl C               │
-                    │type filter   click a header to sort   ↑↓ scroll   Esc clo│
+                    │type filter   click a header to sort   ↑↓ scroll          │
+                    │Esc close                                                 │
                     ╰──────────────────────────────────────────────────────────╯
 
 

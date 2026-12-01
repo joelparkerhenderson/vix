@@ -1001,16 +1001,19 @@ pub fn parse_hover(result: &Value) -> Option<String> {
     (!text.is_empty()).then(|| text.to_string())
 }
 
-/// Flatten hover `contents` to text: a bare string, a `MarkupContent` `value`, or (for the legacy `MarkedString[]` form) the non-empty elements joined by newlines. Any other shape becomes the empty string.
+/// Flatten hover `contents` to text: a bare string, a `MarkupContent` `value`, or (for the legacy `MarkedString[]` form) the non-empty elements joined by newlines. Any other shape becomes the empty string. Markdown loses its code-fence lines (```` ```go ````), which the plain-text tooltip would otherwise show verbatim around every signature.
 fn hover_contents_text(contents: &Value) -> String {
     match contents {
-        // A bare string, or a MarkupContent { kind, value }.
-        Value::String(s) => s.clone(),
-        Value::Object(o) => o
-            .get("value")
-            .and_then(Value::as_str)
-            .unwrap_or("")
-            .to_string(),
+        // A bare string (markdown), or a MarkupContent { kind, value }.
+        Value::String(s) => strip_code_fences(s),
+        Value::Object(o) => {
+            let value = o.get("value").and_then(Value::as_str).unwrap_or("");
+            if o.get("kind").and_then(Value::as_str) == Some("plaintext") {
+                value.to_string()
+            } else {
+                strip_code_fences(value)
+            }
+        }
         // MarkedString[] / mixed array: join each element's text.
         Value::Array(arr) => arr
             .iter()
@@ -1020,6 +1023,19 @@ fn hover_contents_text(contents: &Value) -> String {
             .join("\n"),
         _ => String::new(),
     }
+}
+
+/// `markdown` without its fenced-code delimiter lines (```` ``` ```` or
+/// `~~~`, with or without a language), keeping the code between them.
+fn strip_code_fences(markdown: &str) -> String {
+    markdown
+        .lines()
+        .filter(|line| {
+            let t = line.trim_start();
+            !(t.starts_with("```") || t.starts_with("~~~"))
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
 }
 
 /// Parse a `textDocument/definition` result (`Location`, `Location[]`, or
@@ -2248,6 +2264,24 @@ mod tests {
             })
         );
         assert_eq!(parse_semantic_tokens_reply(&Value::Null), None);
+    }
+
+    #[test]
+    fn hover_markdown_loses_its_code_fence_lines() {
+        // gopls and rust-analyzer wrap the signature in a fenced block.
+        let md = json!({"contents": {"kind": "markdown",
+            "value": "```go\nfunc computeTotal(values []int) int\n```\n\nSums values."}});
+        assert_eq!(
+            parse_hover(&md).unwrap(),
+            "func computeTotal(values []int) int\n\nSums values."
+        );
+        assert_eq!(
+            parse_hover(&json!({"contents": "~~~\nfn f()\n~~~"})).unwrap(),
+            "fn f()"
+        );
+        // Plain text is shown as sent.
+        let plain = json!({"contents": {"kind": "plaintext", "value": "```\nx"}});
+        assert_eq!(parse_hover(&plain).unwrap(), "```\nx");
     }
 
     #[test]

@@ -146,14 +146,24 @@ With this slice step 2 is complete. The stacking confirmations (`confirm`,
 another layer (a reword prompt over the rebase overlay, a confirmation over
 workspace search).
 
+## Prompt input
+
+A one-line prompt (`App::prompt_key`: Rename Symbol, Save As, Run Command, …)
+types plain characters only. A Ctrl chord is never text: Ctrl+U in the
+seeded Rename Symbol prompt used to type a literal `u` into the new name
+(Ctrl+Alt still types, as it is AltGr on some layouts). The command palette
+follows the same rule.
+
 ## Key hints
 
 A chooser's bottom key hint (`↑↓ select   Enter open   Esc close`) is never
 cut off by its box: `ui::hint_lines` wraps it between its groups (runs of two
 or more spaces, so a key is never split from what it does) and the box grows
 by the extra rows. The list choosers (`draw_list_chooser`, 34 columns, and
-`draw_list_chooser_sized`) and the Git Changes panel (64 columns) use it; a
-lone group wider than the box is cut with `…`.
+`draw_list_chooser_sized`), the Git Changes panel (64 columns), the command
+palette's prefix hint, and the Keyboard Shortcuts and Keybindings overlays use
+it; a lone group wider than the box is cut with `…`. (At 80 columns the
+palette's hint used to lose `Tab accept   Esc close` off its right edge.)
 
 ## Tests
 

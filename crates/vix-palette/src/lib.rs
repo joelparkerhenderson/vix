@@ -657,7 +657,10 @@ pub fn fuzzy_score(haystack: &str, query: &str) -> Option<i32> {
     let hay_len = hay.chars().count();
     let mut total = 0;
     for term in query.split_whitespace() {
-        total = add_score(total, term_score(&hay, hay_len, &term.to_lowercase())?);
+        let term = term.to_lowercase();
+        let greedy = term_score(&hay, hay_len, &term)?;
+        let run = run_score(&hay, hay_len, &term).unwrap_or(i32::MIN);
+        total = add_score(total, greedy.max(run));
     }
 
     // Bonus for matching the whole (whitespace-normalized) query.
@@ -674,6 +677,8 @@ pub fn fuzzy_score(haystack: &str, query: &str) -> Option<i32> {
             total = add_score(total, 100); // exact match
         } else if hay.starts_with(&q) {
             total = add_score(total, 40); // prefix match
+        } else if hay.contains(&q) {
+            total = add_score(total, PHRASE_BONUS); // the whole query, as written
         }
     }
     Some(total)
@@ -686,7 +691,9 @@ pub fn fuzzy_score(haystack: &str, query: &str) -> Option<i32> {
 fn fuzzy_score_ascii(hay: &[u8], query: &str) -> Option<i32> {
     let mut total = 0;
     for term in query.split_whitespace() {
-        total = add_score(total, term_score_ascii(hay, term.as_bytes())?);
+        let greedy = term_score_ascii(hay, term.as_bytes())?;
+        let run = run_score_ascii(hay, term.as_bytes()).unwrap_or(i32::MIN);
+        total = add_score(total, greedy.max(run));
     }
     // Bonus for matching the whole (whitespace-normalized) query.
     let mut terms = query.split_whitespace();
@@ -711,9 +718,94 @@ fn whole_query_bonus(hay: &[u8], q: &[u8]) -> i32 {
         .is_some_and(|p| p.eq_ignore_ascii_case(q))
     {
         40 // prefix match
+    } else if !q.is_empty() && hay.windows(q.len()).any(|w| w.eq_ignore_ascii_case(q)) {
+        PHRASE_BONUS // the whole query, as written
     } else {
         0
     }
+}
+
+/// Bonus for a haystack that contains the whole (whitespace-normalized)
+/// query as written, so typing "server log" puts "Show Server Log" above a
+/// haystack that only scatters those letters about.
+const PHRASE_BONUS: i32 = 25;
+
+/// The score of `needle`'s best contiguous occurrence in `hay`, scored the way
+/// [`term_score`] scores matched positions, or `None` when it does not occur
+/// as a run. The greedy walk takes each letter at its first chance, so for
+/// "server" in "Tools › Language Server" it picked letters out of "Tools" and
+/// "Language" and missed the word itself; a term that is really there as a
+/// word must score as one.
+///
+/// Within the run, every matched character after the first is contiguous
+/// (15 each) and a word start exactly when the needle's own previous
+/// character is not alphanumeric; only the first character's bonus depends
+/// on the haystack.
+fn run_score_from(
+    starts: impl Iterator<Item = (usize, Option<char>)>,
+    needle: &str,
+    hay_len: usize,
+) -> Option<i32> {
+    let n = needle.chars().count();
+    let inner = needle
+        .chars()
+        .zip(needle.chars().skip(1))
+        .map(|(before, _)| if before.is_alphanumeric() { 15 } else { 25 })
+        .fold(0i32, add_score);
+    let length = i32::try_from(hay_len).unwrap_or(i32::MAX);
+    let length_penalty = length.checked_div(4).unwrap_or(0);
+    let best = starts
+        .map(|(p, before)| {
+            let start = if before.is_none_or(|c| !c.is_alphanumeric()) {
+                10
+            } else {
+                0
+            };
+            let early = i32::try_from(p).unwrap_or(i32::MAX);
+            add_score(inner, start)
+                .checked_sub(early)
+                .unwrap_or(i32::MIN)
+                .checked_sub(length_penalty)
+                .unwrap_or(i32::MIN)
+        })
+        .max()?;
+    (n > 0).then_some(best)
+}
+
+/// [`run_score_from`] over an ASCII haystack, comparing without case.
+fn run_score_ascii(hay: &[u8], needle: &[u8]) -> Option<i32> {
+    if needle.is_empty() || needle.len() > hay.len() {
+        return None;
+    }
+    let needle_text = std::str::from_utf8(needle).ok()?.to_ascii_lowercase();
+    let starts = hay
+        .windows(needle.len())
+        .enumerate()
+        .filter(|(_, w)| w.eq_ignore_ascii_case(needle))
+        .map(|(p, _)| {
+            let before = p
+                .checked_sub(1)
+                .and_then(|i| hay.get(i))
+                .map(|b| char::from(*b));
+            (p, before)
+        });
+    run_score_from(starts, &needle_text, hay.len())
+}
+
+/// [`run_score_from`] over an already-lowercased haystack of `hay_len` chars.
+fn run_score(hay: &str, hay_len: usize, needle: &str) -> Option<i32> {
+    if needle.is_empty() {
+        return None;
+    }
+    let mut before = None;
+    let mut starts = Vec::new();
+    for (p, (byte, c)) in hay.char_indices().enumerate() {
+        if hay.get(byte..).is_some_and(|rest| rest.starts_with(needle)) {
+            starts.push((p, before));
+        }
+        before = Some(c);
+    }
+    run_score_from(starts.into_iter(), needle, hay_len)
 }
 
 /// [`term_score`] over ASCII bytes, lowercasing each as it is compared.
@@ -870,8 +962,10 @@ mod tests {
         assert_eq!(m.input(), "@@foo");
     }
 
-    /// The pre-optimization implementation, kept verbatim as the reference the
-    /// current one must agree with (see `fuzzy_score_matches_the_reference`).
+    /// The pre-optimization implementation, kept as the reference the current
+    /// one must agree with (see `fuzzy_score_matches_the_reference`); since
+    /// the first-hour round 3 it also scores a term's best contiguous run and
+    /// the whole-phrase bonus, naively.
     fn reference_score(haystack: &str, query: &str) -> Option<i32> {
         fn term(hay: &[char], needle: &str) -> Option<i32> {
             if needle.is_empty() {
@@ -905,7 +999,29 @@ mod tests {
             }
             score -= i32::try_from(first.unwrap_or(0)).unwrap_or(0);
             score -= i32::try_from(hay.len()).unwrap_or(0) / 4;
-            Some(score)
+            // The best contiguous occurrence, scored position by position.
+            let needle: Vec<char> = needle.chars().collect();
+            let starts = hay
+                .len()
+                .checked_sub(needle.len())
+                .map_or(0, |last| last + 1);
+            let run = (0..starts)
+                .filter(|&p| hay[p..p + needle.len()] == needle[..])
+                .map(|p| {
+                    let mut s = 0i32;
+                    for i in 0..needle.len() {
+                        if i > 0 {
+                            s += 15;
+                        }
+                        let at = p + i;
+                        if at == 0 || !hay[at - 1].is_alphanumeric() {
+                            s += 10;
+                        }
+                    }
+                    s - i32::try_from(p).unwrap_or(0) - i32::try_from(hay.len()).unwrap_or(0) / 4
+                })
+                .max();
+            Some(run.map_or(score, |r| r.max(score)))
         }
 
         let hay: Vec<char> = haystack.to_lowercase().chars().collect();
@@ -924,6 +1040,8 @@ mod tests {
                 total += 100;
             } else if hs.starts_with(&q) {
                 total += 40;
+            } else if hs.contains(&q) {
+                total += PHRASE_BONUS;
             }
         }
         Some(total)
@@ -955,6 +1073,9 @@ mod tests {
             ("README.md", "readme.MD"),
             ("README.md", "READ"),
             ("a b", "a  b"),
+            ("Tools › Language Server › Show Server Log", "server log"),
+            ("Tools › Insert › Org › Verbatim =", "server log"),
+            ("über straße", "straße"),
         ];
         for (haystack, query) in CASES {
             assert_eq!(
@@ -1012,6 +1133,20 @@ mod tests {
         assert!(fuzzy_score("anything", "").is_some()); // empty query matches
         assert!(fuzzy_match("Sort Lines", "sl"));
         assert!(!fuzzy_match("Sort Lines", "qq"));
+    }
+
+    /// Typing the words of a command finds that command first: "server log"
+    /// used to rank "Tools › Insert › Org › Verbatim =" (whose scattered
+    /// letters the greedy walk found earlier) above "Show Server Log", so
+    /// Enter ran the wrong command and typed into the buffer.
+    #[test]
+    fn whole_words_beat_letters_scattered_earlier() {
+        let right = fuzzy_score("Tools › Language Server › Show Server Log", "server log").unwrap();
+        let wrong = fuzzy_score("Tools › Insert › Org › Verbatim =", "server log").unwrap();
+        assert!(right > wrong, "{right} <= {wrong}");
+        let right = fuzzy_score("Run › Start", "run start").unwrap();
+        let wrong = fuzzy_score("Select: Parameter (Around)", "run start");
+        assert!(wrong.is_none_or(|w| right > w));
     }
 
     #[test]

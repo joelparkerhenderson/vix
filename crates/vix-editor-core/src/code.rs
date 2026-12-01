@@ -1839,6 +1839,21 @@ impl Code {
         count_indent_units(line_str, &self.indent(), Some(col))
     }
 
+    /// The leading whitespace (spaces and tabs, as written) of `line`
+    /// before column `col`: what a new line opened there keeps. Empty for an
+    /// unknown language, as [`Self::indentation_level`] is 0 there.
+    #[must_use]
+    pub fn leading_indent(&self, line: usize, col: usize) -> String {
+        if self.lang == "unknown" || self.lang.is_empty() || line >= self.len_lines() {
+            return String::new();
+        }
+        self.line(line)
+            .chars()
+            .take(col)
+            .take_while(|c| *c == ' ' || *c == '\t')
+            .collect()
+    }
+
     /// Return `true` if only indentation precedes column `c` on line `r`.
     pub fn is_only_indentation_before(&self, r: usize, c: usize) -> bool {
         if self.lang == "unknown" || self.lang.is_empty() {

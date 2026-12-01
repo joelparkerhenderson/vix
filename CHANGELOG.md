@@ -6,6 +6,24 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+- Fixed: the debugger now starts with lldb-dap, debugpy and the other adapters that send `initialized` only after `launch`. Vix waited for that event before sending `launch`, so with those adapters Run → Start said "Debugger started" and nothing ever ran; `launch`/`attach` now goes with the `initialize` response, and breakpoints and `configurationDone` follow `initialized`. [DAP spec](crates/vix-dap/spec/index.md).
+
+- Fixed: typing the words of a command in the palette finds that command first. `>server log` ranked "Tools › Insert › Org › Verbatim =" (whose scattered letters came earlier) above "Show Server Log", so Enter typed `==` into the buffer; a term that occurs whole now scores as that run, and the whole query found as written earns a bonus. [Palette spec](crates/vix-palette/spec/index.md).
+
+- Fixed: Run → Continue, Step and Pause with no debug session say "Not debugging. Run → Start." instead of doing nothing, and Run → Stop no longer reports "Debugger stopped" when nothing was running. [DAP spec](crates/vix-dap/spec/index.md).
+
+- Fixed: Ctrl chords no longer type into prompts or the palette query: Ctrl+U in the seeded Rename Symbol prompt used to append a literal `u` to the new name. [Overlay spec](spec/overlay-priority/index.md).
+
+- Fixed: Enter on a tab-indented line (Go, a Makefile) keeps its tab. The new line's indent was rebuilt from the configured four-space unit, which counted no indent there and started the line at column 0. [Editor-core spec](crates/vix-editor-core/spec/index.md).
+
+- Fixed: the hover tooltip no longer shows markdown code-fence lines (```` ```go ````) around the signature gopls and rust-analyzer send. [LSP spec](crates/vix-lsp/spec/index.md).
+
+- Fixed: at 80 columns the menu bar keeps every menu (Help was cut off) by dropping one padding column per title when the bar would not fit, and the command palette, Keyboard Shortcuts and Keybindings overlays wrap their key hint instead of losing "Tab accept   Esc close" off the edge. [Menu spec](crates/vix-menu/spec/index.md).
+
+- Fixed: "Opened …" on the status line names a workspace file by its relative path also after Go to Definition or a search jump (it showed the whole absolute path, pushing the file name off a narrow status bar). [Editor spec](crates/vix-editor/spec/index.md).
+
+- Fixed: a language server that is not installed or crashed for good now says so on the status line too, whole; the Messages dock cut "The rust language server is not installed. Run `rustup component add rust-analyzer` …" to its first 24 columns. [LSP spec](crates/vix-lsp/spec/index.md).
+
 - Fixed: a tab with no file is titled in your language: the tab strip, buffer switcher and status bar used the English word "untitled" whatever the locale, and now use the translated one (all 15 locales). Clicking a tab now measures titles in screen cells, as they are drawn, so a wide title (a CJK file name, or 未命名) no longer sends a click on the next tab to the wrong one. Org markup that was drawn dimmed (link brackets and targets, `#+` keyword and comment lines) now uses a theme's semantic `dim` color when it sets one, so in High Contrast it keeps 7:1 instead of relying on the terminal's dim attribute. [Editor spec](crates/vix-editor/spec/index.md), [Org spec](crates/vix-org/spec/index.md), [Accessibility spec](spec/accessibility/index.md).
 
 - Accessibility: the terminal's own cursor now follows the focus, so a terminal screen reader or magnifier knows where you are. Vix used to hide it on every frame and paint its own caret; now it sits on the editor caret, at the end of a find or prompt field, on the highlighted item of a menu, chooser or list, or at the top-left of a dialog. `terminal_cursor = "steady"` also stops it blinking (the one motion Vix has; your cursor shape comes back on exit), `"hidden"` keeps the old look. Change gutters no longer tell added, modified and deleted lines apart by color alone: they draw `+`, `~` and `_` (coverage: `▎`, `~`, `!`). The High Contrast theme now meets WCAG AAA (7:1) for every pair it defines: themes gain an optional `"semantic"` section for dimmed text, diagnostic severities and version-control states, which High Contrast sets, replacing the 2.2:1 hint blue, 3.6:1 error red and the terminal's dim attribute it used to inherit. View → Grow Panel / Shrink Panel resize the focused dock from the keyboard. New `screen_reader = true` keeps every status message in the Messages dock and adds the words "modified" and "changes" to the status bar's icon-only marks (all 15 locales); a narrow status bar keeps the unsaved mark. [Accessibility spec](spec/accessibility/index.md), [docs](docs/accessibility/index.md).

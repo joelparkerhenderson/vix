@@ -48,13 +48,15 @@ pub(super) fn draw_help(app: &mut App, frame: &mut Frame, area: Rect) {
     let inner = block.inner(rect);
     frame.render_widget(block, rect);
 
+    // The key hint wraps between its groups on a narrow screen.
+    let (hint, hint_rows) = super::hint_paragraph(&t!("ui.help_hint"), inner.width);
     let chunks = Layout::default()
         .direction(Direction::Vertical)
         .constraints([
             Constraint::Length(1),
             Constraint::Length(1),
             Constraint::Min(1),
-            Constraint::Length(1),
+            Constraint::Length(hint_rows),
         ])
         .split(inner);
     // Filter line: a search glyph then the live query and a caret.
@@ -134,8 +136,7 @@ pub(super) fn draw_help(app: &mut App, frame: &mut Frame, area: Rect) {
     frame.render_widget(Paragraph::new(body), chunk(&chunks, 2));
     app.layout.help_body = chunk(&chunks, 2);
 
-    let hint = Line::from(Span::styled(t!("ui.help_hint").to_string(), theme::dim()));
-    frame.render_widget(Paragraph::new(hint), chunk(&chunks, 3));
+    frame.render_widget(hint, chunk(&chunks, 3));
 }
 
 /// Vix → Keybindings…: the editable sibling of [`draw_help`] — same
@@ -163,13 +164,15 @@ pub(super) fn draw_keybinding_editor(app: &mut App, frame: &mut Frame, area: Rec
     let inner = block.inner(rect);
     frame.render_widget(block, rect);
 
+    // The key hint wraps between its groups on a narrow screen.
+    let (hint, hint_rows) = super::hint_paragraph(&t!("ui.keybinding_editor_hint"), inner.width);
     let chunks = Layout::default()
         .direction(Direction::Vertical)
         .constraints([
             Constraint::Length(1),
             Constraint::Length(1),
             Constraint::Min(1),
-            Constraint::Length(1),
+            Constraint::Length(hint_rows),
         ])
         .split(inner);
     let search = Line::from(vec![
@@ -255,11 +258,7 @@ pub(super) fn draw_keybinding_editor(app: &mut App, frame: &mut Frame, area: Rec
     frame.render_widget(Paragraph::new(body), chunk(&chunks, 2));
     app.layout.keybinding_editor_body = chunk(&chunks, 2);
 
-    let hint = Line::from(Span::styled(
-        t!("ui.keybinding_editor_hint").to_string(),
-        theme::dim(),
-    ));
-    frame.render_widget(Paragraph::new(hint), chunk(&chunks, 3));
+    frame.render_widget(hint, chunk(&chunks, 3));
 }
 
 /// One row of [`draw_keybinding_editor`]'s table: the action title tagged

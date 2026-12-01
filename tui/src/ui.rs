@@ -669,13 +669,64 @@ fn unix_secs_label(secs: Option<i64>) -> String {
 ///
 /// Each title is padded by two columns, matching [`menu_title_width`].
 fn menu_offsets(defs: &[MenuDef]) -> Vec<u16> {
+    menu_offsets_padded(defs, 2)
+}
+
+/// [`menu_offsets`] with `pad` columns of padding per title.
+fn menu_offsets_padded(defs: &[MenuDef], pad: u16) -> Vec<u16> {
     let mut offsets = Vec::new();
     let mut pos: u16 = 0;
     for m in defs {
         offsets.push(pos);
-        pos = pos.plus((u16::try_from(m.title().chars().count()).unwrap_or(u16::MAX)).plus(2));
+        pos = pos.plus((u16::try_from(m.title().chars().count()).unwrap_or(u16::MAX)).plus(pad));
     }
     offsets
+}
+
+/// Columns the right-aligned dock toggles take at the end of the menu bar,
+/// with a column of gap before them (see [`dock_toggle_cols`]).
+const DOCK_TOGGLES_WIDTH: u16 = 5;
+
+/// Padding columns around each top-level title in a menu bar of `bar`'s
+/// width: two (` File `) when every title fits that way beside the dock
+/// toggles, else one (` File`), so the last menus (Tools, Help) stay on
+/// screen and clickable in an 80-column terminal instead of being cut off.
+#[must_use]
+pub fn menu_title_pad(defs: &[MenuDef], bar: Rect) -> u16 {
+    let roomy = menu_offsets_padded(defs, 2)
+        .last()
+        .copied()
+        .unwrap_or(0)
+        .plus(menu_title_width(defs, defs.len().minus(1)))
+        .plus(DOCK_TOGGLES_WIDTH);
+    if roomy <= bar.width { 2 } else { 1 }
+}
+
+/// [`menu_title_width`] in a menu bar of `bar`'s width (see
+/// [`menu_title_pad`]).
+#[must_use]
+pub fn menu_title_width_in(defs: &[MenuDef], bar: Rect, index: usize) -> u16 {
+    let title_w = defs.get(index).map_or(0, |d| {
+        u16::try_from(d.title().chars().count()).unwrap_or(u16::MAX)
+    });
+    title_w.plus(menu_title_pad(defs, bar))
+}
+
+/// [`menu_title_x`] in a menu bar of `bar`'s width (see
+/// [`menu_title_pad`]).
+#[must_use]
+pub fn menu_title_x_in(defs: &[MenuDef], bar: Rect, index: usize, mirrored: bool) -> u16 {
+    let offset = menu_offsets_padded(defs, menu_title_pad(defs, bar))
+        .get(index)
+        .copied()
+        .unwrap_or(0);
+    if mirrored {
+        bar.x
+            .plus(bar.width)
+            .minus(offset.plus(menu_title_width_in(defs, bar, index)))
+    } else {
+        bar.x.plus(offset)
+    }
 }
 
 /// Width in columns of the top-level menu title at `index` of `defs` (the
@@ -745,11 +796,11 @@ pub fn menu_dropdown_rect_for(
     };
     let width = dropdown_width(def.items);
     let x = if mirrored {
-        menu_title_x(defs, bar, index, true)
-            .plus(menu_title_width(defs, index))
+        menu_title_x_in(defs, bar, index, true)
+            .plus(menu_title_width_in(defs, bar, index))
             .minus(width)
     } else {
-        menu_title_x(defs, bar, index, false)
+        menu_title_x_in(defs, bar, index, false)
     };
     let height = (u16::try_from(def.items.len()).unwrap_or(u16::MAX)).plus(2);
     let y = bar.y.plus(1);

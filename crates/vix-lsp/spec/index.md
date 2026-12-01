@@ -85,7 +85,7 @@ a keybinding, or an automatic trigger), not just present unused in
 | Progress | automatic | `$/progress` work-done reports (T123d, T732) are tracked per server and token: `begin` adds a task, `report` updates its message/percentage, `end` removes it. While any task is in flight the status bar shows the newest one (`Lsp::progress_line`, e.g. `"rust: Indexing: 3/10 crates (30%) +1"`) and clears it on `end`; `LspEvent::Progress` is still emitted for `begin`/`report`. |
 | LSP Status | View → LSP Status… (`lsp.status`) | T732 — see "Server status (T732)" below. |
 | Go to Definition / Declaration / Type Definition / Implementation | Tools → Language Server | Falls back to the heuristic cross-workspace search when no server handles the file. |
-| Hover | Tools → Language Server → Hover | Tooltip with type/doc text for the symbol under the cursor; dismissed by the next keypress. |
+| Hover | Tools → Language Server → Hover | Tooltip with type/doc text for the symbol under the cursor; dismissed by the next keypress. Markdown code-fence lines (```` ```go ````) are dropped, keeping the code between them; plain text is shown as sent. |
 | Completion | `Ctrl+Space`, or automatically while typing (T612) | A list anchored at the cursor; `↑`/`↓` move, `Enter`/`Tab` accept, `Esc` cancels. `completionItem/resolve` fills in fuller detail/documentation lazily, once an item is selected. See § Completion below for filtering, auto-trigger, and how an accepted item is applied. |
 | Signature Help | `lsp.signature_help`, or automatically right after typing `(`/`,` inside a call | Popup with the active parameter highlighted. |
 | Find References | `lsp.references` (Tools → Language Server) | Every reference across the workspace, not just the current file. |
@@ -714,7 +714,9 @@ with `ServerError::NotInstalled(install)` and the host gets
 `LspEvent::ServerNotInstalled { language_id, install }`, where `install` is
 `rustup component add <name>`; the App shows that command in Messages
 (`msg.lsp_server_not_installed`) instead of the generic "crashed repeatedly"
-error. The stderr reader can lag the exit by a moment, so the check runs on
+error. Every "server down" notice (not installed, crashed repeatedly,
+dropped for a bad frame) is also put on the status line, whole: the
+Messages dock is too narrow to show the install command. The stderr reader can lag the exit by a moment, so the check runs on
 every crash and the first one may still be respawned once.
 
 ## Oversized or malformed frames (T848)
