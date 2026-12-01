@@ -631,12 +631,25 @@ mod tests {
     fn k4_oc_edge_branches() {
         let dir = temp("k4-oc");
         let mut app = app_at(&dir);
-        // Invalid engine setting makes oc_detect fail across detect/open_oc/oc_compose
+        // An unknown engine name falls back to auto-detection, which fails
+        // when no engine is installed: detect/open_oc/oc_compose each report
+        // it and open nothing. Where an engine *is* installed this would run
+        // it, so that half is skipped (a test never drives a real engine).
         app.settings.oc_engine = "definitely-not-an-oci-engine".into();
-        app.run_oc_action("oc.engine_detect");
-        app.open_oc(Kind::Container, None);
-        app.oc_compose(&ComposeOp::Up);
-        assert!(!app.messages.items.is_empty());
+        let engine_found =
+            crate::oci::detect(&app.settings.oc_engine, crate::fileops::which_on_path).is_ok();
+        if !engine_found {
+            let before = app.messages.items.len();
+            app.run_oc_action("oc.engine_detect");
+            app.open_oc(Kind::Container, None);
+            app.oc_compose(&ComposeOp::Up);
+            assert_eq!(
+                app.messages.items.len(),
+                before + 3,
+                "each detection failure is reported"
+            );
+            assert!(app.oc.is_none(), "no panel without an engine");
+        }
 
         // oc_reload when self.oc is None
         app.oc = None;
@@ -648,15 +661,31 @@ mod tests {
             Kind::Container,
             false,
         ));
+        let before = app.messages.items.len();
+        app.status.clear();
         app.oc_shell("-bad");
+        // Refused one way or the other (no engine, or the option-like id),
+        // never silently.
+        assert!(
+            app.messages.items.len() > before || app.status.contains("-bad"),
+            "{}",
+            app.status
+        );
 
         // oc_compose with a compose file and invalid service name hits compose_pending Err (L210-211)
         std::fs::write(dir.join("compose.yaml"), "services: {}\n").expect("write compose");
         app.settings.oc_engine = "auto".into();
+        let before = app.messages.items.len();
+        app.status.clear();
         app.oc_compose(&ComposeOp::Logs {
             service: Some("-bad".into()),
             tail: 0,
         });
+        assert!(
+            app.messages.items.len() > before || app.status.contains("-bad"),
+            "{}",
+            app.status
+        );
 
         let _ = std::fs::remove_dir_all(&dir);
     }

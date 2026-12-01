@@ -174,8 +174,13 @@ mod tests {
         let blocked = dir.join("sess-dir");
         std::fs::create_dir_all(&blocked).unwrap();
         let mut a = App::new(dir.clone(), Settings::default()).with_session_path(&blocked);
+        let before = a.messages.items.len();
         a.maybe_show_whats_new();
-        assert!(!a.messages.items.is_empty());
+        assert!(
+            a.messages.items.len() > before,
+            "the failed write is reported"
+        );
+        assert!(blocked.is_dir());
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

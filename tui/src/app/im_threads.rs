@@ -792,8 +792,16 @@ mod tests {
         let lines = buffer_lines("hello\n");
         let t = Thread::new("t1", "a.rs", &lines, 1, 1).expect("thread");
         bapp.im.threads.threads.push(t);
+        let before = bapp.messages.items.len();
         bapp.im_write_thread("t1");
-        assert!(!bapp.messages.items.is_empty());
+        assert!(
+            bapp.messages.items.len() > before,
+            "the write failure is reported"
+        );
+        assert!(
+            blocked_dir.join(THREADS_DIR).is_file(),
+            "the blocker is left alone"
+        );
 
         let _ = std::fs::remove_dir_all(&dir);
         let _ = std::fs::remove_dir_all(&blocked_dir);

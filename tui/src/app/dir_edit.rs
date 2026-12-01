@@ -429,6 +429,7 @@ mod l1_dir_edit_tests {
 
         // prepare_dir_edit_confirm with dir_edit == None (L187)
         app.prepare_dir_edit_confirm();
+        assert!(app.dir_edit_confirm.is_none());
 
         // prepare_dir_edit_confirm with dir_edit == Some but no active tab (L190)
         app.dir_edit = Some(DirEditSession {
@@ -437,6 +438,7 @@ mod l1_dir_edit_tests {
         });
         app.editor.tabs.clear();
         app.prepare_dir_edit_confirm();
+        assert!(app.dir_edit_confirm.is_none());
 
         // accept_dir_edit_confirm & apply_dir_edit_plan with dir_edit == None (L248, L263)
         let make_confirm = || DirEditConfirm {
@@ -454,6 +456,9 @@ mod l1_dir_edit_tests {
         app.dir_edit_confirm_key(KeyEvent::new(KeyCode::Enter, vix_input::KeyModifiers::NONE));
         let confirm = make_confirm();
         app.apply_dir_edit_plan(&confirm);
+        // With no session, nothing is renamed.
+        assert!(a.exists());
+        assert_eq!(std::fs::read_to_string(&b).expect("b"), "two\n");
 
         // open_dir_edit_refresh on missing directory (L293)
         app.open_dir_edit_refresh(&dir.join("nonexistent-sub"));
@@ -463,8 +468,12 @@ mod l1_dir_edit_tests {
             dir: dir.clone(),
             entries: Vec::new(),
         });
+        let before = app.messages.items.len();
         app.apply_dir_edit_plan(&confirm);
-        assert!(!app.messages.items.is_empty());
+        // The collision is reported, and neither file is clobbered.
+        assert!(app.messages.items.len() > before);
+        assert_eq!(std::fs::read_to_string(&a).expect("a"), "one\n");
+        assert_eq!(std::fs::read_to_string(&b).expect("b"), "two\n");
 
         let _ = std::fs::remove_dir_all(&dir);
     }

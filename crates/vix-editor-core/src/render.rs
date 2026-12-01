@@ -1990,7 +1990,8 @@ mod layer_tests {
 
     #[test]
     fn folded_eol_virtual_text_and_rainbow_brackets_bounds() {
-        // Folded line with EOL virtual text accounts for the `...` ellipsis width.
+        // Folded line with EOL virtual text accounts for the `...` ellipsis width:
+        // the note follows the ellipsis on the fold's own row.
         let mut e = Editor::new("text", "fn a() {\n    body\n}\n", Vec::new()).unwrap();
         e.set_fold_ranges(vec![(0, 2)]);
         e.toggle_fold(0);
@@ -1998,20 +1999,43 @@ mod layer_tests {
             crate::virtual_text::VirtualTextLayer::Diagnostics,
             vec![crate::virtual_text::EolText::new(0, "  note")],
         );
-        let _ = draw(&e, 40, 4);
+        let b = draw(&e, 40, 4);
+        let first = row(&b, 0);
+        let (ellipsis, note) = (first.find("{...").unwrap(), first.find("note").unwrap());
+        assert!(ellipsis < note, "{first:?}");
+        assert!(!row(&b, 1).contains("body"), "folded body drawn");
 
-        // Rainbow brackets seed depth across closers before viewport, and skip past 200k chars.
+        // Rainbow brackets seed depth across closers before viewport: `(b)`
+        // after a balanced line is back at depth 0, coloured like a lone `(b)`.
         let mut rb = Editor::new("text", "((a))\n(b)\n", Vec::new()).unwrap();
         rb.set_rainbow_brackets(true);
         rb.scroll_down(1);
-        let _ = draw(&rb, 20, 2);
+        let b = draw(&rb, 20, 2);
+        let mut lone = Editor::new("text", "(b)\n", Vec::new()).unwrap();
+        lone.set_rainbow_brackets(true);
+        let l = draw(&lone, 20, 2);
+        let open = row(&b, 0).find('(').unwrap();
+        let lone_open = row(&l, 0).find('(').unwrap();
+        let col = |i: usize| u16::try_from(i).unwrap();
+        assert_eq!(b[(col(open), 0)].fg, l[(col(lone_open), 0)].fg);
+        assert_eq!(
+            b[(col(open + 2), 0)].fg,
+            b[(col(open), 0)].fg,
+            "pair shares a colour"
+        );
+        assert_ne!(b[(col(open), 0)].fg, Color::Reset);
 
+        // Past 200k chars the bracket scan is skipped, but the text still draws
+        // around the cursor.
         let huge = "a\n".repeat(100_050);
         let mut big = Editor::new("text", &huge, Vec::new()).unwrap();
         big.set_rainbow_brackets(true);
         big.set_cursor_line(100_010);
         big.focus(&Rect::new(0, 0, 20, 4));
-        let _ = draw(&big, 20, 4);
+        let b = draw(&big, 20, 4);
+        let rows: Vec<String> = (0..4).map(|y| row(&b, y)).collect();
+        assert!(rows.iter().any(|r| r.contains("100010")), "{rows:?}");
+        assert!(rows.iter().all(|r| r.trim_end().ends_with('a')), "{rows:?}");
 
         // Clipping edge cases: folded ellipsis past right edge, wide chars pushing
         // whitespace/inlay/selection past right edge, combining grapheme in rainbow
@@ -2019,30 +2043,52 @@ mod layer_tests {
         let mut narrow_fold = bare("text", "abcdefghij\nbody\n");
         narrow_fold.set_fold_ranges(vec![(0, 1)]);
         narrow_fold.toggle_fold(0);
-        let _ = draw(&narrow_fold, 5, 2);
+        let b = draw(&narrow_fold, 5, 2);
+        assert_eq!(row(&b, 0), "abcde");
+        assert_eq!(row(&b, 1).trim(), "", "the folded line stays hidden");
 
+        // A wide char that would straddle the right edge is not drawn half.
         let mut ws = bare("text", "\u{4e2d}\u{4e2d} \u{4e2d}");
         ws.show_whitespace(true);
         ws.set_selection_range(0, 4);
-        let _ = draw(&ws, 3, 1);
+        let b = draw(&ws, 3, 1);
+        assert_eq!(b[(0, 0)].symbol(), "\u{4e2d}");
+        assert_eq!(b[(2, 0)].symbol(), " ");
 
+        // An inlay hint is clipped at the right edge like text.
         let mut inlay = bare("text", "abc");
         inlay.set_inlay_hints(vec![(0, 2, ": very_long_hint".into())]);
-        let _ = draw(&inlay, 6, 1);
+        let b = draw(&inlay, 6, 1);
+        assert_eq!(row(&b, 0), "ab: ve");
 
+        // A combining mark stays on its base cell, and the brackets after it
+        // still pair up.
         let mut comb = bare("text", "e\u{0301}()\nline1\nline2\nline3\n");
         comb.set_rainbow_brackets(true);
-        let _ = draw(&comb, 10, 2);
+        let b = draw(&comb, 10, 2);
+        assert_eq!(b[(0, 0)].symbol(), "e\u{0301}");
+        assert_eq!((b[(1, 0)].symbol(), b[(2, 0)].symbol()), ("(", ")"));
+        assert_eq!(b[(1, 0)].fg, b[(2, 0)].fg);
+        assert_ne!(b[(1, 0)].fg, Color::Reset);
         // Lens-only 1-row viewport gives empty `text_rows` for both rainbow brackets and syntax layer.
         comb.set_code_lenses(vec![(0, "Run".into())]);
         comb.set_semantic_tokens(vec![(0, 2, "keyword".into())]);
         comb.theme
             .insert("keyword".into(), Style::default().fg(Color::Red));
-        let _ = draw(&comb, 10, 1);
+        let b = draw(&comb, 10, 1);
+        assert_eq!(row(&b, 0).trim_end(), "Run");
         // Scrolled past a semantic token skips it cleanly.
         comb.clear_code_lenses();
         comb.scroll_down(1);
         comb.scroll_down(1);
-        let _ = draw(&comb, 10, 2);
+        let b = draw(&comb, 10, 2);
+        assert_eq!(
+            (row(&b, 0).trim_end(), row(&b, 1).trim_end()),
+            ("line2", "line3")
+        );
+        assert!(
+            b.content.iter().all(|c| c.fg != Color::Red),
+            "token drawn off its line"
+        );
     }
 }

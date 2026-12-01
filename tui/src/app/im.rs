@@ -1074,6 +1074,7 @@ mod k4_im_tests {
         let as_dir = dir.join("is-a-dir");
         std::fs::create_dir_all(&as_dir).expect("mkdir");
         write_history(&as_dir, &[Message::text("me", 1, "hi")]);
+        assert!(as_dir.is_dir(), "the directory was not replaced");
 
         // load_history for a conversation not in inbox
         let ghost = ConversationId::new("ghost-conv");
@@ -1081,6 +1082,9 @@ mod k4_im_tests {
         let ghost_path = app.im.history_path(&ghost).expect("ghost path");
         write_history(&ghost_path, &[Message::text("me", 1, "hi")]);
         app.im.load_history(&ghost, 30);
+        // Nothing to load it into: no conversation appears for it.
+        assert!(app.im.inbox.get(&ghost).is_none());
+        assert!(ghost_path.is_file());
 
         // append_history failing when file path is an existing directory
         let notes = ConversationId::new(NOTES);
@@ -1089,9 +1093,22 @@ mod k4_im_tests {
         std::fs::create_dir_all(&notes_path).expect("mkdir notes history");
         app.im_deliver(&notes, Message::text("me", 2, "note"));
         app.im.append_history(&notes);
+        // The message is still delivered in memory; the history path stays a directory.
+        let delivered = app.im.inbox.get(&notes).expect("notes conversation");
+        assert_eq!(
+            delivered.messages.last().map(|m| m.body.as_str()),
+            Some("note")
+        );
+        assert!(notes_path.is_dir());
 
         // im_clear for an unknown conversation id
         app.im_clear(&ghost);
+        // Its history file is removed even though it has no conversation.
+        assert!(!ghost_path.exists());
+        assert_eq!(
+            app.status,
+            t!("status.im_history_cleared", name = app.im.title(&ghost)).to_string()
+        );
 
         // im_dialog_key Enter on ImDialog::Accounts
         app.im_dialog = Some(ImDialog::Accounts {
@@ -1099,6 +1116,9 @@ mod k4_im_tests {
             selected: 0,
         });
         app.im_dialog_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE));
+        // Enter closes the picker; with no such account configured nothing connects.
+        assert!(app.im_dialog.is_none());
+        assert!(app.im.links.is_empty());
 
         // im_share_selection with an empty selection on a file tab
         let f = dir.join("a.rs");
@@ -1110,6 +1130,7 @@ mod k4_im_tests {
             .editor
             .set_selection_range(2, 2);
         app.im_share_selection();
+        assert_eq!(app.status, t!("status.im_no_selection").to_string());
 
         // Disconnected route on im_send_snippet and im_share_location
         let room = ConversationId::new("irc:fake:#dev");
@@ -1135,7 +1156,13 @@ mod k4_im_tests {
             code: "fn main() {}".into(),
         };
         app.im_send_snippet(&room, msg);
+        // Not connected: neither the snippet nor the location is sent or
+        // recorded as sent.
+        assert_eq!(app.status, t!("status.im_not_connected").to_string());
+        app.status.clear();
         app.im_share_location();
+        assert_eq!(app.status, t!("status.im_not_connected").to_string());
+        assert_eq!(app.im.inbox.get(&room).expect("room").messages.len(), 0);
 
         let _ = std::fs::remove_dir_all(&dir);
     }
@@ -1146,7 +1173,14 @@ mod k4_im_tests {
         let mut settings = crate::settings::Settings::default();
         settings.im.history = "disk".into();
         let disk_state = ImState::new(&settings);
-        assert!(disk_state.notes_pending.is_some() || disk_state.history_dir.is_none());
+        // Notes' history is deferred exactly when there is a history directory.
+        assert_eq!(
+            disk_state.notes_pending,
+            disk_state
+                .history_dir
+                .as_ref()
+                .map(|_| settings.im.history_days)
+        );
 
         // write_history with empty path (no parent dir)
         write_history(Path::new(""), &[Message::text("me", 1, "hi")]);
@@ -1170,6 +1204,10 @@ mod k4_im_tests {
         app.im_share_selection();
         app.im_share_location();
         app.im_ask_clear();
+        // With nothing selected none of them sends, records or asks anything.
+        assert!(app.im.selected_id().is_none());
+        assert!(app.im_dialog.is_none());
+        assert_eq!(app.im.inbox.conversations().len(), 0);
 
         // Image tab with a non-empty editor selection still refuses im_share_selection.
         #[cfg(feature = "image")]

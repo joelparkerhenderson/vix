@@ -419,6 +419,10 @@ impl App {
     /// choose the highlighted slot's color; Ctrl+S prompts for a name to save the theme as; Esc
     /// closes the editor (reverting the live preview).
     pub(super) fn theme_editor_key(&mut self, key: KeyEvent) {
+        // Closed: Ctrl+S must not ask where to save a theme nobody is editing.
+        if self.theme_editor.is_none() {
+            return;
+        }
         let page = (usize::from(self.layout.theme_editor.height)).max(1);
         if list_panel_nav_key(self.theme_editor.as_mut(), key.code, page) {
             return;
@@ -1133,8 +1137,12 @@ mod tests {
         app.theme_editor.as_mut().expect("theme editor").selected = 9999;
         app.open_x11_panel();
         app.flags.insert(AppFlags::THEME_EDITOR_PICKING);
+        let before = app.messages.items.len();
         app.use_selected_x11();
-        assert!(!app.messages.items.is_empty());
+        assert!(
+            app.messages.items.len() > before,
+            "the failed apply is reported"
+        );
     }
 }
 

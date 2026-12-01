@@ -1364,8 +1364,13 @@ mod tests {
         let sess_dir = dir.join("sess_is_dir");
         std::fs::create_dir_all(&sess_dir).expect("mkdir");
         app.session_path = Some(sess_dir);
+        let before = app.messages.items.len();
         app.store_session_quietly(&crate::session::Session::default());
-        assert!(!app.messages.items.is_empty());
+        assert!(
+            app.messages.items.len() > before,
+            "the write failure is reported"
+        );
+        assert!(dir.join("sess_is_dir").is_dir());
 
         // adopt_remote when persisted trust is Some(false) -> restricted status
         let session_file = dir.join("restricted_session.toml");

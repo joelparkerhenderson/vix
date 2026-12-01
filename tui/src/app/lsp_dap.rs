@@ -1805,24 +1805,37 @@ mod tests {
     fn k4_lsp_dap_edge_branches() {
         let (mut app, dir, file) = app_with_file("k4-lsp", "a.rs", "[[foo]]\n");
 
-        // open_org_contact_link_completion when cursor is right before `]]` (suffix = "")
+        // open_org_contact_link_completion when cursor is right before `]]` (suffix = ""):
+        // with no contacts in the workspace it offers nothing and says so.
         app.editor
             .active_tab_mut()
             .expect("tab")
             .editor
             .set_cursor(5);
         app.open_org_contact_link_completion(false);
+        assert!(app.completion.is_none());
+        assert_eq!(app.status, t!("status.org_contacts_no_matches").to_string());
 
-        // apply_workspace_edit with a no-op edit on an open tab (new == text branch)
+        // apply_workspace_edit with a no-op edit on an open tab (new == text branch):
+        // the buffer is untouched, not marked dirty, and no file counts as renamed.
         app.apply_workspace_edit(&[(file.clone(), vec![(range(0, 0, 0, 0), String::new())])]);
+        let tab = app.editor.active_tab().expect("tab");
+        assert_eq!(tab.text(), "[[foo]]\n");
+        assert!(!tab.dirty);
+        assert_eq!(app.status, t!("status.renamed_in", n = 0).to_string());
 
-        // begin_linked_edit when path is not synced (stale path) and when path is not open (L1017-1018)
+        // begin_linked_edit when path is not synced (stale path) and when path is not open (L1017-1018):
+        // neither starts a linked edit.
         app.begin_linked_edit(&file, &[range(0, 2, 0, 5)]);
         app.begin_linked_edit(&dir.join("not-open.rs"), &[range(0, 0, 0, 1)]);
+        assert!(app.linked_ranges.is_none());
+        assert!(app.prompt.is_none());
 
         // Untitled tab (path == None) on inlay_hints, semantic_tokens, document_highlights,
-        // selection_range, and on_type_formatting_after_key
+        // selection_range, and on_type_formatting_after_key: all ignored, the
+        // buffer and caret stay as they were.
         app.editor.new_tab_with_content("let x = 1;\n");
+        let caret = app.editor.active_tab().expect("tab").editor.get_cursor();
         app.visible.insert(crate::app::Visible::INLAY_HINTS);
         app.apply_inlay_hints(&[(0, 4, ": i32".into())]);
         app.apply_semantic_tokens(&[]);
@@ -1833,10 +1846,15 @@ mod tests {
             KeyCode::Char(';'),
             vix_input::KeyModifiers::NONE,
         ));
+        let tab = app.editor.active_tab().expect("tab");
+        assert_eq!(tab.text(), "let x = 1;\n");
+        assert_eq!(tab.editor.get_cursor(), caret);
+        assert!(tab.path.is_none());
 
-        // goto_lsp_position with no active tab
+        // goto_lsp_position with no active tab: nothing opens.
         app.editor.tabs.clear();
         app.goto_lsp_position(0, 0, crate::lsp_core::Encoding::Utf16);
+        assert!(app.editor.tabs.is_empty());
 
         let _ = std::fs::remove_dir_all(&dir);
     }

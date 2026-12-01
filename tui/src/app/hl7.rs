@@ -285,20 +285,36 @@ mod l1_hl7_tests {
         let dir = temp("l1-hl7");
         let mut app = app_at(&dir);
 
-        // jump_to_hl7_row when hl7_panel is None (L113)
+        // jump_to_hl7_row when hl7_panel is None (L113): focus does not move.
         app.hl7_panel = None;
+        app.focus = crate::app::Focus::Explorer;
         app.jump_to_hl7_row();
+        assert_eq!(app.focus, crate::app::Focus::Explorer);
 
-        // hl7_mouse clicking an out-of-bounds row (L102)
+        // hl7_mouse clicking an out-of-bounds row (L102): the view stays open
+        // with its selection unchanged.
         let msg = crate::hl7::Message::parse("MSH|^~\\&|A|B|C|D|2026||ADT|1|P|2.5\r");
         app.hl7_panel = Some(crate::hl7::Panel::open(&msg, 0));
+        let selected = app
+            .hl7_panel
+            .as_ref()
+            .and_then(|p| p.selected_row())
+            .map(|r| (r.line, r.col));
         app.layout.hl7_panel = ratatui::layout::Rect::new(0, 0, 60, 40);
         app.hl7_mouse(click(2, 35));
+        let panel = app.hl7_panel.as_ref().expect("view stays open");
+        assert_eq!(panel.selected_row().map(|r| (r.line, r.col)), selected);
+        assert_eq!(app.focus, crate::app::Focus::Explorer);
 
-        // accept_hl7_send with no active tab (L156)
+        // accept_hl7_send with no active tab (L156): nothing sent, nothing said.
         app.editor.tabs.clear();
         #[cfg(feature = "http")]
-        app.accept_hl7_send("127.0.0.1:2575");
+        {
+            app.status = "before".into();
+            app.accept_hl7_send("127.0.0.1:2575");
+            assert_eq!(app.status, "before");
+            assert!(!app.hl7_running());
+        }
 
         let _ = std::fs::remove_dir_all(&dir);
     }

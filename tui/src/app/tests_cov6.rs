@@ -33,6 +33,22 @@ fn kctrl(c: char) -> KeyEvent {
     KeyEvent::new(KeyCode::Char(c), KeyModifiers::CONTROL)
 }
 
+/// The ids of the open overlays, bottom first.
+fn open_overlay_ids(app: &App) -> Vec<super::overlays::OverlayId> {
+    app.open_overlays().map(|o| o.id).collect()
+}
+
+/// The names in `dir`, sorted.
+fn listing(dir: &std::path::Path) -> Vec<String> {
+    let mut names: Vec<String> = std::fs::read_dir(dir).map_or_default(|rd| {
+        rd.filter_map(Result::ok)
+            .map(|e| e.file_name().to_string_lossy().into_owned())
+            .collect()
+    });
+    names.sort();
+    names
+}
+
 fn m(kind: MouseEventKind) -> MouseEvent {
     MouseEvent {
         kind,
@@ -40,6 +56,40 @@ fn m(kind: MouseEventKind) -> MouseEvent {
         row: 2,
         modifiers: KeyModifiers::NONE,
     }
+}
+
+/// Org/node commands and the keymaps' bare edit names (`duplicate`, …) are
+/// refused in a read-only buffer, as `edit.*` is.
+#[test]
+fn org_node_and_bare_edits_leave_a_read_only_buffer_alone() {
+    let dir = temp("ro-org");
+    let mut app = app_at(&dir);
+    for id in [
+        "org.demote",
+        "org.cycle_todo",
+        "org.priority.up",
+        "org.new_heading",
+        "org.footnote",
+        "org.archive.tag",
+        "node.nodeify",
+        "node.extract_subtree",
+        "duplicate",
+        "delete_line",
+    ] {
+        app.editor.tabs.clear();
+        app.editor.new_tab_with_content("* Heading\nbody\n");
+        app.editor.active_tab_mut().unwrap().read_only = true;
+        app.status.clear();
+        app.run_action(id);
+        assert_eq!(app.editor.tabs[0].text(), "* Heading\nbody\n", "{id}");
+        assert_eq!(
+            app.status,
+            t!("status.read_only_blocked").to_string(),
+            "{id}"
+        );
+    }
+    // Nothing was written next to the buffer either (extract_subtree makes a file).
+    assert_eq!(listing(&dir), Vec::<String>::new());
 }
 
 /// Every panel key handler must be a safe no-op when its panel is closed (`None`)
@@ -51,6 +101,8 @@ fn closed_panel_key_handlers_are_safe_noops() {
     let mut app = app_at(&dir);
     app.editor.tabs.clear();
     app.welcome = None;
+    let files_before = listing(&dir);
+    let focus = app.focus;
 
     let keys = [
         k(KeyCode::Up),
@@ -198,6 +250,12 @@ fn closed_panel_key_handlers_are_safe_noops() {
         app.worktree_chooser_key(key);
         app.x11_key(key);
     }
+    // No closed panel opened anything, made a tab, asked a question or
+    // moved focus.
+    assert_eq!(open_overlay_ids(&app), Vec::new());
+    assert!(app.editor.tabs.is_empty());
+    assert!(app.prompt.is_none() && app.confirm.is_none());
+    assert_eq!(app.focus, focus);
 
     // Save-surface helpers with no open surface / no active tab are safe no-ops.
     app.save_edit_table();
@@ -220,6 +278,9 @@ fn closed_panel_key_handlers_are_safe_noops() {
     app.wait_for_git_refresh();
     app.poll_ai_replace();
     app.pomodoro_primary();
+    // With nothing open, none of the save helpers wrote into the workspace.
+    assert_eq!(listing(&dir), files_before);
+    assert!(app.editor.tabs.is_empty());
 
     // Subsystem actions that return immediately when no tab is open / LSP is off / not a repo.
     app.settings.subsystems.lsp_enabled = false;
@@ -260,7 +321,10 @@ fn closed_panel_key_handlers_are_safe_noops() {
         app.prompt = None;
         app.confirm = None;
         app.run_action(id);
+        // A file or LSP action with no tab and LSP off opens no buffer.
+        assert!(app.editor.tabs.is_empty(), "{id} opened a tab");
     }
+    assert_eq!(listing(&dir), files_before);
 }
 
 /// Every panel mouse handler must be a safe no-op when its panel is closed (`None`).
@@ -270,6 +334,7 @@ fn closed_panel_mouse_handlers_are_safe_noops() {
     let mut app = app_at(&dir);
     app.editor.tabs.clear();
     app.welcome = None;
+    let focus = app.focus;
 
     let events = [
         m(MouseEventKind::Down(MouseButton::Left)),
@@ -341,6 +406,10 @@ fn closed_panel_mouse_handlers_are_safe_noops() {
         app.worktree_chooser_mouse(ev);
         app.x11_mouse(ev);
     }
+    // Nothing was hit: no overlay opened, no tab, focus unchanged.
+    assert_eq!(open_overlay_ids(&app), Vec::new());
+    assert!(app.editor.tabs.is_empty());
+    assert_eq!(app.focus, focus);
 }
 
 fn is_safe_swept_action(id: &str) -> bool {
@@ -471,7 +540,8 @@ fn safe_actions_handle_no_tabs_readonly_and_image_tabs() {
         no_tab.run_action(id);
     }
 
-    // 2. Read-only text tab.
+    // 2. Read-only text tab: no action may change a read-only buffer.
+    let ro_text = "* Heading\n| a | b |\nfoo bar\n";
     let mut ro = app_at(&dir);
     ro.focus = Focus::Editor;
     for &id in &actions {
@@ -489,6 +559,11 @@ fn safe_actions_handle_no_tabs_readonly_and_image_tabs() {
         ro.chooser = None;
         ro.welcome = None;
         ro.run_action(id);
+        // The buffer stays first (an action may add a tab after it, close
+        // it, or toggle read-only off; none of those edits it).
+        if let Some(tab) = ro.editor.tabs.first().filter(|t| t.read_only) {
+            assert_eq!(tab.text(), ro_text, "{id} edited a read-only buffer");
+        }
     }
 
     // 3. Image tab (valid 1x1 PNG).
@@ -497,6 +572,7 @@ fn safe_actions_handle_no_tabs_readonly_and_image_tabs() {
         let png_path = dir.join("dot.png");
         let img = image::RgbaImage::from_pixel(1, 1, image::Rgba([255, 0, 0, 255]));
         img.save(&png_path).unwrap();
+        let png_bytes = std::fs::read(&png_path).unwrap();
         let mut img_app = app_at(&dir);
         img_app.focus = Focus::Editor;
         for &id in &actions {
@@ -512,6 +588,12 @@ fn safe_actions_handle_no_tabs_readonly_and_image_tabs() {
             img_app.chooser = None;
             img_app.welcome = None;
             img_app.run_action(id);
+            // No action rewrites the image file behind an image tab.
+            assert_eq!(
+                std::fs::read(&png_path).unwrap(),
+                png_bytes,
+                "{id} wrote the image"
+            );
         }
     }
     let _ = std::fs::remove_dir_all(&dir);
@@ -1046,8 +1128,12 @@ fn wave_l_app_editor_dashboard_lsp_and_prompts() {
 
     // `finish_test_run` non-zero exit with zero parsed failures.
     app.test_buffer.clear();
+    app.status.clear();
     app.finish_test_run(1);
-    assert_ne!(app.status, "");
+    assert_ne!(
+        app.status, "",
+        "a failed run is reported even with no parsed failures"
+    );
 
     // `handle_lsp_event` server crashed + `accept_prompt` empty OpenLargeFile / LspRename.
     app.handle_lsp_event(crate::lsp::LspEvent::ServerCrashed("rust-analyzer".into()));

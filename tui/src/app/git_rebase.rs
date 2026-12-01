@@ -640,13 +640,14 @@ mod tests {
         app.git_rebase_run();
         assert_eq!(app.status, t!("status.git_rebase_cancelled").to_string());
 
-        // git_rebase_abort when no rebase is in progress -> Err arm (L184-186)
+        // git_rebase_abort when no rebase is in progress: refused with a status.
         app.git_rebase_abort();
-        assert!(!app.messages.items.is_empty());
+        assert_eq!(app.status, t!("status.git_rebase_none").to_string());
 
         // git_rebase_report with Err variant
+        let before = app.messages.items.len();
         app.git_rebase_report(Err(crate::git::GitError::NotInstalled));
-        assert!(!app.messages.items.is_empty());
+        assert!(app.messages.items.len() > before);
 
         // cherry_pick_selected_commit with empty git_log
         app.git_log = Some(crate::git::LogPanel::new(

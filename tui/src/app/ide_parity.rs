@@ -1702,8 +1702,17 @@ mod tests {
         // restore_snapshot error path from revert_range (overflowing start -> L467-469)
         open(&mut app, &dir, "hist.txt", "a\nb\n");
         let canon = app.active_path().expect("active path");
+        let before = app.messages.items.len();
         app.restore_snapshot(&canon, "x\n", Some((usize::MAX, usize::MAX)));
-        assert!(!app.messages.items.is_empty());
+        assert!(
+            app.messages.items.len() > before,
+            "the failed revert is reported"
+        );
+        assert_eq!(
+            app.editor.active_tab().expect("tab").text(),
+            "a\nb\n",
+            "buffer untouched"
+        );
 
         // local_history_label error path when history dir is blocked by a regular file
         let blocked = dir.join("blocked-hist");

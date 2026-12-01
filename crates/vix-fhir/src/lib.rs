@@ -232,8 +232,31 @@ mod tests {
             FhirError::BadTokenResponse,
             FhirError::Transport,
         ];
-        for err in &all {
-            assert!(!err.to_string().is_empty(), "{err:?}");
+        let texts: Vec<String> = all.iter().map(ToString::to_string).collect();
+        for (i, (err, text)) in all.iter().zip(&texts).enumerate() {
+            assert!(!text.is_empty(), "{err:?}");
+            // No two variants read the same.
+            assert!(
+                !texts[i + 1..].contains(text),
+                "{err:?}: {text:?} is not distinct"
+            );
+        }
+        // A variant that carries a value names it.
+        for (i, value) in [
+            (0, "bad"),
+            (2, "ftp://x"),
+            (4, "HOME"),
+            (5, "FHIR_TOKEN"),
+            (6, "bogus"),
+            (7, "123"),
+            (8, "bad/id"),
+        ] {
+            assert!(
+                texts[i].contains(value),
+                "{:?} omits {value:?}: {}",
+                all[i],
+                texts[i]
+            );
         }
     }
 }

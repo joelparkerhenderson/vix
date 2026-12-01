@@ -42,10 +42,16 @@ does **not** depend on `vix-im`; it has its own event types.
   fails only with `ParseError::NoCommand`.
 - `Line::to_wire()` writes a line without CRLF, adding `:` to the last
   parameter when it is empty, has a space or starts with `:`; it fails with
-  `EncodeError` on CR/LF/NUL or a malformed middle parameter.
+  `EncodeError` on CR/LF/NUL, an empty tag key or prefix, a command that
+  starts with `@` or `:` (it would read back as tags or a prefix), or a
+  malformed middle parameter. So whatever it writes, `Line::parse` reads
+  back to a line that writes the same text (the `irc_wire` fuzz target
+  checks this).
 - IRCv3 tag values: `unescape_tag_value` / `escape_tag_value` (`\:` `\s`
   `\\` `\r` `\n`; an unknown escape stands for its character, a trailing
-  backslash is dropped). A key with an empty value reads as no value.
+  backslash is dropped). A key whose value unescapes to nothing reads as no
+  value (and such a value is written as none); a tag with an empty key is
+  dropped.
 - `server_time_millis("2026-10-29T12:00:00.000Z")` → UTC milliseconds since
   the epoch (fraction optional, padded or truncated to milliseconds);
   anything else → `None`.

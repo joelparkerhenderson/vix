@@ -389,7 +389,11 @@ mod k4_doc_links_tests {
         let dir = temp("k4-doc-links");
         let mut app = app_at(&dir);
         app.editor.tabs.clear();
+        app.status = "before".into();
         app.open_link_at_cursor();
+        // No tab, so no link lookup: no "no link here" status and no tab opened.
+        assert_eq!(app.status, "before");
+        assert!(app.editor.tabs.is_empty());
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

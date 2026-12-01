@@ -452,11 +452,23 @@ mod tests {
         let mut app = app_at(&dir);
         app.settings_path = Some(dir.join("vix-test-config.toml"));
         let mut term = Terminal::new(TestBackend::new(60, 12)).unwrap();
+        let screen = |term: &Terminal<TestBackend>| -> String {
+            let buf = term.backend().buffer();
+            (0..buf.area.height)
+                .map(|y| {
+                    (0..buf.area.width)
+                        .map(|x| buf[(x, y)].symbol())
+                        .collect::<String>()
+                })
+                .collect::<Vec<_>>()
+                .join("\n")
+        };
 
         // Empty inbox hits draw_messages early return.
         app.im.inbox = vix_im::Inbox::new("me", vix_im::CaseMapping::Rfc1459);
         term.draw(|f| draw_messages(&mut app, f, Rect::new(0, 0, 40, 6)))
             .unwrap();
+        assert_eq!(screen(&term).trim(), "", "nothing to draw");
 
         // Session conversation exercises cowork_roster branch + overflowing message scroll + selection.
         let sess = ConversationId::new("session/demo");
@@ -474,6 +486,11 @@ mod tests {
         app.im.panel.up(&app.im.inbox);
         term.draw(|f| draw_im_dock(&mut app, f, Rect::new(0, 0, 50, 10)))
             .unwrap();
+        // The dock scrolls to the newest lines, so the last message shows and
+        // the first, scrolled off, does not.
+        let dock = screen(&term);
+        assert!(dock.contains("line 11 hello"), "{dock}");
+        assert!(!dock.contains("line 0 hello"), "{dock}");
 
         // Share dialog with plain text (non-Snippet) covers false branch of Snippet check.
         app.im_dialog = Some(ImDialog::Share {
@@ -483,6 +500,7 @@ mod tests {
         });
         term.draw(|f| draw_im_dialog(&app, f, Rect::new(0, 0, 60, 12)))
             .unwrap();
+        assert!(screen(&term).contains("plain share"), "{}", screen(&term));
 
         // Threads dialog: empty list, outdated thread, and thread with no messages.
         app.im_dialog = Some(ImDialog::Threads {
@@ -491,6 +509,8 @@ mod tests {
         });
         term.draw(|f| draw_im_dialog(&app, f, Rect::new(0, 0, 60, 12)))
             .unwrap();
+        let empty = screen(&term);
+        assert!(!empty.contains(".rs"), "{empty}");
 
         app.im.threads.threads.push(vix_im::Thread {
             id: "t-out".into(),
@@ -521,6 +541,12 @@ mod tests {
         });
         term.draw(|f| draw_im_dialog(&app, f, Rect::new(0, 0, 60, 12)))
             .unwrap();
+        // Both threads are listed by file.
+        let listed = screen(&term);
+        assert!(
+            listed.contains("missing.rs") && listed.contains("empty.rs"),
+            "{listed}"
+        );
     }
 }
 

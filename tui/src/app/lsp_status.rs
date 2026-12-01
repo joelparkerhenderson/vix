@@ -128,20 +128,27 @@ mod l1_lsp_status_tests {
         let dir = temp("l1-lsp-status");
         let mut app = app_at(&dir);
 
-        // lsp_status_mouse and lsp_status_restart_selected when panel is None (L85, L96)
+        // lsp_status_mouse and lsp_status_restart_selected when panel is None (L85, L96):
+        // the panel stays closed and nothing is restarted.
         app.layout.lsp_status = ratatui::layout::Rect::new(0, 0, 60, 20);
         app.info.close_lsp_status();
+        app.status = "before".into();
         app.lsp_status_mouse(click(2, 2));
         app.lsp_status_restart_selected();
+        assert!(app.info.lsp_status().is_none());
+        assert_eq!(app.status, "before");
 
-        // lsp_status_mouse when panel is open with empty starts (L90)
+        // lsp_status_mouse when panel is open with empty starts (L90): no row
+        // to select, so the selection stays put.
         app.open_lsp_status();
-        app.info
-            .lsp_status_mut()
-            .expect("lsp status")
-            .starts
-            .clear();
+        let panel = app.info.lsp_status_mut().expect("lsp status");
+        panel.starts.clear();
+        let selected = panel.selected;
         app.lsp_status_mouse(click(2, 2));
+        assert_eq!(
+            app.info.lsp_status().expect("still open").selected,
+            selected
+        );
 
         let _ = std::fs::remove_dir_all(&dir);
     }

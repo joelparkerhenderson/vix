@@ -178,23 +178,43 @@ mod k4_tutor_tests {
         let dir = temp("k4-tutor");
         let mut app = app_at(&dir);
 
-        // Open tutor twice: second call skips session creation -> L71
+        // Open tutor twice: second call skips session creation -> L71, so the
+        // same working directory is reused.
         app.open_tutor();
         let tutor_dir = app.tutor.as_ref().map(|s| s.dir.clone());
+        assert!(tutor_dir.as_ref().is_some_and(|d| d.is_dir()));
         app.open_tutor();
+        assert_eq!(app.tutor.as_ref().map(|s| s.dir.clone()), tutor_dir);
+        let opened = app.active_path();
+        assert!(
+            opened
+                .as_ref()
+                .is_some_and(|p| p.starts_with(tutor_dir.as_ref().unwrap()))
+        );
 
-        // Out-of-range chapter ordinal -> L82
+        // Out-of-range chapter ordinal -> L82: the active tab does not change.
         app.open_tutor_chapter(999);
+        assert_eq!(app.active_path(), opened);
 
-        // tutor_restart_chapter with no active tab -> L138
+        // tutor_restart_chapter with no active tab -> L138: the working copy
+        // is still rewritten from the chapter and the restart reported.
+        let first = vix_tutor::by_ordinal(0).expect("chapter 1");
+        let copy = tutor_dir.as_ref().unwrap().join(first.filename());
+        std::fs::write(&copy, "scribbled").expect("scribble");
         app.editor.tabs.clear();
         app.tutor_restart_chapter();
+        assert_eq!(std::fs::read_to_string(&copy).expect("copy"), first.body());
+        assert_eq!(app.status, t!("status.tutor_chapter_restarted").to_string());
 
-        // Out-of-range active chapter on restart & status -> L125, L155
+        // Out-of-range active chapter on restart & status -> L125, L155:
+        // neither touches the tab or the status.
         app.editor.new_tab_with_content("x");
         app.tutor.as_mut().expect("tutor").active = 999;
+        app.status = "before".into();
         app.tutor_restart_chapter();
         app.update_tutor_status();
+        assert_eq!(app.status, "before");
+        assert_eq!(app.editor.active_tab().expect("tab").text(), "x");
 
         let _ = std::fs::remove_dir_all(tutor_dir.expect("tutor dir"));
         let _ = std::fs::remove_dir_all(&dir);

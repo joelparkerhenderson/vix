@@ -597,10 +597,23 @@ mod l1_roam_tests {
         let dir = temp("l1-roam");
         let mut app = app_at(&dir);
 
-        // Block `dailies` directory with a regular file so roam_write_and_open returns false (L329, L355)
-        std::fs::write(dir.join(crate::roam::DAILIES_DIR), "blocker").expect("write blocker");
+        // Block `dailies` directory with a regular file so roam_write_and_open returns false (L329, L355):
+        // each attempt logs a save failure, opens nothing and leaves the blocker alone.
+        let blocker = dir.join(crate::roam::DAILIES_DIR);
+        std::fs::write(&blocker, "blocker").expect("write blocker");
+        let tabs = app.editor.tabs.len();
+        let errors = app.messages.items.len();
+        app.status = "before".into();
         app.roam_open_daily("2026-01-01");
+        assert_eq!(app.messages.items.len(), errors + 1);
         app.roam_daily_capture("hello");
+        assert_eq!(app.messages.items.len(), errors + 2);
+        assert_eq!(app.status, "before", "neither created nor captured");
+        assert_eq!(app.editor.tabs.len(), tabs);
+        assert_eq!(
+            std::fs::read_to_string(&blocker).expect("blocker"),
+            "blocker"
+        );
 
         // node_rename_by_title and refresh_backlinks_follow with no active tab (L510, L570)
         let f = dir.join("note.org");
@@ -608,9 +621,13 @@ mod l1_roam_tests {
         app.open_path(&f, false);
         app.editor.tabs.clear();
         app.node_rename_by_title();
+        assert!(f.exists(), "nothing was renamed");
+        assert!(!dir.join("t.org").exists());
         app.visible.insert(crate::app::Visible::BACKLINKS_FOLLOW);
         app.backlinks_follow_key = Some((0, 999));
         app.refresh_backlinks_follow();
+        // The follow key now records "no tab", so the next refresh is a no-op.
+        assert_eq!(app.backlinks_follow_key, None);
 
         let _ = std::fs::remove_dir_all(&dir);
     }

@@ -20,6 +20,19 @@ fn draw_app(app: &mut App, w: u16, h: u16) -> Terminal<TestBackend> {
     term
 }
 
+/// The text of a drawn frame, one line per row.
+fn screen(term: &Terminal<TestBackend>) -> String {
+    let buf = term.backend().buffer();
+    (0..buf.area.height)
+        .map(|y| {
+            (0..buf.area.width)
+                .map(|x| buf[(x, y)].symbol())
+                .collect::<String>()
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
 fn left_click(col: u16, row: u16) -> MouseEvent {
     MouseEvent {
         kind: MouseEventKind::Down(MouseButton::Left),
@@ -202,25 +215,35 @@ fn git_graph_ui_draws_confirm_and_new_branch_footers_and_tags() {
         ],
     }];
     app.git_graph = Some(vix_git_graph::Panel::new(commits, Vec::new(), true));
-    let _ = draw_app(&mut app, 100, 20);
+    let list = screen(&draw_app(&mut app, 100, 20));
+    // The commit row carries its short sha, subject and both ref labels.
+    for want in ["abcdef1", "Initial commit", "main", "v1.0"] {
+        assert!(list.contains(want), "{want} missing:\n{list}");
+    }
 
+    let mut footers = Vec::new();
     app.git_graph.as_mut().unwrap().mode = vix_git_graph::Mode::Confirm {
         action: vix_git_graph::Action::Checkout,
         sha: "abcdef1234567890".to_string(),
     };
-    let _ = draw_app(&mut app, 100, 20);
+    footers.push(screen(&draw_app(&mut app, 100, 20)));
 
     app.git_graph.as_mut().unwrap().mode = vix_git_graph::Mode::Confirm {
         action: vix_git_graph::Action::CherryPick,
         sha: "abcdef1234567890".to_string(),
     };
-    let _ = draw_app(&mut app, 100, 20);
+    footers.push(screen(&draw_app(&mut app, 100, 20)));
 
     app.git_graph.as_mut().unwrap().mode = vix_git_graph::Mode::NewBranch {
         sha: "abcdef1234567890".to_string(),
         name: "feat".to_string(),
     };
-    let _ = draw_app(&mut app, 100, 20);
+    footers.push(screen(&draw_app(&mut app, 100, 20)));
+    // Each mode draws its own footer: the two confirmations differ from each
+    // other, and the new-branch footer shows the name being typed.
+    assert_ne!(footers[0], footers[1]);
+    assert_ne!(footers[0], list);
+    assert!(footers[2].contains("feat"), "{}", footers[2]);
 }
 
 #[test]
@@ -313,6 +336,7 @@ fn ai_panel_keys_cover_paging_copy_tab_and_editing() {
     app.ai_panel.as_mut().unwrap().busy = true;
     let _ = draw_app(&mut app, 80, 16);
     app.ai_panel.as_mut().unwrap().busy = false;
+    let tabs = app.editor.tabs.len();
     for k in [
         code(KeyCode::PageDown),
         code(KeyCode::PageUp),
@@ -324,7 +348,17 @@ fn ai_panel_keys_cover_paging_copy_tab_and_editing() {
     ] {
         app.ai_panel_key(k);
     }
-    assert!(app.editor.tabs.len() >= 2);
+    // Alt+T put the last reply in a new tab, which is now active.
+    assert_eq!(app.editor.tabs.len(), tabs + 1);
+    let reply = app.editor.active_tab().unwrap().text();
+    assert!(
+        reply.contains("line1") && reply.contains("line3"),
+        "{reply}"
+    );
+    assert!(
+        !reply.contains("hello"),
+        "only the reply, not the question: {reply}"
+    );
     app.ai_panel = None;
 
     let old = "a\nb\nc\nd\ne\nf\ng\nh\ni\nj\n";
@@ -339,7 +373,9 @@ fn ai_panel_keys_cover_paging_copy_tab_and_editing() {
         tab: 0,
         target: super::AiTarget::Whole,
     });
-    let _ = draw_app(&mut app, 80, 10);
+    let diff = screen(&draw_app(&mut app, 80, 10));
+    // Both hunks' new lines are shown.
+    assert!(diff.contains('B') && diff.contains('H'), "{diff}");
 }
 
 #[test]
@@ -354,17 +390,23 @@ fn ui_file_browser_oc_help_and_mirrored_empty_dock_draw_branches() {
     app.settings.mirror_layout = "on".to_string();
     app.visible.set(super::Visible::MESSAGES, true);
     app.messages.items.clear();
-    let _ = draw_app(&mut app, 90, 14);
+    let mirrored = screen(&draw_app(&mut app, 90, 14));
+    assert_ne!(mirrored.trim(), "");
     app.settings.mirror_layout = "off".to_string();
 
     // File browser with 15 files drawn in short viewport hits scrollbar branch.
     app.run_action("file.browse");
-    let _ = draw_app(&mut app, 80, 10);
+    let shown = screen(&draw_app(&mut app, 80, 10));
+    // Only the first rows fit; the rest are below the fold.
+    assert!(shown.contains("file_00.txt"), "{shown}");
+    assert!(!shown.contains("file_14.txt"), "{shown}");
     app.file_browser = None;
 
     // Help panel drawn in short viewport covers overflow/scrollbar branch.
     app.run_action("help.shortcuts");
-    let _ = draw_app(&mut app, 80, 10);
+    assert!(app.help.is_some());
+    let help = screen(&draw_app(&mut app, 80, 10));
+    assert_ne!(help, shown, "the help panel replaced the browser");
     app.help = None;
 
     // OC panel empty AND with 15 containers drawn in short viewport.
@@ -375,7 +417,8 @@ fn ui_file_browser_oc_help_and_mirrored_empty_dock_draw_branches() {
         use crate::oci_panel::{Panel, Rows};
         let mut p = Panel::new(Engine::Docker, Kind::Container, false);
         app.oc = Some(p);
-        let _ = draw_app(&mut app, 80, 10);
+        let empty = screen(&draw_app(&mut app, 80, 10));
+        assert!(!empty.contains("svc-"), "{empty}");
         p = Panel::new(Engine::Docker, Kind::Container, false);
         let containers = (0..15)
             .map(|i| Container {
@@ -391,7 +434,9 @@ fn ui_file_browser_oc_help_and_mirrored_empty_dock_draw_branches() {
             .collect();
         p.set_rows(Rows::Containers(containers));
         app.oc = Some(p);
-        let _ = draw_app(&mut app, 80, 10);
+        let full = screen(&draw_app(&mut app, 80, 10));
+        assert!(full.contains("svc-00"), "{full}");
+        assert!(!full.contains("svc-14"), "scrolled past the fold: {full}");
         app.oc = None;
     }
 }

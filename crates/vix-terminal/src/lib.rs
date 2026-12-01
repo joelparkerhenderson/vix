@@ -1619,15 +1619,51 @@ mod encode_cov_tests {
     #[cfg(unix)]
     #[test]
     fn open_applies_active_project_env_set_and_unset() {
+        use std::time::{Duration, Instant};
         let mut vars = std::collections::BTreeMap::new();
-        vars.insert("VIX_TERM_COV_SET".to_string(), Some("ok".to_string()));
-        vars.insert("VIX_TERM_COV_UNSET".to_string(), None);
+        vars.insert(
+            "VIX_TERM_COV_SET".to_string(),
+            Some("ok-from-project".to_string()),
+        );
+        vars.insert("HOME".to_string(), None);
         vix_project_env::set_active(Some(vix_project_env::ProjectEnv::new(
             vix_project_env::Source::Custom,
             vars,
         )));
-        let term = Terminal::open("/bin/cat", std::path::Path::new("/"), 5, 20, 0).unwrap();
+        let set = Terminal::open_command(
+            "/usr/bin/printenv",
+            &["VIX_TERM_COV_SET"],
+            std::path::Path::new("/"),
+            5,
+            40,
+            0,
+        );
+        let unset = Terminal::open_command(
+            "/usr/bin/printenv",
+            &["HOME"],
+            std::path::Path::new("/"),
+            5,
+            40,
+            0,
+        );
         vix_project_env::set_active(None);
-        drop(term);
+        let (set, unset) = (set.unwrap(), unset.unwrap());
+        let screen = |t: &Terminal| t.parser.lock().unwrap().screen().contents();
+        // The child sees the project's variable ...
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while !screen(&set).contains("ok-from-project") && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        assert!(
+            screen(&set).contains("ok-from-project"),
+            "{:?}",
+            screen(&set)
+        );
+        // ... and not the one the project unsets (printenv prints nothing and exits).
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while unset.alive.load(Ordering::SeqCst) && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        assert_eq!(screen(&unset).trim(), "", "HOME leaked into the child");
     }
 }
