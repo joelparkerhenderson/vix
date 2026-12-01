@@ -18,7 +18,7 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 - Fixed: an Org table formula result or **Sum** of a small negative number (one that rounds to `-0.00`) shows `0` instead of `-0`, and contact-link completion also works in a `.ORG` file. [Org table spec](crates/vix-org-table/spec/index.md).
 
-- Contributors: about 200 new tests from the audit's coverage pass, reviewed so that none touches the real terminal, the OS keyring, the user's `$SHELL`, a real mount point's trash or the network beyond loopback, and that each one waiting on a worker has a deadline that holds under load; tests that need `git`, `im`, `dap` or `image` are built only with that feature, so `--no-default-features` builds and passes. Production code in the same pass trades re-lookups of the active tab for one borrow, with unchanged behaviour.
+- Contributors: about 200 new tests from the audit's coverage pass, reviewed so that none touches the real terminal, the OS keyring, the user's `$SHELL`, a real mount point's trash or the network beyond loopback, and that each one waiting on a worker has a deadline that holds under load; tests that need `git`, `im`, `dap` or `image` are built only with that feature, so `--no-default-features` builds and passes. Production code in the same pass trades re-lookups of the active tab for one borrow, with unchanged behavior.
 
 - Contributors: two tag-only CI failures are fixed. The minimal release's static Linux build (`release-minimal.yml`) installed the musl target for `stable` rather than the toolchain `rust-toolchain.toml` pins, so 2.1.0 and 3.1.0 shipped no `vix-minimal-*` archives. And two `vix-authority` agent tests on Windows expected `\` separators where the agent sends `/` by design.
 
