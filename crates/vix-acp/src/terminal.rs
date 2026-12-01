@@ -378,4 +378,34 @@ mod tests {
         .expect("LD_PRELOAD must be refused");
         assert_eq!(err.kind(), io::ErrorKind::PermissionDenied);
     }
+
+    #[test]
+    fn truncated_multibyte_utf8_skips_leading_continuation_bytes() {
+        let dir = std::env::temp_dir();
+        // Each 'é' is 2 bytes (0xC3 0xA9); a 5-byte cap cuts mid-character.
+        let mut t =
+            Terminal::spawn(&argv(&["sh", "-c", "printf 'éééééé'"]), &dir, &[], Some(5)).unwrap();
+        wait(&mut t);
+        let (text, truncated) = t.output();
+        assert!(truncated);
+        assert_eq!(text, "éé");
+    }
+
+    #[test]
+    fn poisoned_capture_lock_is_tolerated_without_panicking() {
+        let cap = Arc::new(Mutex::new(Captured::default()));
+        let clone = Arc::clone(&cap);
+        let _ = std::thread::spawn(move || {
+            let _g = clone.lock().unwrap();
+            panic!("poison capture mutex");
+        })
+        .join();
+        // `push_capped` returns quietly when the mutex is poisoned.
+        push_capped(&cap, b"hello", 16);
+        let dir = std::env::temp_dir();
+        let mut t = Terminal::spawn(&argv(&["true"]), &dir, &[], None).unwrap();
+        wait(&mut t);
+        t.captured = cap;
+        assert_eq!(t.output(), (String::new(), false));
+    }
 }

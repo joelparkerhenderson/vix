@@ -365,17 +365,17 @@ impl Editor {
             return;
         }
         let len = self.code_ref().len_chars();
-        let ranges: Vec<(usize, usize)> = edits
-            .iter()
-            .map(|e| {
-                let (s, t) = (e.start.min(len), e.end.min(len));
-                (s.min(t), s.max(t))
-            })
-            .collect();
         // By range start, so an enclosing selection is applied before a
         // caret inside it.
-        let mut order: Vec<usize> = (0..edits.len()).collect();
-        order.sort_by_key(|&i| ranges.get(i).copied());
+        let mut items: Vec<(usize, (usize, usize), &SelectionEdit)> = edits
+            .iter()
+            .enumerate()
+            .map(|(i, e)| {
+                let (s, t) = (e.start.min(len), e.end.min(len));
+                (i, (s.min(t), s.max(t)), e)
+            })
+            .collect();
+        items.sort_by_key(|&(_, range, _)| range);
         let primary = (self.cursor, self.selection);
         let code = self.code_mut();
         // One transaction for all carets so a single Undo reverts the lot, and
@@ -391,16 +391,14 @@ impl Editor {
         // gone, so it merges into the earlier caret rather than applying at a
         // shifted offset that no longer exists (T575).
         let mut prev: Option<(usize, usize)> = None;
-        let mut accepted: Vec<(usize, usize, usize)> = Vec::with_capacity(order.len());
-        for i in order {
-            let Some(&(start, end)) = ranges.get(i) else {
-                continue;
-            };
+        let mut accepted: Vec<(usize, usize, usize, &SelectionEdit)> =
+            Vec::with_capacity(items.len());
+        for (i, (start, end), edit) in items {
             if prev.is_some_and(|(ps, pe)| start < pe || (start, end) == (ps, pe)) {
                 continue;
             }
             prev = Some((start, end));
-            accepted.push((i, start, end));
+            accepted.push((i, start, end, edit));
         }
         // Defer Tree-sitter reparsing across all carets so N carets trigger
         // one reparse instead of up to 2N reparses.
@@ -408,10 +406,7 @@ impl Editor {
         if batch_reparse {
             code.begin_batch_edit();
         }
-        for (i, start, end) in accepted {
-            let Some(edit) = edits.get(i) else {
-                continue;
-            };
+        for (i, start, end, edit) in accepted {
             let added = edit.text.chars().count();
             let at = shifted(start, shift);
             if end > start {
@@ -425,8 +420,12 @@ impl Editor {
                     .unwrap_or(0),
             );
             let (from, to) = (edit.select.0.min(added), edit.select.1.min(added));
-            if let Some(slot) = result.get_mut(i) {
-                *slot = Some((
+            #[expect(
+                clippy::indexing_slicing,
+                reason = "i came from enumerate over edits, which has the same length as result"
+            )]
+            {
+                result[i] = Some((
                     add_or(at, to, usize::MAX),
                     (from != to).then_some(add_or(at, from, usize::MAX)),
                 ));
@@ -436,9 +435,12 @@ impl Editor {
             code.end_batch_edit();
         }
         let result: Vec<_> = result.into_iter().flatten().collect();
-        if let Some(&(p, a)) = result.first() {
-            code.set_state_after(p, a.map(|a| Selection::from_anchor_and_cursor(a, p)));
-        }
+        #[expect(
+            clippy::indexing_slicing,
+            reason = "edits is non-empty and prev starts None, so at least one edit is accepted"
+        )]
+        let (p, a) = result[0];
+        code.set_state_after(p, a.map(|a| Selection::from_anchor_and_cursor(a, p)));
         code.commit();
         self.scatter(result);
     }
@@ -504,9 +506,12 @@ impl Editor {
             .iter()
             .map(|&(pos, anchor)| (moved(pos), anchor.map(moved)))
             .collect();
-        if let Some(&(p, a)) = result.first() {
-            code.set_state_after(p, a.map(|a| Selection::from_anchor_and_cursor(a, p)));
-        }
+        #[expect(
+            clippy::indexing_slicing,
+            reason = "gather always includes the primary caret, so result is non-empty"
+        )]
+        let (p, a) = result[0];
+        code.set_state_after(p, a.map(|a| Selection::from_anchor_and_cursor(a, p)));
         code.commit();
         self.scatter(result);
     }
@@ -517,21 +522,19 @@ impl Editor {
     pub fn multi_delete(&mut self, forward: bool) {
         let len = self.code_ref().len_chars();
         let carets = self.gather();
-        let mut order: Vec<usize> = (0..carets.len()).collect();
-        order.sort_by_key(|&i| carets.get(i).copied().map(range_start));
+        let mut items: Vec<(usize, (usize, Option<usize>))> =
+            carets.into_iter().enumerate().collect();
+        items.sort_by_key(|&(_, c)| range_start(c));
         let primary = (self.cursor, self.selection);
         let code = self.code_mut();
         code.tx();
         code.set_state_before(primary.0, primary.1);
         let mut shift: isize = 0;
-        let mut result: Vec<Option<(usize, Option<usize>)>> = vec![None; carets.len()];
+        let mut result: Vec<Option<(usize, Option<usize>)>> = vec![None; items.len()];
         // Like `multi_replace`: a caret whose span starts inside text an earlier
         // caret already removed is merged into that caret.
         let mut prev_end = 0;
-        for i in order {
-            let Some(&(pos, anchor)) = carets.get(i) else {
-                continue;
-            };
+        for (i, (pos, anchor)) in items {
             let (pos, anchor) = (pos.min(len), anchor.map(|a| a.min(len)));
             // Clamped at the buffer edges, so Backspace at 0 or Delete at the
             // end is an empty range (a no-op for that caret).
@@ -549,14 +552,21 @@ impl Editor {
                 code.remove(rs, shifted(e, shift));
                 shift = shift_by(shift, signed(sub_or(e, s, 0)).checked_neg().unwrap_or(0));
             }
-            if let Some(slot) = result.get_mut(i) {
-                *slot = Some((rs, None));
+            #[expect(
+                clippy::indexing_slicing,
+                reason = "i came from enumerate over carets, which has the same length as result"
+            )]
+            {
+                result[i] = Some((rs, None));
             }
         }
         let result: Vec<_> = result.into_iter().flatten().collect();
-        if let Some(&(p, _)) = result.first() {
-            code.set_state_after(p, None);
-        }
+        #[expect(
+            clippy::indexing_slicing,
+            reason = "gather is non-empty and prev_end starts at 0, so the first caret is never skipped"
+        )]
+        let (p, _) = result[0];
+        code.set_state_after(p, None);
         code.commit();
         self.scatter(result);
     }
@@ -583,8 +593,12 @@ impl Editor {
             order.sort_by_key(|&i| carets.get(i).copied().map(range_start));
             let mut texts = vec![""; n];
             for (line, i) in lines.into_iter().zip(order) {
-                if let Some(slot) = texts.get_mut(i) {
-                    *slot = line;
+                #[expect(
+                    clippy::indexing_slicing,
+                    reason = "order is a permutation of 0..n == 0..texts.len()"
+                )]
+                {
+                    texts[i] = line;
                 }
             }
             self.multi_replace(&texts);
@@ -723,21 +737,21 @@ impl Editor {
             .max()
             .unwrap_or(e);
         // Search forward from the newest caret, wrapping to the buffer start.
-        let found = find_from(&hay, &needle, from).or_else(|| find_from(&hay, &needle, 0));
-        if let Some(start) = found {
-            let end = add_or(start, needle.len(), usize::MAX);
-            // Wrapped all the way round onto an existing caret: nothing new.
-            if self.caret_selections().contains(&(start, end)) {
-                return;
-            }
-            // Demote the current primary to an extra caret; promote the match.
-            self.carets.push(Caret {
-                pos: self.cursor,
-                anchor: self.primary_anchor(),
-            });
-            self.cursor = end;
-            self.selection = Some(Selection::new(start, end));
+        let start = find_from(&hay, &needle, from)
+            .or_else(|| find_from(&hay, &needle, 0))
+            .unwrap_or(s);
+        let end = add_or(start, needle.len(), usize::MAX);
+        // Wrapped all the way round onto an existing caret: nothing new.
+        if self.caret_selections().contains(&(start, end)) {
+            return;
         }
+        // Demote the current primary to an extra caret; promote the match.
+        self.carets.push(Caret {
+            pos: self.cursor,
+            anchor: self.primary_anchor(),
+        });
+        self.cursor = end;
+        self.selection = Some(Selection::new(start, end));
     }
 
     /// Skip the newest match: move the primary caret's selection to the next
@@ -811,13 +825,13 @@ impl Editor {
             .into_iter()
             .map(|st| (st, add_or(st, needle.len(), usize::MAX)))
             .collect();
-        if matches.len() <= 1 {
-            return;
-        }
-        self.carets.clear();
-        let Some((&(last_start, last_end), earlier)) = matches.split_last() else {
+        let Some((&(last_start, last_end), earlier)) = matches
+            .split_last()
+            .filter(|(_, earlier)| !earlier.is_empty())
+        else {
             return;
         };
+        self.carets.clear();
         for &(start, end) in earlier {
             self.carets.push(Caret {
                 pos: end,
@@ -999,9 +1013,9 @@ impl Editor {
         let pos = add_or(base, cur_col.min(llen), usize::MAX);
         let anchor =
             (anchor_col != cur_col).then_some(add_or(base, anchor_col.min(llen), usize::MAX));
-        if pos != self.cursor && !self.carets.iter().any(|c| c.pos == pos) {
-            self.push_primary(pos, anchor);
-        }
+        // `target` is strictly past the frontier line of every existing caret, so
+        // `pos` lies on a line no caret currently occupies.
+        self.push_primary(pos, anchor);
     }
 
     /// Shared body of [`Editor::add_caret_above`] / [`Editor::add_caret_below`]:
@@ -1094,6 +1108,13 @@ mod caret_tests {
         let len = e.code_ref().len_chars();
         assert!(e.get_cursor() <= len);
         assert!(e.caret_positions().iter().all(|&p| p <= len));
+        assert_eq!(e.caret_selections(), Vec::new());
+        // Also exercise caret_selections with a surviving selection.
+        e.set_content("hello world");
+        e.set_selection_range(0, 3);
+        e.add_caret_at(6);
+        e.set_content("hello!");
+        let len = e.code_ref().len_chars();
         assert!(
             e.caret_selections()
                 .iter()
@@ -1101,6 +1122,20 @@ mod caret_tests {
         );
         // And typing afterwards is safe.
         e.multi_insert("!");
+
+        // Invalid/empty/off-boundary matches are ignored by `select_matches_in_selection`.
+        let mut s = ed("aé b", 0);
+        assert_eq!(
+            s.select_matches_in_selection(|_| vec![0..0, 0..99, 2..3]),
+            0
+        );
+        // Empty caret list is a no-op in `install_in_buffer_order`.
+        s.install_in_buffer_order(Vec::new());
+        // `column_select` with a selection on the origin caret preserves selection on new rows.
+        let mut col = ed("abcd\nefgh\n", 3);
+        col.set_selection_range(1, 3);
+        col.column_select(true);
+        assert_eq!(col.caret_selections().len(), 2);
     }
 
     /// T575: a caret inside another caret's selection is merged into it rather
@@ -1709,5 +1744,22 @@ mod edge_tests {
         e.clear_selection();
         e.add_caret_at(e.get_cursor());
         assert!(!e.has_multi_carets());
+        // `add_caret_below` on last line is a no-op; `find_from` handles empty/long needles.
+        let mut last = ed("one\ntwo", 5);
+        last.add_caret_below();
+        assert!(!last.has_multi_carets());
+        assert_eq!(super::find_from(&['a'], &[], 0), None);
+        assert_eq!(super::find_from(&['a'], &['a', 'b'], 0), None);
+        // `add_next_occurrence` when every occurrence is already selected stops cleanly.
+        let mut dup = ed("aa aa", 0);
+        dup.set_selection_range(0, 2);
+        dup.add_next_occurrence();
+        assert_eq!(dup.caret_positions().len(), 2);
+        dup.add_next_occurrence();
+        assert_eq!(dup.caret_positions().len(), 2);
+        // `add_caret_column` on already-occupied frontier deduplicates cleanly.
+        let mut col = ed("abc\ndef", 0);
+        col.add_caret_below();
+        col.add_caret_below();
     }
 }

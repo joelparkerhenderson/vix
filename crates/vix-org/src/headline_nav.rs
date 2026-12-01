@@ -259,3 +259,15 @@ pub fn paste_subtree(text: &str, line: usize, clip: &str) -> Option<(String, usi
     }
     Some((out.join("\n"), at))
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn refile_to_earlier_target_keeps_target_end_index() {
+        let (out, pos) = refile("* First\n* Second", 1, 0).unwrap();
+        assert_eq!(out, "* First\n** Second");
+        assert_eq!(pos, 1);
+    }
+}

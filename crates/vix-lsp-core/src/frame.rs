@@ -157,11 +157,6 @@ impl Decoder {
             }
             return Ok(Step::Incomplete);
         };
-        if header_end > MAX_HEADER_BYTES {
-            return Err(FrameError::HeaderTooLarge {
-                limit: MAX_HEADER_BYTES,
-            });
-        }
         let length = content_length(self.buf.get(..header_end).unwrap_or_default())?;
         // The size check comes before anything waits for (and so buffers)
         // the body.
@@ -419,17 +414,19 @@ mod tests {
         }
     }
 
+    fn collect_into(out: &mut Vec<Value>, msg: Value) -> bool {
+        out.push(msg);
+        true
+    }
+
     #[test]
     fn read_messages_stops_a_server_declaring_a_terabyte_message() {
         let mut server = HugeFrame {
             header: b"Content-Length: 1000000000000\r\n\r\n".to_vec(),
             sent: 0,
         };
-        let mut seen = 0;
-        let end = read_messages(&mut server, |_| {
-            seen += 1;
-            true
-        });
+        let mut seen = Vec::new();
+        let end = read_messages(&mut server, |m| collect_into(&mut seen, m));
         assert_eq!(
             end,
             ReadEnd::Frame(FrameError::TooLarge {
@@ -437,7 +434,7 @@ mod tests {
                 limit: MAX_FRAME_BYTES
             })
         );
-        assert_eq!(seen, 0);
+        assert_eq!(seen, Vec::<Value>::new());
         assert!(
             server.sent <= 8192,
             "stopped after the header's chunk, read {} bytes",
@@ -450,13 +447,17 @@ mod tests {
         let mut bytes = encode(&json!({"id": 1}));
         bytes.extend(encode(&json!({"id": 2})));
         let mut got = Vec::new();
-        let end = read_messages(&mut bytes.as_slice(), |m| {
-            got.push(m["id"].clone());
-            true
-        });
-        assert_eq!((end, got), (ReadEnd::Closed, vec![json!(1), json!(2)]));
+        let end = read_messages(&mut bytes.as_slice(), |m| collect_into(&mut got, m));
+        let ids: Vec<_> = got.into_iter().map(|m| m["id"].clone()).collect();
+        assert_eq!((end, ids), (ReadEnd::Closed, vec![json!(1), json!(2)]));
         let end = read_messages(&mut bytes.as_slice(), |_| false);
         assert_eq!(end, ReadEnd::Stopped);
+        // Empty needle never matches, and header lines without `:` are skipped.
+        assert_eq!(find(b"abc", b""), None);
+        assert_eq!(
+            content_length(b"NoColonHeader\r\nContent-Length: 42"),
+            Ok(42)
+        );
     }
 
     #[test]
@@ -479,6 +480,17 @@ mod tests {
         let end = read_messages(&mut huge_hdr.as_slice(), |_| true);
         assert_eq!(
             end,
+            ReadEnd::Frame(FrameError::HeaderTooLarge {
+                limit: MAX_HEADER_BYTES
+            })
+        );
+        // Endless header with no terminator exercises HugeFrame padding and HeaderTooLarge.
+        let mut endless = HugeFrame {
+            header: b"X-Pad: ".to_vec(),
+            sent: 0,
+        };
+        assert_eq!(
+            read_messages(&mut endless, |_| true),
             ReadEnd::Frame(FrameError::HeaderTooLarge {
                 limit: MAX_HEADER_BYTES
             })

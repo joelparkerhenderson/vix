@@ -334,12 +334,9 @@ pub fn statements(target: &Target<'_>, cells: &CellEdits, staged: &Staged) -> Ve
         }
     }
     let mut by_row: Vec<(usize, Vec<RowEdit<'_>>)> = Vec::new();
-    let mut keys: Vec<&(usize, usize)> = cells.keys().collect();
-    keys.sort();
-    for &(row, col) in keys {
-        let Some(edit) = cells.get(&(row, col)) else {
-            continue;
-        };
+    let mut entries: Vec<_> = cells.iter().collect();
+    entries.sort_by_key(|(k, _)| *k);
+    for (&(row, col), edit) in entries {
         if target.generated(col) {
             continue;
         }
@@ -623,5 +620,34 @@ mod tests {
         assert_eq!(s.len(&cells), 1);
         s.clear();
         assert!(s.is_empty(&cells));
+    }
+
+    #[test]
+    fn remove_non_inserted_and_statements_edge_guards() {
+        let mut rows = vec![strings(&["1", "a"])];
+        let headers = strings(&["id", "name"]);
+        let mut cells = CellEdits::new();
+        let mut s = Staged::default();
+        // Removing a row that is not staged as inserted is a no-op.
+        s.remove_inserted(&mut cells, 0, &mut rows);
+        assert_eq!(rows.len(), 1);
+
+        // Both inserted & deleted row is skipped by DELETE; out-of-range col is
+        // treated as generated; row without PK is skipped by UPDATE.
+        s.inserted.insert(0);
+        s.deleted.insert(0);
+        set_cell(&mut cells, 0, 99, "", "x");
+        set_cell(&mut cells, 5, 1, "a", "b");
+        let t = Target {
+            kind: Kind::Sqlite,
+            table: "\"t\"",
+            headers: &headers,
+            rows: &rows,
+            pk: &[],
+            columns: &[],
+        };
+        let stmts = statements(&t, &cells, &s);
+        assert!(stmts.iter().all(|st| st.kind != ChangeKind::Deleted));
+        assert!(stmts.iter().all(|st| st.kind != ChangeKind::Modified));
     }
 }

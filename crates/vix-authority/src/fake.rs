@@ -455,6 +455,8 @@ mod tests {
         assert_eq!(ops, ["write", "trash", "exists"]);
         fake.clear_calls();
         assert_eq!(fake.calls(), Vec::new());
+        // `symlink_metadata` on `/` takes the no-parent branch of `map_nofollow`.
+        assert!(fake.symlink_metadata(Path::new("/")).unwrap().is_dir());
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

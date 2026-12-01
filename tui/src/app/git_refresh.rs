@@ -159,24 +159,21 @@ impl App {
 
     /// Install the background refresh's snapshot if it has landed.
     fn land_git_refresh(&mut self) {
-        let snapshot = {
-            let Some(job) = self.git_refresh_job.as_ref() else {
-                return;
-            };
-            match job.rx.try_recv() {
-                Ok(snapshot) => snapshot,
-                Err(TryRecvError::Empty) => return,
-                Err(TryRecvError::Disconnected) => {
-                    // The worker died; the next save or git action refreshes.
-                    self.git_refresh_job = None;
-                    return;
-                }
-            }
-        };
-        let Some(job) = self.git_refresh_job.take() else {
+        let Some(job) = self.git_refresh_job.as_ref() else {
             return;
         };
-        if job.root == self.root {
+        let snapshot = match job.rx.try_recv() {
+            Ok(snapshot) => snapshot,
+            Err(TryRecvError::Empty) => return,
+            Err(TryRecvError::Disconnected) => {
+                // The worker died; the next save or git action refreshes.
+                self.git_refresh_job = None;
+                return;
+            }
+        };
+        let same_root = job.root == self.root;
+        self.git_refresh_job = None;
+        if same_root {
             self.apply_git_snapshot(snapshot);
         }
     }
@@ -475,6 +472,39 @@ mod tests {
         assert!(app.git_refresh_busy(), "the refresh has not landed");
         app.refresh_git_gutter();
         assert_eq!(marks(&app), 0, "compared with what was just saved");
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn l1_git_refresh_wanted_and_disconnected_edges() {
+        let d = repo("l1-git-ref", &[("a.txt", "one\n")]);
+        let mut app = App::new(d.clone(), Settings::default());
+
+        // wait_for_git_refresh with git_refresh_wanted == true runs synchronous refresh (L136-137)
+        app.git_refresh_wanted = true;
+        app.wait_for_git_refresh();
+        assert!(!app.git_refresh_wanted);
+
+        // wait_for_git_refresh with a dropped worker channel (L146)
+        let (tx, rx) = std::sync::mpsc::channel();
+        drop(tx);
+        app.git_refresh_job = Some(super::GitRefreshJob {
+            root: d.clone(),
+            rx,
+        });
+        app.wait_for_git_refresh();
+        assert!(app.git_refresh_job.is_none());
+
+        // land_git_refresh with a disconnected worker channel (L171-172)
+        let (disc_tx, disc_rx) = std::sync::mpsc::channel();
+        drop(disc_tx);
+        app.git_refresh_job = Some(super::GitRefreshJob {
+            root: d.clone(),
+            rx: disc_rx,
+        });
+        app.land_git_refresh();
+        assert!(app.git_refresh_job.is_none());
+
         let _ = std::fs::remove_dir_all(&d);
     }
 }

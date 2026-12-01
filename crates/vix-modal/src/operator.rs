@@ -597,4 +597,17 @@ mod tests {
             Some((2, "  one\n  one\n".into(), 4))
         );
     }
+
+    #[test]
+    fn empty_char_paste_and_out_of_range_first_non_blank_are_handled() {
+        let empty = RegisterValue {
+            text: String::new(),
+            kind: RegisterKind::Char,
+        };
+        assert_eq!(
+            paste_plan_counted("xy", 0, &empty, false, 3),
+            Some((1, String::new(), 1))
+        );
+        assert_eq!(first_non_blank_at("abc", 99), 99);
+    }
 }

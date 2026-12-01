@@ -398,4 +398,22 @@ mod tests {
         assert_eq!(h.handle_key(key('q'), 4), Outcome::Close);
         assert_eq!(h.handle_key(code(KeyCode::Esc), 4), Outcome::Close);
     }
+
+    #[test]
+    fn l4_empty_buffer_and_defensive_edges() {
+        let mut empty = Hex::from_bytes(Vec::new());
+        empty.handle_key(code(KeyCode::Right), 4);
+        empty.handle_key(key('a'), 4);
+        empty.handle_key(key('u'), 4);
+        empty.handle_key(ctrl('r'), 4);
+        assert!(empty.is_empty());
+        assert!(!empty.is_dirty());
+
+        let mut h = hex();
+        h.type_nibble('z');
+        assert!(!h.is_dirty());
+        h.cursor = 999;
+        h.type_nibble('a');
+        assert!(!h.is_dirty());
+    }
 }

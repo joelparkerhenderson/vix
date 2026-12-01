@@ -278,7 +278,7 @@ pub fn schedule(entries: &[Listed], plan: &Plan, temp_tag: &str) -> Vec<Step> {
     taken.extend(plan.creates.iter().map(|(n, _)| n.clone()));
     // Pending renames, from -> to, in a stable order.
     let mut pending: BTreeMap<String, String> = plan.renames.iter().cloned().collect();
-    while !pending.is_empty() {
+    loop {
         let ready = pending
             .iter()
             .find(|(_, to)| !occupied.contains(*to))
@@ -290,7 +290,7 @@ pub fn schedule(entries: &[Listed], plan: &Plan, temp_tag: &str) -> Vec<Step> {
             steps.push(Step::Rename { from, to });
             continue;
         }
-        // Every pending rename waits on another: move one source aside.
+        // Every remaining pending rename waits on another: move one source aside.
         let Some((from, to)) = pending.pop_first() else {
             break;
         };

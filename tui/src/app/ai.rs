@@ -500,18 +500,16 @@ impl App {
     /// Drain a finished AI task and apply its result. Called once per event-loop
     /// iteration; cheap when none is running.
     pub fn poll_ai_replace(&mut self) {
-        let msg = {
-            let Some(ar) = self.ai_replace.as_ref() else {
-                return;
-            };
-            match ar.rx.try_recv() {
-                Ok(m) => m,
-                Err(std::sync::mpsc::TryRecvError::Empty) => return,
-                Err(std::sync::mpsc::TryRecvError::Disconnected) => AiMsg::Failed(None),
-            }
-        };
         let Some(ar) = self.ai_replace.take() else {
             return;
+        };
+        let msg = match ar.rx.try_recv() {
+            Ok(m) => m,
+            Err(std::sync::mpsc::TryRecvError::Empty) => {
+                self.ai_replace = Some(ar);
+                return;
+            }
+            Err(std::sync::mpsc::TryRecvError::Disconnected) => AiMsg::Failed(None),
         };
         match msg {
             AiMsg::Done(out) => {
@@ -1669,6 +1667,46 @@ mod tests {
             .recv_timeout(std::time::Duration::from_secs(20))
             .expect("the killed child is reaped");
         assert_ne!(status.and_then(|s| s.code()), Some(0));
+    }
+
+    #[test]
+    fn k4_ai_edge_branches() {
+        let dir = temp("k4-ai");
+        let mut app = app_at(&dir);
+
+        // AiDest::Panel when ai_panel is None
+        let (tx, rx) = std::sync::mpsc::channel();
+        tx.send(AiMsg::Done("reply".into())).expect("send");
+        app.ai_panel = None;
+        app.ai_replace = Some(AiReplace {
+            rx,
+            dest: AiDest::Panel,
+            label: "ask".into(),
+        });
+        app.poll_ai_replace();
+
+        // AiDest::Db when db is None
+        #[cfg(feature = "sql")]
+        {
+            let (tx, rx) = std::sync::mpsc::channel();
+            tx.send(AiMsg::Done("SELECT 1;".into())).expect("send");
+            app.db = None;
+            app.ai_replace = Some(AiReplace {
+                rx,
+                dest: AiDest::Db,
+                label: "sql".into(),
+            });
+            app.poll_ai_replace();
+        }
+
+        // ai_panel_copy_last when panel has a reply but no active tab
+        let mut panel = crate::ai_panel::Panel::open();
+        panel.push(crate::ai_panel::Role::Assistant, "hi");
+        app.ai_panel = Some(panel);
+        app.editor.tabs.clear();
+        app.ai_panel_copy_last();
+
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }
 

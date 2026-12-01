@@ -298,10 +298,11 @@ impl App {
         if !self.settings.language_features.code_lens {
             return;
         }
-        let Some(path) = self.active_path() else {
-            return;
-        };
-        let Some(rev) = self.editor.active_tab().map(|t| t.editor.revision()) else {
+        let Some((path, rev)) = self
+            .editor
+            .active_tab()
+            .and_then(|t| Some((t.path.clone()?, t.editor.revision())))
+        else {
             return;
         };
         let now = Instant::now();
@@ -737,6 +738,45 @@ mod tests {
             app.status,
             t!("status.lens_run", title = "Run One").to_string()
         );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn k4_code_lens_edge_branches() {
+        let dir = crate::app::cov4::temp("k4-codelens");
+        let mut app = crate::app::cov4::app_at(&dir);
+
+        // toggle_code_lens turning ON when code_lenses already has an entry -> L284
+        app.code_lenses
+            .insert(dir.join("a.rs"), LensState::default());
+        app.settings.language_features.code_lens = false;
+        app.toggle_code_lens();
+        assert!(app.settings.language_features.code_lens);
+
+        // resolve_visible_lenses for an unknown path -> L379
+        app.resolve_visible_lenses(&dir.join("unknown.rs"));
+
+        // apply_code_lenses for a path not open in tabs -> L422
+        app.apply_code_lenses(&dir.join("unknown.rs"));
+
+        // local_test_lenses on untitled tab (path==None) and with no active tab -> L428, L431
+        app.editor.new_tab_with_content("fn main() {}\n");
+        assert_eq!(app.local_test_lenses().len(), 0);
+        app.editor.tabs.clear();
+        assert_eq!(app.local_test_lenses().len(), 0);
+
+        // run_lsp_lens_command with workspaceRoot dir field -> L557
+        let args = json!([{
+            "label": "test_dir",
+            "kind": "shell",
+            "args": {
+                "program": "true",
+                "args": [],
+                "workspaceRoot": dir.to_string_lossy()
+            }
+        }]);
+        app.run_lsp_lens_command("Run Dir", "rust-analyzer.runSingle", &args);
+
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

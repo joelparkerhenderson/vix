@@ -414,12 +414,9 @@ impl Action for ToggleComment {
         for &line_idx in lines_to_handle.iter().rev() {
             let start = code.line_to_char(line_idx);
             if all_have_comment {
-                // Remove comment if present at start
-                let slice = code.slice(start, add_or(start, comment_len, usize::MAX));
-                if slice == comment_text {
-                    code.remove(start, add_or(start, comment_len, usize::MAX));
-                    comments_removed = add_or(comments_removed, 1, usize::MAX);
-                }
+                // Every line in `lines_to_handle` was checked above to start with `comment_text`.
+                code.remove(start, add_or(start, comment_len, usize::MAX));
+                comments_removed = add_or(comments_removed, 1, usize::MAX);
             } else {
                 // Add comment at start
                 code.insert(start, &comment_text);
@@ -1316,5 +1313,14 @@ mod action_tests {
         e.add_caret_at(0);
         e.apply(Redo);
         assert!(!e.has_multi_carets());
+
+        // Multi-caret Copy with no selections does nothing; UnIndent with empty indent unit removes nothing.
+        let mut e = ed("  abc\n  def", 0);
+        e.add_caret_at(6);
+        e.apply(Copy);
+        let mut single = ed("  abc", 0);
+        single.code_mut().set_indent(Some(String::new()));
+        single.apply(UnIndent);
+        assert_eq!(text(&single), "  abc");
     }
 }

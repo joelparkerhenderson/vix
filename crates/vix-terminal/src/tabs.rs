@@ -252,9 +252,7 @@ mod tests {
         assert_eq!(tabs.active(), Some(&"b"));
         tabs.select(9);
         assert_eq!(tabs.active(), Some(&"b"));
-        if let Some(x) = tabs.active_mut() {
-            *x = "B";
-        }
+        *tabs.active_mut().unwrap() = "B";
         let names: Vec<&str> = tabs.iter().map(|(_, x)| *x).collect();
         assert_eq!(names, ["a", "B", "c"]);
     }

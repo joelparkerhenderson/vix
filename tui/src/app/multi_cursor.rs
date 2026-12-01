@@ -117,3 +117,18 @@ impl App {
         t!("status.carets_selected", count = count).to_string()
     }
 }
+
+#[cfg(test)]
+mod l1_multi_cursor_tests {
+    use crate::app::cov4::{app_at, temp};
+
+    #[test]
+    fn l1_select_regex_in_selection_empty_pattern() {
+        let dir = temp("l1-mc");
+        let mut app = app_at(&dir);
+        app.status.clear();
+        app.select_regex_in_selection("");
+        assert_eq!(app.status, "");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}

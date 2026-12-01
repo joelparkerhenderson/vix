@@ -616,6 +616,17 @@ fn create_recovery_dir(dir: &Path) -> io::Result<()> {
 /// leaves only a `-partial` file, which is never offered. The name carries
 /// the process id and a sequence number, so concurrent saves cannot collide.
 fn publish_recovery_record(target: &Path, original: &[u8], dir: &Path) -> io::Result<PathBuf> {
+    let seq = TMP_SEQ.fetch_add(1, Ordering::Relaxed);
+    publish_recovery_record_seq(target, original, dir, seq)
+}
+
+/// Core of [`publish_recovery_record`] with an explicit sequence number.
+fn publish_recovery_record_seq(
+    target: &Path,
+    original: &[u8],
+    dir: &Path,
+    seq: u64,
+) -> io::Result<PathBuf> {
     use std::io::Write as _;
     fault::hit(SaveFault::Backup)?;
     let absolute = std::path::absolute(target)?;
@@ -640,7 +651,6 @@ fn publish_recovery_record(target: &Path, original: &[u8], dir: &Path) -> io::Re
         })
         .take(80)
         .collect();
-    let seq = TMP_SEQ.fetch_add(1, Ordering::Relaxed);
     let stem = format!("{}-{seq}-{base}", std::process::id());
     let partial = dir.join(format!("{stem}.vixrecover-partial"));
     let published = dir.join(format!("{stem}.vixrecover"));
@@ -1020,11 +1030,24 @@ fn write_atomic_inner_with(
 /// Returns an error if no name could be created (after several attempts) or the
 /// write fails.
 pub fn write_private_temp(prefix: &str, data: &[u8]) -> io::Result<PathBuf> {
+    write_private_temp_in(&std::env::temp_dir(), prefix, data, 16, || {
+        TMP_SEQ.fetch_add(1, Ordering::Relaxed)
+    })
+}
+
+/// Core of [`write_private_temp`] with explicit directory, retry budget, and
+/// sequence generator.
+fn write_private_temp_in(
+    dir: &Path,
+    prefix: &str,
+    data: &[u8],
+    tries: usize,
+    mut next_seq: impl FnMut() -> u64,
+) -> io::Result<PathBuf> {
     use std::io::Write as _;
-    let dir = std::env::temp_dir();
     let mut last_err = None;
-    for _ in 0..16 {
-        let seq = TMP_SEQ.fetch_add(1, Ordering::Relaxed);
+    for _ in 0..tries {
+        let seq = next_seq();
         let path = dir.join(format!("{prefix}-{}-{seq}.tmp", std::process::id()));
         let mut opts = fs::OpenOptions::new();
         opts.write(true).create_new(true);
@@ -1109,13 +1132,19 @@ pub fn is_unwritable(path: &Path) -> bool {
 #[derive(Debug, Clone, Default)]
 pub struct PathPatterns(globset::GlobSet);
 
+/// Pick `$HOME`, falling back to `$USERPROFILE`.
+fn home_dir_from(
+    home: Option<std::ffi::OsString>,
+    userprofile: Option<std::ffi::OsString>,
+) -> Option<PathBuf> {
+    home.or(userprofile).map(PathBuf::from)
+}
+
 impl PathPatterns {
     /// Compile `patterns`.
     #[must_use]
     pub fn new<S: AsRef<str>>(patterns: &[S]) -> Self {
-        let home = std::env::var_os("HOME")
-            .or_else(|| std::env::var_os("USERPROFILE"))
-            .map(PathBuf::from);
+        let home = home_dir_from(std::env::var_os("HOME"), std::env::var_os("USERPROFILE"));
         let mut set = globset::GlobSetBuilder::new();
         for pattern in patterns {
             let pattern = pattern.as_ref();
@@ -1264,9 +1293,6 @@ pub fn stream_text_guarded(
     sink: &mut dyn FnMut(&str),
 ) -> io::Result<TextStream> {
     use io::Read as _;
-    // Read granularity. A multi-byte character can straddle a block boundary;
-    // the trailing partial bytes are carried to the front of the next block.
-    const BLOCK: usize = 64 * 1024;
     let refuse = |why| io::Error::new(io::ErrorKind::InvalidData, why);
     let meta = fs::metadata(path)?;
     if !meta.is_file() {
@@ -1278,7 +1304,21 @@ pub fn stream_text_guarded(
     let whole = || read_text_guarded(path, max_bytes).map(TextStream::Whole);
     // `take(max + 1)`: one byte over the cap lets us detect a file that grew
     // after the metadata check without ever reading unbounded data.
-    let mut file = fs::File::open(path)?.take(add_or(max_bytes, 1, u64::MAX)); // FOPS-F3
+    let file = fs::File::open(path)?.take(add_or(max_bytes, 1, u64::MAX)); // FOPS-F3
+    stream_reader(file, max_bytes, sink, whole)
+}
+
+/// Inner streaming loop of [`stream_text_guarded`], generic over the reader.
+fn stream_reader(
+    mut file: impl io::Read,
+    max_bytes: u64,
+    sink: &mut dyn FnMut(&str),
+    whole: impl FnOnce() -> io::Result<TextStream>,
+) -> io::Result<TextStream> {
+    // Read granularity. A multi-byte character can straddle a block boundary;
+    // the trailing partial bytes are carried to the front of the next block.
+    const BLOCK: usize = 64 * 1024;
+    let refuse = |why| io::Error::new(io::ErrorKind::InvalidData, why);
     let mut buf = vec![0u8; BLOCK];
     // Bytes of a character split across two blocks, kept at the front.
     let mut carry = 0;
@@ -2364,10 +2404,12 @@ mod tests {
     /// invalid pattern is skipped without losing the others.
     #[test]
     fn path_patterns_match_globs_and_home() {
-        let home = std::env::var_os("HOME")
-            .or_else(|| std::env::var_os("USERPROFILE"))
-            .map(PathBuf::from)
+        let home = home_dir_from(std::env::var_os("HOME"), std::env::var_os("USERPROFILE"))
             .expect("tests run with a home directory");
+        assert_eq!(
+            home_dir_from(None, Some(std::ffi::OsString::from("/fallback"))),
+            Some(PathBuf::from("/fallback"))
+        );
         let p = PathPatterns::new(&[
             "**/node_modules/**",
             "~/.cargo/registry/**",
@@ -2760,6 +2802,121 @@ mod cov_tests {
         // Exceeding max_bytes returns TooLarge.
         let err = stream_text_guarded(&f, 1024, &mut |_| {}).unwrap_err();
         assert_eq!(TextReadError::from_io(&err), Some(TextReadError::TooLarge));
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn recovery_collision_temp_exhaustion_stream_errors_and_lossy_decode() {
+        struct FlakyReader {
+            step: u8,
+        }
+        impl io::Read for FlakyReader {
+            fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+                self.step += 1;
+                match self.step {
+                    1 => Err(io::Error::new(io::ErrorKind::Interrupted, "retry")),
+                    2 => {
+                        let s = b"ok";
+                        buf[..s.len()].copy_from_slice(s);
+                        Ok(s.len())
+                    }
+                    _ => Ok(0),
+                }
+            }
+        }
+        struct FailReader;
+        impl io::Read for FailReader {
+            fn read(&mut self, _buf: &mut [u8]) -> io::Result<usize> {
+                Err(io::Error::new(io::ErrorKind::BrokenPipe, "boom"))
+            }
+        }
+
+        // 1. `publish_recovery_record_seq` refuses to overwrite an existing published copy
+        //    and removes its partial file.
+        let dir = scratch("rec-collide");
+        let rec_dir = dir.join("rec");
+        let target = dir.join("f.txt");
+        fs::write(&target, b"original").unwrap();
+        create_recovery_dir(&rec_dir).unwrap();
+        let seq = 999_999;
+        let published = rec_dir.join(format!("{}-{seq}-f.txt.vixrecover", std::process::id()));
+        fs::write(&published, b"existing").unwrap();
+        let err = publish_recovery_record_seq(&target, b"original", &rec_dir, seq).unwrap_err();
+        assert_eq!(err.kind(), io::ErrorKind::AlreadyExists);
+        assert!(
+            !rec_dir
+                .join(format!(
+                    "{}-{seq}-f.txt.vixrecover-partial",
+                    std::process::id()
+                ))
+                .exists()
+        );
+
+        // 2. `sync_dir` on a missing path is a quiet no-op.
+        sync_dir(&dir.join("missing-dir"));
+
+        // 3. `write_private_temp_in` retries on AlreadyExists and fails when exhausted.
+        let taken = dir.join(format!("p-{}-0.tmp", std::process::id()));
+        fs::write(&taken, b"taken").unwrap();
+        let err = write_private_temp_in(&dir, "p", b"x", 2, || 0).unwrap_err();
+        assert_eq!(err.kind(), io::ErrorKind::AlreadyExists);
+        let err0 = write_private_temp_in(&dir, "p", b"x", 0, || 0).unwrap_err();
+        assert_eq!(err0.kind(), io::ErrorKind::AlreadyExists);
+
+        // 4. `stream_reader` retries `Interrupted`, propagates other errors, and enforces `max_bytes`.
+        let noop_whole = || Ok(TextStream::Streamed);
+        let mut out = String::new();
+        let res = stream_reader(
+            FlakyReader { step: 0 },
+            16,
+            &mut |chunk| out.push_str(chunk),
+            noop_whole,
+        )
+        .unwrap();
+        assert!(matches!(res, TextStream::Streamed));
+        assert_eq!(out, "ok");
+
+        let err = stream_reader(FailReader, 16, &mut |_| {}, noop_whole).unwrap_err();
+        assert_eq!(err.kind(), io::ErrorKind::BrokenPipe);
+
+        // Growing past `max_bytes` during streaming returns `TooLarge`.
+        let err =
+            stream_reader(io::Cursor::new(b"0123456789"), 4, &mut |_| {}, noop_whole).unwrap_err();
+        assert_eq!(TextReadError::from_io(&err), Some(TextReadError::TooLarge));
+        // Exercise `noop_whole` via invalid UTF-8 fallback too.
+        let mut sink = |s: &str| out.push_str(s);
+        assert!(matches!(
+            stream_reader(io::Cursor::new(&[0xffu8, 0xfe]), 16, &mut sink, noop_whole).unwrap(),
+            TextStream::Streamed
+        ));
+        sink("");
+
+        // 5. `decode_text` falls back to `String::from_utf8_lossy` when no BOM is
+        //    present and `vix_encoding::detect` cannot round-trip the bytes
+        //    (Shift_JIS text containing the non-canonical NEC-IBM pair `0xED 0x40`).
+        let sjis = vix_encoding::TextEncoding::from_label("Shift_JIS").unwrap();
+        let mut unmappable =
+            vix_encoding::encode("これは日本語の普通のテキストファイルです。\n", sjis).unwrap();
+        unmappable.extend_from_slice(&[0xED, 0x40]);
+        let decoded = decode_text(unmappable, 1024).unwrap();
+        assert!(decoded.lossy, "encoding={:?}", decoded.encoding);
+        assert!(decoded.text.contains('\u{FFFD}'));
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn l4_copy_recursive_root_destination_has_no_parent() {
+        let dir = scratch("copy-root-dst");
+        let file = dir.join("f.txt");
+        fs::write(&file, "x").unwrap();
+        assert!(copy_recursive(&file, Path::new("/")).is_err());
+        #[cfg(unix)]
+        {
+            let link = dir.join("l");
+            std::os::unix::fs::symlink(&file, &link).unwrap();
+            assert!(copy_recursive(&link, Path::new("/")).is_err());
+        }
         let _ = fs::remove_dir_all(&dir);
     }
 }

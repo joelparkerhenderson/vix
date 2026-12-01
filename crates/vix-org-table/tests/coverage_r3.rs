@@ -249,9 +249,9 @@ fn formulas_aggregates_and_formats() {
     // printf format.
     let out = tbl("| 1 |\n| 3 |", "@1$2=$1/3;%.3f");
     assert_eq!(data(&out, 2)[0][1], "0.333");
-    // A tiny negative renders as "-0" today (cosmetic quirk, pinned).
+    // A tiny negative rounds to "0" (never "-0").
     let out = tbl("| 1 |", "@1$2=-$1/1000");
-    assert_eq!(data(&out, 1)[0][1], "-0");
+    assert_eq!(data(&out, 1)[0][1], "0");
     let out = tbl("| 1 |", "@1$2=-$1/4");
     assert_eq!(data(&out, 1)[0][1], "-0.25");
 }

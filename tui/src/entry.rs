@@ -208,10 +208,7 @@ pub fn run() -> io::Result<()> {
     // an `Err` here always means something real, e.g. a TOML syntax error in
     // an existing file). Caught here instead, so `app.warn_settings_load_
     // failed` can report it once the `App` (and its message drawer) exists.
-    let (settings, settings_load_error) = match Settings::try_load() {
-        Ok(s) => (s, None),
-        Err(e) => (Settings::default(), Some(e.to_string())),
-    };
+    let (settings, settings_load_error) = load_settings_or_default(Settings::try_load());
     // T625: pick the clipboard provider (system / OSC 52) from the setting and
     // the real environment (SSH, tmux) — read here once, never set.
     crate::clipboard::configure(
@@ -233,16 +230,7 @@ pub fn run() -> io::Result<()> {
         .unwrap_or_else(|| settings.locale.clone());
     rust_i18n::set_locale(&locale);
 
-    if cli.doctor {
-        print_doctor_report(&settings);
-        return Ok(());
-    }
-
-    // Same early-return shape as `--doctor` above: both exit before the TUI
-    // starts, so neither needs a running `App`/terminal at all. Grouped into
-    // one helper (rather than inlined here) to keep `main` under clippy's
-    // line-count limit.
-    if handle_settings_bundle_flags(&cli, &settings) {
+    if run_post_settings_modes(&cli, &settings) {
         return Ok(());
     }
     if let Some(args) = &cli.plugin {
@@ -251,12 +239,7 @@ pub fn run() -> io::Result<()> {
 
     // `theme = "auto"`: find out whether the terminal is light or dark before the
     // App applies its theme (T579). Nothing is asked for any other theme value.
-    if settings
-        .theme
-        .eq_ignore_ascii_case(crate::theme_model::background::AUTO)
-    {
-        crate::theme_model::background::set_detected(detect_terminal_background());
-    }
+    apply_auto_theme_background(&settings.theme);
 
     // `vix ssh://user@host/path` (T712), or a container name such as
     // `vix docker://web/srv` (T718): connect now, while `ssh` can still
@@ -275,9 +258,7 @@ pub fn run() -> io::Result<()> {
     // The status-bar host, conflict-checked saves and the trust prompt
     // (T713, T714), before `start` loads scripts or restores the session.
     apply_remote_startup(&mut app, remote);
-    if let Some(e) = settings_load_error {
-        app.warn_settings_load_failed(&e);
-    }
+    apply_settings_load_warning(&mut app, settings_load_error.as_deref());
     // Graphics support is probed the first time an image is shown, not here:
     // the probe is a round trip of terminal queries every launch would pay
     // for (T749). Installed before `start`, which may open an image given
@@ -319,11 +300,49 @@ pub fn run() -> io::Result<()> {
     let result = event_loop(&mut terminal, &mut app, profiler.as_mut());
     disable_extra_terminal_modes();
     ratatui::restore();
-    if let Some(p) = &profiler {
-        report_profiler_finish(p.finish());
-    }
+    finish_profiler(profiler.as_ref());
     app.on_exit();
     result
+}
+
+/// Unpack a `Settings::try_load()` result into defaults plus an optional warning.
+fn load_settings_or_default<E: std::fmt::Display>(
+    loaded: Result<Settings, E>,
+) -> (Settings, Option<String>) {
+    match loaded {
+        Ok(s) => (s, None),
+        Err(e) => (Settings::default(), Some(e.to_string())),
+    }
+}
+
+/// Run the headless flags that need loaded settings (`--doctor`, bundle export/import).
+fn run_post_settings_modes(cli: &Cli, settings: &Settings) -> bool {
+    if cli.doctor {
+        print_doctor_report(settings);
+        return true;
+    }
+    handle_settings_bundle_flags(cli, settings)
+}
+
+/// Detect the terminal background when `theme` is `"auto"`.
+fn apply_auto_theme_background(theme: &str) {
+    if theme.eq_ignore_ascii_case(crate::theme_model::background::AUTO) {
+        crate::theme_model::background::set_detected(detect_terminal_background());
+    }
+}
+
+/// Report a settings-load failure to the app's message drawer when one occurred.
+fn apply_settings_load_warning(app: &mut App, error: Option<&str>) {
+    if let Some(e) = error {
+        app.warn_settings_load_failed(e);
+    }
+}
+
+/// Write and report the optional frame profiler's output on exit.
+fn finish_profiler(profiler: Option<&Profiler>) {
+    if let Some(p) = profiler {
+        report_profiler_finish(p.finish());
+    }
 }
 
 /// Ask the terminal which image protocol it speaks (kitty, iTerm2, Sixel, or
@@ -356,6 +375,33 @@ fn draw(terminal: &mut ratatui::DefaultTerminal, app: &mut App) -> io::Result<()
     drawn
 }
 
+/// Record one timed event-loop phase when profiling is enabled.
+fn record_phase(profiler: &mut Option<&mut Profiler>, phase: Phase, start: Instant) {
+    if let Some(p) = profiler.as_deref_mut() {
+        p.record(phase, start.elapsed());
+    }
+}
+
+/// Close pending input-to-frame latency and sample resident memory after a draw.
+fn record_frame_drawn(profiler: &mut Option<&mut Profiler>) {
+    if let Some(p) = profiler.as_deref_mut() {
+        let now = Instant::now();
+        p.frame_drawn(now);
+        p.sample_memory(now);
+    }
+}
+
+/// Record input arrival (excluding resizes) and dispatch one terminal event.
+fn dispatch_profiled_event(app: &mut App, event: Event, profiler: &mut Option<&mut Profiler>) {
+    // A resize only redraws; it is not something a user waits on.
+    if !matches!(event, Event::Resize(..))
+        && let Some(p) = profiler.as_deref_mut()
+    {
+        p.input_read(Instant::now());
+    }
+    handle_event(app, event);
+}
+
 /// The event loop: tick background work, draw, then wait (bounded by
 /// `App::poll_interval`) for one terminal event and forward it to the app.
 /// Returns when `AppFlags::SHOULD_QUIT` is set; a pending
@@ -370,25 +416,15 @@ fn event_loop(
     app: &mut App,
     mut profiler: Option<&mut Profiler>,
 ) -> io::Result<()> {
-    // Time one step into the profiler when profiling is on (`VIX_PROFILE`).
-    let timed = |profiler: &mut Option<&mut Profiler>, phase: Phase, start: Instant| {
-        if let Some(p) = profiler.as_deref_mut() {
-            p.record(phase, start.elapsed());
-        }
-    };
     loop {
         // Background work shared with the GUI front end (`App::tick`).
         let start = Instant::now();
         app.tick();
-        timed(&mut profiler, Phase::Tick, start);
+        record_phase(&mut profiler, Phase::Tick, start);
         let start = Instant::now();
         draw(terminal, app)?;
-        timed(&mut profiler, Phase::Draw, start);
-        if let Some(p) = profiler.as_deref_mut() {
-            let now = Instant::now();
-            p.frame_drawn(now);
-            p.sample_memory(now);
-        }
+        record_phase(&mut profiler, Phase::Draw, start);
+        record_frame_drawn(&mut profiler);
         if app.flags.contains(AppFlags::SHOULD_QUIT) {
             return Ok(());
         }
@@ -405,18 +441,8 @@ fn event_loop(
             // the wheel. Bounded, so a flood of input still lets frames out.
             let mut handled = 0_usize;
             while let Some(event) = next.take() {
-                // A resize only redraws; it is not something a user waits on.
-                if !matches!(event, Event::Resize(..))
-                    && let Some(p) = profiler.as_deref_mut()
-                {
-                    p.input_read(Instant::now());
-                }
-                handle_event(app, event);
-                // A count past the top of `usize` is far past the per-frame cap.
-                let Some(count) = handled.checked_add(1) else {
-                    break;
-                };
-                handled = count;
+                dispatch_profiled_event(app, event, &mut profiler);
+                handled = handled.saturating_add(1);
                 if handled < MAX_EVENTS_PER_FRAME
                     && start.elapsed() < MAX_EVENT_BURST
                     && !app.flags.contains(AppFlags::SHOULD_QUIT)
@@ -425,7 +451,7 @@ fn event_loop(
                     next = Some(event::read()?);
                 }
             }
-            timed(&mut profiler, Phase::Input, start);
+            record_phase(&mut profiler, Phase::Input, start);
         }
         if app.flags.contains(AppFlags::SUSPEND_REQUESTED) {
             app.flags.remove(AppFlags::SUSPEND_REQUESTED);
@@ -770,17 +796,8 @@ mod tests {
     /// when the config directory is a throwaway one.
     #[test]
     fn importing_a_bundle_writes_backs_up_and_skips_entries() {
-        let root = if vix_fileops::user_dirs::is_isolated() {
-            Some(std::env::temp_dir().into_os_string())
-        } else {
-            std::env::var_os("XDG_CONFIG_HOME").filter(|v| !v.is_empty())
-        };
-        let Some(xdg) = root else {
-            return;
-        };
-        let Some(macros) = Settings::macros_path().filter(|p| p.starts_with(&xdg)) else {
-            return;
-        };
+        assert!(vix_fileops::user_dirs::is_isolated());
+        let macros = Settings::macros_path().expect("isolated macros path");
         let dir = temp("import-ok");
         let bundle = dir.join("bundle.json");
         std::fs::write(
@@ -882,5 +899,57 @@ mod tests {
             cfg!(feature = "script")
         );
         assert!(!run_plugin_command_report(&["no-such-subcommand".into()]));
+    }
+
+    #[test]
+    fn l2_entry_startup_and_profiler_helpers() {
+        use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+        let dir = temp("l2-entry");
+
+        // Background resolution from OSC 11 RGB, COLORFGBG fallback, and unknown.
+        assert!(background_from(Some((255, 255, 255)), None).is_some());
+        assert!(background_from(None, Some("15;0")).is_some());
+        assert!(background_from(None, None).is_none());
+        // Only a fixed theme: `"auto"` would probe the real terminal (raw
+        // mode, OSC 11 on stdout) and pin the process-wide detected background.
+        apply_auto_theme_background("dark");
+
+        // Settings load unpacking & warning delivery.
+        let (_, ok_err) = load_settings_or_default::<&str>(Ok(Settings::default()));
+        assert!(ok_err.is_none());
+        let (_, bad_err) = load_settings_or_default(Err("broken toml"));
+        assert_eq!(bad_err.as_deref(), Some("broken toml"));
+
+        let mut app =
+            App::new(dir.clone(), Settings::default()).with_session_path(dir.join("session.toml"));
+        apply_settings_load_warning(&mut app, None);
+        apply_settings_load_warning(&mut app, bad_err.as_deref());
+        let rt = crate::authority::remote::RemoteTarget::parse("ssh://box/srv").unwrap();
+        apply_remote_startup(&mut app, Some((rt, None)));
+
+        // Post-settings modes: bundle flag and plain launch (`--doctor` is
+        // left out: it runs every configured tool found on PATH).
+        let settings = Settings::default();
+        let export = dir.join("out.json");
+        assert!(run_post_settings_modes(
+            &cli(&["--export-settings", export.to_str().unwrap()]),
+            &settings
+        ));
+        assert!(!run_post_settings_modes(&cli(&[]), &settings));
+
+        // Profiler helpers with profiler active and inactive.
+        let mut prof = Profiler::new(dir.join("prof.txt"));
+        let mut opt = Some(&mut prof);
+        record_phase(&mut opt, Phase::Tick, Instant::now());
+        dispatch_profiled_event(
+            &mut app,
+            Event::Key(KeyEvent::new(KeyCode::Char('a'), KeyModifiers::NONE)),
+            &mut opt,
+        );
+        dispatch_profiled_event(&mut app, Event::Resize(80, 24), &mut opt);
+        record_frame_drawn(&mut opt);
+        finish_profiler(Some(&prof));
+        finish_profiler(None);
+        assert!(dir.join("prof.txt").is_file());
     }
 }

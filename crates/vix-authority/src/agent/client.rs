@@ -122,6 +122,15 @@ impl AgentClient {
         reader: impl Read + Send + 'static,
         writer: impl Write + Send + 'static,
     ) -> io::Result<Self> {
+        Self::connect_with_timeout(reader, writer, HANDSHAKE_TIMEOUT)
+    }
+
+    /// Connect with an explicit handshake timeout (factored out for tests).
+    fn connect_with_timeout(
+        reader: impl Read + Send + 'static,
+        writer: impl Write + Send + 'static,
+        timeout: Duration,
+    ) -> io::Result<Self> {
         let shared = Arc::new(Shared::default());
         shared.alive.store(true, Ordering::SeqCst);
         let core = Arc::new(Core {
@@ -137,7 +146,7 @@ impl AgentClient {
             protocol: wire::PROTOCOL,
             version: super::VERSION.to_string(),
         })?;
-        let (protocol, version) = match hello_rx.recv_timeout(HANDSHAKE_TIMEOUT) {
+        let (protocol, version) = match hello_rx.recv_timeout(timeout) {
             Ok(Some(hello)) => hello,
             Ok(None) | Err(mpsc::RecvTimeoutError::Disconnected) => {
                 core.shared.die();
@@ -611,5 +620,69 @@ impl Drop for Watch {
                 op: Op::Unwatch { id: self.id },
             });
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn handshake_timeout_and_dropped_watch_paths() {
+        // Silent reader that blocks until released: triggers handshake timeout.
+        struct BlockingReader(Receiver<()>);
+        impl Read for BlockingReader {
+            fn read(&mut self, _buf: &mut [u8]) -> io::Result<usize> {
+                let _ = self.0.recv();
+                Ok(0)
+            }
+        }
+        let (tx, rx) = mpsc::channel();
+        let err = AgentClient::connect_with_timeout(
+            BlockingReader(rx),
+            io::sink(),
+            Duration::from_millis(20),
+        )
+        .unwrap_err();
+        assert_eq!(err.kind(), io::ErrorKind::TimedOut);
+        drop(tx);
+
+        // Dropping a Watch after its Core is gone takes the None branch of `upgrade`.
+        let (_wtx, wrx) = mpsc::channel();
+        let watch = Watch {
+            id: 42,
+            rx: wrx,
+            core: Weak::new(),
+        };
+        drop(watch);
+
+        // `read_loop` removes a watch entry whose receiver was already dropped.
+        let shared = Arc::new(Shared::default());
+        shared.alive.store(true, Ordering::SeqCst);
+        let (dead_tx, dead_rx) = mpsc::channel();
+        drop(dead_rx);
+        lock(&shared.watches).insert(7, dead_tx);
+
+        let mut wire_bytes = Vec::new();
+        wire::write_frame(
+            &mut wire_bytes,
+            &wire::encode(&Message::Hello {
+                protocol: wire::PROTOCOL,
+                version: super::super::VERSION.to_string(),
+            }),
+        )
+        .unwrap();
+        wire::write_frame(
+            &mut wire_bytes,
+            &wire::encode(&Message::Event {
+                watch: 7,
+                paths: vec![b"/a".to_vec()],
+            }),
+        )
+        .unwrap();
+        let (hello_tx, hello_rx) = mpsc::sync_channel(1);
+        read_loop(io::Cursor::new(wire_bytes), &shared, &hello_tx);
+        assert!(hello_rx.recv().unwrap().is_some());
+        assert!(!lock(&shared.watches).contains_key(&7));
     }
 }

@@ -110,9 +110,9 @@ pub(super) fn draw_nerd_palette(app: &mut App, frame: &mut Frame, area: Rect) {
 /// Draw the ASCII character table picker; rows are capped so the box fits.
 pub(super) fn draw_ascii_panel(app: &mut App, frame: &mut Frame, area: Rect) {
     use crate::ascii_character_picker::{self as ascii, LEN};
-    if app.info.ascii_panel().is_none() {
+    let Some(p) = app.info.ascii_panel_mut() else {
         return;
-    }
+    };
     let width = 26u16.min(area.width);
     // Borders (2) + header (1) + rows + hint (1); cap rows so the box fits.
     let max_rows = area.height.minus(4).max(1);
@@ -151,12 +151,7 @@ pub(super) fn draw_ascii_panel(app: &mut App, frame: &mut Frame, area: Rect) {
 
     // Sync the scroll window to the highlighted row, then render that window.
     let view_h = usize::from(chunk(&chunks, 1).height);
-    if let Some(p) = app.info.ascii_panel_mut() {
-        p.ensure_visible(view_h);
-    }
-    let Some(p) = app.info.ascii_panel() else {
-        return;
-    };
+    p.ensure_visible(view_h);
     let mut lines: Vec<Line> = Vec::with_capacity(view_h);
     for idx in p.scroll..p.scroll.plus(view_h).min(LEN) {
         let code = u8::try_from(idx).unwrap_or(u8::MAX);
@@ -239,14 +234,14 @@ pub(super) fn draw_qrcode(app: &mut App, frame: &mut Frame, area: Rect) {
     );
 }
 
-/// Draw the X11 named-colour picker with swatches. No-op when closed or when
-/// the colour table is empty.
+/// Draw the X11 named-colour picker with swatches. No-op when closed (the
+/// embedded colour table is never empty).
 pub(super) fn draw_x11_panel(app: &mut App, frame: &mut Frame, area: Rect) {
     let colors = crate::x11_color_picker::colors();
     let total = colors.len();
-    if app.x11_panel.is_none() || total == 0 {
+    let Some(p) = app.x11_panel.as_mut() else {
         return;
-    }
+    };
     let width = 36u16.min(area.width);
     let max_rows = area.height.minus(4).max(1);
     let rows = u16::try_from(total).unwrap_or(u16::MAX).min(max_rows);
@@ -280,12 +275,7 @@ pub(super) fn draw_x11_panel(app: &mut App, frame: &mut Frame, area: Rect) {
     frame.render_widget(Paragraph::new(header), chunk(&chunks, 0));
 
     let view_h = usize::from(chunk(&chunks, 1).height);
-    if let Some(p) = app.x11_panel.as_mut() {
-        p.ensure_visible(view_h);
-    }
-    let Some(p) = app.x11_panel.as_ref() else {
-        return;
-    };
+    p.ensure_visible(view_h);
     let mut lines: Vec<Line> = Vec::with_capacity(view_h);
     for c in colors
         .get(p.scroll..p.scroll.plus(view_h).min(total))
@@ -338,7 +328,7 @@ pub(super) fn draw_x11_panel(app: &mut App, frame: &mut Frame, area: Rect) {
 /// back to the primary editor color like everywhere else the theme model
 /// reads a region color). Mirrors `draw_x11_panel`'s layout.
 pub(super) fn draw_theme_editor(app: &mut App, frame: &mut Frame, area: Rect) {
-    let Some(editor) = app.theme_editor.as_ref() else {
+    let Some(editor) = app.theme_editor.as_mut() else {
         return;
     };
     let total = editor.len();
@@ -372,12 +362,7 @@ pub(super) fn draw_theme_editor(app: &mut App, frame: &mut Frame, area: Rect) {
         .split(inner);
 
     let view_h = usize::from(chunk(&chunks, 0).height);
-    if let Some(p) = app.theme_editor.as_mut() {
-        p.ensure_visible(view_h);
-    }
-    let Some(editor) = app.theme_editor.as_ref() else {
-        return;
-    };
+    editor.ensure_visible(view_h);
     let mut lines: Vec<Line> = Vec::with_capacity(view_h);
     for (i, slot) in vix_theme_editor_panel::Slot::ALL
         .iter()
@@ -437,9 +422,9 @@ pub(super) fn draw_theme_editor(app: &mut App, frame: &mut Frame, area: Rect) {
 
 /// Draw the media-type (MIME) browser overlay over `media_type::all()`.
 pub(super) fn draw_media_type_panel(app: &mut App, frame: &mut Frame, area: Rect) {
-    if app.info.media_type_panel().is_none() {
+    let Some(p) = app.info.media_type_panel_mut() else {
         return;
-    }
+    };
     let table = crate::media_type::all();
     let width = 64u16.min(area.width);
     let height = (area.height.minus(4)).max(6).min(area.height);
@@ -450,9 +435,6 @@ pub(super) fn draw_media_type_panel(app: &mut App, frame: &mut Frame, area: Rect
         height,
     };
     frame.render_widget(Clear, rect);
-    let Some(p) = app.info.media_type_panel() else {
-        return;
-    };
     let block = Block::default()
         .style(theme::base())
         .borders(Borders::ALL)
@@ -486,12 +468,7 @@ pub(super) fn draw_media_type_panel(app: &mut App, frame: &mut Frame, area: Rect
     frame.render_widget(Paragraph::new(filter), chunk(&chunks, 0));
 
     let view_h = usize::from(chunk(&chunks, 1).height);
-    if let Some(p) = app.info.media_type_panel_mut() {
-        p.ensure_visible(view_h);
-    }
-    let Some(p) = app.info.media_type_panel() else {
-        return;
-    };
+    p.ensure_visible(view_h);
     let filtered = p.matches();
     let total = filtered.len();
     let mut lines: Vec<Line> = Vec::with_capacity(view_h);
@@ -571,9 +548,9 @@ fn todo_tree_row_text(p: &crate::todo_tree::Panel, row: &crate::todo_tree::Row) 
 /// under each, its items.
 pub(super) fn draw_todo_tree(app: &mut App, frame: &mut Frame, area: Rect) {
     use crate::todo_tree::{GroupBy, Row};
-    if app.todo_tree.is_none() {
+    let Some(p) = app.todo_tree.as_mut() else {
         return;
-    }
+    };
     let width = 90u16.min(area.width);
     let height = (area.height.minus(4)).max(6).min(area.height);
     let rect = Rect {
@@ -583,9 +560,6 @@ pub(super) fn draw_todo_tree(app: &mut App, frame: &mut Frame, area: Rect) {
         height,
     };
     frame.render_widget(Clear, rect);
-    let Some(p) = app.todo_tree.as_ref() else {
-        return;
-    };
     let grouping = match p.group_by {
         GroupBy::Tag => t!("ui.todo_tree_by_tag"),
         GroupBy::File => t!("ui.todo_tree_by_file"),
@@ -609,12 +583,7 @@ pub(super) fn draw_todo_tree(app: &mut App, frame: &mut Frame, area: Rect) {
         .split(inner);
 
     let view_h = usize::from(chunk(&chunks, 0).height);
-    if let Some(p) = app.todo_tree.as_mut() {
-        p.ensure_visible(view_h);
-    }
-    let Some(p) = app.todo_tree.as_ref() else {
-        return;
-    };
+    p.ensure_visible(view_h);
     let rows = p.rows();
     let total = rows.len();
     let show_bar = total > view_h && chunk(&chunks, 0).width > 1;
@@ -668,3 +637,30 @@ pub(super) fn draw_todo_tree(app: &mut App, frame: &mut Frame, area: Rect) {
 #[cfg(test)]
 #[path = "tests_r3_picker_panels.rs"]
 mod r3_tests;
+
+#[cfg(test)]
+mod l2_tests {
+    use super::{draw_x11_panel, todo_tree_row_text};
+    use crate::app::cov4::{app_at, temp};
+    use ratatui::{Terminal, backend::TestBackend, layout::Rect};
+
+    #[test]
+    fn l2_x11_narrow_and_todo_tree_oob_row() {
+        let mut app = app_at(&temp("l2-picker"));
+        app.x11_panel = Some(crate::x11_color_picker::Panel::open());
+        // Narrow area (width 3 -> inner width 1 -> show_bar == false) + normal area.
+        let mut narrow = Terminal::new(TestBackend::new(3, 10)).unwrap();
+        narrow
+            .draw(|f| draw_x11_panel(&mut app, f, Rect::new(0, 0, 3, 10)))
+            .unwrap();
+        let mut wide = Terminal::new(TestBackend::new(50, 12)).unwrap();
+        wide.draw(|f| draw_x11_panel(&mut app, f, Rect::new(0, 0, 50, 12)))
+            .unwrap();
+
+        let panel = crate::todo_tree::Panel::new(Vec::new());
+        assert_eq!(
+            todo_tree_row_text(&panel, &crate::todo_tree::Row::Item(99)),
+            ""
+        );
+    }
+}

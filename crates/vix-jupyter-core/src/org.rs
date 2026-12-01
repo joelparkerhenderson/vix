@@ -311,5 +311,6 @@ mod tests {
         let buf = "#+begin_src sh\necho\n#+end_src";
         let out = apply(buf, &results_edit(buf, 2, Some("#+RESULTS:\n: hi\n")));
         assert_eq!(out, "#+begin_src sh\necho\n#+end_src\n\n#+RESULTS:\n: hi\n");
+        assert_eq!(line_offset(buf, 0), 0);
     }
 }

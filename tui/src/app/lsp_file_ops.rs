@@ -305,4 +305,46 @@ mod tests {
         assert_eq!(groups[1].1.len(), 2);
         assert_eq!(group_ops([]).len(), 0);
     }
+
+    #[test]
+    fn k4_lsp_file_ops_edge_branches() {
+        use crate::app::cov4::{app_at, temp};
+        let dir = temp("k4-lsp-fops");
+        let mut app = app_at(&dir);
+
+        // run_pending_file_op when None
+        app.run_pending_file_op();
+
+        // on_will_file_ops_reply with last=false keeps pending_file_op
+        app.pending_file_op = Some(PendingFileOp {
+            since: Instant::now()
+                .checked_sub(FILE_OP_WAIT + Duration::from_secs(1))
+                .expect("time sub"),
+            cont: FileOpCont::Delete(Vec::new()),
+        });
+        app.on_will_file_ops_reply(&[], false);
+        assert!(app.pending_file_op.is_some());
+
+        // expire_pending_file_op runs expired pending op
+        app.expire_pending_file_op();
+        assert!(app.pending_file_op.is_none());
+
+        // announce_file_ops drains excess beyond ANNOUNCED_KEPT
+        for i in 0..=ANNOUNCED_KEPT {
+            app.watch_scan.announced.push((
+                dir.join(format!("f{i}.rs")),
+                crate::lsp_core::file_ops::FileChangeType::Created,
+            ));
+        }
+        app.announce_file_ops(&[]);
+        assert_eq!(app.watch_scan.announced.len(), ANNOUNCED_KEPT);
+
+        // scan_watched_files when watch_roots is empty returns early
+        let mut events = Vec::new();
+        app.watch_scan.next_scan = None;
+        app.scan_watched_files(&mut events);
+        assert_eq!(events.len(), 0);
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }

@@ -299,3 +299,45 @@ impl App {
 fn matcher_first_line(message: &str) -> &str {
     message.lines().next().unwrap_or("")
 }
+
+#[cfg(test)]
+mod k4_task_problems_tests {
+    use super::*;
+    use crate::app::cov4::{app_at, temp};
+
+    #[test]
+    fn k4_task_problems_severity_paths_and_cwd() {
+        // severity_color & severity_text for all severities
+        assert_eq!(severity_color(Severity::Error), ratatui::style::Color::Red);
+        assert_eq!(
+            severity_color(Severity::Warning),
+            ratatui::style::Color::Yellow
+        );
+        assert_eq!(severity_color(Severity::Info), ratatui::style::Color::Cyan);
+        assert_ne!(severity_text(Severity::Info, "note"), "");
+
+        let dir = temp("k4-task-probs");
+        let f = dir.join("main.rs");
+        std::fs::write(&f, "fn main() {}\n").expect("write");
+        let mut app = app_at(&dir);
+
+        // begin_task_scan with nonexistent cwd hits canonicalize fallback;
+        // then scanning a problem in root hits `from_root` fallback in task_problem_path
+        // and non-empty cwd branch in dock_line_location.
+        let ghost_cwd = dir.join("missing-cwd");
+        app.begin_task_scan(&ghost_cwd, None);
+        app.scan_task_line("main.rs:1:1: error: boom");
+        app.finish_task_scan();
+        assert_eq!(app.task_problem_path(0).as_deref(), Some(f.as_path()));
+        assert!(app.dock_line_location("main.rs:1:1: error: boom").is_some());
+
+        // Nonexistent root in task_problem_rows hits canonicalize fallback
+        let mut ghost_app = app_at(&dir.join("missing-root"));
+        ghost_app.begin_task_scan(&dir, None);
+        ghost_app.scan_task_line("main.rs:1:1: error: boom");
+        ghost_app.finish_task_scan();
+        assert_eq!(ghost_app.task_problem_hits().len(), 1);
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}

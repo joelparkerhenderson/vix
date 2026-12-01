@@ -537,18 +537,19 @@ mod tests {
 
     #[test]
     fn resize_follows_the_pointer_and_clamps_the_ratio() {
-        let mut p = Pane::Leaf(0);
-        p.split_leaf(0, SplitDir::Vertical, 1);
-        if let Pane::Split { ratio, .. } = &mut p {
-            *ratio = 25;
-        }
+        let mut p = Pane::Split {
+            dir: SplitDir::Vertical,
+            ratio: 25,
+            first: Box::new(Pane::Leaf(0)),
+            second: Box::new(Pane::Leaf(1)),
+        };
         let div = p.dividers(area())[0].1;
         assert_eq!(div.x, 20);
         assert!(p.resize_at(area(), div.x, 3));
-        let Pane::Split { ratio, .. } = &p else {
-            unreachable!("still a split")
-        };
-        assert_eq!(*ratio, 25, "col 20 of 80 is 25%");
+        assert!(
+            matches!(p, Pane::Split { ratio: 25, .. }),
+            "col 20 of 80 is 25%"
+        );
         // A nested divider is found inside its own sub-area.
         let mut p = grid();
         let inner = p.dividers(area())[1];

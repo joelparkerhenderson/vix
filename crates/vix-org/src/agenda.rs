@@ -111,20 +111,16 @@ pub fn render_agenda(items: &[AgendaItem]) -> (String, Vec<Option<usize>>) {
     push(&mut buf, &mut map, "#+title: Agenda", None);
 
     // Dated entries, sorted by (date, kind, headline, file) and grouped by date.
-    let mut dated: Vec<usize> = (0..items.len())
-        .filter(|&i| items.get(i).is_some_and(|it| it.date.is_some()))
+    let mut dated: Vec<(usize, &AgendaItem)> = items
+        .iter()
+        .enumerate()
+        .filter(|(_, it)| it.date.is_some())
         .collect();
-    dated.sort_by(|&a, &b| {
-        let (Some(x), Some(y)) = (items.get(a), items.get(b)) else {
-            return std::cmp::Ordering::Equal;
-        };
+    dated.sort_by(|(_, x), (_, y)| {
         (&x.date, &x.kind, &x.headline, &x.file).cmp(&(&y.date, &y.kind, &y.headline, &y.file))
     });
     let mut last: Option<&str> = None;
-    for &i in &dated {
-        let Some(it) = items.get(i) else {
-            continue;
-        };
+    for &(i, it) in &dated {
         let date = it.date.as_deref().unwrap_or_default();
         if last != Some(date) {
             push(&mut buf, &mut map, "", None);
@@ -140,16 +136,15 @@ pub fn render_agenda(items: &[AgendaItem]) -> (String, Vec<Option<usize>>) {
     }
 
     // Unscheduled TODOs, in document order.
-    let undated: Vec<usize> = (0..items.len())
-        .filter(|&i| items.get(i).is_some_and(|it| it.date.is_none()))
+    let undated: Vec<(usize, &AgendaItem)> = items
+        .iter()
+        .enumerate()
+        .filter(|(_, it)| it.date.is_none())
         .collect();
     if !undated.is_empty() {
         push(&mut buf, &mut map, "", None);
         push(&mut buf, &mut map, "* Unscheduled tasks", None);
-        for &i in &undated {
-            let Some(it) = items.get(i) else {
-                continue;
-            };
+        for &(i, it) in &undated {
             push(
                 &mut buf,
                 &mut map,
@@ -503,4 +498,17 @@ pub fn clock_out(text: &str, now: &str) -> Option<String> {
         .collect();
     *lines.get_mut(idx)? = format!("{lead}CLOCK: [{start}]--[{now}] =>  {}", hhmm(minutes));
     Some(lines.join("\n"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn headline_text_and_tags_edge_cases() {
+        assert_eq!(headline_text("plain line"), "plain line");
+        assert_eq!(headline_tags("nowhitespace"), Vec::<String>::new());
+        assert_eq!(headline_tags("* heading ::"), Vec::<String>::new());
+        assert_eq!(headline_tags("* heading :bad!tag:"), Vec::<String>::new());
+    }
 }

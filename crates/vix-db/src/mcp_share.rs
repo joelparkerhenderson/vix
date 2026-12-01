@@ -1197,10 +1197,14 @@ mod tests {
             check_query("/* outer /* inner */ */   "),
             Err(Refusal::Empty)
         ));
-        // A dropped live connection inside `ReadOnly` reports `ShareError::Timeout`.
+        // An expired deadline abandons the connection and returns `ShareError::Timeout`.
         let conn = sqlite("dropped-conn", 1);
         let mut ro = ReadOnly::open(&conn).unwrap();
-        ro.conn = None;
+        ro.deadline = tokio::time::Instant::now()
+            .checked_sub(Duration::from_secs(1))
+            .unwrap_or_else(tokio::time::Instant::now);
+        assert!(matches!(ro.query("SELECT 1", 10), Err(ShareError::Timeout)));
+        // A second query on the already-abandoned handle also reports `ShareError::Timeout`.
         assert!(matches!(ro.query("SELECT 1", 10), Err(ShareError::Timeout)));
         ro.finish();
     }

@@ -96,6 +96,11 @@ impl Source {
         self.len == 0
     }
 
+    #[cfg(test)]
+    pub(crate) fn from_raw_for_test(file: File, len: u64) -> Self {
+        Self { file, len }
+    }
+
     /// Up to `max` bytes from `offset`, clamped to the file's length.
     ///
     /// # Errors
@@ -608,6 +613,40 @@ mod tests {
     #[test]
     fn refuses_a_directory() {
         assert!(Source::open(&std::env::temp_dir()).is_err());
+    }
+
+    #[test]
+    fn truncated_file_and_boundary_scans() {
+        let path = temp_file(b"alpha\nbeta\ngamma\n");
+        let src = Source::open(&path).unwrap();
+        assert_eq!(src.lines_from(0, 0).unwrap(), Vec::new());
+        assert_eq!(src.lines_from(src.len(), 2).unwrap(), Vec::new());
+
+        // Truncate after open: chunk reads come back empty.
+        std::fs::write(&path, b"").unwrap();
+        assert_eq!(src.forward(0, 3).unwrap(), 0);
+        assert_eq!(
+            src.lines_from(0, 2).unwrap(),
+            vec![LineSpan { start: 0, end: 0 }]
+        );
+        assert_eq!(src.count_newlines(0, src.len()).unwrap(), 0);
+        std::fs::remove_file(path).unwrap();
+
+        // Exact `MAX_LINE_SCAN_BYTES` file with no newlines exercises virtual line cap at EOF.
+        let cap_len = usize::try_from(MAX_LINE_SCAN_BYTES).unwrap();
+        let big = vec![b'x'; cap_len];
+        let big_path = temp_file(&big);
+        let big_src = Source::open(&big_path).unwrap();
+        assert_eq!(big_src.forward(0, 1).unwrap(), 0);
+        let spans = big_src.lines_from(0, 2).unwrap();
+        assert_eq!(
+            spans,
+            vec![LineSpan {
+                start: 0,
+                end: MAX_LINE_SCAN_BYTES
+            }]
+        );
+        std::fs::remove_file(big_path).unwrap();
     }
 
     proptest! {

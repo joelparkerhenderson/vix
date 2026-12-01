@@ -739,11 +739,9 @@ impl Dap {
         breakpoints: HashMap<String, Vec<SourceBreakpoint>>,
         extra: serde_json::Map<String, Value>,
     ) -> bool {
-        let mut args = build_launch_args(adapter, program_path);
-        if let Value::Object(map) = &mut args {
-            map.extend(extra);
-        }
-        self.start_session(adapter, ("launch", args), breakpoints)
+        let mut args = build_launch_map(adapter, program_path);
+        args.extend(extra);
+        self.start_session(adapter, ("launch", Value::Object(args)), breakpoints)
     }
 
     /// Spawn `adapter` and begin the handshake that ends in `start_request`.
@@ -1438,9 +1436,9 @@ impl Session {
     }
 }
 
-/// Build the `launch` arguments by merging the adapter's `launch` map (values
-/// with `{program}` expanded) with the program path.
-fn build_launch_args(adapter: &DebugAdapter, program_path: &str) -> Value {
+/// Build the `launch` argument map by merging the adapter's `launch` map
+/// (values with `{program}` expanded) with the program path.
+fn build_launch_map(adapter: &DebugAdapter, program_path: &str) -> serde_json::Map<String, Value> {
     let mut map = serde_json::Map::new();
     map.insert(
         "program".to_string(),
@@ -1456,7 +1454,12 @@ fn build_launch_args(adapter: &DebugAdapter, program_path: &str) -> Value {
             Value::String(v.replace("{program}", program_path)),
         );
     }
-    Value::Object(map)
+    map
+}
+
+/// Build the `launch` arguments as a JSON object.
+fn build_launch_args(adapter: &DebugAdapter, program_path: &str) -> Value {
+    Value::Object(build_launch_map(adapter, program_path))
 }
 
 /// Build the `attach` arguments from the adapter's `attach` map, with
@@ -1639,11 +1642,21 @@ fn spawn_reader(mut stdout: impl Read + Send + 'static, tx: Sender<Incoming>) {
 /// and starts in `workdir`.
 #[cfg(feature = "process")]
 fn spawn_adapter(adapter: &DebugAdapter, workdir: Option<&std::path::Path>) -> Option<Child> {
+    spawn_adapter_with(&*vix_authority::current(), adapter, workdir)
+}
+
+/// Inner helper for [`spawn_adapter`] taking an explicit authority so remote
+/// spawn paths can be unit-tested without mutating the process-wide slot.
+#[cfg(feature = "process")]
+fn spawn_adapter_with(
+    auth: &dyn vix_authority::Authority,
+    adapter: &DebugAdapter,
+    workdir: Option<&std::path::Path>,
+) -> Option<Child> {
     let (prog, args) = adapter.command.split_first()?;
-    let auth = vix_authority::current();
     let mut spec = vix_authority::ProcessSpec::new(prog).args(args);
     if !auth.is_local() {
-        if !vix_authority::can_run(&*auth, prog) {
+        if !vix_authority::can_run(auth, prog) {
             return None;
         }
         if let Some(dir) = workdir {
@@ -1943,5 +1956,150 @@ mod tests {
         assert!(
             matches!(events.get(1), Some(DapEvent::Stopped { reason, thread_id: 0 }) if reason == "step")
         );
+    }
+
+    #[cfg(all(unix, feature = "process"))]
+    #[test]
+    fn session_preconfigure_capabilities_poll_and_io_edges() {
+        let true_adapter = DebugAdapter::new("true", vec![], vec!["true".into()]);
+        let mk_session = || {
+            let mut child = spawn_adapter(&true_adapter, None).unwrap();
+            let _ = child.wait();
+            let (tx, rx) = channel();
+            let (wtx, wrx) = channel();
+            let s = Session {
+                child,
+                writer: wtx,
+                rx,
+                seq: 1,
+                pending: HashMap::new(),
+                start_request: ("launch", json!({})),
+                breakpoints: HashMap::new(),
+                function_breakpoints: Vec::new(),
+                instruction_breakpoints: Vec::new(),
+                data_breakpoints: Vec::new(),
+                configured: false,
+                thread_id: Some(1),
+                frame_id: None,
+                stopped: true,
+                capabilities: Capabilities::default(),
+            };
+            (s, tx, wrx)
+        };
+
+        let (mut s, tx, _wrx) = mk_session();
+        // `send_data_breakpoints` with unsupported capability is a no-op.
+        s.send_data_breakpoints();
+        let mut dap = Dap::new();
+        dap.session = Some(s);
+
+        // Capability-gated commands return false when adapter doesn't advertise them.
+        assert!(!dap.set_instruction_breakpoints(vec![InstructionBreakpoint::new("0x1")]));
+        assert!(!dap.set_data_breakpoints(vec![DataBreakpoint::new("d", "x")]));
+        assert!(!dap.set_variable(1, "x", "2"));
+
+        // Pre-configured session updates breakpoints without sending them yet.
+        dap.set_breakpoints("/a.rs", &[SourceBreakpoint::new(1)]);
+        dap.set_function_breakpoints(vec![FunctionBreakpoint::new("main")]);
+        let sess = dap.session.as_mut().unwrap();
+        sess.capabilities = Capabilities::from_json(&json!({
+            "supportsInstructionBreakpoints": true,
+            "supportsDataBreakpoints": true,
+        }));
+        assert!(dap.set_instruction_breakpoints(vec![InstructionBreakpoint::new("0x1")]));
+        assert!(dap.set_data_breakpoints(vec![DataBreakpoint::new("d", "x")]));
+        // `evaluate` with `frame_id == None` omits `frameId`.
+        dap.evaluate("1+1");
+
+        // Response edge cases: unknown seq, empty stack, stale scopes, scopes with no auto-expand.
+        let mut events = Vec::new();
+        dap.handle(
+            &json!({"type": "response", "request_seq": 9999, "success": true}),
+            &mut events,
+        );
+        let sess = dap.session.as_mut().unwrap();
+        sess.pending.insert(101, Pending::StackTrace);
+        sess.pending.insert(102, Pending::Scopes(99));
+        sess.pending.insert(103, Pending::Scopes(5));
+        sess.frame_id = Some(5);
+        dap.handle(
+            &json!({"type": "response", "request_seq": 101, "success": true, "body": {"stackFrames": []}}),
+            &mut events,
+        );
+        dap.handle(
+            &json!({"type": "response", "request_seq": 102, "success": true, "body": {"scopes": []}}),
+            &mut events,
+        );
+        dap.handle(
+            &json!({"type": "response", "request_seq": 103, "success": true, "body": {"scopes": [{"name": "Empty", "variablesReference": 0}]}}),
+            &mut events,
+        );
+        assert!(
+            events
+                .iter()
+                .any(|e| matches!(e, DapEvent::Stack(f) if f.is_empty()))
+        );
+        assert!(
+            events
+                .iter()
+                .any(|e| matches!(e, DapEvent::Scopes { frame_id: 5, .. }))
+        );
+
+        // `poll` handles `Incoming::Exited`.
+        tx.send(Incoming::Exited).unwrap();
+        let polled = dap.poll();
+        assert!(matches!(polled.as_slice(), [DapEvent::Terminated]));
+        assert!(!dap.is_active());
+
+        // `poll` handles `Incoming::Framing` even after a preceding `terminated` event cleared session.
+        let (s2, tx2, _wrx2) = mk_session();
+        dap.session = Some(s2);
+        tx2.send(Incoming::Message(
+            json!({"type": "event", "event": "terminated"}),
+        ))
+        .unwrap();
+        tx2.send(Incoming::Framing(frame::FrameError::BadHeader))
+            .unwrap();
+        let polled = dap.poll();
+        assert!(
+            polled
+                .iter()
+                .any(|e| matches!(e, DapEvent::ConnectionDropped(_)))
+        );
+    }
+
+    #[cfg(all(unix, feature = "process"))]
+    #[test]
+    fn spawn_reader_writer_and_remote_adapter_edges() {
+        let true_adapter = DebugAdapter::new("true", vec![], vec!["true".into()]);
+        // `spawn_reader` exits cleanly on `ReadEnd::Stopped` when receiver is dropped.
+        let (rtx, rrx) = channel();
+        drop(rrx);
+        let framed = frame::encode(&json!({"type": "event", "event": "output"}));
+        spawn_reader(std::io::Cursor::new(framed), rtx);
+
+        // `spawn_writer` returns cleanly when writing to a closed child pipe fails.
+        let mut short = spawn_adapter(&true_adapter, None).unwrap();
+        let stdin = short.stdin.take().unwrap();
+        let _ = short.wait();
+        let (wtx, wrx) = channel();
+        spawn_writer(stdin, wrx);
+        let _ = wtx.send(vec![b'x'; 128 * 1024]);
+        let _ = wtx.send(vec![b'x'; 128 * 1024]);
+        std::thread::sleep(std::time::Duration::from_millis(20));
+
+        // Remote `FakeAuthority`: missing program returns None; existing program applies workdir.
+        let dir = std::env::temp_dir().join(format!("vix-dap-fake-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("work")).unwrap();
+        let fake = vix_authority::FakeAuthority::new(&dir).unwrap();
+        let missing = DebugAdapter::new("nope", vec![], vec!["vix-nonexistent-dap-bin-999".into()]);
+        assert!(spawn_adapter_with(&fake, &missing, None).is_none());
+        let mut c =
+            spawn_adapter_with(&fake, &true_adapter, Some(std::path::Path::new("/work"))).unwrap();
+        let _ = c.wait();
+        let mut c2 = spawn_adapter_with(&fake, &true_adapter, None).unwrap();
+        let _ = c2.wait();
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

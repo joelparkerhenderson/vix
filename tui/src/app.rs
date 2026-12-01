@@ -125,6 +125,9 @@ pub(crate) mod cov4;
 #[cfg(test)]
 #[path = "app/tests_cov5.rs"]
 mod cov5;
+#[cfg(test)]
+#[path = "app/tests_cov6.rs"]
+mod cov6;
 mod enclosing_symbol;
 mod large_file;
 mod lsp_dap;
@@ -3455,18 +3458,28 @@ impl App {
         self.status = t!("status.stdin_buffer").into();
     }
 
+    /// Open a new tab holding `content` and return a mutable reference to it.
+    #[expect(
+        clippy::expect_used,
+        reason = "new_tab_with_content unconditionally appends and activates a tab"
+    )]
+    pub(super) fn new_tab_mut(&mut self, content: &str) -> &mut crate::editor::Tab {
+        self.editor.new_tab_with_content(content);
+        self.editor
+            .active_tab_mut()
+            .expect("new_tab_with_content just pushed a tab")
+    }
+
     /// Open `content` as a read-only tab titled exactly `title` (T207: a
     /// commit's diff, or a file's content at some revision) -- a synthetic
     /// `path` (never a real file) is how `Tab::title()` shows arbitrary text;
     /// `read_only` plus `App::save`'s own guard on it keeps `Ctrl+S` from
     /// ever trying to write to that path.
     fn open_readonly_text_tab(&mut self, title: &str, content: &str) {
-        self.editor.new_tab_with_content(content);
-        if let Some(t) = self.editor.active_tab_mut() {
-            t.path = Some(PathBuf::from(title));
-            t.dirty = false;
-            t.read_only = true;
-        }
+        let t = self.new_tab_mut(content);
+        t.path = Some(PathBuf::from(title));
+        t.dirty = false;
+        t.read_only = true;
         self.focus = Focus::Editor;
     }
 
@@ -4183,15 +4196,18 @@ impl App {
     /// the line limit; falls through to [`App::run_lsp_action`].
     fn run_search_action(&mut self, action: &str) -> bool {
         match action {
-            "edit.find" => self.start_search(false),
+            "edit.find" => {
+                self.start_search(false);
+            }
             "edit.find_next" => self.find_step(true),
             "edit.find_prev" => self.find_step(false),
-            "edit.replace" => self.start_search(true),
-            "edit.query_replace" => {
+            "edit.replace" => {
                 self.start_search(true);
-                if let Some(s) = self.search.as_mut() {
-                    s.flags.insert(SearchFlags::INTERACTIVE);
-                }
+            }
+            "edit.query_replace" => {
+                self.start_search(true)
+                    .flags
+                    .insert(SearchFlags::INTERACTIVE);
             }
             "search.workspace" => self.open_workspace_search(false),
             "search.subproject" => self.open_subproject_search(),
@@ -4896,15 +4912,16 @@ impl App {
                 }
                 self.code_lens_saved(&p);
                 self.doc_extras_saved(&p);
-                // Persist the undo tree alongside the saved content.
-                if self.settings.editor_behavior.persistent_undo
-                    && let Some(tab) = self.editor.active_tab()
-                {
-                    crate::undo_store::save(&p, &tab.text(), tab.editor.code_ref().history());
-                }
-                // And a Local History snapshot (T720).
-                if let Some(tab) = self.editor.active_tab() {
-                    self.take_local_history_snapshot(&p, &tab.text());
+                // Persist the undo tree and a Local History snapshot alongside
+                // the saved content (T720).
+                if let Some(saved_text) = self.editor.active_tab().map(|tab| {
+                    let text = tab.text();
+                    if self.settings.editor_behavior.persistent_undo {
+                        crate::undo_store::save(&p, &text, tab.editor.code_ref().history());
+                    }
+                    text
+                }) {
+                    self.take_local_history_snapshot(&p, &saved_text);
                 }
                 // Anchored IM threads that moved with the text (T753).
                 self.im_threads_saved(&p);
@@ -5128,26 +5145,25 @@ impl App {
     /// Apply a case transform to the current selection, re-selecting the result.
     /// No-op (with a status) when there is no selection or the tab is an image.
     fn change_case(&mut self, f: fn(&str) -> String) {
-        let found = self.editor.active_tab().and_then(|t| {
-            if t.is_image() {
-                return None;
-            }
-            let (s, e) = t.editor.selection_span()?;
-            (s != e).then(|| (s, e, t.editor.char_text(s, e)))
-        });
+        let Some(t) = self.editor.active_tab_mut() else {
+            self.status = t!("status.no_selection").into();
+            return;
+        };
+        let found = (!t.is_image())
+            .then(|| t.editor.selection_span())
+            .flatten()
+            .and_then(|(s, e)| (s != e).then(|| (s, e, t.editor.char_text(s, e))));
         let Some((s, e, text)) = found else {
             self.status = t!("status.no_selection").into();
             return;
         };
         let new = f(&text);
         let new_len = new.chars().count();
-        if let Some(t) = self.editor.active_tab_mut() {
-            replace_char_span(t, (s, e), &new);
-            t.editor
-                .set_selection(Some(Selection::new(s, s.plus(new_len))));
-            t.dirty = true;
-            t.preview = false;
-        }
+        replace_char_span(t, (s, e), &new);
+        t.editor
+            .set_selection(Some(Selection::new(s, s.plus(new_len))));
+        t.dirty = true;
+        t.preview = false;
     }
 
     /// Apply a text transform to the selection, or to the whole buffer when
@@ -5196,29 +5212,27 @@ impl App {
             }
         };
         let output_len = output.chars().count();
-        if let Some(tab) = self.editor.active_tab_mut() {
-            // Place the caret at the end of the replacement so it stays in range
-            // even when the new text is shorter than the old (set_content leaves
-            // the old cursor untouched, which would otherwise point past the end).
-            let (new, caret) = match target {
-                None => (output, output_len),
-                Some((start, end)) => {
-                    let chars: Vec<char> = tab.editor.get_content().chars().collect();
-                    let n = chars.len();
-                    let start = start.min(n);
-                    let end = end.min(n).max(start);
-                    let mut out: String = chars.get(..start).unwrap_or(&[]).iter().collect();
-                    out.push_str(&output);
-                    out.extend(chars.get(end..).unwrap_or(&[]));
-                    (out, start.plus(output_len))
-                }
-            };
-            tab.editor.set_content(&new);
-            tab.editor.set_selection(None);
-            tab.editor.set_cursor(caret);
-            tab.dirty = true;
-            tab.preview = false;
-        }
+        // Place the caret at the end of the replacement so it stays in range
+        // even when the new text is shorter than the old (set_content leaves
+        // the old cursor untouched, which would otherwise point past the end).
+        let (new, caret) = match target {
+            None => (output, output_len),
+            Some((start, end)) => {
+                let chars: Vec<char> = tab.editor.get_content().chars().collect();
+                let n = chars.len();
+                let start = start.min(n);
+                let end = end.min(n).max(start);
+                let mut out: String = chars.get(..start).unwrap_or(&[]).iter().collect();
+                out.push_str(&output);
+                out.extend(chars.get(end..).unwrap_or(&[]));
+                (out, start.plus(output_len))
+            }
+        };
+        tab.editor.set_content(&new);
+        tab.editor.set_selection(None);
+        tab.editor.set_cursor(caret);
+        tab.dirty = true;
+        tab.preview = false;
     }
 
     /// Open a fresh throwaway scratch buffer (unsaved, with a header line).
@@ -5536,7 +5550,11 @@ impl App {
     /// Request code actions for the selection (or cursor line), passing the
     /// overlapping diagnostics in the request context.
     fn request_code_action(&mut self) {
-        let Some(path) = self.active_path() else {
+        let Some(t) = self.editor.active_tab_mut() else {
+            self.status = t!("status.lsp_inactive").to_string();
+            return;
+        };
+        let Some(path) = t.path.clone() else {
             self.status = t!("status.lsp_inactive").to_string();
             return;
         };
@@ -5547,9 +5565,6 @@ impl App {
         let enc = self.lsp.encoding_for(&path);
         // Range: the selection if any, else the whole cursor line.
         let (start, end) = {
-            let Some(t) = self.editor.active_tab_mut() else {
-                return;
-            };
             let sel = t.editor.get_selection().filter(|s| !s.is_empty());
             let code = t.editor.code_ref();
             if let Some(s) = sel {
@@ -5647,20 +5662,15 @@ impl App {
     /// running (which resets to idle and keeps the dialog open).
     fn pomodoro_primary(&mut self) {
         use crate::pomodoro_tool::Phase;
-        match self.pomodoro.as_ref().map(|t| t.phase) {
-            Some(Phase::Idle) => {
-                self.pomodoro_last_tick = Some(std::time::Instant::now());
-                if let Some(t) = self.pomodoro.as_mut() {
-                    t.start();
-                }
-                self.visible.set(Visible::POMODORO, false); // run in the background
-            }
-            Some(_) => {
-                if let Some(t) = self.pomodoro.as_mut() {
-                    t.stop();
-                }
-            }
-            None => {}
+        let Some(t) = self.pomodoro.as_mut() else {
+            return;
+        };
+        if t.phase == Phase::Idle {
+            t.start();
+            self.pomodoro_last_tick = Some(std::time::Instant::now());
+            self.visible.set(Visible::POMODORO, false); // run in the background
+        } else {
+            t.stop();
         }
     }
 
@@ -5677,10 +5687,10 @@ impl App {
     /// last tick, performing phase transitions. Called once per event-loop pass.
     pub fn poll_pomodoro(&mut self) {
         use crate::pomodoro_tool::Tick;
-        if !self.pomodoro_running() {
+        let Some(timer) = self.pomodoro.as_mut().filter(|t| t.is_running()) else {
             self.pomodoro_last_tick = None;
             return;
-        }
+        };
         let now = std::time::Instant::now();
         let last = *self.pomodoro_last_tick.get_or_insert(now);
         let secs = now.duration_since(last).as_secs();
@@ -5689,22 +5699,20 @@ impl App {
         }
         // Keep the fractional remainder so the countdown stays accurate over time.
         self.pomodoro_last_tick = Some(later(last, std::time::Duration::from_secs(secs)));
-        if let Some(timer) = self.pomodoro.as_mut() {
-            match timer.tick(secs) {
-                Tick::BreakStarted => {
-                    // Same text as `ui.pomodoro_break_label` (Run H, T524:
-                    // was a separate, identical-in-every-locale duplicate
-                    // key, despite living in a different namespace file).
-                    self.status = t!("ui.pomodoro_break_label").to_string();
-                    self.visible.set(Visible::POMODORO, true); // surface the break alert
-                }
-                Tick::Finished => {
-                    self.status = t!("status.pomodoro_done").to_string();
-                    self.pomodoro = None;
-                    self.visible.set(Visible::POMODORO, false);
-                }
-                Tick::None => {}
+        match timer.tick(secs) {
+            Tick::BreakStarted => {
+                // Same text as `ui.pomodoro_break_label` (Run H, T524:
+                // was a separate, identical-in-every-locale duplicate
+                // key, despite living in a different namespace file).
+                self.status = t!("ui.pomodoro_break_label").to_string();
+                self.visible.set(Visible::POMODORO, true); // surface the break alert
             }
+            Tick::Finished => {
+                self.status = t!("status.pomodoro_done").to_string();
+                self.pomodoro = None;
+                self.visible.set(Visible::POMODORO, false);
+            }
+            Tick::None => {}
         }
     }
 
@@ -5863,46 +5871,33 @@ impl App {
     pub fn refresh_spellcheck(&mut self) {
         self.spell_key = self.active_revision_key();
         self.ensure_speller();
-        if self.speller.is_none() {
+        let Some(sc) = self.speller.as_ref() else {
             if let Some(t) = self.editor.active_tab_mut() {
                 t.editor.clear_spell_marks();
             }
             return;
-        }
+        };
         // 1. Gather (base char offset, text) for each comment/string range.
-        let chunks: Option<Vec<(usize, String)>> = self.editor.active_tab().and_then(|t| {
-            if t.is_image() {
-                return None;
-            }
-            Some(
-                t.editor
-                    .comment_string_ranges()
-                    .into_iter()
-                    .map(|(s, e)| (s, t.editor.char_text(s, e)))
-                    .collect(),
-            )
-        });
-        let Some(chunks) = chunks else {
-            if let Some(t) = self.editor.active_tab_mut() {
-                t.editor.clear_spell_marks();
-            }
+        let Some(t) = self.editor.active_tab_mut() else {
             return;
         };
-        // 2. Compute misspelled spans with the checker (borrow scoped, then dropped).
-        let spans = match self.speller.as_ref() {
-            Some(sc) => {
-                let mut spans = Vec::new();
-                for (base, text) in &chunks {
-                    spans.extend(sc.misspellings_in(text, *base));
-                }
-                spans
-            }
-            None => Vec::new(),
-        };
-        // 3. Apply the underline marks.
-        if let Some(t) = self.editor.active_tab_mut() {
-            t.editor.set_spell_marks(spans);
+        if t.is_image() {
+            t.editor.clear_spell_marks();
+            return;
         }
+        let chunks: Vec<(usize, String)> = t
+            .editor
+            .comment_string_ranges()
+            .into_iter()
+            .map(|(s, e)| (s, t.editor.char_text(s, e)))
+            .collect();
+        // 2. Compute misspelled spans with the checker (disjoint from `self.editor`).
+        let mut spans = Vec::new();
+        for (base, text) in &chunks {
+            spans.extend(sc.misspellings_in(text, *base));
+        }
+        // 3. Apply the underline marks.
+        t.editor.set_spell_marks(spans);
     }
 
     /// Open the spell-suggestion popup (Ctrl+;) for the misspelled word at the
@@ -5912,7 +5907,7 @@ impl App {
         if self.flags.contains(AppFlags::SPELLCHECK) {
             self.ensure_speller();
         }
-        if self.speller.is_none() {
+        let Some(sc) = self.speller.as_ref() else {
             self.status = match self.speller_error.as_deref() {
                 // Spell-checking is on, but loading genuinely failed: say why
                 // (permission error / corrupt dictionary / no dictionary for
@@ -5922,7 +5917,7 @@ impl App {
                 None => t!("status.spell_unavailable").into(),
             };
             return;
-        }
+        };
         let found = self.editor.active_tab().and_then(|t| {
             if t.is_image() {
                 return None;
@@ -5931,9 +5926,6 @@ impl App {
         });
         let Some((start, end, word)) = found else {
             self.status = t!("status.spell_no_word").into();
-            return;
-        };
-        let Some(sc) = self.speller.as_ref() else {
             return;
         };
         if sc.check(&word) {
@@ -6556,39 +6548,30 @@ impl App {
         }
         let page = (usize::from(self.layout.keybinding_editor_body.height)).max(1);
         match key.code {
-            KeyCode::Esc => self.keybinding_editor = None,
-            KeyCode::Backspace => {
-                if let Some(p) = self.keybinding_editor.as_mut() {
-                    p.backspace();
-                }
+            KeyCode::Esc => {
+                self.keybinding_editor = None;
+                return;
             }
-            KeyCode::Up => {
-                if let Some(p) = self.keybinding_editor.as_mut() {
-                    p.select_up(1);
-                }
+            KeyCode::Enter => {
+                self.begin_rebind_selected_keybinding();
+                return;
             }
-            KeyCode::Down => {
-                if let Some(p) = self.keybinding_editor.as_mut() {
-                    p.select_down(1);
-                }
+            KeyCode::Delete => {
+                self.reset_selected_keybinding();
+                return;
             }
-            KeyCode::PageUp => {
-                if let Some(p) = self.keybinding_editor.as_mut() {
-                    p.select_up(page);
-                }
-            }
-            KeyCode::PageDown => {
-                if let Some(p) = self.keybinding_editor.as_mut() {
-                    p.select_down(page);
-                }
-            }
-            KeyCode::Enter => self.begin_rebind_selected_keybinding(),
-            KeyCode::Delete => self.reset_selected_keybinding(),
-            KeyCode::Char(c) if !Self::ctrl(&key) && !Self::alt(&key) => {
-                if let Some(p) = self.keybinding_editor.as_mut() {
-                    p.push(c);
-                }
-            }
+            _ => {}
+        }
+        let Some(p) = self.keybinding_editor.as_mut() else {
+            return;
+        };
+        match key.code {
+            KeyCode::Backspace => p.backspace(),
+            KeyCode::Up => p.select_up(1),
+            KeyCode::Down => p.select_down(1),
+            KeyCode::PageUp => p.select_up(page),
+            KeyCode::PageDown => p.select_down(page),
+            KeyCode::Char(c) if !Self::ctrl(&key) && !Self::alt(&key) => p.push(c),
             _ => {}
         }
     }
@@ -6653,6 +6636,11 @@ impl App {
     /// reported the same way `keybindings.reload` reports any conflict,
     /// not specially here.
     fn accept_rebind_key(&mut self, input: &str) {
+        self.accept_rebind_key_at(input, Settings::keybindings_path().as_deref());
+    }
+
+    /// Testable core of [`Self::accept_rebind_key`] with an explicit bindings path.
+    fn accept_rebind_key_at(&mut self, input: &str, path: Option<&Path>) {
         let Some(action_id) = self.pending_rebind_action_id.take() else {
             return;
         };
@@ -6665,11 +6653,11 @@ impl App {
             return;
         };
         let key_token = vix_macros::encode_key(key_event);
-        let Some(path) = Settings::keybindings_path() else {
+        let Some(path) = path else {
             return;
         };
         if let Err(e) = vix_keybindings::user_bindings::upsert(
-            &path,
+            path,
             vix_keybindings::UserBinding {
                 key_token: key_token.clone(),
                 action_id,
@@ -6690,6 +6678,11 @@ impl App {
     /// and re-resolving so the built-in (or script) binding takes back
     /// over.
     fn reset_selected_keybinding(&mut self) {
+        self.reset_selected_keybinding_at(Settings::keybindings_path().as_deref());
+    }
+
+    /// Testable core of [`Self::reset_selected_keybinding`] with an explicit bindings path.
+    fn reset_selected_keybinding_at(&mut self, path: Option<&Path>) {
         let Some(key_token) = self
             .keybinding_editor
             .as_ref()
@@ -6699,10 +6692,10 @@ impl App {
         else {
             return;
         };
-        let Some(path) = Settings::keybindings_path() else {
+        let Some(path) = path else {
             return;
         };
-        if let Err(e) = vix_keybindings::user_bindings::remove(&path, &key_token) {
+        if let Err(e) = vix_keybindings::user_bindings::remove(path, &key_token) {
             self.messages
                 .error(t!("msg.keybinding_save_failed", error = e.to_string()).to_string());
             return;
@@ -7331,11 +7324,6 @@ impl App {
             return;
         }
         let prefix = tab.editor.comment_prefix();
-        let prefix = if prefix.is_empty() {
-            "#".to_string()
-        } else {
-            prefix
-        };
         let line = tab.editor.cursor_line();
         let mut lines: Vec<String> = tab
             .editor
@@ -7343,16 +7331,15 @@ impl App {
             .split('\n')
             .map(str::to_string)
             .collect();
-        let Some(cur) = lines.get(line) else { return };
-        let indent: String = cur.chars().take_while(|c| c.is_whitespace()).collect();
-        let title = cur.trim();
+        let Some(slot) = lines.get_mut(line) else {
+            return;
+        };
+        let indent: String = slot.chars().take_while(|c| c.is_whitespace()).collect();
+        let title = slot.trim();
         let title = if title.is_empty() { "Section" } else { title };
         let rule = "=".repeat(title.chars().count().clamp(8, 60));
-        let banner =
+        *slot =
             format!("{indent}{prefix} {rule}\n{indent}{prefix} {title}\n{indent}{prefix} {rule}");
-        if let Some(slot) = lines.get_mut(line) {
-            *slot = banner;
-        }
         tab.editor.set_content(&lines.join("\n"));
         tab.editor.set_cursor_line(line.plus(1));
         tab.dirty = true;
@@ -7612,18 +7599,23 @@ impl App {
 
     /// Persist the recorded macro under `name` to `macros.toml`.
     fn save_macro(&mut self, name: &str) {
+        self.save_macro_at(name, Settings::macros_path().as_deref());
+    }
+
+    /// Testable core of [`Self::save_macro`] with an explicit macros file path.
+    fn save_macro_at(&mut self, name: &str, path: Option<&Path>) {
         let name = name.trim();
         if name.is_empty() || self.macro_keys.is_empty() {
             return;
         }
-        let Some(path) = Settings::macros_path() else {
+        let Some(path) = path else {
             return;
         };
         let mac = crate::macros::Macro {
             name: name.to_string(),
             keys: crate::macros::encode(&self.macro_keys),
         };
-        match crate::macros::upsert(&path, mac) {
+        match crate::macros::upsert(path, mac) {
             Ok(()) => self.status = t!("status.macro_saved", name = name).to_string(),
             Err(e) => self
                 .messages
@@ -8056,11 +8048,7 @@ impl App {
             return;
         };
         // Continue an active cycle when the cursor still sits at the last insert.
-        let cycling = self.complete_session.as_ref().is_some_and(|s| s.end == cur);
-        if cycling {
-            let Some(s) = self.complete_session.as_mut() else {
-                return;
-            };
+        if let Some(s) = self.complete_session.as_mut().filter(|s| s.end == cur) {
             let n = s.candidates.len();
             s.index = if forward {
                 vix_list_state::wrap_down(s.index, n)
@@ -8071,10 +8059,8 @@ impl App {
                 return;
             };
             let (anchor, end) = (s.anchor, s.end);
+            s.end = anchor.plus(word.chars().count());
             self.replace_range_chars(anchor, end, &word);
-            if let Some(s) = self.complete_session.as_mut() {
-                s.end = anchor.plus(word.chars().count());
-            }
             return;
         }
         // Start a new cycle: collect distinct buffer words sharing the prefix.
@@ -8101,11 +8087,8 @@ impl App {
                 candidates.push(word.to_string());
             }
         }
-        if candidates.is_empty() {
-            self.status = t!("status.no_completions").to_string();
-            return;
-        }
         let Some(word) = candidates.first().cloned() else {
+            self.status = t!("status.no_completions").to_string();
             return;
         };
         self.replace_range_chars(start, cur, &word);
@@ -8379,15 +8362,18 @@ impl App {
         if self.completion.is_some() {
             return;
         }
-        let Some(path) = self.active_path() else {
-            return;
-        };
-        if path.extension().and_then(|e| e.to_str()) != Some("org") {
-            return;
-        }
         let Some(tab) = self.editor.active_tab() else {
             return;
         };
+        if tab
+            .path
+            .as_deref()
+            .and_then(|p| p.extension())
+            .and_then(|e| e.to_str())
+            != Some("org")
+        {
+            return;
+        }
         let cur = tab.editor.get_cursor();
         if cur < 2 || tab.editor.code_ref().char_slice(cur.minus(2), cur) != "[[" {
             return;
@@ -8512,12 +8498,12 @@ impl App {
     /// Advance the paste, performing each source until the queue drains or a
     /// conflict needs a decision.
     fn process_paste(&mut self) {
+        let Some(mut op) = self.paste.take() else {
+            return;
+        };
         loop {
-            let front = self.paste.as_ref().and_then(|op| op.queue.front().cloned());
-            let Some(src) = front else {
-                if let Some(op) = self.paste.take()
-                    && op.cut
-                {
+            let Some(src) = op.queue.front().cloned() else {
+                if op.cut {
                     self.clip.clear();
                     self.flags.remove(AppFlags::CLIP_CUT);
                 }
@@ -8526,56 +8512,41 @@ impl App {
                 self.status = t!("status.paste_complete").into();
                 return;
             };
-            let (target, cut, overwrite_all, skip_all) = {
-                let Some(op) = self.paste.as_ref() else {
-                    return;
-                };
-                (op.target.clone(), op.cut, op.overwrite_all, op.skip_all)
-            };
-            let same_dir = src.parent() == Some(target.as_path());
+            let same_dir = src.parent() == Some(op.target.as_path());
             // Cutting a file into its own directory would move it onto itself: a
             // no-op, so just drop it from the queue.
-            if cut && same_dir {
-                if let Some(op) = self.paste.as_mut() {
-                    op.queue.pop_front();
-                }
+            if op.cut && same_dir {
+                op.queue.pop_front();
                 continue;
             }
             let auth = crate::authority::current();
-            let mut dest = target.join(src.file_name().unwrap_or_default());
+            let mut dest = op.target.join(src.file_name().unwrap_or_default());
             // Copying into the same directory can't overwrite the source, so it
             // gets an auto-incremented "name copy" instead of a conflict prompt.
-            if !cut && same_dir {
-                let Some(free) = crate::fileops::unique_copy_name(&target, &src) else {
+            if !op.cut && same_dir {
+                let Some(free) = crate::fileops::unique_copy_name(&op.target, &src) else {
                     self.messages
                         .error(t!("msg.command_failed", error = "no free copy name").to_string());
-                    if let Some(op) = self.paste.as_mut() {
-                        op.queue.pop_front();
-                    }
+                    op.queue.pop_front();
                     continue;
                 };
                 dest = free;
             } else if auth.exists(&dest) || auth.symlink_metadata(&dest).is_ok() {
                 // `symlink_metadata` too, so a dangling link is a conflict
                 // (T832): `exists` follows it and says no.
-                if overwrite_all {
+                if op.overwrite_all {
                     // fall through and overwrite
-                } else if skip_all {
-                    if let Some(op) = self.paste.as_mut() {
-                        op.queue.pop_front();
-                    }
+                } else if op.skip_all {
+                    op.queue.pop_front();
                     continue;
                 } else {
-                    if let Some(op) = self.paste.as_mut() {
-                        op.conflict = Some(src.clone());
-                    }
+                    op.conflict = Some(src);
+                    self.paste = Some(op);
                     return;
                 }
             }
-            self.perform_paste_one(&src, &dest, cut);
-            if let Some(op) = self.paste.as_mut() {
-                op.queue.pop_front();
-            }
+            self.perform_paste_one(&src, &dest, op.cut);
+            op.queue.pop_front();
         }
     }
 
@@ -8624,18 +8595,13 @@ impl App {
         match key.code {
             KeyCode::Char('o') => {
                 // Overwrite just this one, then continue.
-                let info = self.paste.as_ref().and_then(|op| {
-                    op.queue
-                        .front()
-                        .map(|s| (s.clone(), op.target.clone(), op.cut))
-                });
-                if let Some((src, target, cut)) = info {
-                    let dest = target.join(src.file_name().unwrap_or_default());
-                    self.perform_paste_one(&src, &dest, cut);
-                    if let Some(op) = self.paste.as_mut() {
-                        op.conflict = None;
-                        op.queue.pop_front();
+                if let Some(mut op) = self.paste.take() {
+                    if let Some(src) = op.queue.pop_front() {
+                        let dest = op.target.join(src.file_name().unwrap_or_default());
+                        self.perform_paste_one(&src, &dest, op.cut);
                     }
+                    op.conflict = None;
+                    self.paste = Some(op);
                 }
                 self.process_paste();
             }
@@ -9349,35 +9315,37 @@ impl App {
         });
         let prose_wrap = settings.prose.prose_soft_wrap;
         drop(settings);
-        if let Some(tab) = self.editor.active_tab_mut() {
-            tab.editor.set_auto_pair(auto_pair);
-            tab.editor.set_rainbow_brackets(rainbow);
-            tab.editor.set_relative_line_numbers(relative);
-            if let Some((indent, numbers, whitespace, wrap)) = language {
-                tab.editor.set_indent(Some(indent));
-                tab.editor.show_line_numbers(numbers);
-                tab.editor.show_whitespace(whitespace);
-                tab.editor.set_soft_wrap(wrap);
-            } else if prose_wrap && matches!(tab.editor.code_ref().lang(), "markdown" | "org") {
-                // Prose reads better wrapped than scrolled sideways.
-                tab.editor.set_soft_wrap(true);
-            }
+        let modeline = self.active_modeline();
+        let ec_indent = self
+            .settings
+            .typing
+            .editorconfig
+            .then(|| crate::editorconfig::resolve(path).indent_string())
+            .flatten();
+        let Some(tab) = self.editor.active_tab_mut() else {
+            return;
+        };
+        tab.editor.set_auto_pair(auto_pair);
+        tab.editor.set_rainbow_brackets(rainbow);
+        tab.editor.set_relative_line_numbers(relative);
+        if let Some((indent, numbers, whitespace, wrap)) = language {
+            tab.editor.set_indent(Some(indent));
+            tab.editor.show_line_numbers(numbers);
+            tab.editor.show_whitespace(whitespace);
+            tab.editor.set_soft_wrap(wrap);
+        } else if prose_wrap && matches!(tab.editor.code_ref().lang(), "markdown" | "org") {
+            // Prose reads better wrapped than scrolled sideways.
+            tab.editor.set_soft_wrap(true);
         }
-        if self.settings.typing.editorconfig
-            && let Some(indent) = crate::editorconfig::resolve(path).indent_string()
-            && let Some(tab) = self.editor.active_tab_mut()
-        {
+        if let Some(indent) = ec_indent {
             tab.editor.set_indent(Some(indent));
         }
         // The file's own modelines win over its .editorconfig.
-        let modeline = self.active_modeline();
-        if let Some(tab) = self.editor.active_tab_mut() {
-            if let Some(indent) = modeline.indent_string() {
-                tab.editor.set_indent(Some(indent));
-            }
-            if let Some(wrap) = modeline.soft_wrap {
-                tab.editor.set_soft_wrap(wrap);
-            }
+        if let Some(indent) = modeline.indent_string() {
+            tab.editor.set_indent(Some(indent));
+        }
+        if let Some(wrap) = modeline.soft_wrap {
+            tab.editor.set_soft_wrap(wrap);
         }
     }
 
@@ -9443,9 +9411,14 @@ impl App {
     /// reports that font size is controlled by the terminal itself. `delta`: +1
     /// larger, -1 smaller, 0 reset.
     fn terminal_zoom(&mut self, delta: i32) {
-        use std::io::Write;
         let term = std::env::var("TERM").unwrap_or_default();
-        if let Some(bytes) = Self::zoom_sequence(&term, delta) {
+        self.terminal_zoom_for(&term, delta);
+    }
+
+    /// Testable core of [`Self::terminal_zoom`] for an explicit `$TERM` value.
+    fn terminal_zoom_for(&mut self, term: &str, delta: i32) {
+        use std::io::Write;
+        if let Some(bytes) = Self::zoom_sequence(term, delta) {
             let mut out = std::io::stdout();
             let _ = out.write_all(bytes);
             let _ = out.flush();
@@ -9703,7 +9676,7 @@ impl App {
     /// line limit.
     fn try_tool_dialog_mouse(&mut self, mouse: MouseEvent) -> bool {
         // The Color Converter dialog: a left click on a field row focuses it.
-        if self.color_converter.is_some() {
+        if let Some(c) = self.color_converter.as_mut() {
             if let MouseEventKind::Down(MouseButton::Left) = mouse.kind {
                 use crate::color_converter_tool::Field;
                 for field in Field::ALL {
@@ -9713,9 +9686,7 @@ impl App {
                         .get(field.index())
                         .is_some_and(|row| rect_contains(*row, mouse.column, mouse.row))
                     {
-                        if let Some(c) = self.color_converter.as_mut() {
-                            c.set_focus(field);
-                        }
+                        c.set_focus(field);
                         break;
                     }
                 }
@@ -9724,30 +9695,24 @@ impl App {
         }
         // The Calculator dialog: clicking the input focuses it; clicking Run
         // evaluates; clicking Insert inserts the result.
-        if self.calculator.is_some() {
+        if let Some(c) = self.calculator.as_mut() {
             if let MouseEventKind::Down(MouseButton::Left) = mouse.kind {
                 use crate::calculator_tool::Focus;
                 let (col, row) = (mouse.column, mouse.row);
                 if rect_contains(self.layout.calculator_rects[0], col, row) {
-                    if let Some(c) = self.calculator.as_mut() {
-                        c.focus = Focus::Input;
-                    }
+                    c.focus = Focus::Input;
                 } else if rect_contains(self.layout.calculator_rects[1], col, row) {
-                    if let Some(c) = self.calculator.as_mut() {
-                        c.focus = Focus::Run;
-                        c.run();
-                    }
+                    c.focus = Focus::Run;
+                    c.run();
                 } else if rect_contains(self.layout.calculator_rects[2], col, row) {
-                    if let Some(c) = self.calculator.as_mut() {
-                        c.focus = Focus::Insert;
-                    }
+                    c.focus = Focus::Insert;
                     self.insert_calculator_result();
                 }
             }
             return true;
         }
         // The Regex tester: a left click on a field row focuses it.
-        if self.regex_tester.is_some() {
+        if let Some(t) = self.regex_tester.as_mut() {
             if let MouseEventKind::Down(MouseButton::Left) = mouse.kind {
                 use crate::regex_tool::Field;
                 for (i, f) in [Field::Pattern, Field::Subject].into_iter().enumerate() {
@@ -9757,9 +9722,7 @@ impl App {
                         .get(i)
                         .is_some_and(|row| rect_contains(*row, mouse.column, mouse.row))
                     {
-                        if let Some(t) = self.regex_tester.as_mut() {
-                            t.focus = f;
-                        }
+                        t.focus = f;
                         break;
                     }
                 }
@@ -9767,7 +9730,7 @@ impl App {
             return true;
         }
         // The Unit Converter dialog: a left click on a row focuses it.
-        if self.unit_converter.is_some() {
+        if let Some(c) = self.unit_converter.as_mut() {
             if let MouseEventKind::Down(MouseButton::Left) = mouse.kind {
                 use crate::unit_converter_tool::Focus;
                 for (i, focus) in [Focus::Value, Focus::From, Focus::To]
@@ -9780,9 +9743,7 @@ impl App {
                         .get(i)
                         .is_some_and(|row| rect_contains(*row, mouse.column, mouse.row))
                     {
-                        if let Some(c) = self.unit_converter.as_mut() {
-                            c.focus = focus;
-                        }
+                        c.focus = focus;
                         break;
                     }
                 }
@@ -9823,14 +9784,12 @@ impl App {
         // the field select text (for copying); a left click anywhere else acts as
         // the Ok button and closes.
         if self.dialog.is_some() {
+            let area = self.dialog_field_area();
             let (col, row) = (mouse.column, mouse.row);
-            let in_field = self.dialog.as_ref().is_some_and(|d| d.editor.is_some())
-                && rect_contains(self.layout.dialog_body, col, row);
-            if in_field {
-                let area = self.dialog_field_area();
-                if let Some(ed) = self.dialog.as_mut().and_then(|d| d.editor.as_mut()) {
-                    let _ = ed.mouse(mouse, &area);
-                }
+            if rect_contains(self.layout.dialog_body, col, row)
+                && let Some(ed) = self.dialog.as_mut().and_then(|d| d.editor.as_mut())
+            {
+                let _ = ed.mouse(mouse, &area);
             } else if let MouseEventKind::Down(MouseButton::Left) = mouse.kind {
                 self.dialog = None;
             }
@@ -9891,13 +9850,11 @@ impl App {
         info_panel!(lsp_status, lsp_status_mouse);
         info_panel!(file_info, file_info_mouse);
         info_panel!(text_info, text_info_mouse);
-        if self.markdown_preview.is_some() {
-            if let Some(p) = self.markdown_preview.as_mut() {
-                match mouse.kind {
-                    MouseEventKind::ScrollDown => p.down(3),
-                    MouseEventKind::ScrollUp => p.up(3),
-                    _ => {}
-                }
+        if let Some(p) = self.markdown_preview.as_mut() {
+            match mouse.kind {
+                MouseEventKind::ScrollDown => p.down(3),
+                MouseEventKind::ScrollUp => p.up(3),
+                _ => {}
             }
             return true;
         }
@@ -11477,16 +11434,15 @@ impl App {
     /// Serialize the table editor back into the active buffer and save it,
     /// reusing the normal file-save flow (which handles Save As when untitled).
     fn save_edit_table(&mut self) {
-        let Some(text) = self.edit.edit_table().map(crate::edit_table::Grid::to_text) else {
+        let Some(grid) = self.edit.edit_table_mut() else {
             return;
         };
+        let text = grid.to_text();
         if let Some(tab) = self.editor.active_tab_mut() {
             tab.editor.set_content(&text);
             tab.dirty = true;
         }
-        if let Some(grid) = self.edit.edit_table_mut() {
-            grid.mark_saved();
-        }
+        grid.mark_saved();
         self.run_action("file.save");
     }
 
@@ -11525,20 +11481,15 @@ impl App {
     /// Serialize the outline editor back into the active buffer and save it,
     /// reusing the normal file-save flow (which handles Save As when untitled).
     fn save_edit_outline(&mut self) {
-        let Some(text) = self
-            .edit
-            .edit_outline()
-            .map(crate::edit_outline::Tree::to_text)
-        else {
+        let Some(tree) = self.edit.edit_outline_mut() else {
             return;
         };
+        let text = tree.to_text();
         if let Some(tab) = self.editor.active_tab_mut() {
             tab.editor.set_content(&text);
             tab.dirty = true;
         }
-        if let Some(tree) = self.edit.edit_outline_mut() {
-            tree.mark_saved();
-        }
+        tree.mark_saved();
         self.run_action("file.save");
     }
 
@@ -11591,16 +11542,15 @@ impl App {
     /// Serialize the SQL editor back into the active buffer and save it.
     #[cfg(feature = "sql")]
     fn save_edit_sql(&mut self) {
-        let Some(text) = self.edit.edit_sql().map(crate::edit_sql::Editor::to_text) else {
+        let Some(editor) = self.edit.edit_sql_mut() else {
             return;
         };
+        let text = editor.to_text();
         if let Some(tab) = self.editor.active_tab_mut() {
             tab.editor.set_content(&text);
             tab.dirty = true;
         }
-        if let Some(editor) = self.edit.edit_sql_mut() {
-            editor.mark_saved();
-        }
+        editor.mark_saved();
         self.run_action("file.save");
     }
 
@@ -11641,14 +11591,10 @@ impl App {
 
     /// Serialize the structured-value editor back into the active buffer and save.
     fn save_edit_value(&mut self) {
-        let Some(result) = self
-            .edit
-            .edit_value()
-            .map(crate::edit_value::Tree::save_text)
-        else {
+        let Some(tree) = self.edit.edit_value_mut() else {
             return;
         };
-        let text = match result {
+        let text = match tree.save_text() {
             Ok(text) => text,
             // Never save an empty file, or one that lost or repeats a key,
             // over the user's data (T850).
@@ -11682,9 +11628,7 @@ impl App {
             tab.editor.set_content(&text);
             tab.dirty = true;
         }
-        if let Some(tree) = self.edit.edit_value_mut() {
-            tree.mark_saved();
-        }
+        tree.mark_saved();
         self.run_action("file.save");
     }
 
@@ -11726,17 +11670,16 @@ impl App {
     /// Write the byte editor's bytes back into the active buffer and save. Bytes
     /// are decoded lossily to UTF-8 for the text buffer.
     fn save_edit_bytes(&mut self) {
-        let Some(bytes) = self.edit.edit_bytes().map(|h| h.to_bytes().to_vec()) else {
+        let Some(hex) = self.edit.edit_bytes_mut() else {
             return;
         };
+        let bytes = hex.to_bytes().to_vec();
         // A binary file opened straight into the byte editor is written back byte
         // for byte; going through a text buffer would corrupt it (T571).
         if let Some(path) = self.edit_bytes_file.clone() {
             match crate::authority::current().write_atomic(&path, &bytes) {
                 Ok(()) => {
-                    if let Some(hex) = self.edit.edit_bytes_mut() {
-                        hex.mark_saved();
-                    }
+                    hex.mark_saved();
                     self.status = t!("status.saved", path = path.display()).to_string();
                 }
                 Err(e) => self
@@ -11750,9 +11693,7 @@ impl App {
             tab.editor.set_content(&text);
             tab.dirty = true;
         }
-        if let Some(hex) = self.edit.edit_bytes_mut() {
-            hex.mark_saved();
-        }
+        hex.mark_saved();
         self.run_action("file.save");
     }
 
@@ -12081,24 +12022,18 @@ impl App {
 
     /// Drain any finished dashboard metrics into the open panel.
     pub fn poll_dashboard(&mut self) {
-        if self.dashboard.is_none() {
+        let Some(d) = self.dashboard.as_mut() else {
             self.dashboard_rx = None;
             return;
-        }
+        };
         let Some(rx) = self.dashboard_rx.as_ref() else {
             return;
         };
-        let mut msgs = Vec::new();
         while let Ok(m) = rx.try_recv() {
-            msgs.push(m);
-        }
-        if let Some(d) = self.dashboard.as_mut() {
-            for m in msgs {
-                match m {
-                    DashMsg::Disk(s) => d.disk_usage = Some(s),
-                    DashMsg::Files(n) => d.file_count = Some(n),
-                    DashMsg::Commits(n) => d.commit_count = Some(n),
-                }
+            match m {
+                DashMsg::Disk(s) => d.disk_usage = Some(s),
+                DashMsg::Files(n) => d.file_count = Some(n),
+                DashMsg::Commits(n) => d.commit_count = Some(n),
             }
         }
     }
@@ -12238,13 +12173,10 @@ impl App {
             return;
         };
         let idx = o.scroll.plus(row);
-        if idx >= o.entries.len() {
-            return;
-        }
-        o.selected = idx;
-        let Some(line) = o.selected_line() else {
+        let Some(line) = o.entries.get(idx).map(|e| e.line) else {
             return;
         };
+        o.selected = idx;
         self.with_jump(|s| {
             let area = s.editor_view();
             s.editor.goto(line, None, area);
@@ -12257,13 +12189,13 @@ impl App {
     // ----- search / replace ----------------------------------------------
 
     /// Open the Find box, in Find-and-Replace mode when `replacing`.
-    fn start_search(&mut self, replacing: bool) {
-        self.search = Some(SearchBar::new(replacing));
+    fn start_search(&mut self, replacing: bool) -> &mut SearchBar {
         self.vi_search_origin = if replacing || !self.vi_normal_mode() {
             None
         } else {
             self.editor.active_tab().map(|t| t.editor.get_cursor())
         };
+        self.search.insert(SearchBar::new(replacing))
     }
 
     /// Move the find box to its next scope (buffer → files → workspace → buffer)
@@ -12410,10 +12342,10 @@ impl App {
         };
         let content = t.text();
         let matches = crate::find_panel::matches(&content, re);
-        if matches.is_empty() {
+        let (Some(&first), Some(&last)) = (matches.first(), matches.last()) else {
             t.editor.remove_marks();
             return (0, 0);
-        }
+        };
         let marks: Vec<(usize, usize, &str)> =
             matches.iter().map(|(s, e)| (*s, *e, SEARCH_MARK)).collect();
         t.editor.set_marks(marks);
@@ -12421,16 +12353,21 @@ impl App {
         // Pick the next/previous match relative to the cursor, wrapping around
         // the ends (first match after the last, last match before the first).
         let cur = t.editor.get_cursor();
-        let target_idx = if forward {
-            matches.iter().position(|(s, _)| *s > cur).unwrap_or(0) // past the last match: wrap to the first
+        let (target_idx, target) = if forward {
+            matches
+                .iter()
+                .copied()
+                .enumerate()
+                .find(|(_, (s, _))| *s > cur)
+                .unwrap_or((0, first)) // past the last match: wrap to the first
         } else {
             matches
                 .iter()
-                .rposition(|(s, _)| *s < cur)
-                .unwrap_or(matches.len().minus(1)) // before the first: wrap to the last
-        };
-        let Some(&target) = matches.get(target_idx) else {
-            return (0, 0);
+                .copied()
+                .enumerate()
+                .rev()
+                .find(|(_, (s, _))| *s < cur)
+                .unwrap_or((matches.len().minus(1), last)) // before the first: wrap to the last
         };
         t.editor.set_cursor(target.0);
         t.editor
@@ -12609,41 +12546,8 @@ impl App {
         let (col, row) = (mouse.column, mouse.row);
         let hit = |r: Rect| rect_contains(r, col, row);
 
-        // The Replace and scope options: the same two moves as `Alt+P` / `Alt+I`.
-        if hit(self.layout.search_replace_toggle) {
-            if let Some(s) = self.search.as_mut() {
-                s.toggle_replace();
-            }
-            return;
-        }
         if hit(self.layout.search_scope) {
             self.widen_search_scope();
-            return;
-        }
-        // Toggle buttons.
-        if hit(self.layout.search_case)
-            || hit(self.layout.search_smartcase)
-            || hit(self.layout.search_word)
-            || hit(self.layout.search_regex)
-        {
-            if let Some(s) = self.search.as_mut() {
-                if hit(self.layout.search_case) {
-                    s.flags.toggle(SearchFlags::CASE_SENSITIVE);
-                } else if hit(self.layout.search_smartcase) {
-                    s.flags.toggle(SearchFlags::SMART_CASE);
-                } else if hit(self.layout.search_word) {
-                    s.flags.toggle(SearchFlags::WHOLE_WORD);
-                } else {
-                    s.flags.toggle(SearchFlags::REGEX);
-                }
-            }
-            if self
-                .search
-                .as_ref()
-                .is_some_and(|s| !s.flags.contains(SearchFlags::INTERACTIVE))
-            {
-                self.find_step(true);
-            }
             return;
         }
         // Replace action buttons.
@@ -12659,6 +12563,34 @@ impl App {
             self.replace_all();
             return;
         }
+        let Some(s) = self.search.as_mut() else {
+            return;
+        };
+        // The Replace option: the same move as `Alt+H`.
+        if hit(self.layout.search_replace_toggle) {
+            s.toggle_replace();
+            return;
+        }
+        // Toggle buttons.
+        if hit(self.layout.search_case)
+            || hit(self.layout.search_smartcase)
+            || hit(self.layout.search_word)
+            || hit(self.layout.search_regex)
+        {
+            if hit(self.layout.search_case) {
+                s.flags.toggle(SearchFlags::CASE_SENSITIVE);
+            } else if hit(self.layout.search_smartcase) {
+                s.flags.toggle(SearchFlags::SMART_CASE);
+            } else if hit(self.layout.search_word) {
+                s.flags.toggle(SearchFlags::WHOLE_WORD);
+            } else {
+                s.flags.toggle(SearchFlags::REGEX);
+            }
+            if !s.flags.contains(SearchFlags::INTERACTIVE) {
+                self.find_step(true);
+            }
+            return;
+        }
 
         // Field rows: Find is row 0; in replace mode Replace is row 2.
         let r = self.layout.search;
@@ -12666,19 +12598,18 @@ impl App {
             return;
         }
         let rel = row.minus(r.y);
-        if let Some(s) = self.search.as_mut() {
-            if rel == 0 {
-                s.field = Field::Query;
-            } else if s.flags.contains(SearchFlags::REPLACING) && rel == 2 {
-                s.field = Field::Replace;
-            }
+        if rel == 0 {
+            s.field = Field::Query;
+        } else if s.flags.contains(SearchFlags::REPLACING) && rel == 2 {
+            s.field = Field::Replace;
         }
     }
 
     /// Replace the next match at or after the cursor once, then highlight the
     /// following match (the find box stays open).
     fn replace_once(&mut self) {
-        let Some(sb) = self.search.as_ref() else {
+        let area = self.editor_view();
+        let Some(sb) = self.search.as_mut() else {
             return;
         };
         let Some(pat) = sb.pattern() else {
@@ -12687,9 +12618,7 @@ impl App {
         let re = match Regex::new(&pat) {
             Ok(r) => r,
             Err(e) => {
-                if let Some(s) = self.search.as_mut() {
-                    s.status = t!("msg.bad_regex", error = e).to_string();
-                }
+                sb.status = t!("msg.bad_regex", error = e).to_string();
                 return;
             }
         };
@@ -12699,32 +12628,27 @@ impl App {
         } else {
             sb.replace.clone()
         };
-        let area = self.editor_view();
-        let replaced = {
-            let Some(t) = self.editor.active_tab_mut() else {
-                return;
-            };
-            let from = t.editor.get_cursor();
-            match next_match_from(t, &re, from) {
-                Some(current) => {
-                    let resume = do_replace(t, &re, regex, &template, current);
-                    t.dirty = true;
-                    t.preview = false;
-                    if let Some(next) = next_match_from(t, &re, resume) {
-                        highlight_match(t, next.0, next.1, area);
-                    }
-                    true
-                }
-                None => false,
-            }
+        let Some(t) = self.editor.active_tab_mut() else {
+            return;
         };
-        if let Some(s) = self.search.as_mut() {
-            s.status = if replaced {
-                t!("status.replaced", count = 1).to_string()
-            } else {
-                t!("status.qr_no_matches").to_string()
-            };
-        }
+        let from = t.editor.get_cursor();
+        let replaced = match next_match_from(t, &re, from) {
+            Some(current) => {
+                let resume = do_replace(t, &re, regex, &template, current);
+                t.dirty = true;
+                t.preview = false;
+                if let Some(next) = next_match_from(t, &re, resume) {
+                    highlight_match(t, next.0, next.1, area);
+                }
+                true
+            }
+            None => false,
+        };
+        sb.status = if replaced {
+            t!("status.replaced", count = 1).to_string()
+        } else {
+            t!("status.qr_no_matches").to_string()
+        };
     }
 
     /// The calendar's first weekday, from `settings.calendar_first_weekday`
@@ -12836,7 +12760,7 @@ impl App {
     /// replacement may use capture groups when regex mode is on) and report the count in the
     /// Find box. A bad regex is reported there instead.
     fn replace_all(&mut self) {
-        let Some(sb) = self.search.as_ref() else {
+        let Some(sb) = self.search.as_mut() else {
             return;
         };
         let Some(pat) = sb.pattern() else {
@@ -12845,9 +12769,7 @@ impl App {
         let re = match Regex::new(&pat) {
             Ok(r) => r,
             Err(e) => {
-                if let Some(s) = self.search.as_mut() {
-                    s.status = t!("msg.bad_regex", error = e).to_string();
-                }
+                sb.status = t!("msg.bad_regex", error = e).to_string();
                 return;
             }
         };
@@ -12862,9 +12784,7 @@ impl App {
         tab.editor.remove_marks();
         tab.dirty = true;
         tab.preview = false;
-        if let Some(s) = self.search.as_mut() {
-            s.status = t!("status.replaced", count = count).to_string();
-        }
+        sb.status = t!("status.replaced", count = count).to_string();
     }
 
     // ----- workspace-wide search / replace ---------------------------------
@@ -13243,14 +13163,11 @@ impl App {
         };
         self.build_file_index();
         let hits = self.find_definitions(&symbol);
-        match hits.len() {
-            0 => self
+        match hits.as_slice() {
+            [] => self
                 .messages
                 .warn(t!("msg.no_definition", symbol = symbol).to_string()),
-            1 => {
-                let Some(first) = hits.first() else {
-                    return;
-                };
+            [first] => {
                 let (path, line, col) = (first.path.clone(), first.line, first.col);
                 self.with_jump(|s| {
                     s.open_path(&path, false);
@@ -13260,7 +13177,8 @@ impl App {
                 });
                 self.status = t!("status.definition_of", symbol = symbol).to_string();
             }
-            n => {
+            _ => {
+                let n = hits.len();
                 let mut ps = WorkspaceSearch::new(false);
                 ps.query.clone_from(&symbol);
                 ps.flags.insert(WorkspaceFlags::STATIC_RESULTS);
@@ -13456,26 +13374,21 @@ impl App {
         &mut self,
     ) -> Option<(ToolQuery, crate::find_panel::PathFilter, Regex)> {
         // Static result lists (e.g. go-to-definition) are not re-searched.
-        let ps = self.workspace_search.as_ref()?;
+        let ps = self.workspace_search.as_mut()?;
         if ps.flags.contains(WorkspaceFlags::STATIC_RESULTS) {
             return None;
         }
         self.workspace_search_job = None;
-        let ps = self.workspace_search.as_ref()?;
         let Some(pat) = ps.pattern() else {
-            if let Some(p) = self.workspace_search.as_mut() {
-                p.hits.clear();
-                p.selected = 0;
-                p.status = t!("status.workspace_search_prompt").into();
-            }
+            ps.hits.clear();
+            ps.selected = 0;
+            ps.status = t!("status.workspace_search_prompt").into();
             return None;
         };
         let re = match Regex::new(&pat) {
             Ok(r) => r,
             Err(e) => {
-                if let Some(p) = self.workspace_search.as_mut() {
-                    p.status = t!("msg.bad_regex", error = e).to_string();
-                }
+                ps.status = t!("msg.bad_regex", error = e).to_string();
                 return None;
             }
         };
@@ -13504,7 +13417,7 @@ impl App {
     /// at their 5,000-row display cap. `only` narrows it to those paths
     /// (a refreshed preview of targets that changed since the last one).
     pub(super) fn plan_text_replace(&mut self, only: Option<&[PathBuf]>) -> bool {
-        let Some(ps) = self.workspace_search.as_ref() else {
+        let Some(ps) = self.workspace_search.as_mut() else {
             return false;
         };
         if !ps.flags.contains(WorkspaceFlags::REPLACING) {
@@ -13516,17 +13429,22 @@ impl App {
         let re = match Regex::new(&pat) {
             Ok(r) => r,
             Err(e) => {
-                if let Some(p) = self.workspace_search.as_mut() {
-                    p.status = t!("msg.bad_regex", error = e).to_string();
-                }
+                ps.status = t!("msg.bad_regex", error = e).to_string();
                 return false;
             }
         };
         let use_regex = ps.flags.contains(WorkspaceFlags::REGEX);
         let replacement = ps.replace.clone();
-        let paths = match only {
-            Some(only) => only.to_vec(),
-            None => self.text_replace_scope(ps, &re),
+        let paths = if let Some(only) = only {
+            only.to_vec()
+        } else {
+            let filter = ps.path_filter();
+            let query = remote_search::buffers_query(ToolQuery::search(
+                &ps.query,
+                use_regex,
+                ps.flags.contains(WorkspaceFlags::CASE_SENSITIVE),
+            ));
+            self.text_replace_scope(&filter, &query, &re)
         };
 
         // Compute (but do not yet write) the replacement for each file, so the
@@ -13576,8 +13494,12 @@ impl App {
     /// buffers included). The in-process scan reads the whole index; a
     /// remote authority is read file by file, since its search tool stops
     /// after a fixed number of lines.
-    fn text_replace_scope(&self, ps: &WorkspaceSearch, re: &Regex) -> Vec<PathBuf> {
-        let filter = ps.path_filter();
+    fn text_replace_scope(
+        &self,
+        filter: &crate::find_panel::PathFilter,
+        query: &ToolQuery,
+        re: &Regex,
+    ) -> Vec<PathBuf> {
         let allow = |rel: &str| filter.allows(&rel.replace('\\', "/"));
         let mut seen: std::collections::HashSet<PathBuf> = std::collections::HashSet::new();
         let mut paths: Vec<PathBuf> = Vec::new();
@@ -13591,12 +13513,7 @@ impl App {
             ControlFlow::Continue(())
         };
         if crate::authority::current().is_local() {
-            let query = remote_search::buffers_query(ToolQuery::search(
-                &ps.query,
-                ps.flags.contains(WorkspaceFlags::REGEX),
-                ps.flags.contains(WorkspaceFlags::CASE_SENSITIVE),
-            ));
-            self.scan_index(&query, remote_search::Source::Buffers, &allow, &mut visit);
+            self.scan_index(query, remote_search::Source::Buffers, &allow, &mut visit);
         } else {
             self.scan_index_sequential(remote_search::Source::Buffers, &allow, &mut visit);
         }
@@ -13706,10 +13623,7 @@ impl App {
         });
         let count = ps.hits.len();
         self.workspace_search = None;
-        self.editor.new_tab_with_content(&content);
-        if let Some(t) = self.editor.active_tab_mut() {
-            t.path = Some(PathBuf::from(Self::WGREP_RESULTS_PATH));
-        }
+        self.new_tab_mut(&content).path = Some(PathBuf::from(Self::WGREP_RESULTS_PATH));
         self.focus = Focus::Editor;
         self.wgrep_baseline = Some(baseline);
         self.status = t!("status.wgrep_opened", count = count).to_string();
@@ -13912,21 +13826,17 @@ impl App {
     /// the Find box and highlight the first match at or after the cursor, or report that there
     /// is none.
     fn begin_query_replace(&mut self) {
-        let Some(sb) = self.search.as_ref() else {
+        let Some(sb) = self.search.as_mut() else {
             return;
         };
         let Some(pat) = sb.pattern() else {
-            if let Some(s) = self.search.as_mut() {
-                s.status = t!("status.type_to_find").into();
-            }
+            sb.status = t!("status.type_to_find").into();
             return;
         };
         let re = match Regex::new(&pat) {
             Ok(r) => r,
             Err(e) => {
-                if let Some(s) = self.search.as_mut() {
-                    s.status = t!("msg.bad_regex", error = e).to_string();
-                }
+                sb.status = t!("msg.bad_regex", error = e).to_string();
                 return;
             }
         };
@@ -13990,75 +13900,66 @@ impl App {
             return;
         }
         let area = self.editor_view();
-        let Some(qr) = self.query_replace.as_ref() else {
+        let Some(qr) = self.query_replace.as_mut() else {
             return;
         };
-        let re = qr.re.clone();
-        let template = qr.template.clone();
-        let regex = qr.regex;
         let (cs, ce) = qr.current;
         let mut replaced = qr.replaced;
-
-        let next = {
-            let Some(t) = self.editor.active_tab_mut() else {
-                return;
-            };
-            let result = match decision {
-                Decision::Quit => {
-                    t.editor.remove_marks();
-                    t.editor.set_selection(None);
-                    None
-                }
-                Decision::Skip => {
-                    t.editor.remove_marks();
-                    next_match_from(t, &re, ce)
-                }
-                Decision::Replace => {
-                    let resume = do_replace(t, &re, regex, &template, (cs, ce));
-                    replaced = replaced.plus(1);
-                    t.dirty = true;
-                    t.preview = false;
-                    t.editor.remove_marks();
-                    next_match_from(t, &re, resume)
-                }
-                Decision::ReplaceRest => {
-                    let mut cur = (cs, ce);
-                    // Safety valve: a pattern that matches the empty string must not loop
-                    // forever; real buffers never come near a million replacements.
-                    let mut guard = 0usize;
-                    loop {
-                        let resume = do_replace(t, &re, regex, &template, cur);
-                        replaced = replaced.plus(1);
-                        guard = guard.plus(1);
-                        if guard > 1_000_000 {
-                            break;
-                        }
-                        match next_match_from(t, &re, resume) {
-                            // Only continue when the next match starts at or after where the
-                            // previous replacement ended; otherwise (an overlapping or
-                            // backwards match) stop rather than replace the same text twice.
-                            Some(m) if m.0 >= resume => cur = m,
-                            _ => break,
-                        }
-                    }
-                    t.dirty = true;
-                    t.preview = false;
-                    t.editor.remove_marks();
-                    t.editor.set_selection(None);
-                    None
-                }
-            };
-            if let Some((ns, ne)) = result {
-                highlight_match(t, ns, ne, area);
-            }
-            result
+        let Some(t) = self.editor.active_tab_mut() else {
+            return;
         };
+        let next = match decision {
+            Decision::Quit => {
+                t.editor.remove_marks();
+                t.editor.set_selection(None);
+                None
+            }
+            Decision::Skip => {
+                t.editor.remove_marks();
+                next_match_from(t, &qr.re, ce)
+            }
+            Decision::Replace => {
+                let resume = do_replace(t, &qr.re, qr.regex, &qr.template, (cs, ce));
+                replaced = replaced.plus(1);
+                t.dirty = true;
+                t.preview = false;
+                t.editor.remove_marks();
+                next_match_from(t, &qr.re, resume)
+            }
+            Decision::ReplaceRest => {
+                let mut cur = (cs, ce);
+                // Safety valve: a pattern that matches the empty string must not loop
+                // forever; real buffers never come near a million replacements.
+                let mut guard = 0usize;
+                loop {
+                    let resume = do_replace(t, &qr.re, qr.regex, &qr.template, cur);
+                    replaced = replaced.plus(1);
+                    guard = guard.plus(1);
+                    if guard > 1_000_000 {
+                        break;
+                    }
+                    match next_match_from(t, &qr.re, resume) {
+                        // Only continue when the next match starts at or after where the
+                        // previous replacement ended; otherwise (an overlapping or
+                        // backwards match) stop rather than replace the same text twice.
+                        Some(m) if m.0 >= resume => cur = m,
+                        _ => break,
+                    }
+                }
+                t.dirty = true;
+                t.preview = false;
+                t.editor.remove_marks();
+                t.editor.set_selection(None);
+                None
+            }
+        };
+        if let Some((ns, ne)) = next {
+            highlight_match(t, ns, ne, area);
+        }
 
         if let Some(current) = next {
-            if let Some(q) = self.query_replace.as_mut() {
-                q.current = current;
-                q.replaced = replaced;
-            }
+            qr.current = current;
+            qr.replaced = replaced;
         } else {
             self.query_replace = None;
             self.status = t!("status.qr_replaced", count = replaced).to_string();
@@ -15428,9 +15329,7 @@ fn apply_edits_to_text(
     let mut chars: Vec<char> = text.chars().collect();
     for (start, end, new_text) in resolved {
         let (a, b) = (start.min(chars.len()), end.min(chars.len()));
-        if a <= b {
-            chars.splice(a..b, new_text.chars());
-        }
+        chars.splice(a..b, new_text.chars());
     }
     chars.into_iter().collect()
 }
@@ -15829,10 +15728,9 @@ mod tests {
             let path = dir.join(format!("p.{ext}"));
             assert!(is_image_path(&path), "{ext} not an image path");
             let mut buf = std::io::Cursor::new(Vec::new());
-            img.write_to(&mut buf, fmt)
-                .unwrap_or_else(|e| panic!("encode {ext}: {e}"));
+            img.write_to(&mut buf, fmt).expect("encode test image");
             std::fs::write(&path, buf.into_inner()).unwrap();
-            let got = decode_image(&path).unwrap_or_else(|e| panic!("decode {ext}: {e}"));
+            let got = decode_image(&path).expect("decode test image");
             assert_eq!((got.width(), got.height()), (4, 4), "{ext}");
         }
         let _ = std::fs::remove_dir_all(&dir);
@@ -16310,15 +16208,12 @@ mod tests {
         app.open_path(&dir.join("doc.org"), false);
 
         // Typing "[[mailto:" then Tab completes an email address.
-        if let Some(t) = app.editor.active_tab_mut() {
-            t.editor.set_content("[[mailto:");
-            let end = t.editor.code_ref().len_chars();
-            t.editor.set_cursor(end);
-        }
+        let t = app.editor.active_tab_mut().expect("active tab");
+        t.editor.set_content("[[mailto:");
+        let end = t.editor.code_ref().len_chars();
+        t.editor.set_cursor(end);
         app.on_key(KeyEvent::new(KeyCode::Tab, KeyModifiers::NONE));
-        let Some(popup) = app.completion.as_ref() else {
-            return;
-        };
+        let popup = app.completion.as_ref().expect("mailto completion popup");
         assert!(
             popup
                 .items
@@ -16336,15 +16231,12 @@ mod tests {
 
         // Typing "[[contact:" then Tab completes a contact name instead.
         app.completion = None;
-        if let Some(t) = app.editor.active_tab_mut() {
-            t.editor.set_content("[[contact:");
-            let end = t.editor.code_ref().len_chars();
-            t.editor.set_cursor(end);
-        }
+        let t = app.editor.active_tab_mut().expect("active tab");
+        t.editor.set_content("[[contact:");
+        let end = t.editor.code_ref().len_chars();
+        t.editor.set_cursor(end);
         app.on_key(KeyEvent::new(KeyCode::Tab, KeyModifiers::NONE));
-        let Some(popup) = app.completion.as_ref() else {
-            return;
-        };
+        let popup = app.completion.as_ref().expect("contact completion popup");
         assert!(
             popup.items.iter().any(|i| i.label == "Alice Adams"),
             "name candidate offered"
@@ -16398,10 +16290,9 @@ mod tests {
         assert!(crumb.contains("alpha"), "shows alpha: {crumb:?}");
 
         // Editing the buffer must invalidate the cache, not serve the old name.
-        if let Some(t) = app.editor.active_tab_mut() {
-            t.editor.set_content("fn renamed() {}\n");
-            t.editor.set_cursor(0);
-        }
+        let t = app.editor.active_tab_mut().expect("active tab");
+        t.editor.set_content("fn renamed() {}\n");
+        t.editor.set_cursor(0);
         let crumb = app.breadcrumb();
         assert!(
             crumb.contains("renamed") && !crumb.contains("alpha"),
@@ -16456,9 +16347,11 @@ mod tests {
         app.settings.editor_visual.highlight_word = true;
         app.editor.new_tab_with_content("foo bar foo baz foo");
         // Cursor at offset 0 sits on the first "foo".
-        if let Some(t) = app.editor.active_tab_mut() {
-            t.editor.set_cursor(0);
-        }
+        app.editor
+            .active_tab_mut()
+            .expect("active tab")
+            .editor
+            .set_cursor(0);
         app.refresh_word_highlight();
         let marks = app
             .editor
@@ -16639,15 +16532,8 @@ mod tests {
         let mut app = App::new(dir.clone(), Settings::default());
         app.build_file_index();
         app.run_action("tools.todo_finder");
-        let Some(ps) = app.workspace_search.as_ref() else {
-            return;
-        };
-        assert_eq!(
-            ps.hits.len(),
-            2,
-            "TODO + FIXME, not the `todos` identifier: {:?}",
-            ps.hits.iter().map(|h| &h.display).collect::<Vec<_>>()
-        );
+        let ps = app.workspace_search.as_ref().expect("workspace search");
+        assert_eq!(ps.hits.len(), 2);
         assert!(
             ps.hits
                 .iter()
@@ -16923,16 +16809,20 @@ mod tests {
             "{text:?}"
         );
 
-        if let Some(t) = app.editor.active_tab_mut() {
-            t.editor.set_cursor_line(1); // onto the planning line
-        }
+        app.editor
+            .active_tab_mut()
+            .unwrap()
+            .editor
+            .set_cursor_line(1); // onto the planning line
         app.run_action("org.date_up");
         let text = app.editor.active_tab().unwrap().text();
         assert!(text.contains("SCHEDULED: <2026-08-06 Thu>"), "{text:?}");
 
-        if let Some(t) = app.editor.active_tab_mut() {
-            t.editor.set_cursor_line(0);
-        }
+        app.editor
+            .active_tab_mut()
+            .unwrap()
+            .editor
+            .set_cursor_line(0);
         app.org_set_tags("work urgent");
         app.org_set_property("Effort 2h");
         let text = app.editor.active_tab().unwrap().text();
@@ -16970,13 +16860,13 @@ mod tests {
         app.layout.editor = ratatui::layout::Rect::new(0, 0, 80, 24);
         app.editor
             .new_tab_with_content("* One\n** Task\nbody\n* Two\n");
-        if let Some(t) = app.editor.active_tab_mut() {
-            t.editor.set_cursor_line(1);
-        }
+        app.editor
+            .active_tab_mut()
+            .unwrap()
+            .editor
+            .set_cursor_line(1);
         app.run_action("org.refile");
-        let Some(chooser) = app.chooser.refile() else {
-            return;
-        };
+        let chooser = app.chooser.refile().expect("refile chooser");
         // Candidates exclude the subtree being moved.
         let labels: Vec<&str> = chooser.targets.iter().map(|(_, l)| l.as_str()).collect();
         assert_eq!(labels, ["One", "Two"], "source subtree excluded");
@@ -17010,17 +16900,13 @@ mod tests {
         let mut app = App::new(std::env::temp_dir(), Settings::default());
         app.layout.editor = ratatui::layout::Rect::new(0, 0, 80, 24);
         app.editor.new_tab_with_content("some text\n");
-        if let Some(t) = app.editor.active_tab_mut() {
-            t.editor.set_cursor(4);
-        }
+        app.editor.active_tab_mut().unwrap().editor.set_cursor(4);
         app.run_action("org.footnote");
         let text = app.editor.active_tab().unwrap().text();
         assert!(text.starts_with("some[fn:1] text"), "{text:?}");
         assert!(text.contains("* Footnotes"), "{text:?}");
         // From the reference, the action jumps to the definition line.
-        if let Some(t) = app.editor.active_tab_mut() {
-            t.editor.set_cursor(5); // inside "[fn:1]"
-        }
+        app.editor.active_tab_mut().unwrap().editor.set_cursor(5); // inside "[fn:1]"
         app.run_action("org.footnote");
         let tab = app.editor.active_tab().unwrap();
         let line = tab.editor.cursor_line();
@@ -17038,9 +16924,7 @@ mod tests {
         app.layout.editor = ratatui::layout::Rect::new(0, 0, 80, 24);
         app.editor
             .new_tab_with_content("[[*Two][go]]\n* One\n* Two\n");
-        if let Some(t) = app.editor.active_tab_mut() {
-            t.editor.set_cursor(2); // inside the link
-        }
+        app.editor.active_tab_mut().unwrap().editor.set_cursor(2); // inside the link
         app.run_action("org.link.follow");
         let line = app.editor.active_tab().unwrap().editor.cursor_line();
         assert_eq!(line, 2, "cursor jumped to the Two headline");
@@ -17058,9 +16942,7 @@ mod tests {
         app.layout.editor = ratatui::layout::Rect::new(0, 0, 80, 24);
         app.editor
             .new_tab_with_content("[[https://example.com][site]]\n");
-        if let Some(t) = app.editor.active_tab_mut() {
-            t.editor.set_cursor(2); // inside the link
-        }
+        app.editor.active_tab_mut().unwrap().editor.set_cursor(2); // inside the link
         app.run_action("org.link.follow");
         assert!(
             app.status.contains("example.com"),
@@ -17100,17 +16982,13 @@ mod tests {
         app.on_exit();
         // Restore perms first so cleanup can proceed no matter what.
         let _ = std::fs::set_permissions(&blocked, std::fs::Permissions::from_mode(0o755));
+        let texts: Vec<&str> = app.messages.items.iter().map(|m| m.text.as_str()).collect();
         assert!(
             app.messages
                 .items
                 .iter()
                 .any(|m| m.level == Level::Warn && m.text.contains("session")),
-            "on_exit reported the session-save failure, not just discarding it: {:?}",
-            app.messages
-                .items
-                .iter()
-                .map(|m| &m.text)
-                .collect::<Vec<_>>()
+            "on_exit reported the session-save failure, not just discarding it: {texts:?}"
         );
         assert!(
             open.join("config.toml").exists(),
@@ -17185,17 +17063,13 @@ mod tests {
             "the in-memory change took effect regardless of the write failure: {:?}",
             app.settings.org_agenda_files
         );
+        let texts: Vec<&str> = app.messages.items.iter().map(|m| m.text.as_str()).collect();
         assert!(
             app.messages
                 .items
                 .iter()
                 .any(|m| m.level == Level::Warn && m.text.contains("settings")),
-            "the write failure was reported, not discarded: {:?}",
-            app.messages
-                .items
-                .iter()
-                .map(|m| &m.text)
-                .collect::<Vec<_>>()
+            "the write failure was reported, not discarded: {texts:?}"
         );
         let _ = std::fs::remove_dir_all(&base);
     }
@@ -17206,9 +17080,11 @@ mod tests {
         app.layout.editor = ratatui::layout::Rect::new(0, 0, 80, 24);
         app.editor
             .new_tab_with_content("* H\n#+begin_src rust\nlet x = 1;\n#+end_src\n");
-        if let Some(t) = app.editor.active_tab_mut() {
-            t.editor.set_cursor_line(2);
-        }
+        app.editor
+            .active_tab_mut()
+            .unwrap()
+            .editor
+            .set_cursor_line(2);
         let tabs_before = app.editor.tabs.len();
         app.run_action("org.edit_src");
         assert_eq!(app.editor.tabs.len(), tabs_before + 1, "dedicated tab");
@@ -17217,9 +17093,11 @@ mod tests {
             "let x = 1;\n",
             "body extracted"
         );
-        if let Some(t) = app.editor.active_tab_mut() {
-            t.editor.set_content("let x = 2;\n");
-        }
+        app.editor
+            .active_tab_mut()
+            .unwrap()
+            .editor
+            .set_content("let x = 2;\n");
         app.run_action("org.edit_src");
         assert_eq!(app.editor.tabs.len(), tabs_before, "dedicated tab closed");
         let text = app.editor.active_tab().unwrap().text();
@@ -17284,9 +17162,11 @@ mod tests {
         app.editor
             .new_tab_with_content("* Project\n** TODO Task One\n** DONE Task Two\n");
         app.editor.active_tab_mut().unwrap().path = Some(PathBuf::from("proj.org"));
-        if let Some(t) = app.editor.active_tab_mut() {
-            t.editor.set_cursor_line(0);
-        }
+        app.editor
+            .active_tab_mut()
+            .unwrap()
+            .editor
+            .set_cursor_line(0);
         app.org_columns_insert_dblock("local");
         let text = app.editor.active_tab().unwrap().text();
         assert!(text.contains("#+BEGIN: columnview :id local"), "{text:?}");
@@ -17298,15 +17178,14 @@ mod tests {
 
         // Editing a headline, then updating the dblock in place, must pick
         // up the change.
-        if let Some(t) = app.editor.active_tab_mut() {
-            let edited = t.text().replace("Task One", "Task One Renamed");
-            t.editor.set_content(&edited);
-            let line = edited
-                .lines()
-                .position(|l| l.starts_with("#+BEGIN:"))
-                .unwrap();
-            t.editor.set_cursor_line(line);
-        }
+        let t = app.editor.active_tab_mut().unwrap();
+        let edited = t.text().replace("Task One", "Task One Renamed");
+        t.editor.set_content(&edited);
+        let line = edited
+            .lines()
+            .position(|l| l.starts_with("#+BEGIN:"))
+            .unwrap();
+        t.editor.set_cursor_line(line);
         app.org_columns_update_dblock();
         let updated = app.editor.active_tab().unwrap().text();
         assert!(updated.contains("Task One Renamed"), "{updated:?}");
@@ -17345,9 +17224,7 @@ mod tests {
 
         let mut app = App::new(dir.clone(), Settings::default());
         app.run_action("project.compile");
-        let Some(prompt) = app.prompt.as_ref() else {
-            return;
-        };
+        let prompt = app.prompt.as_ref().expect("project compile prompt");
         assert!(matches!(prompt.kind, PromptKind::ProjectCommand));
         assert_eq!(prompt.input, "cargo build");
 
@@ -17410,9 +17287,11 @@ mod tests {
             "fn helper() {}\n\n#[test]\nfn it_works() {\n    assert!(true);\n}\n",
         );
         app.editor.active_tab_mut().unwrap().path = Some(dir.join("src/lib.rs"));
-        if let Some(t) = app.editor.active_tab_mut() {
-            t.editor.set_cursor_line(4); // the `assert!(true);` line
-        }
+        app.editor
+            .active_tab_mut()
+            .unwrap()
+            .editor
+            .set_cursor_line(4); // the `assert!(true);` line
 
         app.run_action("project.test_at_point");
         assert!(
@@ -17500,9 +17379,7 @@ mod tests {
         let mut app = App::new(std::env::temp_dir(), Settings::default());
         app.layout.editor = ratatui::layout::Rect::new(0, 0, 80, 24);
         app.editor.new_tab_with_content("* Title\n");
-        if let Some(t) = app.editor.active_tab_mut() {
-            t.editor.set_cursor(8); // end of buffer
-        }
+        app.editor.active_tab_mut().unwrap().editor.set_cursor(8); // end of buffer
         app.run_action("org.block.src");
         let text = app.editor.active_tab().unwrap().text();
         assert!(text.contains("#+begin_src\n\n#+end_src"), "{text:?}");
@@ -17630,9 +17507,7 @@ mod tests {
         app.layout.editor = ratatui::layout::Rect::new(0, 0, 80, 24);
         app.editor.new_tab_with_content("|a|bb|\n");
         app.editor.active_tab_mut().unwrap().path = Some(PathBuf::from("test.org"));
-        if let Some(t) = app.editor.active_tab_mut() {
-            App::org_table_set_cursor(t, 0, 1); // inside the first field ("a")
-        }
+        App::org_table_set_cursor(app.editor.active_tab_mut().unwrap(), 0, 1); // inside the first field ("a")
         assert!(
             app.org_table_key(KeyEvent::new(KeyCode::Tab, KeyModifiers::NONE)),
             "Tab inside a table field must be intercepted"
@@ -17660,9 +17535,7 @@ mod tests {
         app.layout.editor = ratatui::layout::Rect::new(0, 0, 80, 24);
         app.editor.new_tab_with_content("| a | b |\n");
         app.editor.active_tab_mut().unwrap().path = Some(PathBuf::from("test.org"));
-        if let Some(t) = app.editor.active_tab_mut() {
-            App::org_table_set_cursor(t, 0, 2); // inside the first field ("a")
-        }
+        App::org_table_set_cursor(app.editor.active_tab_mut().unwrap(), 0, 2); // inside the first field ("a")
         assert!(
             app.org_table_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE)),
             "Enter inside a table field must be intercepted"
@@ -17683,9 +17556,11 @@ mod tests {
         app.editor
             .new_tab_with_content("* Heading\nSome ordinary text.\n");
         app.editor.active_tab_mut().unwrap().path = Some(PathBuf::from("test.org"));
-        if let Some(t) = app.editor.active_tab_mut() {
-            t.editor.set_cursor_line(1);
-        }
+        app.editor
+            .active_tab_mut()
+            .unwrap()
+            .editor
+            .set_cursor_line(1);
         assert!(
             !app.org_table_key(KeyEvent::new(KeyCode::Tab, KeyModifiers::NONE)),
             "Tab on non-table text must fall through to normal indent behavior"
@@ -17703,9 +17578,11 @@ mod tests {
         app.layout.editor = ratatui::layout::Rect::new(0, 0, 80, 24);
         app.editor.new_tab_with_content("| a | b |\n| c | d |\n");
         app.editor.active_tab_mut().unwrap().path = Some(PathBuf::from("test.org"));
-        if let Some(t) = app.editor.active_tab_mut() {
-            t.editor.set_cursor_line(1); // the "c | d" row
-        }
+        app.editor
+            .active_tab_mut()
+            .unwrap()
+            .editor
+            .set_cursor_line(1); // the "c | d" row
         app.run_action("org.table.insert_row_above");
         let tab = app.editor.active_tab().unwrap();
         let text = tab.text();

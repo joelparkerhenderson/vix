@@ -307,6 +307,14 @@ mod tests {
         assert_eq!(run(text, b"", 0, Direction::Forward), Found::NotFound);
     }
 
+    #[cfg(unix)]
+    #[test]
+    fn search_reports_read_error_as_failed() {
+        let search =
+            Search::start(&std::env::temp_dir(), 16, b"needle", 0, Direction::Forward).unwrap();
+        assert!(matches!(search.wait(), Found::Failed(_)));
+    }
+
     #[test]
     fn finds_a_match_straddling_a_chunk_edge() {
         let mut text = vec![b'.'; SEARCH_CHUNK + 10];

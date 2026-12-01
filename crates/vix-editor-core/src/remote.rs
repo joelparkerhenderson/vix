@@ -435,6 +435,23 @@ mod colour_and_edit_tests {
         let mut buf = Buffer::empty(area);
         (&e).render(area, &mut buf);
         assert_ne!(buf[(8, 0)].bg, Color::Rgb(250, 250, 250));
+        // Remote carets with no selection or an empty selection still draw their caret block.
+        e.set_remote_carets(vec![
+            RemoteCaret {
+                head: 1,
+                selection: None,
+                color: Color::Rgb(10, 20, 30),
+            },
+            RemoteCaret {
+                head: 3,
+                selection: Some((3, 3)),
+                color: Color::Rgb(40, 50, 60),
+            },
+        ]);
+        let mut buf = Buffer::empty(area);
+        (&e).render(area, &mut buf);
+        assert_eq!(buf[(1, 0)].bg, Color::Rgb(10, 20, 30));
+        assert_eq!(buf[(3, 0)].bg, Color::Rgb(40, 50, 60));
     }
 
     #[test]

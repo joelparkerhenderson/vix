@@ -366,7 +366,8 @@ impl App {
         }
         let s = format!("{v:.2}");
         let trimmed = s.trim_end_matches('0').trim_end_matches('.');
-        if trimmed.is_empty() || trimmed == "-" {
+        // A small negative rounds to `-0.00`, trimmed to `-0`: show `0`.
+        if trimmed == "-0" {
             "0".to_string()
         } else {
             trimmed.to_string()
@@ -784,3 +785,37 @@ impl App {
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod l1_org_table_tests {
+    use super::*;
+    use crate::app::cov4::{app_at, temp};
+
+    #[test]
+    fn l1_org_table_format_sort_paste_and_column_view_edges() {
+        // A near-integer rounds; a small negative that rounds to `-0.00` shows `0`.
+        assert_eq!(App::format_table_number(-1e-12), "0");
+        assert_eq!(App::format_table_number(-0.004), "0");
+        assert_eq!(App::format_table_number(-0.25), "-0.25");
+
+        let dir = temp("l1-org-table");
+        let f = dir.join("notes.org");
+        std::fs::write(&f, "* Heading\nplain text\n").expect("write");
+        let mut app = app_at(&dir);
+        app.open_path(&f, false);
+
+        // accept_org_table_sort outside a table -> status.org_table_no_table (L439)
+        app.accept_org_table_sort("a");
+        assert_eq!(app.status, t!("status.org_table_no_table").to_string());
+
+        // column_view_key when column_view is None but active tab exists (L650)
+        app.column_view_key(KeyEvent::new(KeyCode::Down, vix_input::KeyModifiers::NONE));
+
+        // org_table_paste_rectangle with clipboard set but no active tab (L555)
+        app.table_rectangle_clip = Some(vec![vec!["x".to_string()]]);
+        app.editor.tabs.clear();
+        app.org_table_paste_rectangle();
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}

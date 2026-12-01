@@ -817,12 +817,14 @@ fn git_spec(
         spec = spec.env("GIT_OPTIONAL_LOCKS", "0");
     }
     // Disable repository-local execution hooks (`core.fsmonitor`,
-    // `diff.external`, and unsafe `ext::`/`fd::` transport helpers) so opening
-    // an untrusted directory containing a crafted `.git/config` cannot execute
-    // code on `git status` / `git diff` / `git fetch`. Skip `-c` overrides when
-    // querying `git config` itself so `git config --get core.fsmonitor` (T800h)
-    // still observes the user's actual setting.
-    if git_subcommand(args) != Some("config") {
+    // `diff.external` via `--no-ext-diff`, and unsafe `ext::`/`fd::` transport
+    // helpers) so opening an untrusted directory containing a crafted
+    // `.git/config` cannot execute code on `git status` / `git diff` /
+    // `git fetch`. Skip `-c` overrides when querying `git config` itself so
+    // `git config --get core.fsmonitor` (T800h) still observes the user's
+    // actual setting.
+    let sub = git_subcommand(args);
+    if sub != Some("config") {
         spec = spec.args([
             "-c",
             "core.fsmonitor=false",
@@ -1744,6 +1746,10 @@ mod tests {
         assert!(status_args.iter().any(|a| a == "protocol.ext.allow=never"));
         assert!(status_args.iter().any(|a| a == "protocol.fd.allow=never"));
 
+        let diff_spec = git_spec("git", dir, &["diff"], &[]);
+        let diff_args = arg_strs(&diff_spec);
+        assert!(diff_args.iter().any(|a| a == "--no-ext-diff"));
+
         let config_spec = git_spec("git", dir, &["config", "--get", "core.fsmonitor"], &[]);
         let config_args = arg_strs(&config_spec);
         assert!(!config_args.iter().any(|a| a == "core.fsmonitor=false"));
@@ -1790,9 +1796,7 @@ mod tests {
         let mut seen = 0_usize;
         for src in sources {
             for piece in src.split("&[\"").skip(1) {
-                let Some(word) = piece.split('"').next() else {
-                    continue;
-                };
+                let word = piece.split('"').next().unwrap_or("");
                 let is_sub = !word.is_empty()
                     && word.chars().all(|c| c.is_ascii_lowercase() || c == '-')
                     && !word.starts_with('-');
@@ -1959,8 +1963,7 @@ mod tests {
     #[cfg(feature = "process")]
     #[test]
     fn which_on_path_never_returns_a_relative_or_cwd_path() {
-        // Whatever it resolves (git may or may not be installed in CI), it must
-        // be an absolute path — never a bare name resolvable against the cwd.
+        // Tolerates a CI image without git: then there is nothing to check.
         if let Some(p) = which_on_path("git") {
             assert!(
                 Path::new(&p).is_absolute(),
@@ -2431,6 +2434,48 @@ mod tests {
         );
         assert_eq!(which_on_path_in("nope", &pv, true, Some(".COM;.BAT")), None);
         assert_eq!(Change::from_code('?'), Some(Change::Untracked));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn parse_status_skips_short_or_truncated_lines() {
+        assert_eq!(parse_status("M\nM \n€\na€\n"), Vec::new());
+    }
+
+    #[cfg(feature = "process")]
+    #[test]
+    fn error_paths_for_missing_dir_empty_log_sha_and_gpgsign() {
+        let missing =
+            std::env::temp_dir().join(format!("vix-git-missing-dir-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&missing);
+        assert!(matches!(
+            checkout(&missing, "main"),
+            Err(GitError::NotInstalled | GitError::Io(_))
+        ));
+        assert!(matches!(
+            create_branch(&missing, "topic"),
+            Err(GitError::NotInstalled | GitError::Io(_))
+        ));
+        assert!(matches!(
+            commit(&missing, "msg"),
+            Err(GitError::NotInstalled | GitError::Io(_))
+        ));
+
+        // `parse_log` skips records with an empty SHA.
+        let bad_record = format!(
+            "{LOG_FIELD_SEP}abc{LOG_FIELD_SEP}auth{LOG_FIELD_SEP}2026-01-01{LOG_FIELD_SEP}subj{LOG_RECORD_SEP}"
+        );
+        assert_eq!(parse_log(&bad_record), Vec::new());
+
+        // `stage_content` rejects an invalid empty path from `update-index`, and
+        // `commit_signing_needs_tty` checks `gpg.format` and gpg-agent.conf when
+        // `commit.gpgsign = true`.
+        let dir = scratch_repo("err-paths");
+        assert!(stage_content(&dir, "", "x").is_err());
+        run_ok(&dir, &["config", "commit.gpgsign", "true"]).unwrap();
+        let _ = commit_signing_needs_tty(&dir);
+        run_ok(&dir, &["config", "gpg.format", "ssh"]).unwrap();
+        assert!(!commit_signing_needs_tty(&dir));
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

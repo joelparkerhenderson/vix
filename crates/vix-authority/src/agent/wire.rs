@@ -74,10 +74,7 @@ pub fn write_frame(w: &mut impl Write, payload: &[u8]) -> io::Result<()> {
 pub fn read_frame(r: &mut impl Read) -> io::Result<Option<Vec<u8>>> {
     let mut head = [0u8; 4];
     let mut got = 0;
-    while got < head.len() {
-        let Some(room) = head.get_mut(got..) else {
-            break;
-        };
+    while let Some(room) = head.get_mut(got..).filter(|r| !r.is_empty()) {
         match r.read(room) {
             Ok(0) if got == 0 => return Ok(None),
             Ok(0) => return Err(io::ErrorKind::UnexpectedEof.into()),

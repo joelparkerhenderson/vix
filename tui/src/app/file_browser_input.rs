@@ -217,4 +217,15 @@ mod tests {
         assert_eq!(command_for(plain(KeyCode::F(5))), None);
         assert_eq!(command_for(plain(KeyCode::Tab)), None);
     }
+
+    #[test]
+    fn l1_file_browser_ctrl_p_opens_palette() {
+        let dir = crate::app::cov4::temp("l1-fb-palette");
+        let mut app = crate::app::cov4::app_at(&dir);
+        app.run_action("file.open");
+        app.file_browser_key(with(KeyCode::Char('p'), KeyModifiers::CONTROL));
+        assert!(app.file_browser.is_none());
+        assert!(app.palette.is_some());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }

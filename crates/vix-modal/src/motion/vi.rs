@@ -259,9 +259,7 @@ fn end_word(text: &(impl Text + ?Sized), pos: usize, count: usize) -> usize {
             return w.pos();
         }
         if w.cls() == sclass && sclass != 0 {
-            if w.skip(sclass, true) {
-                return w.pos();
-            }
+            let _ = w.skip(sclass, true);
         } else {
             while w.cls() == 0 {
                 if w.inc() == Step::Stuck {
@@ -269,9 +267,7 @@ fn end_word(text: &(impl Text + ?Sized), pos: usize, count: usize) -> usize {
                 }
             }
             let class = w.cls();
-            if w.skip(class, true) {
-                return w.pos();
-            }
+            let _ = w.skip(class, true);
         }
         // Overshot: back one.
         w.dec();
@@ -660,5 +656,17 @@ mod tests {
             2,
             "no line above: the first"
         );
+    }
+
+    #[test]
+    fn word_motions_and_grapheme_end_handle_buffer_boundaries() {
+        // Backward word across leading spaces hits the start of the buffer.
+        assert_eq!(vi_word_backward("   abc", 3, 1), 0);
+        // End-of-word on a single word at the end of the buffer (both from inside
+        // the word and from leading whitespace).
+        assert_eq!(vi_word_end("abc", 0, 1), 2);
+        assert_eq!(vi_word_end("  abc", 0, 1), 4);
+        // `grapheme_end` past the trailing newline is a no-op.
+        assert_eq!(grapheme_end("a\n", 2), 2);
     }
 }

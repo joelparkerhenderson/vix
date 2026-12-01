@@ -1086,20 +1086,17 @@ mod tests {
             }]
         );
         let s = c.handle_line(":bob!b@h PRIVMSG ana :\u{1}ACTION waves\u{1}");
-        let Event::Message {
-            is_action,
-            text,
-            time,
-            from_account,
-            ..
-        } = &s.events[0]
-        else {
-            panic!("{s:?}")
-        };
-        assert!(*is_action);
-        assert_eq!(text, "waves");
-        assert_eq!(*time, None);
-        assert_eq!(*from_account, None);
+        assert_eq!(
+            s.events,
+            vec![Event::Message {
+                target: "ana".into(),
+                from: "bob".into(),
+                from_account: None,
+                text: "waves".into(),
+                is_action: true,
+                time: None,
+            }]
+        );
         // CTCP VERSION is ignored and never answered.
         let s = c.handle_line(":bob!b@h PRIVMSG ana :\u{1}VERSION\u{1}");
         assert_eq!(s, Step::default());
@@ -1525,5 +1522,37 @@ mod cov_tests {
         assert_eq!(c.handle_line(":srv 372 ana :motd"), Step::default());
         assert_eq!(c.handle_line(":srv 0404 ana :x"), Step::default());
         assert_eq!(c.handle_line(":srv FOO ana :x"), Step::default());
+    }
+
+    #[test]
+    fn edge_branches_invalid_wire_sasl_outside_phase_and_other_nick() {
+        let mut step = Step::default();
+        step.line("", &[]);
+        assert_eq!(step.send, Vec::<String>::new());
+
+        let mut c = registered();
+        // SASL failure and success outside SASL/CAP phases are safe no-ops.
+        assert_eq!(c.handle_line(":srv 904 ana :SASL failed"), Step::default());
+        assert_eq!(c.handle_line(":srv 903 ana :SASL ok"), Step::default());
+
+        // Another user's NICK change leaves our own nick unchanged.
+        let s = c.handle_line(":bob!b@h NICK :bob2");
+        assert_eq!(
+            s.events,
+            vec![Event::NickChanged {
+                old: "bob".into(),
+                new: "bob2".into(),
+                is_self: false,
+            }]
+        );
+        assert_eq!(c.nick(), "ana");
+
+        // Invalid channel in pending_joins is skipped on 001 welcome.
+        let mut c2_cfg = cfg("ana");
+        c2_cfg.channels = vec!["bad chan".into()];
+        let mut c2 = Client::new(c2_cfg);
+        let _ = c2.start().unwrap();
+        let welcome = c2.handle_line(":srv 001 ana :Welcome");
+        assert_eq!(welcome.send, Vec::<String>::new());
     }
 }

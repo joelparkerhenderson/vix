@@ -167,25 +167,31 @@ impl Node {
         prefix.pop();
     }
 
-    /// When the node with `reference` is this one or below it, leave in
-    /// `path` the names from this node down to it and return `true`.
-    fn path_to(&self, reference: i64, path: &mut Vec<String>) -> bool {
+    /// Find the first node (depth-first, this one included) with `reference`,
+    /// recording the name path from this node down to it in `path`.
+    fn find_with_path_mut(&mut self, reference: i64, path: &mut Vec<String>) -> Option<&mut Node> {
         path.clear();
-        self.path_inner(reference, path)
+        self.find_with_path_inner(reference, path)
     }
 
-    /// Depth-first helper for [`Node::path_to`]: pushes this node's name and
-    /// backtracks (pops) when the target is not at or below it.
-    fn path_inner(&self, reference: i64, path: &mut Vec<String>) -> bool {
+    /// Depth-first helper for [`Node::find_with_path_mut`]: pushes this node's
+    /// name and backtracks (pops) when the target is not at or below it.
+    fn find_with_path_inner(
+        &mut self,
+        reference: i64,
+        path: &mut Vec<String>,
+    ) -> Option<&mut Node> {
         path.push(self.name.clone());
         if self.reference == reference {
-            return true;
+            return Some(self);
         }
-        if self.children.iter().any(|c| c.path_inner(reference, path)) {
-            return true;
+        for child in &mut self.children {
+            if let Some(found) = child.find_with_path_inner(reference, path) {
+                return Some(found);
+            }
         }
         path.pop();
-        false
+        None
     }
 
     /// The first node (depth-first, this one included) with `reference`.
@@ -298,14 +304,11 @@ impl DebugView {
         // `prefix` ends up holding the name path from the scope down to the
         // node owning `reference`; children extend it to look up the memory.
         let mut prefix = Vec::new();
-        let Some(scope) = self
+        let Some(node) = self
             .scopes
             .iter_mut()
-            .find(|n| n.path_to(reference, &mut prefix))
+            .find_map(|n| n.find_with_path_mut(reference, &mut prefix))
         else {
-            return Vec::new();
-        };
-        let Some(node) = scope.find_mut(reference) else {
             return Vec::new();
         };
         node.children = variables.iter().map(Node::variable).collect();
@@ -446,11 +449,7 @@ impl DebugView {
             .position(|&i| i >= self.selected)
             .unwrap_or(last);
         // A step past either end stops at that end (a declared boundary).
-        let target = match at.checked_add_signed(delta) {
-            Some(t) => t.min(last),
-            None if delta < 0 => 0,
-            None => last,
-        };
+        let target = at.saturating_add_signed(delta).min(last);
         #[expect(
             clippy::indexing_slicing,
             reason = "RCA-EXC-2: target is at most last, which is selectable.len() - 1"
@@ -520,9 +519,11 @@ impl DebugView {
             && !parent_path.is_empty()
         {
             let parent = RowKind::Node(parent_path.to_vec());
-            if let Some(i) = self.rows().iter().position(|r| r.kind == parent) {
-                self.selected = i;
-            }
+            self.selected = self
+                .rows()
+                .iter()
+                .position(|r| r.kind == parent)
+                .unwrap_or(self.selected);
         }
     }
 
@@ -918,5 +919,32 @@ mod tests {
         v.selected = 0; // a section header
         assert_eq!(v.activate(), Activation::None);
         assert_eq!(v.expand(), Activation::None);
+
+        // Activating a watch row (selectable, non-thread/frame/node) returns None.
+        let mut w = stopped_view();
+        w.watches.push(("x".into(), "1".into()));
+        let watch_idx = w
+            .rows()
+            .iter()
+            .position(|r| matches!(r.kind, RowKind::Watch(_)))
+            .unwrap();
+        w.selected = watch_idx;
+        assert_eq!(w.activate(), Activation::None);
+
+        // `set_scopes` with only expensive/empty scopes auto-expands nothing;
+        // `toggle` on an out-of-bounds path returns None.
+        let mut s = DebugView::new();
+        s.stopped(1);
+        s.set_stack(vec![Frame {
+            id: 1,
+            name: "main".into(),
+            path: None,
+            line: 1,
+        }]);
+        assert_eq!(
+            s.set_scopes(1, &[Scope::new("Empty", 0)]),
+            Vec::<i64>::new()
+        );
+        assert_eq!(s.toggle(&[99], true), Activation::None);
     }
 }

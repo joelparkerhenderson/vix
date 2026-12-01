@@ -79,9 +79,7 @@ impl Path {
             return Err(PathError::MissingSegment);
         }
         let mut parts = rest.split('.');
-        let Some(head) = parts.next() else {
-            return Err(PathError::MissingField);
-        };
+        let head = parts.next().unwrap_or("");
         if head.is_empty() {
             return Err(PathError::MissingField);
         }

@@ -98,12 +98,8 @@ fn the_workspace_symbol_scan_skips_images_big_files_and_non_text_and_stops_at_it
     std::fs::remove_file(d.join("many.rs")).unwrap();
     app.build_file_index();
     let entries = app.workspace_symbol_entries("needle");
-    assert_eq!(
-        entries.len(),
-        1,
-        "{:?}",
-        entries.iter().map(|e| &e.label).collect::<Vec<_>>()
-    );
+    let labels: Vec<&String> = entries.iter().map(|e| &e.label).collect();
+    assert_eq!(entries.len(), 1, "{labels:?}");
     assert!(entries[0].label.contains("small.rs:1"));
 }
 

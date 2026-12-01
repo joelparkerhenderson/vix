@@ -318,9 +318,6 @@ impl Query {
             .split('\n')
             .map(str::to_string)
             .collect();
-        if self.lines.is_empty() {
-            self.lines.push(String::new());
-        }
         self.row = row.min(self.last_row());
         self.col = self.col.min(self.line_chars());
     }
@@ -1441,5 +1438,42 @@ mod tests {
             "DO $f$ BEGIN DROP TABLE t; END $f$"
         ));
         assert!(!is_write_statement("SELECT 'drop' -- delete"));
+        // Non-dollar-quote `$` (e.g. positional parameter `$1`) falls through
+        // in statement_spans_with, has_unclosed_sql, and has_keyword.
+        assert_eq!(
+            statement_spans_with("SELECT $1; SELECT $2", Lexer::POSTGRES).len(),
+            2
+        );
+        assert!(!has_unclosed_sql("SELECT $1", Lexer::POSTGRES));
+        assert!(!has_keyword("SELECT $1", &["delete"]));
+
+        // Degenerate empty-buffer Query guards never panic.
+        let mut empty = Query {
+            lines: Vec::new(),
+            row: 0,
+            col: 0,
+            scroll: 0,
+        };
+        empty.insert_char('a');
+        empty.replace_prefix(0, "x");
+        empty.newline();
+        empty.remove_char_at_cursor();
+        empty.lines = vec!["a".into()];
+        empty.row = 2;
+        empty.col = 0;
+        empty.backspace();
+        empty.row = 0;
+        empty.lines = vec!["a".into(), "b".into()];
+        empty.col = 1;
+        empty.delete();
+        // Out-of-bounds row on join paths is a no-op.
+        let mut oob = Query {
+            lines: vec!["a".into(), "b".into()],
+            row: 1,
+            col: 0,
+            scroll: 0,
+        };
+        oob.backspace();
+        assert_eq!(oob.text(), "ab");
     }
 }

@@ -155,13 +155,13 @@ impl App {
         if !self.visible.contains(crate::app::Visible::INLAY_HINTS) {
             return;
         }
-        let Some(path) = self.active_path() else {
-            return;
-        };
-        let enc = self.lsp.encoding_for(&path);
         let Some(t) = self.editor.active_tab_mut() else {
             return;
         };
+        let Some(path) = t.path.as_deref() else {
+            return;
+        };
+        let enc = self.lsp.encoding_for(path);
         let converted: Vec<(usize, usize, String)> = {
             let code = t.editor.code_ref();
             hints
@@ -192,13 +192,13 @@ impl App {
     /// T123a's own follow-up rather than done here (see `crates/vix-lsp/
     /// spec/index.md`).
     pub(super) fn apply_semantic_tokens(&mut self, tokens: &[crate::lsp_core::SemanticToken]) {
-        let Some(path) = self.active_path() else {
-            return;
-        };
-        let enc = self.lsp.encoding_for(&path);
         let Some(t) = self.editor.active_tab_mut() else {
             return;
         };
+        let Some(path) = t.path.as_deref() else {
+            return;
+        };
+        let enc = self.lsp.encoding_for(path);
         let converted: Vec<(usize, usize, String)> = {
             let code = t.editor.code_ref();
             tokens
@@ -237,13 +237,13 @@ impl App {
     /// Highlight the document-highlight occurrences in the active buffer (reuses
     /// the search-mark layer).
     pub(super) fn apply_document_highlights(&mut self, ranges: &[crate::lsp_core::Range]) {
-        let Some(path) = self.active_path() else {
-            return;
-        };
-        let enc = self.lsp.encoding_for(&path);
         let Some(t) = self.editor.active_tab_mut() else {
             return;
         };
+        let Some(path) = t.path.as_deref() else {
+            return;
+        };
+        let enc = self.lsp.encoding_for(path);
         let marks: Vec<(usize, usize, &str)> = {
             let code = t.editor.code_ref();
             ranges
@@ -264,13 +264,13 @@ impl App {
     /// inside it.
     pub(super) fn apply_selection_range(&mut self, ranges: &[crate::lsp_core::Range]) {
         let expand = self.expand_selection_dir.take().unwrap_or(true);
-        let Some(path) = self.active_path() else {
-            return;
-        };
-        let enc = self.lsp.encoding_for(&path);
         let Some(t) = self.editor.active_tab_mut() else {
             return;
         };
+        let Some(path) = t.path.as_deref() else {
+            return;
+        };
+        let enc = self.lsp.encoding_for(path);
         let (cur_s, cur_e) = {
             let sel = t.editor.get_selection();
             let cursor = t.editor.get_cursor();
@@ -474,22 +474,21 @@ impl App {
     /// Push the active document to its language server when it has changed since
     /// the last sync (sending `didOpen` the first time, then `didChange`).
     pub(super) fn lsp_sync_active(&mut self) {
-        let Some(path) = self.active_path() else {
+        let Some(t) = self.editor.active_tab() else {
+            return;
+        };
+        let Some(path) = t.path.clone() else {
             return;
         };
         if !self.lsp.handles(&path) {
             return;
         }
-        let Some(rev) = self.editor.active_tab().map(|t| t.editor.revision()) else {
-            return;
-        };
+        let rev = t.editor.revision();
         let last = self.lsp_synced.get(&path).copied();
         if last == Some(rev) {
             return;
         }
-        let Some(text) = self.editor.active_tab().map(|t| t.editor.get_content()) else {
-            return;
-        };
+        let text = t.editor.get_content();
         if last.is_none() {
             self.lsp.did_open(&path, &text);
             self.lsp.request_folding_range(&path); // fetch foldable ranges once on open
@@ -526,13 +525,14 @@ impl App {
     /// Rebuild the active editor's diagnostic underline marks from the latest
     /// diagnostics for its file.
     pub(super) fn refresh_diagnostic_marks(&mut self) {
-        let Some(path) = self.active_path() else {
+        let Some(t) = self.editor.active_tab_mut() else {
+            return;
+        };
+        let Some(path) = t.path.clone() else {
             return;
         };
         if !self.lsp.handles(&path) {
-            if let Some(t) = self.editor.active_tab_mut() {
-                t.editor.clear_diagnostic_marks();
-            }
+            t.editor.clear_diagnostic_marks();
             return;
         }
         let enc = self.lsp.encoding_for(&path);
@@ -542,9 +542,6 @@ impl App {
             .iter()
             .map(|d| (d.range, d.severity))
             .collect();
-        let Some(t) = self.editor.active_tab_mut() else {
-            return;
-        };
         let marks = {
             let code = t.editor.code_ref();
             ranges
@@ -933,9 +930,7 @@ impl App {
         let mut content: Vec<char> = t.editor.get_content().chars().collect();
         for (start, end, text) in resolved {
             let (a, b) = (start.min(content.len()), end.min(content.len()));
-            if a <= b {
-                content.splice(a..b, text.chars());
-            }
+            content.splice(a..b, text.chars());
         }
         let new_content: String = content.into_iter().collect();
         let caret = t.editor.get_cursor().min(new_content.chars().count());
@@ -1010,16 +1005,19 @@ impl App {
     /// Only for `path`'s tab while it is still active and unchanged since the
     /// request (T652); otherwise the ranges are dropped as stale.
     pub(super) fn begin_linked_edit(&mut self, path: &Path, ranges: &[crate::lsp_core::Range]) {
-        if self.active_path().as_deref() != Some(path)
-            || !matches!(self.lsp_tab_in_sync(path), Some((_, true)))
-        {
+        if !matches!(self.lsp_tab_in_sync(path), Some((_, true))) {
             self.drop_stale_lsp_edits(path);
             return;
         }
-        let enc = self.lsp.encoding_for(path);
-        let Some(t) = self.editor.active_tab() else {
+        let Some(t) = self
+            .editor
+            .active_tab()
+            .filter(|t| t.path.as_deref() == Some(path))
+        else {
+            self.drop_stale_lsp_edits(path);
             return;
         };
+        let enc = self.lsp.encoding_for(path);
         let (offsets, seed) = {
             let code = t.editor.code_ref();
             let offsets: Vec<(usize, usize)> = ranges
@@ -1480,10 +1478,7 @@ mod tests {
             (1, 5, ": i32".to_string()),
             (99, 0, "beyond the end".to_string()),
         ];
-        let on = app.visible.contains(crate::app::Visible::INLAY_HINTS);
-        if on {
-            app.toggle_inlay_hints();
-        }
+        app.visible.remove(crate::app::Visible::INLAY_HINTS);
         app.apply_inlay_hints(&hints);
         assert!(!app.editor.active_tab().unwrap().editor.has_inlay_hints());
         app.toggle_inlay_hints();
@@ -1797,6 +1792,46 @@ mod tests {
         );
         assert!(!missing.exists());
         assert_eq!(app.status, t!("status.renamed_in", n = 2).to_string());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn k4_lsp_dap_edge_branches() {
+        let (mut app, dir, file) = app_with_file("k4-lsp", "a.rs", "[[foo]]\n");
+
+        // open_org_contact_link_completion when cursor is right before `]]` (suffix = "")
+        app.editor
+            .active_tab_mut()
+            .expect("tab")
+            .editor
+            .set_cursor(5);
+        app.open_org_contact_link_completion(false);
+
+        // apply_workspace_edit with a no-op edit on an open tab (new == text branch)
+        app.apply_workspace_edit(&[(file.clone(), vec![(range(0, 0, 0, 0), String::new())])]);
+
+        // begin_linked_edit when path is not synced (stale path) and when path is not open (L1017-1018)
+        app.begin_linked_edit(&file, &[range(0, 2, 0, 5)]);
+        app.begin_linked_edit(&dir.join("not-open.rs"), &[range(0, 0, 0, 1)]);
+
+        // Untitled tab (path == None) on inlay_hints, semantic_tokens, document_highlights,
+        // selection_range, and on_type_formatting_after_key
+        app.editor.new_tab_with_content("let x = 1;\n");
+        app.visible.insert(crate::app::Visible::INLAY_HINTS);
+        app.apply_inlay_hints(&[(0, 4, ": i32".into())]);
+        app.apply_semantic_tokens(&[]);
+        app.apply_document_highlights(&[]);
+        app.apply_selection_range(&[]);
+        app.settings.completion.format_on_type = true;
+        app.on_type_formatting_after_key(KeyEvent::new(
+            KeyCode::Char(';'),
+            vix_input::KeyModifiers::NONE,
+        ));
+
+        // goto_lsp_position with no active tab
+        app.editor.tabs.clear();
+        app.goto_lsp_position(0, 0, crate::lsp_core::Encoding::Utf16);
+
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

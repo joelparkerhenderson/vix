@@ -188,8 +188,12 @@ impl History {
             return false;
         }
         let mut merged = EditBatch::new();
+        let mut tail_children = Vec::new();
+        let mut tail_active = None;
+        let mut tail_at = 0;
         for &i in chain {
-            let Some(batch) = self.node(i).and_then(|n| n.batch.as_ref()) else {
+            let Some((node, batch)) = self.node(i).and_then(|n| n.batch.as_ref().map(|b| (n, b)))
+            else {
                 return false;
             };
             if merged.state_before.is_none() {
@@ -197,24 +201,30 @@ impl History {
             }
             merged.edits.extend(batch.edits.iter().cloned());
             merged.state_after = batch.state_after;
+            if i == last {
+                tail_children.clone_from(&node.children);
+                tail_active = node.active_child;
+                tail_at = node.at;
+            }
         }
-        let Some(tail) = self.node(last).cloned() else {
-            return false;
-        };
-        for &child in &tail.children {
+        for &child in &tail_children {
             if let Some(c) = self.node_mut(child) {
                 c.parent = Some(first);
             }
         }
         if let Some(head) = self.node_mut(first) {
             head.batch = Some(merged);
-            head.children = tail.children;
-            head.active_child = tail.active_child;
-            head.at = tail.at;
+            head.children = tail_children;
+            head.active_child = tail_active;
+            head.at = tail_at;
         }
         for &i in chain.get(1..).unwrap_or_default() {
-            if let Some(slot) = self.nodes.get_mut(i) {
-                *slot = None;
+            #[expect(
+                clippy::indexing_slicing,
+                reason = "every index in chain was just verified live via self.node(i)"
+            )]
+            {
+                self.nodes[i] = None;
             }
         }
         self.current = first;
@@ -266,17 +276,22 @@ impl History {
             return false;
         }
         // With no explicit active child, start the cycle from the first one.
-        let Some(&first) = node.children.first() else {
-            return false;
-        };
-        let active = node.active_child.unwrap_or(first);
-        let pos = node.children.iter().position(|&c| c == active).unwrap_or(0);
+        let pos = node
+            .active_child
+            .and_then(|active| node.children.iter().position(|&c| c == active))
+            .unwrap_or(0);
         // After the last branch comes the first.
-        let next_pos = pos.checked_add(1).filter(|p| *p < node.children.len());
-        let Some(&next) = node.children.get(next_pos.unwrap_or(0)) else {
-            return false;
-        };
-        node.active_child = Some(next);
+        let next_pos = pos
+            .checked_add(1)
+            .filter(|p| *p < node.children.len())
+            .unwrap_or(0);
+        #[expect(
+            clippy::indexing_slicing,
+            reason = "children.len() >= 2 and next_pos < children.len()"
+        )]
+        {
+            node.active_child = Some(node.children[next_pos]);
+        }
         true
     }
 
@@ -392,10 +407,14 @@ impl History {
                     p.active_child = p.children.last().copied();
                 }
             }
-            if let Some(slot) = self.nodes.get_mut(v) {
-                *slot = None;
-                self.live_count = self.live_count.saturating_sub(1);
+            #[expect(
+                clippy::indexing_slicing,
+                reason = "v was yielded by self.nodes.iter().enumerate()"
+            )]
+            {
+                self.nodes[v] = None;
             }
+            self.live_count = self.live_count.saturating_sub(1);
         }
     }
 
@@ -431,13 +450,15 @@ impl History {
         if let Some(nd) = self.node_mut(next) {
             nd.parent = Some(0);
         }
-        if let Some(slot) = self.nodes.get_mut(oldest) {
-            *slot = None;
-            self.live_count = self.live_count.saturating_sub(1);
-            true
-        } else {
-            false
+        #[expect(
+            clippy::indexing_slicing,
+            reason = "oldest was validated as a live node via self.node(oldest)"
+        )]
+        {
+            self.nodes[oldest] = None;
         }
+        self.live_count = self.live_count.saturating_sub(1);
+        true
     }
 }
 
@@ -715,8 +736,54 @@ mod tests {
         one.push(batch("only"));
         assert!(!one.prune_linear_stem());
         one.undo();
+        assert!(!one.prune_linear_stem());
         one.push(batch("alt"));
         assert!(!one.prune_linear_stem());
+
+        // `max_items = 1`: linear fast-path hits `!prune_linear_stem()`, and
+        // branched-then-pruned falls through to linear stem trim and stops safely.
+        let mut tiny_linear = History::new(1);
+        tiny_linear.push(batch("a"));
+        tiny_linear.push(batch("b"));
+        assert_eq!(tiny_linear.nodes().len(), 2);
+
+        let mut tiny_branch = History::new(1);
+        tiny_branch.push(batch("a"));
+        tiny_branch.undo();
+        tiny_branch.push(batch("b"));
+        assert_eq!(tiny_branch.nodes().len(), 2);
+    }
+
+    #[test]
+    fn l4_defensive_corrupt_index_paths() {
+        // Out-of-range `current` exercises `None` guards on push/squash/switch/select.
+        let mut h = History::new(10);
+        h.current = 999;
+        assert!(!h.squash_since(0));
+        assert!(!h.switch_branch());
+        assert!(!h.select_redo_branch(1));
+        h.push(batch("after-corrupt"));
+        assert_eq!(h.current(), 1);
+
+        // `undo` when the parent slot was cleared still moves `current` back safely.
+        let mut u = History::new(10);
+        u.push(batch("x"));
+        u.nodes[0] = None;
+        assert!(u.undo().is_some());
+
+        // `squash_since` returns false if a node in the chain lacks a batch.
+        let mut nb = History::new(10);
+        nb.push(batch("a"));
+        nb.push(batch("b"));
+        nb.nodes[2].as_mut().unwrap().batch = None;
+        assert!(!nb.squash_since(0));
+
+        // `squash_since` skips missing child slots when reparenting `tail_children`.
+        let mut ghost = History::new(10);
+        ghost.push(batch("a"));
+        ghost.push(batch("b"));
+        ghost.nodes[2].as_mut().unwrap().children.push(999);
+        assert!(ghost.squash_since(0));
     }
 
     #[test]

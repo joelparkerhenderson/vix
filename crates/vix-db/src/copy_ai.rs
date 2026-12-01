@@ -439,5 +439,42 @@ mod tests {
                 Some(t!("msg.db_copied_ai", rows = 0).to_string())
             );
         }
+
+        #[test]
+        fn non_sqlite_column_types_failure_and_qualified_title() {
+            let mut b = family(false);
+            select_table(&mut b, "parent");
+            b.grid.set(vec!["id".into()], vec![vec!["1".into()]]);
+            b.grid_source = Some((
+                "SELECT id FROM parent".into(),
+                Some(("public".into(), "parent".into())),
+            ));
+            b.conn.as_mut().unwrap().kind = crate::connect::Kind::Postgres;
+            // Without information_schema, result_column_types degrades to None.
+            assert_eq!(b.result_column_types(), vec![None]);
+            // Copy table for AI formats schema-qualified title for non-SQLite.
+            b.copy_table_for_ai();
+            assert_eq!(
+                b.message,
+                Some(t!("msg.db_copied_ai", rows = 2).to_string())
+            );
+            // Attach a mock information_schema so the (0, 1) branch succeeds.
+            let s = b.session.as_mut().unwrap();
+            s.run("ATTACH DATABASE ':memory:' AS information_schema")
+                .unwrap();
+            s.run(
+                "CREATE TABLE information_schema.columns ( \
+                 column_name TEXT, data_type TEXT, is_nullable TEXT, \
+                 column_default TEXT, table_schema TEXT, table_name TEXT, \
+                 ordinal_position INTEGER)",
+            )
+            .unwrap();
+            s.run(
+                "INSERT INTO information_schema.columns VALUES \
+                 ('id', 'bigint', 'NO', NULL, 'public', 'parent', 1)",
+            )
+            .unwrap();
+            assert_eq!(b.result_column_types(), vec![Some("bigint".to_string())]);
+        }
     }
 }

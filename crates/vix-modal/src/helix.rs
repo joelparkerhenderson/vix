@@ -510,4 +510,13 @@ mod tests {
         assert_eq!(p.text, "\nnew");
         assert_eq!(p.select, (8, 11), "only the pasted line is selected");
     }
+
+    #[test]
+    fn insert_point_covers_collapsed_and_extended_selections() {
+        assert_eq!(insert_point("abc", (1, 1), true), 2);
+        assert_eq!(insert_point("abc", (1, 1), false), 1);
+        assert_eq!(insert_point("abc", (0, 2), true), 2);
+        assert_eq!(insert_point("abc", (2, 0), true), 2);
+        assert_eq!(insert_point("abc", (2, 0), false), 0);
+    }
 }

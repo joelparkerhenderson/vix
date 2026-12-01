@@ -208,5 +208,13 @@ mod cov_tests {
             .map(|t| t.name)
             .collect();
         assert_eq!(names, ["rake:db:migrate", "rake:b"]);
+
+        // One-line dependency task without a `do` block leaves `do_depth` untouched.
+        let one_line = "namespace :ci do\n  task :default => :test\n  task :lint do\n  end\nend\n";
+        let names: Vec<String> = discover_rake_tasks(&[("Rakefile", one_line)], false)
+            .into_iter()
+            .map(|t| t.name)
+            .collect();
+        assert_eq!(names, ["rake:ci:default", "rake:ci:lint"]);
     }
 }

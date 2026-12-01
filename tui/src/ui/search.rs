@@ -268,7 +268,7 @@ fn button_row(frame: &mut Frame, row: Rect, buttons: &[(String, Style)]) -> Vec<
     let mut rects = vec![Rect::default(); buttons.len()];
     let mut x = row.x;
     let right = row.x.plus(row.width);
-    for (i, (label, style)) in buttons.iter().enumerate() {
+    for ((label, style), slot) in buttons.iter().zip(rects.iter_mut()) {
         let text = format!(" {label} ");
         let w = u16::try_from(text.chars().count()).unwrap_or(u16::MAX);
         if x >= right {
@@ -282,9 +282,7 @@ fn button_row(frame: &mut Frame, row: Rect, buttons: &[(String, Style)]) -> Vec<
             height: 1,
         };
         frame.render_widget(Paragraph::new(Line::from(Span::styled(text, *style))), r);
-        if let Some(slot) = rects.get_mut(i) {
-            *slot = r;
-        }
+        *slot = r;
         x = x.plus(w.plus(1));
     }
     rects
@@ -654,5 +652,36 @@ pub(super) fn draw_prompt(app: &App, frame: &mut Frame, area: Rect) {
         );
     } else {
         frame.render_widget(Paragraph::new(input), inner);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{draw_preview, search_case_regex_hint};
+    use ratatui::{Terminal, backend::TestBackend, layout::Rect};
+
+    #[test]
+    fn l2_preview_beyond_and_case_regex_hint_on() {
+        let on = search_case_regex_hint(true, true);
+        let off = search_case_regex_hint(false, false);
+        assert_ne!(on, off);
+
+        let preview = (
+            "short.txt".to_string(),
+            crate::palette::Preview {
+                first_line: 1,
+                lines: vec!["line1".into(), "line2".into()],
+                target: 99,
+                beyond: true,
+            },
+        );
+        let mut term = Terminal::new(TestBackend::new(50, 10)).unwrap();
+        term.draw(|f| draw_preview(f, Rect::new(0, 0, 50, 10), Some(&preview)))
+            .unwrap();
+        let buf = term.backend().buffer();
+        let text: String = (0..10)
+            .flat_map(|y| (0..50).map(move |x| buf[(x, y)].symbol().to_string()))
+            .collect();
+        assert!(text.contains(&t!("ui.preview_beyond", line = 99).to_string()));
     }
 }

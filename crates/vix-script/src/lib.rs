@@ -401,25 +401,34 @@ mod tests {
         "#;
         assert!(runtime.load("many_keys", many_keys).is_err());
 
-        // Exceeding MAX_HOST_MESSAGES caps messages without unbounded growth.
+        // Exceeding MAX_HOST_MESSAGES caps messages and errors without unbounded growth.
         let script = runtime
             .load(
                 "noisy",
                 r#"
                 register_command("spam", "Spam", "on_spam");
+                register_command("off", "Off", "on_off");
                 fn on_spam() {
-                    for i in 0..300 {
+                    for i in 0..260 {
                         message("msg " + i);
                     }
+                    error("dropped after cap");
+                }
+                fn on_off() {
+                    cursor_offset();
                 }
                 "#,
             )
             .unwrap();
-        let InvokeOutcome::Ran(state) =
-            runtime.invoke(&script, "on_spam", vec![], HostState::default())
-        else {
-            panic!("expected Ran");
-        };
+        let state = unwrap_ran(runtime.invoke(&script, "on_spam", vec![], HostState::default()));
         assert_eq!(state.messages.len(), 256);
+
+        // `cursor_offset` larger than `i64::MAX` returns an evaluation error.
+        let huge_cursor = HostState {
+            cursor_offset: usize::MAX,
+            ..HostState::default()
+        };
+        let (msg, _) = unwrap_err(runtime.invoke(&script, "on_off", vec![], huge_cursor));
+        assert!(msg.contains("cursor_offset"), "{msg}");
     }
 }

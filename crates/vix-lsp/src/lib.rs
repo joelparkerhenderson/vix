@@ -1925,11 +1925,7 @@ impl Lsp {
     /// already fills (`handle_response`'s `WorkspaceDiagnostics` case), so
     /// the Problems panel picks them up with no other host wiring.
     pub fn request_workspace_diagnostics(&mut self) {
-        let langs: Vec<String> = self.servers.keys().cloned().collect();
-        for lang in langs {
-            let Some(server) = self.servers.get_mut(&lang) else {
-                continue;
-            };
+        for server in self.servers.values_mut() {
             let id = server.alloc_id();
             server.pending.insert(id, Pending::WorkspaceDiagnostics);
             server.send(message::request(
@@ -2925,24 +2921,25 @@ impl Lsp {
                 }
             }
             message::ProgressKind::Report => {
-                // The task for this token: the one found, or one just pushed.
-                let index = pos.or_else(|| {
-                    server
-                        .progress
-                        .push((update.token.clone(), ProgressTask::default()));
-                    server.progress.len().checked_sub(1)
-                });
-                let Some((_, task)) = index.and_then(|i| server.progress.get_mut(i)) else {
-                    return;
-                };
-                if update.title.is_some() {
-                    task.title = update.title;
-                }
-                if update.message.is_some() {
-                    task.message = update.message;
-                }
-                if update.percentage.is_some() {
-                    task.percentage = update.percentage;
+                if let Some((_, task)) = pos.and_then(|i| server.progress.get_mut(i)) {
+                    if update.title.is_some() {
+                        task.title = update.title;
+                    }
+                    if update.message.is_some() {
+                        task.message = update.message;
+                    }
+                    if update.percentage.is_some() {
+                        task.percentage = update.percentage;
+                    }
+                } else {
+                    server.progress.push((
+                        update.token,
+                        ProgressTask {
+                            title: update.title,
+                            message: update.message,
+                            percentage: update.percentage,
+                        },
+                    ));
                 }
             }
         }
@@ -3053,10 +3050,25 @@ impl Lsp {
 /// the first workspace folder rather than the remote home directory.
 #[cfg(feature = "process")]
 fn start_process(program: &str, args: &[String], root: Option<&Path>) -> Option<Child> {
-    let auth = vix_authority::current();
+    start_process_with(&*vix_authority::current(), program, args, root, |f| {
+        vix_project_env::apply_to(f);
+    })
+}
+
+/// Inner helper for [`start_process`] taking explicit authority and environment
+/// hooks so remote and project-env paths can be unit-tested without mutating
+/// process-global state.
+#[cfg(feature = "process")]
+fn start_process_with(
+    auth: &dyn vix_authority::Authority,
+    program: &str,
+    args: &[String],
+    root: Option<&Path>,
+    apply_env: impl FnOnce(&mut dyn FnMut(&str, Option<&str>)),
+) -> Option<Child> {
     let mut spec = vix_authority::ProcessSpec::new(program).args(args);
     if !auth.is_local() {
-        if !vix_authority::can_run(&*auth, program) {
+        if !vix_authority::can_run(auth, program) {
             return None;
         }
         if let Some(root) = root {
@@ -3066,7 +3078,7 @@ fn start_process(program: &str, args: &[String], root: Option<&Path>) -> Option<
     let mut command = auth.command(&spec).ok()?;
     if auth.is_local() {
         // The workspace's activated environment (venv/direnv/mise; T667).
-        vix_project_env::apply_to(|k, v| {
+        apply_env(&mut |k, v| {
             match v {
                 Some(v) => command.env(k, v),
                 None => command.env_remove(k),
@@ -3299,6 +3311,24 @@ mod tests {
             sent.load(std::sync::atomic::Ordering::SeqCst) <= 8192,
             "the body was never read, let alone buffered"
         );
+
+        // Endless header with no terminator exercises the padding branch of HugeFrame too.
+        let sent2 = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let (tx2, rx2) = std::sync::mpsc::channel();
+        spawn_reader(
+            HugeFrame {
+                header: b"X-Pad: ",
+                sent: std::sync::Arc::clone(&sent2),
+            },
+            tx2,
+        );
+        let got2 = rx2
+            .recv_timeout(std::time::Duration::from_secs(10))
+            .expect("the reader reports HeaderTooLarge");
+        assert!(matches!(
+            got2,
+            Incoming::Framing(frame::FrameError::HeaderTooLarge { .. })
+        ));
     }
 
     #[test]
@@ -3659,5 +3689,101 @@ mod tests {
         assert_eq!(reopened, vec![PathBuf::from("/tmp/a.fk")]);
         assert_eq!(lsp.progress_line(), None);
         lsp.shutdown();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn lsp_edge_branches_for_logs_idle_requests_replies_and_uris() {
+        let mut lsp = Lsp::new(
+            true,
+            vec![ServerConfig {
+                language_id: "fake".into(),
+                command: vec!["true".into()],
+                extensions: vec!["fk".into()],
+            }],
+            &[],
+        );
+        let path = Path::new("/tmp/a.fk");
+        // Configured but never-started server has heading-only log and declines requests.
+        assert!(lsp.server_log(path).contains("== fake (true) =="));
+        let colors = vix_lsp_core::document_extras::parse_colors(&json!([{
+            "range": {"start": {"line": 0, "character": 0}, "end": {"line": 0, "character": 1}},
+            "color": {"red": 0.0, "green": 0.0, "blue": 0.0, "alpha": 1.0}
+        }]));
+        assert!(!lsp.request_color_presentation(path, &colors[0]));
+        assert!(!lsp.resolve_code_lens(path, &json!({})));
+
+        // Non-file URI falls back cleanly in `uri_to_path`.
+        assert_eq!(
+            uri_to_path("https://example.com/a.rs"),
+            PathBuf::from("https://example.com/a.rs")
+        );
+
+        // Unhandled variants in targeted_reply and response_to_events_last are no-ops.
+        assert!(Lsp::targeted_reply(Pending::Hover, path.to_path_buf(), &Value::Null).is_none());
+        let mut events = Vec::new();
+        Lsp::response_to_events_last(Pending::Hover, &Value::Null, &mut events);
+        assert!(events.is_empty());
+
+        // `CodeLensResolve` with null result emits nothing.
+        Lsp::lens_reply(
+            Pending::CodeLensResolve,
+            path.to_path_buf(),
+            &Value::Null,
+            &mut events,
+        );
+        assert!(events.is_empty());
+
+        // SemanticTokens reply with no recorded target returns early cleanly.
+        #[cfg(feature = "process")]
+        {
+            lsp.did_open(path, "fn main() {}");
+            lsp.servers
+                .get_mut("fake")
+                .unwrap()
+                .pending
+                .insert(555, Pending::SemanticTokens);
+            lsp.handle(
+                "fake",
+                &json!({"jsonrpc": "2.0", "id": 555, "result": {"data": []}}),
+                &mut events,
+            );
+            // `$/progress` report with `message: None` leaves the existing message intact.
+            lsp.handle(
+                "fake",
+                &json!({
+                    "jsonrpc": "2.0",
+                    "method": "$/progress",
+                    "params": {"token": "t1", "value": {"kind": "begin", "title": "Indexing", "message": "start"}}
+                }),
+                &mut events,
+            );
+            lsp.handle(
+                "fake",
+                &json!({
+                    "jsonrpc": "2.0",
+                    "method": "$/progress",
+                    "params": {"token": "t1", "value": {"kind": "report", "percentage": 50}}
+                }),
+                &mut events,
+            );
+            lsp.shutdown();
+
+            // `start_process_with` exercises local env set+remove and remote root=None.
+            let local = vix_authority::LocalAuthority;
+            let mut child = start_process_with(&local, "true", &[], None, |f| {
+                f("VIX_TEST_SET", Some("1"));
+                f("VIX_TEST_UNSET", None);
+            })
+            .unwrap();
+            let _ = child.wait();
+            let dir = std::env::temp_dir().join(format!("vix-lsp-fake-{}", std::process::id()));
+            let _ = std::fs::remove_dir_all(&dir);
+            std::fs::create_dir_all(&dir).unwrap();
+            let fake = vix_authority::FakeAuthority::new(&dir).unwrap();
+            let mut child = start_process_with(&fake, "true", &[], None, |_| {}).unwrap();
+            let _ = child.wait();
+            let _ = std::fs::remove_dir_all(&dir);
+        }
     }
 }

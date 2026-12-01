@@ -34,7 +34,7 @@ fn shortcut_line(s: &crate::keyboard_shortcut_panel::Shortcut, action_w: usize) 
 /// Draw the keyboard-shortcut help overlay.
 pub(super) fn draw_help(app: &mut App, frame: &mut Frame, area: Rect) {
     use crate::keyboard_shortcut_panel::Column;
-    let Some(h) = app.help.as_ref() else {
+    let Some(h) = app.help.as_mut() else {
         return;
     };
     let rect = centered(area, 60, 70);
@@ -117,10 +117,7 @@ pub(super) fn draw_help(app: &mut App, frame: &mut Frame, area: Rect) {
     ];
 
     let view_h = usize::from(chunk(&chunks, 2).height);
-    if let Some(h) = app.help.as_mut() {
-        h.clamp_scroll(view_h);
-    }
-    let Some(h) = app.help.as_ref() else { return };
+    h.clamp_scroll(view_h);
     let filtered = h.matches();
     let lines: Vec<Line> = (filtered.iter().skip(h.scroll).take(view_h))
         .filter_map(|&idx| h.rows.get(idx))
@@ -152,7 +149,7 @@ pub(super) fn draw_help(app: &mut App, frame: &mut Frame, area: Rect) {
 /// Draw the keybinding editor overlay.
 pub(super) fn draw_keybinding_editor(app: &mut App, frame: &mut Frame, area: Rect) {
     use vix_keybinding_editor_panel::Column;
-    let Some(p) = app.keybinding_editor.as_ref() else {
+    let Some(p) = app.keybinding_editor.as_mut() else {
         return;
     };
     let rect = centered(area, 60, 70);
@@ -231,24 +228,22 @@ pub(super) fn draw_keybinding_editor(app: &mut App, frame: &mut Frame, area: Rec
     ];
 
     let view_h = usize::from(chunk(&chunks, 2).height);
-    if let Some(p) = app.keybinding_editor.as_mut() {
-        p.clamp_scroll(view_h);
-    }
-    let Some(p) = app.keybinding_editor.as_ref() else {
-        return;
-    };
+    p.clamp_scroll(view_h);
     let filtered = p.matches();
-    let mut lines: Vec<Line> = Vec::with_capacity(view_h);
-    for (row_pos, &idx) in filtered.iter().enumerate().skip(p.scroll).take(view_h) {
-        let Some(row) = p.rows.get(idx) else {
-            continue;
-        };
-        lines.push(keybinding_editor_row_line(
-            row,
-            row_pos == p.selected,
-            action_w,
-        ));
-    }
+    let lines: Vec<Line> = filtered
+        .iter()
+        .enumerate()
+        .skip(p.scroll)
+        .take(view_h)
+        .filter_map(|(row_pos, &idx)| {
+            let row = p.rows.get(idx)?;
+            Some(keybinding_editor_row_line(
+                row,
+                row_pos == p.selected,
+                action_w,
+            ))
+        })
+        .collect();
     let body = if lines.is_empty() {
         vec![Line::from(Span::styled(
             t!("ui.no_matches").to_string(),
@@ -295,4 +290,44 @@ fn keybinding_editor_row_line(
         Span::styled(format!(" {:<action_w$}", trunc(&tagged, action_w)), style),
         Span::styled(format!("  {}", r.key_display), style),
     ])
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{draw_help, draw_keybinding_editor};
+    use crate::app::cov4::{app_at, temp};
+    use ratatui::{Terminal, backend::TestBackend, layout::Rect};
+
+    #[test]
+    fn l2_help_and_keybinding_editor_sort_markers_and_no_matches() {
+        let dir = temp("l2-help");
+        let mut app = app_at(&dir);
+        let area = Rect::new(0, 0, 90, 24);
+        let mut term = Terminal::new(TestBackend::new(90, 24)).unwrap();
+
+        app.run_action("help.shortcuts");
+        if let Some(h) = app.help.as_mut() {
+            h.sort = Some((crate::keyboard_shortcut_panel::Column::Action, false));
+            h.query = "zzz_no_such_shortcut_zzz".into();
+        }
+        term.draw(|f| draw_help(&mut app, f, area)).unwrap();
+        let buf = term.backend().buffer();
+        let text: String = (0..24)
+            .flat_map(|y| (0..90).map(move |x| buf[(x, y)].symbol().to_string()))
+            .collect();
+        assert!(text.contains(&t!("ui.no_matches").to_string()));
+        assert!(text.contains('↓'));
+
+        app.run_action("vix.keybindings");
+        if let Some(p) = app.keybinding_editor.as_mut() {
+            p.sort = Some((vix_keybinding_editor_panel::Column::Action, true));
+        }
+        term.draw(|f| draw_keybinding_editor(&mut app, f, area))
+            .unwrap();
+        if let Some(p) = app.keybinding_editor.as_mut() {
+            p.sort = Some((vix_keybinding_editor_panel::Column::Keys, false));
+        }
+        term.draw(|f| draw_keybinding_editor(&mut app, f, area))
+            .unwrap();
+    }
 }

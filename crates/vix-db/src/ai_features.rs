@@ -83,14 +83,16 @@ impl Browser {
     /// Returns `None` when nothing is queued (idle or already running), so the
     /// host can call it every tick. Each request is handed out exactly once.
     pub fn take_ai_request(&mut self) -> Option<AiRequest> {
-        if let AiState::Pending(req) = &self.ai {
-            let reply = req.reply;
-            if let AiState::Pending(req) = std::mem::replace(&mut self.ai, AiState::Running(reply))
-            {
-                return Some(req);
+        match std::mem::replace(&mut self.ai, AiState::Idle) {
+            AiState::Pending(req) => {
+                self.ai = AiState::Running(req.reply);
+                Some(req)
+            }
+            other => {
+                self.ai = other;
+                None
             }
         }
-        None
     }
 
     /// Keys on the "Ask AI" prompt: a single-line text field, Enter submits,
@@ -538,5 +540,17 @@ mod tests {
         let (columns, rels) = b.schema_facts();
         assert!(columns.contains(&("c".into(), "p_id".into(), "INTEGER".into())));
         assert_eq!(rels, [("c".into(), "p_id".into(), "p".into(), "id".into())]);
+    }
+
+    #[test]
+    fn sql_reply_while_disconnected_still_populates_editor() {
+        let mut b = family(false);
+        b.ask_input = "list".into();
+        b.submit_ask();
+        let _ = b.take_ai_request();
+        b.conn = None;
+        b.apply_ai_reply("SELECT 1");
+        assert_eq!(b.query.text(), "SELECT 1");
+        assert_eq!(b.message, Some(t!("msg.db_ai_ready").to_string()));
     }
 }

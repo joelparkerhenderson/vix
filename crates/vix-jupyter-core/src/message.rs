@@ -398,12 +398,15 @@ mod tests {
             "execute_reply",
             &json!({"status": "error", "execution_count": 4, "ename": "ZeroDivisionError", "evalue": "division by zero", "traceback": []}),
         )
-        .ok();
-        let Some(Content::ExecuteReply(r)) = c else {
-            panic!("not an execute_reply");
-        };
-        assert_eq!(r.status, ReplyStatus::Error);
-        assert_eq!(r.execution_count, Some(4));
-        assert_eq!(r.ename.as_deref(), Some("ZeroDivisionError"));
+        .unwrap();
+        assert_eq!(
+            c,
+            Content::ExecuteReply(ExecuteReply {
+                status: ReplyStatus::Error,
+                execution_count: Some(4),
+                ename: Some("ZeroDivisionError".into()),
+                evalue: Some("division by zero".into()),
+            })
+        );
     }
 }

@@ -95,12 +95,10 @@ pub struct SaveOptions {
 /// (including any final newline and any `\r` before a `\n`).
 fn trim_trailing_whitespace(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
-    let mut lines = text.split('\n');
-    if let Some(first) = lines.next() {
-        push_trimmed(&mut out, first);
-    }
-    for line in lines {
-        out.push('\n');
+    for (i, line) in text.split('\n').enumerate() {
+        if i > 0 {
+            out.push('\n');
+        }
         push_trimmed(&mut out, line);
     }
     out
@@ -2558,6 +2556,72 @@ mod tests {
         assert_eq!(err.kind(), io::ErrorKind::PermissionDenied);
         assert!(!dir.join("real.txt").exists());
         assert!(!Path::new("cowork:src/a.rs").exists());
+        fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn splits_blank_line_prev_word_and_no_tab_guards() {
+        let code = Code::new("hello\n", "text", None).unwrap();
+        assert!(line_is_blank(&code, 999));
+        assert_eq!(prev_word(&['a', ' ', 'b', 'c'], 4), 2);
+        assert_eq!(prev_word(&['a', ' ', ' ', ' '], 4), 0);
+
+        let dir = scratch("split-edge");
+        let mut e = Editor::new(Flags::LINE_NUMBERS, "    ".into());
+        // `focus_other_pane` with no split is a no-op.
+        e.focus_other_pane();
+        e.set_split(SplitDir::Vertical);
+        assert!(e.is_split());
+        e.focus_other_pane();
+        e.unsplit();
+        assert!(!e.is_split());
+        // A single-leaf split tree collapses via the `None` branch of `unsplit`.
+        e.split_root = Some(crate::pane_tree::Pane::Leaf(0));
+        e.unsplit();
+        assert!(!e.is_split());
+        // Clear tabs and test `goto`, `goto_row`, `promote_active` with no open tab.
+        e.tabs.clear();
+        let area = ratatui_core::layout::Rect::new(0, 0, 80, 24);
+        e.goto(1, None, area);
+        e.goto_row(0, area);
+        e.promote_active();
+        // Saving a brand-new path with CHECK_CONFLICTS uses the `DiskStamp::Missing` branch.
+        e.flags.insert(Flags::CHECK_CONFLICTS);
+        e.new_tab_with_content("fresh\n");
+        let new_file = dir.join("brand_new.txt");
+        e.save_active_as(
+            new_file.clone(),
+            SaveOptions {
+                trim_trailing_whitespace: false,
+                ensure_final_newline: false,
+            },
+        )
+        .unwrap();
+        assert_eq!(fs::read_to_string(&new_file).unwrap(), "fresh\n");
+
+        // Reload with CHECK_CONFLICTS and buffer exceeding `max_text_bytes` uses HARD_MAX_TEXT_BYTES.
+        e.max_text_bytes = 2;
+        fs::write(&new_file, "updated\n").unwrap();
+        let rel = e.reload_clean_from_disk_checked();
+        assert_eq!(rel.reloaded, 1);
+
+        // `reopen_active_with_encoding` refuses files larger than HARD_MAX_TEXT_BYTES.
+        // A sparse file reports > 1 GiB metadata without allocating disk blocks
+        // (Unix file systems; NTFS would allocate the whole length).
+        #[cfg(unix)]
+        {
+            fs::File::create(&new_file)
+                .unwrap()
+                .set_len(vix_fileops::HARD_MAX_TEXT_BYTES + 1)
+                .unwrap();
+            let err = e
+                .reopen_active_with_encoding(vix_encoding::TextEncoding::UTF8)
+                .unwrap_err();
+            assert_eq!(
+                vix_fileops::TextReadError::from_io(&err),
+                Some(vix_fileops::TextReadError::TooLarge)
+            );
+        }
         fs::remove_dir_all(&dir).ok();
     }
 }

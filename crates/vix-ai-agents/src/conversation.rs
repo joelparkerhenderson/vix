@@ -750,6 +750,13 @@ mod tests {
         let mode = |p: &Path| fs::metadata(p).unwrap().permissions().mode() & 0o777;
         assert_eq!(mode(&store.0), 0o700);
         assert_eq!(mode(&c.lock_path), 0o600);
+        // Replacing the `.meta` path with a directory makes meta persistence fail cleanly.
+        let mut c = c;
+        let meta_dir = c.path.with_extension("meta");
+        fs::create_dir_all(&meta_dir).unwrap();
+        c.meta = None;
+        assert!(c.save().is_err());
+        fs::remove_dir_all(&meta_dir).unwrap();
         drop(c);
         fs::remove_dir_all(root).unwrap();
     }

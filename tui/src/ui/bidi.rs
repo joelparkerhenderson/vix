@@ -89,10 +89,6 @@ pub(super) fn reorder_buffer(buf: &mut Buffer) {
                 units.push((x, end));
                 x = end;
             }
-            if units.is_empty() {
-                x = start.plus(1);
-                continue;
-            }
             let chars: Vec<char> = units.iter().map(|&(s, _)| unit_char(&cells, s)).collect();
             // The renderer cannot report an error; a row whose order cannot be
             // computed is left in logical order, and the library error is the
@@ -104,17 +100,13 @@ pub(super) fn reorder_buffer(buf: &mut Buffer) {
                 continue;
             }
             changed = true;
-            let mut at = start;
-            for &src in &order {
-                let Some(&(s, e)) = units.get(src) else {
-                    continue;
-                };
-                for cell in cells.get(s..e).unwrap_or(&[]) {
-                    if let Some(slot) = out.get_mut(at) {
-                        *slot = cell.clone();
-                    }
-                    at = at.plus(1);
-                }
+            for (slot, cell) in out.get_mut(start..).unwrap_or(&mut []).iter_mut().zip(
+                order
+                    .iter()
+                    .filter_map(|&src| units.get(src))
+                    .flat_map(|&(s, e)| cells.get(s..e).unwrap_or(&[])),
+            ) {
+                *slot = cell.clone();
             }
         }
         if changed {
@@ -142,7 +134,7 @@ pub(super) fn reflect_rows(buf: &mut Buffer, x0: u16, x1: u16, y0: u16, y1: u16)
         return reflection;
     }
     let width = usize::from(x1.minus(x0));
-    for y in y0..y1 {
+    for (y, shift_slot) in (y0..y1).zip(reflection.shifts.iter_mut()) {
         let cells: Vec<Cell> = (x0..x1).map(|x| buf[(x, y)].clone()).collect();
         if cells
             .iter()
@@ -163,23 +155,22 @@ pub(super) fn reflect_rows(buf: &mut Buffer, x0: u16, x1: u16, y0: u16, y1: u16)
         if new_start == start {
             continue;
         }
-        if let Some(shift) = reflection.shifts.get_mut(usize::from(y.minus(y0))) {
-            *shift = i32::try_from(new_start)
-                .unwrap_or(0)
-                .minus(i32::try_from(start).unwrap_or(0));
-        }
+        *shift_slot = i32::try_from(new_start)
+            .unwrap_or(0)
+            .minus(i32::try_from(start).unwrap_or(0));
         let mut blank = cells
             .iter()
             .find(|c| c.symbol() == " ")
             .cloned()
-            .unwrap_or_else(|| cells.get(start).cloned().unwrap_or_default());
+            .unwrap_or_default();
         blank.set_symbol(" ");
         let mut out = vec![blank; width];
-        // `end <= width`, so both ranges are in bounds and have the same length.
-        if let (Some(dst), Some(src)) = (out.get_mut(new_start..new_end), cells.get(start..end))
-            && dst.len() == src.len()
+        for (dst, src) in out
+            .iter_mut()
+            .skip(new_start)
+            .zip(cells.iter().skip(start).take(end.minus(start)))
         {
-            dst.clone_from_slice(src);
+            *dst = src.clone();
         }
         for (i, cell) in out.into_iter().enumerate() {
             buf[(x0.plus(u16::try_from(i).unwrap_or(0)), y)] = cell;
@@ -267,5 +258,13 @@ mod tests {
         reflection.shift(&mut r);
         assert_eq!(r.x, 8, "the rect follows the text to the right edge");
         assert_eq!(buf[(r.x, 0)].symbol(), "a");
+
+        // Edge cases: empty x-range in `reflect_rows`, wide CJK + double-space border in `reorder_buffer`.
+        let empty = reflect_rows(&mut buf, 5, 5, 0, 1);
+        assert_eq!(empty.shifts, vec![0]);
+        let mut wide = Buffer::empty(Rect::new(0, 0, 12, 1));
+        wide.set_string(0, 0, "│  中ابج│", ratatui::style::Style::default());
+        wide[(4, 0)].set_symbol("");
+        reorder_buffer(&mut wide);
     }
 }

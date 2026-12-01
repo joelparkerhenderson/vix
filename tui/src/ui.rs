@@ -1144,4 +1144,223 @@ mod frame_tests {
         assert_eq!(buf[(38, 2)].symbol(), "A");
         assert_eq!(buf[(0, 11)].symbol(), " ");
     }
+
+    fn draw_closed_panels_a(app: &mut App, frame: &mut Frame, area: Rect) {
+        #[cfg(feature = "ai")]
+        {
+            ai::draw_ai_diff(app, frame, area);
+            ai::draw_ai_panel(app, frame, area);
+            #[cfg(feature = "ai-agents")]
+            ai::draw_native_conversation(app, frame, area);
+            ai::draw_agent_plan_dock(app, frame, area);
+        }
+        bottom_dock::draw_bottom_dock(app, frame, area);
+        boxes::draw_calendar(app, frame, area);
+        boxes::draw_clock(app, frame, area);
+        boxes::draw_dashboard(app, frame, area);
+        choice_list::draw_choice_list(app, frame, area);
+        choosers::draw_branch_chooser(app, frame, area);
+        choosers::draw_stash_chooser(app, frame, area);
+        choosers::draw_worktree_chooser(app, frame, area);
+        choosers::draw_git_rebase(app, frame, area);
+        choosers::draw_diff_view(app, frame, area);
+        choosers::draw_workspace_chooser(app, frame, area);
+        choosers::draw_macro_chooser(app, frame, area);
+        choosers::draw_encoding_chooser(app, frame, area);
+        choosers::draw_http_env_chooser(app, frame, area);
+        choosers::draw_clipboard_chooser(app, frame, area);
+        choosers::draw_task_chooser(app, frame, area);
+        #[cfg(feature = "script")]
+        {
+            choosers::draw_script_chooser(app, frame, area);
+            choosers::draw_plugin_chooser(app, frame, area);
+        }
+        choosers::draw_git_panel(app, frame, area);
+        choosers::draw_git_log(app, frame, area);
+        choosers::draw_context_menu(app, frame, area);
+        choosers::draw_spell_suggest(app, frame, area);
+        choosers::draw_recent_chooser(app, frame, area);
+        choosers::draw_location_chooser(app, frame, area);
+        choosers::draw_capture_chooser(app, frame, area);
+        choosers::draw_refile_chooser(app, frame, area);
+        #[cfg(feature = "sql")]
+        db::draw_db(app, frame, area);
+        dialogs::draw_confirm(app, frame, area);
+        dialogs::draw_script_trust(app, frame, area);
+        dialogs::draw_replace_confirm(app, frame, area);
+        dialogs::draw_wgrep_confirm(app, frame, area);
+        dialogs::draw_dir_edit_confirm(app, frame, area);
+        dialogs::draw_unsaved(app, frame, area);
+        dialogs::draw_paste_conflict(app, frame, area);
+        dialogs::draw_query_replace(app, frame, area);
+        dialogs::draw_structural_replace(app, frame, area);
+        docks::draw_test_panel(app, frame, area);
+        docks::draw_debug_panel(app, frame, area);
+        docks::draw_outline_dock(app, frame, area);
+        docks::draw_messages(app, frame, area);
+        edit_surfaces::draw_edit_table(app, frame, area);
+        edit_surfaces::draw_column_view(app, frame, area);
+        #[cfg(feature = "sql")]
+        edit_surfaces::draw_edit_sql(app, frame, area);
+        edit_surfaces::draw_edit_outline(app, frame, area);
+        edit_surfaces::draw_edit_value(app, frame, area);
+        edit_surfaces::draw_edit_bytes(app, frame, area);
+        edit_surfaces::draw_html_panel(app, frame, area);
+        edit_surfaces::draw_outline(app, frame, area);
+        edit_surfaces::draw_conflict_list(app, frame, area);
+    }
+
+    fn draw_closed_panels_b(app: &mut App, frame: &mut Frame, area: Rect, h: u16) {
+        editor_region::draw_editor_region(app, frame, area);
+        explorer::draw_explorer(app, frame, area);
+        fhir::draw_fhir_bundle(app, frame, area);
+        file_browser::draw_file_browser(app, frame, area);
+        ghost::draw_ghost(app, frame, area);
+        git_graph::draw_git_graph(app, frame, area);
+        help::draw_help(app, frame, area);
+        help::draw_keybinding_editor(app, frame, area);
+        hints::draw_which_key(app, frame, area);
+        hints::draw_jump_labels(app, frame);
+        hl7::draw_hl7_panel(app, frame, area);
+        im::draw_im_dock(app, frame, area);
+        im::draw_im_dialog(app, frame, area);
+        info_panels::draw_contacts(app, frame, area);
+        info_panels::draw_vcard(app, frame, area);
+        info_panels::draw_snippets(app, frame, area);
+        info_panels::draw_markdown_preview(app, frame, area);
+        info_panels::draw_markdown_toc(app, frame, area);
+        info_panels::draw_text_info(app, frame, area);
+        info_panels::draw_file_info(app, frame, area);
+        info_panels::draw_system_info(app, frame, area);
+        large_file::draw_large_file(app, frame, area);
+        lsp_popups::draw_completion(app, frame);
+        lsp_popups::draw_hover(app, frame);
+        lsp_popups::draw_code_actions(app, frame, area);
+        lsp_status::draw_lsp_status(app, frame, area);
+        menu_bar::draw_menu_bar(app, frame, area);
+        menu_bar::draw_menu_dropdown(app, frame);
+        minimap::draw_minimap(app, frame, area, usize::from(h));
+        oc::draw_oc(app, frame, area);
+        picker_panels::draw_nerd_palette(app, frame, area);
+        picker_panels::draw_ascii_panel(app, frame, area);
+        picker_panels::draw_qrcode(app, frame, area);
+        picker_panels::draw_x11_panel(app, frame, area);
+        picker_panels::draw_theme_editor(app, frame, area);
+        picker_panels::draw_media_type_panel(app, frame, area);
+        picker_panels::draw_todo_tree(app, frame, area);
+        search::draw_palette(app, frame, area);
+        search::draw_workspace_search(app, frame, area);
+        search::draw_search(app, frame, area);
+        search::draw_prompt(app, frame, area);
+        status_bar::draw_status_bar(app, frame, area);
+        tabs::draw_breadcrumb(app, frame, area);
+        tabs::draw_tabs(app, frame, area);
+        #[cfg(feature = "terminal")]
+        terminal::draw_terminal(app, frame, area);
+        #[cfg(all(feature = "terminal", feature = "cowork"))]
+        terminal::draw_cowork_terminal(app, frame, area);
+        tool_panels::draw_pomodoro(app, frame, area);
+        tool_panels::draw_welcome(app, frame, area);
+        tool_panels::draw_dialog(app, frame, area);
+        tool_panels::draw_color_converter(app, frame, area);
+        tool_panels::draw_regex_tester(app, frame, area);
+        tool_panels::draw_calculator(app, frame, area);
+        tool_panels::draw_unit_converter(app, frame, area);
+        undo_tree::draw_undo_tree(app, frame, area);
+    }
+
+    /// Every `draw_*` helper must be a safe no-op when its backing panel/overlay
+    /// is closed (`None`), no editor tab is open, or the target area is empty.
+    #[test]
+    fn closed_panels_and_zero_area_draws_are_safe_noops() {
+        let mut app = app_at(&temp("cov6-ui-closed"));
+        app.editor.tabs.clear();
+        app.welcome = None;
+
+        for (w, h, area) in [
+            (80u16, 24u16, Rect::new(0, 0, 80, 24)),
+            (4u16, 2u16, Rect::new(0, 0, 0, 0)),
+        ] {
+            let mut terminal = ratatui::Terminal::new(ratatui::backend::TestBackend::new(w, h))
+                .expect("test terminal");
+            terminal
+                .draw(|frame| {
+                    draw_closed_panels_a(&mut app, frame, area);
+                    draw_closed_panels_b(&mut app, frame, area, h);
+                })
+                .expect("draw");
+        }
+    }
+
+    #[test]
+    fn l2_mirrored_menus_status_preview_tab_cut_explorer_minimap_and_markdown() {
+        use crate::app::{AppFlags, Visible};
+        let dir = temp("l2-ui-misc");
+        std::fs::write(dir.join("a.txt"), "hello").unwrap();
+        let mut app = app_at(&dir);
+        app.welcome = None;
+
+        // Explorer cut-pending node + preview tab.
+        if let Some(first) = app.explorer.nodes.first() {
+            app.flags.insert(AppFlags::CLIP_CUT);
+            app.clip = vec![first.path.clone()];
+        }
+        app.editor.new_tab_with_content("body");
+        app.editor.tabs[0].preview = true;
+
+        // Mirrored layout (Arabic) with explorer hidden, git branch on status bar, and nested menu.
+        app.settings.mirror_layout = "on".into();
+        app.visible.set(Visible::EXPLORER, false);
+        app.git_branch = Some("main".into());
+        // Find any menu -> submenu -> subsubmenu path in defs.
+        'outer: for (mi, m) in app.menu.defs().iter().enumerate() {
+            for (ii, it) in m.items.iter().enumerate() {
+                if let Some(sub) = it.submenu {
+                    for (si, sit) in sub.iter().enumerate() {
+                        if sit.submenu.is_some() {
+                            app.menu.open = Some(mi);
+                            app.menu.item = Some(ii);
+                            app.menu.sub = Some(si);
+                            app.menu.subsub = Some(0);
+                            break 'outer;
+                        }
+                    }
+                }
+            }
+        }
+        let mut terminal =
+            ratatui::Terminal::new(ratatui::backend::TestBackend::new(100, 30)).unwrap();
+        terminal.draw(|f| draw(&mut app, f)).unwrap();
+
+        // Direct edge calls: draw_menu_overlay with menu.open == None, draw_overlay_3 fallback,
+        // explorer draw (with cut pending), markdown preview with hyperlinks on (plain & url).
+        app.menu.open = None;
+        app.terminal_caps.hyperlinks = true;
+        terminal
+            .draw(|f| {
+                let area = Rect::new(0, 0, 80, 24);
+                draw_menu_overlay(&mut app, f, area, Rect::new(0, 0, 80, 1));
+                draw_overlay_3(&mut app, f, area, OverlayId::Menu);
+                explorer::draw_explorer(&mut app, f, Rect::new(0, 0, 30, 12));
+                app.markdown_preview = Some(crate::markdown_preview::Panel::open(
+                    "plain text without links",
+                ));
+                info_panels::draw_markdown_preview(&mut app, f, area);
+                app.markdown_preview = Some(crate::markdown_preview::Panel::open(
+                    "visit https://example.com/docs",
+                ));
+                info_panels::draw_markdown_preview(&mut app, f, area);
+            })
+            .unwrap();
+
+        #[cfg(feature = "image")]
+        {
+            let picker = ratatui_image::picker::Picker::halfblocks();
+            let proto = picker.new_resize_protocol(image::DynamicImage::new_rgb8(4, 4));
+            app.editor.open_image(&dir.join("pic.png"), proto);
+            terminal
+                .draw(|f| minimap::draw_minimap(&mut app, f, Rect::new(0, 0, 12, 10), 10))
+                .unwrap();
+        }
+    }
 }

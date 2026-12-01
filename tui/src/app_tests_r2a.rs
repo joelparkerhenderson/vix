@@ -600,6 +600,7 @@ fn convert_and_format_actions_apply_the_matching_tool() {
     use crate::{base_tool as bt, base64_tool as b64, format_tool as ft, url_tool as ut};
     converts("tools.convert.base64.encode", "hello", b64::encode);
     converts("tools.convert.base64.decode", "aGVsbG8=", b64::decode);
+    converts("tools.convert.base64.decode", "!!!", b64::decode);
     converts("tools.convert.url.encode", "a b&c", ut::encode);
     converts("tools.convert.url.decode", "a%20b", ut::decode);
     converts("tools.convert.number.dec", "0xff", bt::to_dec);
@@ -4153,11 +4154,7 @@ fn quitting_with_nothing_unsaved_quits_immediately() {
 #[test]
 fn quit_walks_every_unsaved_tab_saving_or_discarding() {
     let (dir, mut a) = dirty_files("quit-walk");
-    a.editor
-        .tabs
-        .iter_mut()
-        .filter(|t| t.path.is_none())
-        .for_each(|t| t.dirty = false);
+    assert!(a.editor.tabs.iter().all(|t| t.path.is_some()));
     a.run_action("file.quit");
     assert!(a.unsaved.is_some());
     assert!(!a.flags.contains(AppFlags::SHOULD_QUIT));
@@ -4934,14 +4931,11 @@ fn subproject_actions_work_when_the_root_is_a_symlink() {
     a.palette = None;
     a.prompt = None;
     a.run_action("project.subproject.compile");
-    if let Some(pending) = a.pending_project_command.as_ref() {
-        assert_eq!(
-            pending.dir.as_deref(),
-            Some(link.join("crates/inner").as_path())
-        );
-    } else {
-        assert_ne!(a.status, t!("status.project_no_subproject").to_string());
-    }
+    let pending = a.pending_project_command.as_ref().expect("pending");
+    assert_eq!(
+        pending.dir.as_deref(),
+        Some(link.join("crates/inner").as_path())
+    );
     let _ = std::fs::remove_file(&link);
     let _ = std::fs::remove_dir_all(&real);
 }
@@ -5002,12 +4996,11 @@ fn subproject_is_found_before_the_file_index_holds_its_manifest() {
     a.status.clear();
     a.run_action("project.subproject.compile");
     assert_ne!(a.status, t!("status.project_no_subproject").to_string());
-    if let Some(pending) = a.pending_project_command.as_ref() {
-        assert_eq!(
-            pending.dir.as_deref(),
-            Some(dir.join("services/p20").as_path())
-        );
-    }
+    let pending = a.pending_project_command.as_ref().expect("pending");
+    assert_eq!(
+        pending.dir.as_deref(),
+        Some(dir.join("services/p20").as_path())
+    );
     // Once the index is complete (and so the lookup could have used it),
     // the answer is the same.
     while a.file_index_busy() {

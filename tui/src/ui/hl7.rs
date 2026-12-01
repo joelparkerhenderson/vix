@@ -37,9 +37,9 @@ fn overlay_rect(area: Rect) -> Rect {
 /// Draw the HL7 message view overlay (Tools -> HL7 View): a filter line, the
 /// numbered segment/field rows and a hint line. No-op when none is open.
 pub(super) fn draw_hl7_panel(app: &mut App, frame: &mut Frame, area: Rect) {
-    if app.hl7_panel.is_none() {
+    let Some(p) = app.hl7_panel.as_mut() else {
         return;
-    }
+    };
     let rect = overlay_rect(area);
     frame.render_widget(Clear, rect);
     let block = Block::default()
@@ -60,12 +60,7 @@ pub(super) fn draw_hl7_panel(app: &mut App, frame: &mut Frame, area: Rect) {
         .split(inner);
 
     let view_h = usize::from(chunk(&chunks, 1).height);
-    if let Some(p) = app.hl7_panel.as_mut() {
-        p.ensure_visible(view_h);
-    }
-    let Some(p) = app.hl7_panel.as_ref() else {
-        return;
-    };
+    p.ensure_visible(view_h);
     let filter = if p.query.is_empty() {
         Line::from(Span::styled(
             t!("ui.hl7_view_filter").to_string(),

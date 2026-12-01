@@ -214,11 +214,21 @@ mod tests {
             &result,
             &mut events
         ));
-        let [LspEvent::TypeHierarchyPrepared(item)] = events.as_slice() else {
-            panic!("expected one prepared type item");
-        };
-        assert_eq!(item.server, "linter");
-        assert_eq!(item.item["name"], "f");
+        assert_eq!(events.len(), 1);
+        assert!(matches!(
+            events.first(),
+            Some(LspEvent::TypeHierarchyPrepared(item))
+                if item.server == "linter" && item.item["name"] == "f"
+        ));
+        // A null/empty prepare reply emits no event and still returns `true`.
+        events.clear();
+        assert!(Lsp::hierarchy_reply(
+            "linter",
+            Pending::PrepareTypeHierarchy,
+            &Value::Null,
+            &mut events
+        ));
+        assert!(events.is_empty());
     }
 
     #[test]

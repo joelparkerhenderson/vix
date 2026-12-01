@@ -1227,4 +1227,41 @@ mod tests {
         assert_eq!(text(&app), "cd");
         assert_eq!(app.helix.last_change, Some(Edit::Delete));
     }
+
+    #[test]
+    fn k4_helix_edge_branches() {
+        // Multi-caret KeyCode::Up in helix_move
+        let mut app = helix("k4-hx-multi", "aa\nbb\ncc\n", 3);
+        app.editor
+            .active_tab_mut()
+            .expect("tab")
+            .editor
+            .add_caret_at(6);
+        assert!(app.helix_multi());
+        app.helix_move(KeyCode::Up, 1);
+
+        // helix_rewrite with empty selection (all s == e on empty buffer)
+        let mut empty_sel = helix("k4-hx-rew", "", 0);
+        empty_sel.helix_rewrite(str::to_uppercase);
+        assert_eq!(text(&empty_sel), "");
+
+        // helix_cut on empty buffer (removed.is_empty())
+        let mut empty_buf = helix("k4-hx-cut", "", 0);
+        assert!(empty_buf.helix_cut("x"));
+
+        // helix_begin_insert when not in MODAL_INSERT
+        empty_buf.flags.remove(AppFlags::MODAL_INSERT);
+        empty_buf.helix_begin_insert(Edit::Delete);
+
+        // No-active-tab guards: helix_move, helix_edit, helix_paste, helix_indent, helix_finish_insert, helix_type
+        empty_buf.editor.tabs.clear();
+        empty_buf.helix_move(KeyCode::Right, 1);
+        empty_buf.helix_edit(&[]);
+        let _ = vix_clipboard::set("hi");
+        empty_buf.helix_paste(false, 1);
+        empty_buf.helix_indent(false);
+        empty_buf.helix.insert = Some((0, 0, Edit::Delete));
+        empty_buf.helix_finish_insert();
+        empty_buf.helix_type("x");
+    }
 }

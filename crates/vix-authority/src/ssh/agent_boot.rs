@@ -355,18 +355,16 @@ mod tests {
     fn platforms_match_only_this_one() {
         assert!(!same_platform(""));
         assert!(!same_platform("Plan9 mips"));
-        let os = match std::env::consts::OS {
-            "linux" => "Linux",
-            "macos" => "Darwin",
-            _ => return,
-        };
-        let arch = match std::env::consts::ARCH {
-            "x86_64" => "x86_64",
-            "aarch64" => "arm64",
-            _ => return,
-        };
-        assert!(same_platform(&format!("{os} {arch}")));
-        assert!(!same_platform(&format!("{os} sparc64")));
+        let os = [("linux", "Linux"), ("macos", "Darwin")]
+            .into_iter()
+            .find_map(|(k, v)| (k == std::env::consts::OS).then_some(v));
+        let arch = [("x86_64", "x86_64"), ("aarch64", "arm64")]
+            .into_iter()
+            .find_map(|(k, v)| (k == std::env::consts::ARCH).then_some(v));
+        if let (Some(os), Some(arch)) = (os, arch) {
+            assert!(same_platform(&format!("{os} {arch}")));
+            assert!(!same_platform(&format!("{os} sparc64")));
+        }
         for (uname, los, larch, want) in [
             ("Linux x86_64", "linux", "x86_64", true),
             ("Linux amd64", "linux", "x86_64", true),

@@ -23,15 +23,15 @@ Every other number (crates, tests, keys, allowlist entries) is exact.
 |---|---|
 | Workspace crates (`tui/` and `crates/`) | 149 |
 | Desktop GUI crates (`gui/`) | 7 |
-| Lines of Rust in `src/` | 352,000 |
+| Lines of Rust in `src/` | 361,000 |
 | Lines of Rust in `tests/` | 64,000 |
 | Lines of Rust elsewhere (`benches/`, `examples/`, `build.rs`) | 5,000 |
-| Test functions (`#[test]`, `#[tokio::test]`) | 7,202 |
+| Test functions (`#[test]`, `#[tokio::test]`) | 7,396 |
 | Property tests (`#[test]` in `proptest!`) | 134 in 60 blocks |
 | Fuzz targets (`fuzz/fuzz_targets/`) | 28 |
 | Criterion benchmark files (`benches/`) | 7 |
 | Ignored tests (`#[ignore]`) | 8 (none in flaky quarantine) |
-| Lint suppressions in `src/` (`allow`/`expect` attributes) | 181 |
+| Lint suppressions in `src/` (`allow`/`expect` attributes) | 199 |
 | Translation keys (`crates/vix-i18n/locales/`) | 4,167 in 12 files |
 
 ## Crates per layer
@@ -105,16 +105,16 @@ file of the crate, property tests included.
 
 | Crate | src | tests | Test fns | Property tests | Ignored |
 |---|---|---|---|---|---|
-| `vix-acp` | 2,800 | 300 | 49 | 0 | 0 |
+| `vix-acp` | 2,900 | 300 | 55 | 0 | 0 |
 | `vix-action-catalog` | 1,100 | 0 | 4 | 0 | 0 |
 | `vix-affix` | 100 | 0 | 3 | 0 | 0 |
-| `vix-ai-agents` | 1,700 | 0 | 23 | 0 | 0 |
-| `vix-ai-core` | 900 | 200 | 30 | 0 | 0 |
+| `vix-ai-agents` | 1,800 | 0 | 23 | 0 | 0 |
+| `vix-ai-core` | 900 | 200 | 31 | 0 | 0 |
 | `vix-ai-diff` | 300 | 0 | 9 | 0 | 0 |
 | `vix-ai-panel` | 200 | 0 | 4 | 0 | 0 |
 | `vix-align` | 100 | 0 | 4 | 0 | 0 |
 | `vix-ascii-character-picker` | 300 | 0 | 5 | 0 | 0 |
-| `vix-authority` | 8,900 | 4,500 | 195 | 7 | 0 |
+| `vix-authority` | 9,100 | 4,500 | 199 | 7 | 0 |
 | `vix-base-tool` | 200 | 0 | 6 | 0 | 0 |
 | `vix-base16` | 200 | 0 | 3 | 0 | 0 |
 | `vix-base64-tool` | 100 | 0 | 6 | 2 | 0 |
@@ -130,7 +130,7 @@ file of the crate, property tests included.
 | `vix-clipboard` | 500 | 100 | 10 | 0 | 0 |
 | `vix-clock-panel` | 300 | 0 | 5 | 0 | 0 |
 | `vix-color-converter-tool` | 600 | 0 | 9 | 0 | 0 |
-| `vix-column-view` | 1,400 | 0 | 27 | 0 | 0 |
+| `vix-column-view` | 1,400 | 0 | 28 | 0 | 0 |
 | `vix-conflict-tool` | 500 | 0 | 21 | 0 | 0 |
 | `vix-contact-panel` | 100 | 0 | 2 | 0 | 0 |
 | `vix-convert-from-csv-into-json-tool` | <50 | 0 | 1 | 0 | 0 |
@@ -147,68 +147,68 @@ file of the crate, property tests included.
 | `vix-convert-from-yaml-into-json-tool` | 100 | 0 | 5 | 1 | 0 |
 | `vix-convert-tabular` | 500 | 0 | 15 | 3 | 0 |
 | `vix-coverage` | 500 | 0 | 11 | 0 | 0 |
-| `vix-cowork` | 5,000 | 900 | 98 | 7 | 0 |
-| `vix-cowork-net` | 1,400 | 700 | 34 | 0 | 0 |
-| `vix-dap` | 2,900 | 600 | 27 | 0 | 0 |
-| `vix-db` | 32,300 | 0 | 554 | 0 | 0 |
+| `vix-cowork` | 5,000 | 900 | 100 | 7 | 0 |
+| `vix-cowork-net` | 1,700 | 700 | 39 | 0 | 0 |
+| `vix-dap` | 3,100 | 600 | 29 | 0 | 0 |
+| `vix-db` | 33,100 | 0 | 572 | 0 | 0 |
 | `vix-diff-view` | 600 | 0 | 13 | 0 | 0 |
 | `vix-doctor` | 400 | 0 | 7 | 0 | 0 |
-| `vix-edit-bytes` | 400 | 0 | 6 | 0 | 0 |
+| `vix-edit-bytes` | 400 | 0 | 7 | 0 | 0 |
 | `vix-edit-outline` | 900 | 0 | 29 | 0 | 0 |
 | `vix-edit-sql` | 1,100 | 100 | 29 | 3 | 0 |
 | `vix-edit-table` | 800 | 300 | 26 | 0 | 0 |
 | `vix-edit-value` | 2,000 | 0 | 51 | 4 | 0 |
-| `vix-editor` | 3,200 | 1,600 | 91 | 4 | 0 |
-| `vix-editor-core` | 18,100 | 400 | 368 | 10 | 0 |
+| `vix-editor` | 3,200 | 1,600 | 92 | 4 | 0 |
+| `vix-editor-core` | 18,400 | 400 | 372 | 10 | 0 |
 | `vix-editorconfig` | 900 | 200 | 36 | 4 | 0 |
 | `vix-emmet` | 400 | 0 | 10 | 2 | 0 |
 | `vix-encoding` | 500 | 0 | 9 | 0 | 0 |
-| `vix-fhir` | 2,000 | 200 | 35 | 0 | 0 |
+| `vix-fhir` | 2,000 | 200 | 38 | 0 | 0 |
 | `vix-file-browser-panel` | 900 | 0 | 13 | 0 | 0 |
 | `vix-file-information-panel` | 500 | 0 | 6 | 0 | 0 |
-| `vix-fileops` | 4,300 | 0 | 84 | 0 | 0 |
-| `vix-find-panel` | 1,200 | 100 | 27 | 4 | 0 |
+| `vix-fileops` | 4,600 | 0 | 89 | 0 | 0 |
+| `vix-find-panel` | 1,200 | 100 | 28 | 4 | 0 |
 | `vix-format-tool` | 600 | 0 | 14 | 0 | 0 |
-| `vix-git` | 4,300 | 1,000 | 93 | 0 | 0 |
+| `vix-git` | 4,300 | 1,000 | 97 | 0 | 0 |
 | `vix-git-graph` | 1,100 | 200 | 16 | 2 | 0 |
 | `vix-greedy-wrap` | 100 | 0 | 7 | 0 | 0 |
 | `vix-hex-rgb` | 100 | 0 | 2 | 0 | 0 |
-| `vix-hl7` | 1,900 | 200 | 53 | 8 | 0 |
+| `vix-hl7` | 1,900 | 200 | 54 | 8 | 0 |
 | `vix-html-character-picker` | 300 | 0 | 8 | 0 | 0 |
 | `vix-http-client` | 3,000 | 100 | 66 | 2 | 0 |
 | `vix-i18n` | 400 | 0 | 7 | 0 | 0 |
 | `vix-im` | 2,700 | 100 | 62 | 7 | 0 |
-| `vix-im-irc` | 3,200 | 400 | 66 | 7 | 0 |
+| `vix-im-irc` | 3,200 | 400 | 68 | 7 | 0 |
 | `vix-im-panel` | 700 | 0 | 7 | 0 | 0 |
 | `vix-input` | 600 | 0 | 7 | 0 | 0 |
-| `vix-jupyter` | 1,800 | 1,500 | 49 | 0 | 0 |
+| `vix-jupyter` | 1,800 | 1,500 | 50 | 0 | 0 |
 | `vix-jupyter-core` | 3,100 | 900 | 89 | 5 | 0 |
 | `vix-jwt-tool` | 200 | 0 | 6 | 2 | 0 |
 | `vix-keybinding-editor-panel` | 400 | 0 | 6 | 0 | 0 |
 | `vix-keybindings` | 3,500 | 0 | 45 | 0 | 0 |
 | `vix-keyboard-shortcut-panel` | 300 | 0 | 3 | 0 | 0 |
 | `vix-keymap-model` | 100 | 0 | 1 | 0 | 0 |
-| `vix-large-file` | 2,500 | 900 | 56 | 4 | 0 |
+| `vix-large-file` | 2,700 | 900 | 63 | 4 | 0 |
 | `vix-left-dock` | 400 | 0 | 1 | 0 | 0 |
 | `vix-list-state` | 300 | 0 | 17 | 0 | 0 |
 | `vix-locale-model` | 300 | 0 | 6 | 0 | 0 |
 | `vix-lorem` | 100 | 0 | 3 | 0 | 0 |
-| `vix-lsp` | 6,700 | 0 | 110 | 0 | 0 |
-| `vix-lsp-core` | 5,300 | 300 | 119 | 2 | 0 |
+| `vix-lsp` | 6,900 | 0 | 111 | 0 | 0 |
+| `vix-lsp-core` | 5,400 | 300 | 119 | 2 | 0 |
 | `vix-macros` | 400 | 0 | 4 | 0 | 0 |
-| `vix-markdown-preview` | 500 | 0 | 12 | 0 | 0 |
+| `vix-markdown-preview` | 500 | 0 | 13 | 0 | 0 |
 | `vix-matrix-protocol` | 1,100 | 400 | 19 | 4 | 0 |
-| `vix-mcp-server` | 2,500 | 0 | 41 | 0 | 0 |
+| `vix-mcp-server` | 2,600 | 0 | 43 | 0 | 0 |
 | `vix-media-type` | 400 | 0 | 6 | 1 | 0 |
 | `vix-menu` | 4,200 | 0 | 27 | 0 | 0 |
-| `vix-modal` | 4,100 | 0 | 106 | 1 | 0 |
+| `vix-modal` | 4,100 | 0 | 110 | 1 | 0 |
 | `vix-nerd-font-picker` | 500 | 0 | 6 | 0 | 0 |
 | `vix-oci` | 2,100 | 200 | 46 | 0 | 0 |
 | `vix-oci-panel` | 1,300 | 0 | 26 | 0 | 0 |
-| `vix-org` | 6,900 | 0 | 138 | 2 | 0 |
+| `vix-org` | 7,000 | 0 | 143 | 2 | 0 |
 | `vix-org-capture` | 1,300 | 300 | 35 | 0 | 0 |
 | `vix-org-contacts` | 400 | 0 | 17 | 2 | 0 |
-| `vix-org-table` | 2,600 | 300 | 67 | 2 | 0 |
+| `vix-org-table` | 2,700 | 300 | 70 | 2 | 0 |
 | `vix-outline-panel` | 200 | 0 | 4 | 0 | 0 |
 | `vix-palette` | 1,400 | 100 | 23 | 5 | 0 |
 | `vix-pomodoro-tool` | 400 | 0 | 8 | 0 | 0 |
@@ -220,7 +220,7 @@ file of the crate, property tests included.
 | `vix-roam` | 800 | 0 | 14 | 0 | 0 |
 | `vix-script` | 2,200 | 1,100 | 52 | 0 | 0 |
 | `vix-session` | 900 | 0 | 19 | 0 | 0 |
-| `vix-settings` | 2,600 | 0 | 27 | 0 | 0 |
+| `vix-settings` | 2,600 | 0 | 28 | 0 | 0 |
 | `vix-settings-bundle` | 700 | 0 | 16 | 0 | 0 |
 | `vix-snippet-tool` | 1,300 | 0 | 18 | 0 | 0 |
 | `vix-snippets` | 1,100 | 0 | 34 | 0 | 0 |
@@ -229,8 +229,8 @@ file of the crate, property tests included.
 | `vix-structural-replace` | 800 | 0 | 16 | 0 | 0 |
 | `vix-system-information-panel` | 500 | 0 | 7 | 0 | 0 |
 | `vix-tags` | 500 | 0 | 14 | 1 | 0 |
-| `vix-tasks` | 6,800 | 500 | 163 | 10 | 0 |
-| `vix-terminal` | 2,000 | 0 | 34 | 0 | 0 |
+| `vix-tasks` | 7,000 | 500 | 165 | 10 | 0 |
+| `vix-terminal` | 2,000 | 0 | 35 | 0 | 0 |
 | `vix-test-runner` | 300 | 0 | 7 | 0 | 0 |
 | `vix-text-information-panel` | 300 | 0 | 6 | 0 | 0 |
 | `vix-textops` | 2,000 | 0 | 51 | 4 | 0 |
@@ -239,7 +239,7 @@ file of the crate, property tests included.
 | `vix-theme-model` | 900 | 0 | 11 | 0 | 0 |
 | `vix-time-zone-model` | 2,700 | 0 | 4 | 0 | 0 |
 | `vix-todo-tree` | 500 | 0 | 8 | 0 | 0 |
-| `vix-tui` | 119,600 | 44,900 | 2,701 | 0 | 7 |
+| `vix-tui` | 125,100 | 45,000 | 2,806 | 0 | 7 |
 | `vix-tutor` | 500 | 0 | 14 | 0 | 0 |
 | `vix-undo-store` | 1,100 | 0 | 17 | 0 | 0 |
 | `vix-undo-tree-panel` | 500 | 0 | 7 | 0 | 0 |

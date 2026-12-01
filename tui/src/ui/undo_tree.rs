@@ -38,7 +38,7 @@ fn clock(secs: u64) -> String {
 
 /// Draw the undo tree panel, centered, and record its row area for clicks.
 pub(super) fn draw_undo_tree(app: &mut App, frame: &mut Frame, area: Rect) {
-    let Some(state) = app.undo_tree.as_ref() else {
+    let Some(state) = app.undo_tree.as_mut() else {
         return;
     };
     let total = state.panel.len();
@@ -67,12 +67,7 @@ pub(super) fn draw_undo_tree(app: &mut App, frame: &mut Frame, area: Rect) {
         .constraints([Constraint::Min(1), Constraint::Length(1)])
         .split(inner);
     let view_h = usize::from(chunk(&chunks, 0).height);
-    if let Some(s) = app.undo_tree.as_mut() {
-        s.panel.ensure_visible(view_h);
-    }
-    let Some(state) = app.undo_tree.as_ref() else {
-        return;
-    };
+    state.panel.ensure_visible(view_h);
     let p = &state.panel;
     let graph_w = p.graph_width();
     let selected = p.selected_row();
@@ -129,4 +124,15 @@ pub(super) fn draw_undo_tree(app: &mut App, frame: &mut Frame, area: Rect) {
             .unwrap_or(u16::MAX)
             .min(chunk(&chunks, 0).height),
     };
+}
+
+#[cfg(test)]
+mod tests {
+    use super::clock;
+
+    #[test]
+    fn l2_clock_returns_empty_for_zero_and_formats_nonzero() {
+        assert_eq!(clock(0), "");
+        assert_ne!(clock(1_700_000_000), "");
+    }
 }

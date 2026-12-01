@@ -186,21 +186,20 @@ impl App {
         }
         // The session is over: write what was accepted, as one edit.
         self.query_replace = None;
-        let Some(ex) = self.ex_confirm.take() else {
+        let accepted = std::mem::take(&mut ex.accepted);
+        let replacement = std::mem::take(&mut ex.replacement);
+        self.ex_confirm = None;
+        let Some(t) = self.editor.active_tab_mut() else {
             return true;
         };
-        if let Some(t) = self.editor.active_tab_mut() {
-            t.editor.remove_marks();
-            t.editor.set_selection(None);
-        }
-        if ex.accepted.is_empty() {
+        t.editor.remove_marks();
+        t.editor.set_selection(None);
+        if accepted.is_empty() {
             self.status = t!("status.qr_replaced", count = 0).to_string();
             return true;
         }
-        let Some(text) = self.editor.active_tab().map(crate::editor::Tab::text) else {
-            return true;
-        };
-        self.finish_ex_substitute(&text, &ex.accepted, &ex.replacement);
+        let text = t.text();
+        self.finish_ex_substitute(&text, &accepted, &replacement);
         true
     }
 
@@ -427,5 +426,25 @@ mod tests {
         assert_eq!(first_non_blank("abc", 0), (1, 1));
         assert_eq!(changed_lines("a a\nb\na", &[(0, 1), (2, 3), (6, 7)]), 2);
         assert_eq!(changed_lines("", &[]), 0);
+    }
+
+    #[test]
+    fn k4_ex_substitute_no_tab_and_stale_confirm_edges() {
+        let mut app = vi_app("k4-exsub", "ab ab\n", 0);
+
+        // ex_confirm present while query_replace is None -> clears ex_confirm (L160-161)
+        app.run_vim_command("s/ab/x/c");
+        app.query_replace = None;
+        assert!(app.ex_confirm_apply(Decision::Replace));
+        assert!(app.ex_confirm.is_none());
+
+        // ex_confirm finishing when no active tab (L193)
+        app.run_vim_command("s/ab/x/c");
+        app.editor.tabs.clear();
+        assert!(app.ex_confirm_apply(Decision::Quit));
+
+        // try_ex_substitute and finish_ex_substitute with no active tab (L104, L225)
+        app.run_vim_command("s/ab/x/");
+        app.finish_ex_substitute("ab", &[(0, 2)], "x");
     }
 }

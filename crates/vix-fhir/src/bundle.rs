@@ -323,4 +323,23 @@ mod tests {
             let _ = parse_bundle(text);
         }
     }
+
+    #[test]
+    fn reference_human_name_and_pretty_fallbacks() {
+        let b = parse_bundle(
+            r#"{"resourceType":"Bundle","entry":[
+                {"resource":{"resourceType":"Patient","name":[{"text":"Dr. Ada"}]}},
+                {"resource":{"resourceType":"Patient","name":[{"given":["Ada","L."]}]}}
+            ]}"#,
+        )
+        .unwrap();
+        assert_eq!(b.entries[0].reference(), "Patient");
+        assert_eq!(b.entries[0].summary, "Dr. Ada");
+        assert_eq!(b.entries[1].summary, "Ada L.");
+
+        let mut without_raw = b.entries[0].clone();
+        without_raw.resource_raw = None;
+        let pretty = without_raw.resource_pretty().unwrap();
+        assert!(pretty.contains("Dr. Ada"));
+    }
 }

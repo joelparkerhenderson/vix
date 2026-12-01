@@ -201,3 +201,60 @@ impl App {
         }
     }
 }
+
+#[cfg(test)]
+mod k4_undo_tree_tests {
+    use crate::app::cov4::{app_at, temp};
+    use ratatui::layout::Rect;
+    use vix_input::{KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
+
+    #[test]
+    fn k4_undo_tree_edge_branches() {
+        let dir = temp("k4-undo-tree");
+        let mut app = app_at(&dir);
+
+        // None guards for mouse, preview, commit
+        app.layout.undo_tree = Rect::new(0, 0, 40, 20);
+        let click = MouseEvent {
+            kind: MouseEventKind::Down(MouseButton::Left),
+            column: 2,
+            row: 2,
+            modifiers: KeyModifiers::NONE,
+        };
+        app.undo_tree_mouse(click);
+        app.preview_undo_tree();
+        app.commit_undo_tree();
+
+        // Open undo tree, commit without moving (seq == start -> L184)
+        app.editor.new_tab_with_content("hello");
+        app.editor
+            .active_tab_mut()
+            .expect("tab")
+            .editor
+            .insert_str_action("!");
+        app.open_undo_tree();
+        assert!(app.undo_tree.is_some());
+        app.commit_undo_tree();
+
+        // Open undo tree, clear tabs -> preview_undo_tree closes with shared status (L166-167)
+        app.open_undo_tree();
+        assert!(app.undo_tree.is_some());
+        app.editor.tabs.clear();
+        app.preview_undo_tree();
+        assert!(app.undo_tree.is_none());
+
+        // Open undo tree, clear tabs -> cancel_undo_tree returns early (L194)
+        app.editor.new_tab_with_content("world");
+        app.editor
+            .active_tab_mut()
+            .expect("tab")
+            .editor
+            .insert_str_action("!");
+        app.open_undo_tree();
+        app.editor.tabs.clear();
+        app.cancel_undo_tree();
+        assert!(app.undo_tree.is_none());
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}

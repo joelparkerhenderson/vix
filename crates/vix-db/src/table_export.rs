@@ -154,8 +154,9 @@ pub struct FkOrder {
 pub fn fk_order(tables: &[String], edges: &[(String, String)]) -> FkOrder {
     let n = tables.len();
     let index = |name: &str| tables.iter().position(|t| t == name);
-    let mut waiting_on = vec![0usize; n];
-    let mut children: Vec<Vec<usize>> = vec![Vec::new(); n];
+    let mut waiting_on: std::collections::HashMap<usize, usize> = (0..n).map(|i| (i, 0)).collect();
+    let mut children: std::collections::HashMap<usize, Vec<usize>> =
+        (0..n).map(|i| (i, Vec::new())).collect();
     let mut seen = std::collections::HashSet::new();
     for (child, parent) in edges {
         let (Some(c), Some(p)) = (index(child), index(parent)) else {
@@ -166,32 +167,24 @@ pub fn fk_order(tables: &[String], edges: &[(String, String)]) -> FkOrder {
         if c == p || !seen.insert((c, p)) {
             continue;
         }
-        if let Some(w) = waiting_on.get_mut(c) {
-            *w = add_or(*w, 1, usize::MAX);
-        }
-        if let Some(list) = children.get_mut(p) {
-            list.push(c);
-        }
+        let w = waiting_on.entry(c).or_insert(0);
+        *w = add_or(*w, 1, usize::MAX);
+        children.entry(p).or_default().push(c);
     }
-    let mut done = vec![false; n];
+    let mut done = std::collections::HashSet::with_capacity(n);
     let mut order = Vec::with_capacity(n);
     while order.len() < n {
-        let Some(next) =
-            (0..n).find(|&i| !done.get(i).is_some_and(|d| *d) && waiting_on.get(i) == Some(&0))
-        else {
+        let Some(next) = (0..n).find(|i| !done.contains(i) && waiting_on.get(i) == Some(&0)) else {
             return FkOrder {
                 order: (0..n).collect(),
                 cycle: true,
             };
         };
-        if let Some(d) = done.get_mut(next) {
-            *d = true;
-        }
+        done.insert(next);
         order.push(next);
-        for &c in children.get(next).map_or(&[][..], Vec::as_slice) {
-            if let Some(w) = waiting_on.get_mut(c) {
-                *w = sub_or(*w, 1, 0);
-            }
+        for &c in children.get(&next).map_or(&[][..], Vec::as_slice) {
+            let w = waiting_on.entry(c).or_insert(0);
+            *w = sub_or(*w, 1, 0);
         }
     }
     FkOrder {
@@ -1369,16 +1362,19 @@ mod tests {
             dest,
         };
         let rx = spawn(job).unwrap();
+        let (rows, cycle, progress) = drain_events(&rx).expect("export succeeded");
+        assert!(progress > 0 || rows < PROGRESS_EVERY, "batched progress");
+        (rows, cycle)
+    }
+
+    pub(super) fn drain_events(rx: &mpsc::Receiver<Event>) -> Result<(u64, bool, usize), String> {
         let mut progress = 0;
         loop {
             match rx.recv().unwrap() {
                 Event::Rows(_) => progress += 1,
                 Event::Table { .. } => {}
-                Event::Done { rows, cycle } => {
-                    assert!(progress > 0 || rows < PROGRESS_EVERY, "batched progress");
-                    return (rows, cycle);
-                }
-                Event::Failed(e) => panic!("export failed: {e}"),
+                Event::Done { rows, cycle } => return Ok((rows, cycle, progress)),
+                Event::Failed(e) => return Err(e),
             }
         }
     }
@@ -1412,10 +1408,7 @@ mod tests {
         assert!(!cycle);
         assert_eq!(rows, 25_000 + 2 + 3, "no row cap on a whole-table export");
         let text = std::fs::read_to_string(&dump).unwrap();
-        let at = |needle: &str| {
-            text.find(needle)
-                .unwrap_or_else(|| panic!("{needle} missing"))
-        };
+        let at = |needle: &str| text.find(needle).expect(needle);
         assert!(at("-- \"users\"") < at("-- \"orders\""));
         assert!(at("-- \"orders\"") < at("-- \"items\""));
         assert!(text.contains("VALUES (2, NULL);"), "NULL survives");
@@ -1733,12 +1726,18 @@ mod browser_tests {
         b.table_export.as_mut().unwrap().path = dir.join("no/such/dir/x.sql").display().to_string();
         press(&mut b, KeyCode::Enter);
         settle(&mut b);
+        let msg = b.message.as_deref().unwrap();
         assert!(
-            b.message.as_deref().unwrap().contains("such file")
-                || b.message.as_deref().unwrap().contains("directory"),
-            "{:?}",
-            b.message
+            ["such file", "directory"].iter().any(|s| msg.contains(s)),
+            "{msg}"
         );
+        // Re-opening preserves the remembered format; starting without a dialog is a no-op.
+        b.open_table_export();
+        b.table_export.as_mut().unwrap().format = 2;
+        b.open_table_export();
+        assert_eq!(b.table_export.as_ref().unwrap().format, 2);
+        b.table_export = None;
+        b.start_table_export();
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -1901,17 +1900,74 @@ mod browser_tests {
             dest: dir.join("no/such/dir/out.sql"),
         };
         let rx = spawn(job).unwrap();
-        let outcome = loop {
-            match rx.recv().unwrap() {
-                Event::Failed(e) => break e,
-                Event::Done { .. } => panic!("must not succeed"),
-                _ => {}
-            }
-        };
+        let outcome = super::tests::drain_events(&rx).expect_err("must fail");
         assert!(
-            outcome.contains("out.sql") || outcome.contains("directory"),
+            ["out.sql", "directory"].iter().any(|s| outcome.contains(s)),
             "{outcome}"
         );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn mysql_all_columns_root_part_path_and_cancelled_channels() {
+        let all_cols = column_names_sql(Kind::Mysql, "s", "t", false);
+        assert!(!all_cols.contains("GENERATED"), "{all_cols}");
+        assert_eq!(part_path(Path::new("/")), PathBuf::from("/.part"));
+
+        let (dir, file) = seeded(
+            "cancel-paths",
+            &["CREATE TABLE t (a INTEGER)", "INSERT INTO t VALUES (1)"],
+        );
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        let url = format!("sqlite:{}?mode=rwc", file.display());
+        let mut conn = rt.block_on(Conn::connect(&url)).unwrap();
+        let (tx, rx) = mpsc::channel();
+        drop(rx);
+
+        // Cancelled before CSV table event (L765).
+        let csv_job = Job {
+            kind: Kind::Sqlite,
+            url: url.clone(),
+            setup: vec![],
+            tables: vec![("main".into(), "t".into())],
+            format: Format::Csv,
+            dest: dir.join("csv"),
+        };
+        assert!(matches!(
+            rt.block_on(write_all(&mut conn, &csv_job, &tx)),
+            Err(ExportError::Cancelled)
+        ));
+
+        // Cancelled before SQL table event (L937).
+        let sql_job = Job {
+            kind: Kind::Sqlite,
+            url,
+            setup: vec![],
+            tables: vec![("main".into(), "t".into())],
+            format: Format::Sql,
+            dest: dir.join("out.sql"),
+        };
+        let mut rows = 0;
+        assert!(matches!(
+            rt.block_on(write_sql(&mut conn, &sql_job, &tx, &mut rows)),
+            Err(ExportError::Cancelled)
+        ));
+
+        // Cancelled on PROGRESS_EVERY row batch inside stream_rows (L814).
+        let mut near_cap = PROGRESS_EVERY - 1;
+        assert!(matches!(
+            rt.block_on(stream_rows(
+                &mut conn,
+                "SELECT a FROM t",
+                &tx,
+                &mut near_cap,
+                |_| Ok(())
+            )),
+            Err(ExportError::Cancelled)
+        ));
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -1927,13 +1983,12 @@ mod browser_tests {
             dest: dir.join("out"),
         };
         let rx = spawn(job).unwrap();
-        let message = loop {
-            match rx.recv().unwrap() {
-                Event::Failed(e) => break e,
-                Event::Done { .. } => panic!("must not succeed"),
-                _ => {}
-            }
-        };
+        let message = std::iter::from_fn(|| rx.recv().ok())
+            .find_map(|ev| match ev {
+                Event::Failed(e) => Some(e),
+                _ => None,
+            })
+            .expect("must fail");
         assert_eq!(
             message,
             t!("msg.db_table_export_no_columns", table = "ghost")

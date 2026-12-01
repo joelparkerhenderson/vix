@@ -409,4 +409,36 @@ mod slot_tests {
             let _ = h.join();
         }
     }
+
+    #[test]
+    fn join_rejects_unexpected_first_reply_as_protocol_error() {
+        let kp = crate::handshake::new_keypair().unwrap();
+        let mut pub_key = [0u8; 32];
+        pub_key.copy_from_slice(&kp.public);
+        let invites = InviteTable::default();
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        let (id, secret) = invites.mint(Duration::from_secs(30)).unwrap();
+        let invite = Invite {
+            addr: addr.to_string(),
+            id,
+            secret,
+            host_key: pub_key,
+        };
+        let srv = std::thread::spawn(move || {
+            let (s, _) = listener.accept().unwrap();
+            let (link, mut reader) =
+                crate::handshake::accept_stream(s, &kp, &invites, Duration::from_secs(2)).unwrap();
+            let _ = reader.recv().unwrap();
+            link.send(&Message::Leave).unwrap();
+        });
+        let res = join(
+            &invite,
+            "guest",
+            Duration::from_secs(2),
+            Duration::from_secs(2),
+        );
+        assert!(matches!(res, Err(NetError::Protocol)));
+        srv.join().unwrap();
+    }
 }

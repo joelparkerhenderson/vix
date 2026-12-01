@@ -1084,5 +1084,40 @@ mod tests {
             assert_ne!(e.to_string(), "");
             assert!(e.source().is_none());
         }
+        // Crossing merge lanes (`╯` and `┼` in graph layout) + `load_refs` on a non-repo dir.
+        let bend_row = Row {
+            lane: 0,
+            incoming: vec![0, 1],
+            outgoing: vec![0],
+            through: Vec::new(),
+            width: 2,
+        };
+        assert_eq!(bend_row.glyphs(2), "●─╯ ");
+        let cross_row = Row {
+            lane: 0,
+            incoming: vec![0, 1],
+            outgoing: vec![1],
+            through: Vec::new(),
+            width: 2,
+        };
+        assert_eq!(cross_row.glyphs(2), "●─┼ ");
+
+        // `append_page` with a full page keeps `exhausted == false`.
+        let mut panel = Panel::new(Vec::new(), Vec::new(), false);
+        panel.append_page(vec![c("a", &[]), c("b", &[])], 2);
+        assert!(!panel.exhausted);
+
+        let empty = std::env::temp_dir().join(format!("vix-gg-norepo-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&empty);
+        std::fs::create_dir_all(&empty).unwrap();
+        #[cfg(feature = "process")]
+        {
+            let _ = list_refs(&empty);
+            // A freshly initialized empty git repo has no commits yet -> `Ok(Vec::new())`.
+            if run(&empty, &["init", "-q"]).is_ok() {
+                assert_eq!(fetch_page(&empty, 0, 10, None).unwrap(), Vec::new());
+            }
+        }
+        let _ = std::fs::remove_dir_all(&empty);
     }
 }

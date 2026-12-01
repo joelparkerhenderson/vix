@@ -185,24 +185,22 @@ impl App {
     /// Drain a finished HL7 send: the reply opens in a read-only tab. Called
     /// each event-loop iteration; cheap when none is running.
     pub fn poll_hl7(&mut self) {
-        let outcome = {
-            let Some(pending) = self.hl7_rx.as_ref() else {
-                return;
-            };
-            match pending.rx.try_recv() {
-                Ok(r) => r,
-                Err(std::sync::mpsc::TryRecvError::Empty) => return,
-                Err(std::sync::mpsc::TryRecvError::Disconnected) => {
-                    Err(crate::hl7::net::SendError::Closed)
-                }
-            }
-        };
-        let Some(pending) = self.hl7_rx.take() else {
+        let Some(pending) = self.hl7_rx.as_ref() else {
             return;
         };
+        let outcome = match pending.rx.try_recv() {
+            Ok(r) => r,
+            Err(std::sync::mpsc::TryRecvError::Empty) => return,
+            Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                Err(crate::hl7::net::SendError::Closed)
+            }
+        };
+        let endpoint = pending.endpoint.clone();
+        let control_id = pending.control_id.clone();
+        self.hl7_rx = None;
         match outcome {
             Ok(bytes) => {
-                self.show_hl7_reply(&pending.endpoint, pending.control_id.as_deref(), &bytes);
+                self.show_hl7_reply(&endpoint, control_id.as_deref(), &bytes);
             }
             Err(e) => {
                 let why = match e.code() {
@@ -277,3 +275,31 @@ impl App {
 #[cfg(test)]
 #[path = "tests_r3_hl7.rs"]
 mod r3_tests;
+
+#[cfg(test)]
+mod l1_hl7_tests {
+    use crate::app::cov4::{app_at, click, temp};
+
+    #[test]
+    fn l1_hl7_mouse_oob_and_empty_tab_edges() {
+        let dir = temp("l1-hl7");
+        let mut app = app_at(&dir);
+
+        // jump_to_hl7_row when hl7_panel is None (L113)
+        app.hl7_panel = None;
+        app.jump_to_hl7_row();
+
+        // hl7_mouse clicking an out-of-bounds row (L102)
+        let msg = crate::hl7::Message::parse("MSH|^~\\&|A|B|C|D|2026||ADT|1|P|2.5\r");
+        app.hl7_panel = Some(crate::hl7::Panel::open(&msg, 0));
+        app.layout.hl7_panel = ratatui::layout::Rect::new(0, 0, 60, 40);
+        app.hl7_mouse(click(2, 35));
+
+        // accept_hl7_send with no active tab (L156)
+        app.editor.tabs.clear();
+        #[cfg(feature = "http")]
+        app.accept_hl7_send("127.0.0.1:2575");
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}

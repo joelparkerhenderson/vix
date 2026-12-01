@@ -156,11 +156,11 @@ fn server_lines(s: &ServerStatus, selected: bool, width: usize) -> Vec<Line<'sta
 
 /// Draw the LSP Status overlay, centered over `area`.
 pub(super) fn draw_lsp_status(app: &mut App, frame: &mut Frame, area: Rect) {
-    let Some(selected) = app.info.lsp_status().map(|p| p.selected) else {
+    let Some(panel) = app.info.lsp_status_mut() else {
         return;
     };
     let statuses = app.lsp.statuses();
-    let selected = selected.min(statuses.len().minus(1));
+    let selected = panel.selected.min(statuses.len().minus(1));
     let width = 86u16.min(area.width);
     let inner_w = usize::from(width.minus(2));
 
@@ -214,9 +214,6 @@ pub(super) fn draw_lsp_status(app: &mut App, frame: &mut Frame, area: Rect) {
     let end = starts
         .get(selected.plus(1))
         .map_or(lines.len(), |&n| n.minus(1));
-    let Some(panel) = app.info.lsp_status_mut() else {
-        return;
-    };
     panel.selected = selected;
     if end > panel.scroll.plus(view_h) {
         panel.scroll = end.minus(view_h).min(start);

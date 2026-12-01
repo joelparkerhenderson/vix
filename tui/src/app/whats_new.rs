@@ -164,4 +164,16 @@ mod tests {
             Some(VERSION)
         );
     }
+
+    #[test]
+    fn l1_whats_new_warns_when_session_path_unwritable() {
+        let dir = std::env::temp_dir().join(format!("vix-l1-wn-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let blocked = dir.join("sess-dir");
+        std::fs::create_dir_all(&blocked).unwrap();
+        let mut a = App::new(dir.clone(), Settings::default()).with_session_path(&blocked);
+        a.maybe_show_whats_new();
+        assert!(!a.messages.items.is_empty());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }

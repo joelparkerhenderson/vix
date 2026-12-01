@@ -140,3 +140,37 @@ impl App {
         }
     }
 }
+
+#[cfg(test)]
+mod k4_prettier_tests {
+    use super::*;
+    use crate::app::cov4::{app_at, temp};
+
+    #[test]
+    fn k4_prettier_edge_branches() {
+        let dir = temp("k4-prettier");
+        let mut app = app_at(&dir);
+
+        // No active path -> NotApplicable
+        app.editor.new_tab_with_content("let x = 1;\n");
+        assert_eq!(app.prettier_format_active(), PrettierOutcome::NotApplicable);
+
+        // apply_prettier_output when output matches buffer -> no-op (not dirty)
+        app.editor.active_tab_mut().expect("tab").dirty = false;
+        app.apply_prettier_output("let x = 1;\n");
+        assert!(!app.editor.active_tab().expect("tab").dirty);
+
+        // apply_prettier_output with no active tab -> no-op
+        app.editor.tabs.clear();
+        app.apply_prettier_output("abc");
+
+        // prettier_format_on_save when enabled and untrusted (PrettierOutcome::Failed -> true)
+        let js = dir.join("app.js");
+        std::fs::write(&js, "const a=1;\n").expect("write");
+        app.open_path(&js, false);
+        app.settings.save.prettier_languages = vec!["javascript".into()];
+        assert!(app.prettier_format_on_save());
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}

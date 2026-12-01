@@ -61,7 +61,7 @@ impl App {
 
     /// Load the next page when the highlight is near the end of what's loaded.
     fn git_graph_load_more(&mut self) {
-        let Some(p) = self.git_graph.as_ref() else {
+        let Some(p) = self.git_graph.as_mut() else {
             return;
         };
         if !p.wants_more() {
@@ -69,15 +69,9 @@ impl App {
         }
         let (skip, reference) = (p.commits.len(), p.reference.clone());
         match vix_git_graph::fetch_page(&self.root, skip, PAGE_SIZE, reference.as_deref()) {
-            Ok(page) => {
-                if let Some(p) = self.git_graph.as_mut() {
-                    p.append_page(page, PAGE_SIZE);
-                }
-            }
+            Ok(page) => p.append_page(page, PAGE_SIZE),
             Err(e) => {
-                if let Some(p) = self.git_graph.as_mut() {
-                    p.exhausted = true;
-                }
+                p.exhausted = true;
                 self.messages
                     .error(t!("msg.git_graph_failed", error = error_text(&e)).to_string());
             }
@@ -86,15 +80,12 @@ impl App {
 
     /// Reload the first page, keeping the current ref filter and search.
     fn git_graph_reload(&mut self) {
-        let Some(reference) = self.git_graph.as_ref().map(|p| p.reference.clone()) else {
+        let Some(p) = self.git_graph.as_mut() else {
             return;
         };
+        let reference = p.reference.clone();
         match vix_git_graph::fetch_page(&self.root, 0, PAGE_SIZE, reference.as_deref()) {
-            Ok(page) => {
-                if let Some(p) = self.git_graph.as_mut() {
-                    p.replace(page, PAGE_SIZE);
-                }
-            }
+            Ok(page) => p.replace(page, PAGE_SIZE),
             Err(e) => self
                 .messages
                 .error(t!("msg.git_graph_failed", error = error_text(&e)).to_string()),
@@ -185,16 +176,13 @@ impl App {
     /// name only reports a status message), Backspace/characters edit the name. Returns to
     /// browse mode after Esc/Enter.
     fn git_graph_branch_key(&mut self, key: KeyEvent, sha: &str, mut name: String) {
+        let Some(p) = self.git_graph.as_mut() else {
+            return;
+        };
         match key.code {
-            KeyCode::Esc => {
-                if let Some(p) = self.git_graph.as_mut() {
-                    p.mode = Mode::Browse;
-                }
-            }
+            KeyCode::Esc => p.mode = Mode::Browse,
             KeyCode::Enter => {
-                if let Some(p) = self.git_graph.as_mut() {
-                    p.mode = Mode::Browse;
-                }
+                p.mode = Mode::Browse;
                 let name = name.trim();
                 if name.is_empty() {
                     self.status = t!("status.git_empty_branch").into();
@@ -218,12 +206,10 @@ impl App {
                     KeyCode::Char(c) => name.push(c),
                     _ => return,
                 }
-                if let Some(p) = self.git_graph.as_mut() {
-                    p.mode = Mode::NewBranch {
-                        sha: sha.to_string(),
-                        name,
-                    };
-                }
+                p.mode = Mode::NewBranch {
+                    sha: sha.to_string(),
+                    name,
+                };
             }
         }
     }
@@ -354,3 +340,30 @@ impl App {
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod l1_git_graph_tests {
+    use super::*;
+    use crate::app::cov4::{app_at, temp};
+
+    #[test]
+    fn l1_git_graph_error_and_none_edges() {
+        let dir = temp("l1-git-graph");
+        let mut app = app_at(&dir);
+
+        // open_git_graph in a non-git dir hits Err arm (L48-50)
+        app.open_git_graph();
+        assert!(!app.messages.items.is_empty());
+
+        // git_graph_reload and git_graph_branch_key when self.git_graph is None (L84, L180)
+        app.git_graph = None;
+        app.git_graph_reload();
+        app.git_graph_branch_key(
+            KeyEvent::new(KeyCode::Esc, vix_input::KeyModifiers::NONE),
+            "abc",
+            String::new(),
+        );
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}

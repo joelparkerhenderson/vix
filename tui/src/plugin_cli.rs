@@ -82,24 +82,30 @@ pub fn run(args: &[String], paths: &vix_script::plugins::PluginPaths) -> Report 
 pub fn run_cli(args: &[String]) -> Report {
     #[cfg(feature = "script")]
     {
-        match default_paths() {
-            Some(paths) => run(args, &paths),
-            // No config directory at all (no home directory): nothing to do.
-            None => Report::failed(
-                t!(
-                    "msg.plugin_failed",
-                    error = error_text(&vix_script::plugins::PluginError::Io(
-                        std::io::ErrorKind::NotFound.into()
-                    ))
-                )
-                .to_string(),
-            ),
-        }
+        run_with_paths(args, default_paths())
     }
     #[cfg(not(feature = "script"))]
     {
         let _ = args;
         Report::failed(t!("msg.plugin_unavailable").to_string())
+    }
+}
+
+/// Dispatch `vix --plugin <args>` against an optional config directory.
+#[cfg(feature = "script")]
+fn run_with_paths(args: &[String], paths: Option<vix_script::plugins::PluginPaths>) -> Report {
+    match paths {
+        Some(paths) => run(args, &paths),
+        // No config directory at all (no home directory): nothing to do.
+        None => Report::failed(
+            t!(
+                "msg.plugin_failed",
+                error = error_text(&vix_script::plugins::PluginError::Io(
+                    std::io::ErrorKind::NotFound.into()
+                ))
+            )
+            .to_string(),
+        ),
     }
 }
 
@@ -380,11 +386,14 @@ mod tests {
         let r = run(&args(&["update", "nope"]), &paths);
         assert!(!r.ok);
         assert!(r.lines[0].contains("nope"));
-        if cfg!(feature = "git") {
+        #[cfg(feature = "git")]
+        {
             let r = run(&args(&["update"]), &paths);
             assert!(r.ok);
             assert_eq!(r.lines, Vec::<String>::new());
         }
+        let missing_cfg = run_with_paths(&args(&["list"]), None);
+        assert!(!missing_cfg.ok);
         std::fs::remove_dir_all(&dir).ok();
     }
 

@@ -210,3 +210,34 @@ impl App {
         }
     }
 }
+
+#[cfg(test)]
+mod l1_event_loop_tests {
+    use crate::app::cov4::{app_at, temp};
+    use clap::Parser as _;
+
+    #[test]
+    fn l1_start_cli_tutor_and_diff_branches() {
+        let dir = temp("l1-evloop");
+        let a = dir.join("a.txt");
+        let b = dir.join("b.txt");
+        std::fs::write(&a, "one\n").expect("write a");
+        std::fs::write(&b, "two\n").expect("write b");
+
+        // cli.tutor == true (L70) + cli.diff == Some([a, b]) (L87, L89)
+        let mut app = app_at(&dir).with_session_path(dir.join("sess.toml"));
+        let cli = crate::cli::Cli::try_parse_from([
+            "vix",
+            "--tutor",
+            "--diff",
+            &a.to_string_lossy(),
+            &b.to_string_lossy(),
+        ])
+        .expect("parse cli");
+        app.start(&cli).expect("start ok");
+        assert!(app.compare.is_some());
+        let tutor = app.tutor.take().expect("tutor opened");
+        let _ = std::fs::remove_dir_all(&tutor.dir);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}

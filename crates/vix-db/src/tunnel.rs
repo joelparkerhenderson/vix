@@ -277,9 +277,7 @@ fn wait_ready(local_port: u16, child: &mut Child) -> bool {
     // only observable "up" state is the local port accepting a connection.
     // A timeout too long to be a deadline never expires.
     let deadline = Instant::now().checked_add(READY_TIMEOUT);
-    let Ok(addr) = format!("127.0.0.1:{local_port}").parse::<std::net::SocketAddr>() else {
-        return false;
-    };
+    let addr = std::net::SocketAddr::from(([127, 0, 0, 1], local_port));
     while deadline.is_none_or(|deadline| Instant::now() < deadline) {
         // If ssh has already exited the forward will never come up.
         if matches!(child.try_wait(), Ok(Some(_))) {
@@ -509,8 +507,10 @@ mod tests {
 
     #[test]
     fn batch_mode_goes_before_the_end_of_options_marker() {
-        let conn = pg_via("jump");
+        let mut conn = pg_via("jump");
+        conn.port = "5433".into();
         let plain = args_for(&conn, 5000, false).unwrap();
+        assert!(plain.iter().any(|a| a.ends_with(":5433")), "{plain:?}");
         let batch = args_for(&conn, 5000, true).unwrap();
         assert_eq!(batch[..2], ["-o", "BatchMode=yes"]);
         assert_eq!(batch[2..], plain[..]);

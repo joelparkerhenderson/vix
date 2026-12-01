@@ -3464,19 +3464,19 @@ impl Menu {
 mod tests {
     #[test]
     fn filter_drops_rejected_leaves_empty_submenus_and_stray_separators() {
-        fn walk(items: &[Item], bad: &mut Vec<String>) {
+        fn walk(items: &[Item]) {
             for (i, it) in items.iter().enumerate() {
-                if it.action.starts_with("db.") {
-                    bad.push(it.action.to_string());
-                }
-                if it.action == SEPARATOR && (i == 0 || i + 1 == items.len()) {
-                    bad.push("edge separator".to_string());
-                }
-                if it.action == SEPARATOR && i > 0 && items[i - 1].action == SEPARATOR {
-                    bad.push("doubled separator".to_string());
-                }
+                assert!(!it.action.starts_with("db."), "leaked {}", it.action);
+                assert!(
+                    !(it.action == SEPARATOR && (i == 0 || i + 1 == items.len())),
+                    "edge separator"
+                );
+                assert!(
+                    !(it.action == SEPARATOR && i > 0 && items[i - 1].action == SEPARATOR),
+                    "doubled separator"
+                );
                 if let Some(sub) = it.submenu {
-                    walk(sub, bad);
+                    walk(sub);
                 }
             }
         }
@@ -3489,11 +3489,9 @@ mod tests {
         // The whole DB menu goes; nothing else with a surviving leaf does.
         assert_eq!(filtered.len(), before - 1);
         assert!(filtered.iter().all(|m| m.name != "menu.db"));
-        let mut bad = Vec::new();
         for m in &filtered {
-            walk(m.items, &mut bad);
+            walk(m.items);
         }
-        assert!(bad.is_empty(), "{bad:?}");
     }
 
     use super::*;
@@ -3546,7 +3544,7 @@ mod tests {
                 .iter()
                 .chain(ORG_NODE.iter())
                 .find(|it| it.label == label)
-                .unwrap_or_else(|| panic!("no item labeled {label}"))
+                .expect(label)
         };
         for (node_label, roam_label) in pairs {
             let node_help = find_item(node_label).help();
@@ -3876,15 +3874,36 @@ mod tests {
         m.sub = None;
         m.up();
         assert_eq!(m.sub, Some(prev_selectable(sub, 0)));
-        // A row without its own submenu: `right` leaves the state alone.
-        let leaf = sub
-            .iter()
-            .position(|it| !it.has_submenu() && !it.is_separator());
-        if let Some(leaf) = leaf {
-            m.highlight_sub(leaf);
-            m.right();
-            assert!(!m.subsub_open);
-        }
+        // A submenu row without its own third-level submenu: `right` leaves the state alone.
+        let found_leaf = menus().iter().enumerate().find_map(|(mi, menu)| {
+            menu.items.iter().enumerate().find_map(|(ii, it)| {
+                let sub_items = it.submenu?;
+                let leaf_idx = sub_items
+                    .iter()
+                    .position(|s| !s.has_submenu() && !s.is_separator())?;
+                Some((mi, ii, leaf_idx))
+            })
+        });
+        let (mi, ii, leaf_idx) = found_leaf.expect("at least one submenu has a leaf item");
+        m.open_index(mi);
+        m.highlight_item(ii);
+        m.right();
+        m.highlight_sub(leaf_idx);
+        m.right();
+        assert!(!m.subsub_open);
+
+        // Defensive no-op paths when sub_open/subsub_open are set without a backing submenu.
+        m.sub_open = true;
+        m.item = None;
+        m.subsub_open = false;
+        m.up();
+        m.down();
+        m.type_ahead('a');
+        m.subsub_open = true;
+        m.sub = None;
+        m.up();
+        m.down();
+        m.type_ahead('a');
     }
 
     /// Type-ahead steps through rows by first letter at every depth, wrapping,

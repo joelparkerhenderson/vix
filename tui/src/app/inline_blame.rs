@@ -256,28 +256,25 @@ impl App {
     /// once it does): cache it, and show it if the cursor is still on its
     /// spot. An answer for a spot the cursor has left is only cached.
     fn land_inline_blame(&mut self, block: bool) {
-        let answer = {
-            let Some(job) = self.inline_blame.job.as_ref() else {
-                return;
-            };
-            let got = if block {
-                job.rx.recv().map_err(|_| TryRecvError::Disconnected)
-            } else {
-                job.rx.try_recv()
-            };
-            match got {
-                Ok(answer) => answer,
-                Err(TryRecvError::Empty) => return,
-                Err(TryRecvError::Disconnected) => {
-                    // The worker died; ask again for the spot it had.
-                    self.inline_blame.job = None;
-                    self.inline_blame.owed = self.inline_blame.at.is_some();
-                    return;
-                }
-            }
-        };
         let Some(job) = self.inline_blame.job.take() else {
             return;
+        };
+        let got = if block {
+            job.rx.recv().map_err(|_| TryRecvError::Disconnected)
+        } else {
+            job.rx.try_recv()
+        };
+        let answer = match got {
+            Ok(answer) => answer,
+            Err(TryRecvError::Empty) => {
+                self.inline_blame.job = Some(job);
+                return;
+            }
+            Err(TryRecvError::Disconnected) => {
+                // The worker died; ask again for the spot it had.
+                self.inline_blame.owed = self.inline_blame.at.is_some();
+                return;
+            }
         };
         let note = note_for(answer.blame.as_ref());
         self.inline_blame.head.clone_from(&answer.head);
@@ -374,3 +371,67 @@ pub(crate) fn fake_runner(
 #[cfg(test)]
 #[path = "inline_blame_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+mod k4_inline_blame_tests {
+    use super::*;
+    use crate::app::cov4::{app_at, temp};
+
+    #[test]
+    fn k4_inline_blame_cache_cap_root_path_and_disconnected_worker() {
+        let dir = temp("k4-blame");
+        let mut app = app_at(&dir);
+
+        // Cache eviction when cache.len() >= CACHE_CAP
+        for i in 0..=CACHE_CAP {
+            app.inline_blame.remember(
+                (
+                    None,
+                    BlameSpot {
+                        path: dir.join("f.rs"),
+                        line: i,
+                        revision: 0,
+                    },
+                ),
+                format!("n{i}"),
+            );
+        }
+        assert_eq!(app.inline_blame.cache.len(), 1);
+
+        // start_inline_blame_if_rested with owed=true and at=None
+        app.inline_blame.owed = true;
+        app.inline_blame.at = None;
+        app.inline_blame.job = None;
+        app.start_inline_blame_if_rested(Instant::now());
+
+        // start_inline_blame_if_rested with `/` (no parent/file_name) clears owed
+        app.inline_blame.owed = true;
+        app.inline_blame.rest = Duration::ZERO;
+        app.inline_blame.at = Some((
+            BlameSpot {
+                path: PathBuf::from("/"),
+                line: 0,
+                revision: 0,
+            },
+            Instant::now(),
+        ));
+        app.start_inline_blame_if_rested(Instant::now());
+        assert!(!app.inline_blame.owed);
+
+        // land_inline_blame when worker channel disconnected
+        let (tx, rx) = std::sync::mpsc::channel();
+        drop(tx);
+        app.inline_blame.job = Some(BlameJob {
+            spot: BlameSpot {
+                path: dir.join("f.rs"),
+                line: 0,
+                revision: 0,
+            },
+            rx,
+        });
+        app.land_inline_blame(false);
+        assert!(app.inline_blame.job.is_none());
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}

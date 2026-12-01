@@ -686,6 +686,7 @@ mod tests {
         let covers = |p: &Path| p.extension().is_some_and(|e| e == "toml");
         let first = scan_watched(&roots, &covers, SCAN_MAX_ENTRIES);
         assert_eq!(first.len(), 2, "target/ is skipped, txt is not covered");
+        assert!(!first.is_empty());
         assert!(first.is_complete());
 
         std::fs::write(root.join("a/b/x.toml"), "changed!").unwrap();
@@ -706,11 +707,10 @@ mod tests {
         // A tiny budget stops the walk and so reports no deletions.
         let cut = scan_watched(&roots, &covers, 2);
         assert!(!cut.is_complete());
-        assert!(
-            diff_snapshots(&second, &cut)
-                .iter()
-                .all(|(_, c)| *c != FileChangeType::Deleted)
-        );
+        assert_eq!(diff_snapshots(&second, &cut), Vec::new());
+        // A nonexistent root is skipped cleanly.
+        let missing = scan_watched(&[root.join("does-not-exist")], &covers, SCAN_MAX_ENTRIES);
+        assert!(missing.is_complete());
         let _ = std::fs::remove_dir_all(&root);
     }
 

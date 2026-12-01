@@ -360,3 +360,20 @@ fn poll_watch(
     }
     stop.store(true, Ordering::Relaxed);
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn batched_watch_and_unwatch_return_unsupported() {
+        let reply = handle(&Op::Unwatch { id: 1 });
+        assert!(matches!(
+            reply,
+            Reply::Err {
+                code: ErrorCode::Unsupported,
+                ..
+            }
+        ));
+    }
+}

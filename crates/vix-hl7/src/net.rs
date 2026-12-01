@@ -294,4 +294,52 @@ mod tests {
         let err = send(&ep, b"MSH|^~\\&\r", &opts).unwrap_err();
         assert!(matches!(err, SendError::Resolve | SendError::Connect(_)));
     }
+
+    #[test]
+    fn read_reply_handles_split_frames_deadlines_and_io_errors() {
+        struct ChunkedReader(Vec<std::io::Result<Vec<u8>>>);
+        impl Read for ChunkedReader {
+            fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+                if self.0.is_empty() {
+                    return Ok(0);
+                }
+                let next = self.0.remove(0)?;
+                let n = next.len().min(buf.len());
+                buf[..n].copy_from_slice(&next[..n]);
+                Ok(n)
+            }
+        }
+
+        let opts = SendOptions {
+            connect_timeout: Duration::from_secs(1),
+            io_timeout: Duration::from_secs(1),
+            reply_timeout: Duration::from_secs(5),
+            max_reply: 1024,
+        };
+
+        // Frame split across two reads exercises the empty-frames continuation loop.
+        let framed = mllp::frame(b"MSA|AA|1\r");
+        let mid = framed.len() / 2;
+        let mut reader =
+            ChunkedReader(vec![Ok(framed[..mid].to_vec()), Ok(framed[mid..].to_vec())]);
+        assert_eq!(read_reply(&mut reader, &opts).unwrap(), b"MSA|AA|1\r");
+
+        // Non-timeout read error maps to SendError::Read.
+        let mut err_reader = ChunkedReader(vec![Err(std::io::Error::new(
+            ErrorKind::BrokenPipe,
+            "pipe broken",
+        ))]);
+        assert_eq!(
+            read_reply(&mut err_reader, &opts),
+            Err(SendError::Read(ErrorKind::BrokenPipe))
+        );
+
+        // Zero reply_timeout hits the overall deadline immediately.
+        let zero_opts = SendOptions {
+            reply_timeout: Duration::ZERO,
+            ..opts
+        };
+        let mut empty = ChunkedReader(Vec::new());
+        assert_eq!(read_reply(&mut empty, &zero_opts), Err(SendError::Timeout));
+    }
 }

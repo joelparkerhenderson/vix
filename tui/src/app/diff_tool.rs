@@ -100,3 +100,20 @@ impl App {
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod l1_diff_tool_tests {
+    use crate::app::cov4::{app_at, temp};
+
+    #[test]
+    fn l1_open_diff_with_no_tab_edge() {
+        let dir = temp("l1-diff-tool");
+        let f = dir.join("a.txt");
+        std::fs::write(&f, "hello\n").expect("write");
+        let mut app = app_at(&dir);
+        app.editor.tabs.clear();
+        app.open_diff_with("a.txt");
+        assert!(app.diff_view.is_none());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}

@@ -111,18 +111,18 @@ fn rebuild_dependent_views(
     };
     let dropped = in_phase(Phase::DropView);
     let created = in_phase(Phase::CreateView);
-    let mut rebuild: Vec<&str> = Vec::new();
+    let mut rebuild: Vec<&super::snapshot::View> = Vec::new();
     loop {
         let before = rebuild.len();
         for v in &target.views {
-            if rebuild.contains(&v.name.as_str()) {
+            if rebuild.iter().any(|r| r.name == v.name) {
                 continue;
             }
             if v.depends_on
                 .iter()
                 .any(|d| touched.iter().any(|t| hits(d, t)))
             {
-                rebuild.push(&v.name);
+                rebuild.push(v);
                 touched.push((v.name.clone(), String::new()));
             }
         }
@@ -131,30 +131,26 @@ fn rebuild_dependent_views(
         }
     }
     let sql = super::diff::view_sql;
-    for name in rebuild {
-        if !dropped.contains(name)
-            && let Some(v) = target.view(name)
-        {
+    for target_view in rebuild {
+        let name = target_view.name.as_str();
+        if !dropped.contains(name) {
             steps.push(Statement::on_view(
                 Phase::DropView,
-                sql(target).drop_view(v),
+                sql(target).drop_view(target_view),
                 name,
             ));
         }
         if created.contains(name) {
             continue;
         }
-        let def = source
+        let (v, snap) = source
             .view(name)
-            .map(|v| (v, source))
-            .or_else(|| target.view(name).map(|v| (v, target)));
-        if let Some((v, snap)) = def {
-            steps.push(Statement::on_view(
-                Phase::CreateView,
-                sql(snap).create_view(v),
-                name,
-            ));
-        }
+            .map_or((target_view, target), |v| (v, source));
+        steps.push(Statement::on_view(
+            Phase::CreateView,
+            sql(snap).create_view(v),
+            name,
+        ));
     }
 }
 
@@ -249,7 +245,7 @@ mod tests {
         plan.statements
             .iter()
             .position(|s| s.sql.contains(needle))
-            .unwrap_or_else(|| panic!("{needle} not in {:#?}", plan.statements))
+            .expect("needle in plan statements")
     }
 
     #[test]
@@ -402,5 +398,29 @@ mod tests {
             .count();
         assert_eq!(drops, 1);
         assert!(pos(&p, "DROP VIEW") < pos(&p, "DROP COLUMN"));
+    }
+
+    #[test]
+    fn target_only_view_rebuilds_from_target_definition_when_drop_unchecked() {
+        let mut source = pg();
+        source
+            .tables
+            .push(table("t", vec![col("id", "integer", false)]));
+        let mut target = pg();
+        target.tables.push(table(
+            "t",
+            vec![col("id", "integer", false), col("x", "text", true)],
+        ));
+        target
+            .views
+            .push(view("v", "SELECT id FROM t", &[("t", "x")]));
+        let changes = diff(&source, &target);
+        let only_column: Vec<&Change> = changes
+            .iter()
+            .filter(|c| c.object != super::super::diff::Object::View)
+            .collect();
+        let p = plan(&only_column, &source, &target);
+        assert!(pos(&p, "DROP VIEW") < pos(&p, "DROP COLUMN"));
+        assert!(pos(&p, "DROP COLUMN") < pos(&p, "CREATE VIEW"));
     }
 }

@@ -27,10 +27,18 @@ use crate::theme::{self, icon};
 )]
 /// Draw the reviewable AI-diff hunk viewer overlay. No-op when no review is pending.
 pub(super) fn draw_ai_diff(app: &mut App, frame: &mut Frame, area: Rect) {
-    use crate::ai_diff::Seg;
     let Some(review) = app.ai_diff_review() else {
         return;
     };
+    render_ai_diff(review, frame, area);
+}
+
+#[allow(
+    clippy::too_many_lines,
+    reason = "a single linear frame-drawing routine for one overlay"
+)]
+fn render_ai_diff(review: &crate::ai_diff::Review, frame: &mut Frame, area: Rect) {
+    use crate::ai_diff::Seg;
     let width = area.width.times(8).quot(10).clamp_fit(30, area.width);
     let height = area.height.times(8).quot(10).clamp_fit(8, area.height);
     let rect = Rect {
@@ -324,6 +332,18 @@ pub(super) fn draw_agent_plan_dock(app: &mut App, frame: &mut Frame, area: Rect)
         frame.render_widget(hint, inner);
         return;
     };
+    render_agent_plan_body(frame, inner, plan, tools, app.acp_terminal_lines());
+}
+
+/// Render the plan, tool-call, and live terminal sections inside `inner`.
+fn render_agent_plan_body(
+    frame: &mut Frame,
+    inner: Rect,
+    plan: Vec<String>,
+    tools: Vec<String>,
+    terminals: Vec<String>,
+) {
+    use ratatui::widgets::Wrap;
     let heading = |key: String| Line::styled(key, theme::dim().add_modifier(Modifier::BOLD));
     let mut lines = vec![heading(t!("ui.acp_plan_heading").to_string())];
     lines.extend(plan.into_iter().map(Line::from));
@@ -332,7 +352,6 @@ pub(super) fn draw_agent_plan_dock(app: &mut App, frame: &mut Frame, area: Rect)
     lines.extend(tools.into_iter().map(Line::from));
     // Agent terminals last, so their live output stays in view. The text was
     // sanitized in `vix_acp::display`: it holds no control sequences.
-    let terminals = app.acp_terminal_lines();
     if !terminals.is_empty() {
         lines.push(Line::default());
         lines.push(heading(t!("ui.acp_terminals_heading").to_string()));
@@ -342,4 +361,38 @@ pub(super) fn draw_agent_plan_dock(app: &mut App, frame: &mut Frame, area: Rect)
     let overflow = lines.len().minus(usize::from(inner.height));
     let shown: Vec<Line> = lines.into_iter().skip(overflow).collect();
     frame.render_widget(Paragraph::new(shown).wrap(Wrap { trim: false }), inner);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use ratatui::{Terminal, backend::TestBackend};
+
+    #[test]
+    fn l2_ai_diff_accepted_unselected_queue_summary_and_terminals() {
+        // Two accepted change hunks so one is selected (`here`) and one is not (`!here && accepted`).
+        let review = crate::ai_diff::Review::from_texts("a\nkeep\nb\n", "a1\nkeep\nb1\n")
+            .unwrap()
+            .unwrap();
+        let mut term = Terminal::new(TestBackend::new(80, 20)).unwrap();
+        term.draw(|f| {
+            let area = Rect::new(0, 0, 80, 20);
+            render_ai_diff(&review, f, area);
+            let mut panel = crate::ai_panel::Panel::open();
+            draw_conversation(&mut panel, f, area, "Agent", "hint", true, Some("1 queued"));
+            render_agent_plan_body(
+                f,
+                area,
+                vec!["[done] step 1".into()],
+                vec!["[ok] read".into()],
+                vec!["$ cargo test".into(), "ok".into()],
+            );
+        })
+        .unwrap();
+        let buf = term.backend().buffer();
+        let all: String = (0..20)
+            .flat_map(|y| (0..80).map(move |x| buf[(x, y)].symbol().to_string()))
+            .collect();
+        assert!(all.contains("$ cargo test"), "{all}");
+    }
 }

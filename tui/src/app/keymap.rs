@@ -2038,13 +2038,14 @@ mod tests {
             KeyModifiers::SUPER | KeyModifiers::SHIFT,
         );
         let folded = App::command_as_control(k);
-        if cfg!(target_os = "macos") {
+        #[cfg(target_os = "macos")]
+        {
             assert!(folded.modifiers.contains(KeyModifiers::CONTROL));
             assert!(!folded.modifiers.contains(KeyModifiers::SUPER));
             assert!(folded.modifiers.contains(KeyModifiers::SHIFT));
-        } else {
-            assert_eq!(folded.modifiers, k.modifiers);
         }
+        #[cfg(not(target_os = "macos"))]
+        assert_eq!(folded.modifiers, k.modifiers);
     }
 
     #[test]
@@ -2294,6 +2295,52 @@ mod tests {
         }
         // An unrelated key inside a table falls through to the general lookup.
         assert!(app.emacs_c_x_chord_key(key('~')));
+    }
+
+    #[test]
+    fn k4_keymap_edge_branches() {
+        // Apple Ctrl+Alt+R (edit.query_replace)
+        let mut app = with_keymap("km-k4", "apple");
+        buffer_with(&mut app, "hello world", 0);
+        assert!(app.apple_ctrl_key(KeyEvent::new(
+            KeyCode::Char('r'),
+            KeyModifiers::CONTROL | KeyModifiers::ALT,
+        )));
+
+        // global_shared_key: Ctrl+Shift+Enter (jupyter.run) & Alt+n (search.next_selection)
+        app.focus = Focus::Editor;
+        let _ = app.global_shared_key(KeyEvent::new(
+            KeyCode::Enter,
+            KeyModifiers::CONTROL | KeyModifiers::SHIFT,
+        ));
+        assert!(app.global_shared_key(KeyEvent::new(KeyCode::Char('n'), KeyModifiers::ALT)));
+
+        // table_ctrl_key: non-alphanumeric Alt key that is not bound in table
+        let mut vs = with_keymap("km-k4-vs", "vscode-mac");
+        assert!(!vs.table_ctrl_key(
+            "vscode-mac",
+            KeyEvent::new(KeyCode::Char(']'), KeyModifiers::ALT),
+        ));
+
+        // dialog_key when dialog is None (hits false branch of dialog.as_mut())
+        vs.dialog = None;
+        vs.dialog_key(key('x'));
+
+        // Focus::Debug ignores unhandled chord in dispatch_focused (L351)
+        vs.focus = Focus::Debug;
+        vs.on_key(KeyEvent::new(KeyCode::Char('z'), KeyModifiers::NONE));
+
+        // vi_redo_key with modal_engine disabled falls back to edit.redo
+        let mut vi_app = with_keymap("km-k4-vi", "vi");
+        vi_app.settings.subsystems.modal_engine = false;
+        vi_app.focus = Focus::Editor;
+        assert!(vi_app.vi_redo_key(ctrl('r')));
+
+        // modified_char_types_itself with plain char (neither ctrl nor alt)
+        assert!(!App::modified_char_types_itself(&key('a')));
+
+        // run_vim_command("e") opens file prompt
+        vi_app.run_vim_command("e");
     }
 }
 

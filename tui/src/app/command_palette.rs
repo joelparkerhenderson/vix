@@ -619,7 +619,7 @@ impl App {
     /// input is neither empty nor an unchanged recall, or (for `Down`) no
     /// recall is under way.
     fn palette_history_step(&mut self, older: bool) -> bool {
-        let Some(p) = self.palette.as_ref() else {
+        let Some(p) = self.palette.as_mut() else {
             return false;
         };
         let starts_recall = older && p.input.is_empty();
@@ -634,10 +634,8 @@ impl App {
         let Some(text) = recalled.map(str::to_string) else {
             return false;
         };
-        if let Some(p) = self.palette.as_mut() {
-            p.input = text;
-            p.selected = 0;
-        }
+        p.input = text;
+        p.selected = 0;
         self.recompute_palette();
         self.preview_goto_line();
         true
@@ -853,3 +851,38 @@ fn collect_menu_leaves(
 mod cov_r3;
 #[cfg(test)]
 mod cov_r4;
+
+#[cfg(test)]
+mod l1_palette_tests {
+    use super::*;
+    use crate::app::cov4::{app_at, temp};
+
+    #[test]
+    fn l1_palette_switch_oob_and_image_preview() {
+        let dir = temp("l1-palette");
+        let mut app = app_at(&dir);
+
+        // SwitchBuffer with out-of-range index hits false branch of `i < s.editor.tabs.len()` (L599)
+        app.open_palette();
+        let pal = app.palette.as_mut().expect("palette");
+        pal.entries = vec![Entry {
+            label: "ghost".into(),
+            action: PAction::SwitchBuffer(999),
+        }];
+        pal.selected = 0;
+        app.accept_palette();
+
+        // build_preview on an open image tab returns None (L792)
+        #[cfg(feature = "image")]
+        {
+            let img = dir.join("pic.png");
+            let picker = crate::app::ImagePicker::halfblocks();
+            let proto = picker.new_resize_protocol(image::DynamicImage::new_rgb8(4, 4));
+            app.editor.open_image(&img, proto);
+            let canon = app.active_path().expect("img path");
+            assert!(app.build_preview(&PreviewSource::File(canon), 1).is_none());
+        }
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}

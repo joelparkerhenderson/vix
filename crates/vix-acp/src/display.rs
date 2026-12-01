@@ -261,4 +261,11 @@ mod tests {
         assert_eq!(v.views()[0].id, "term-0");
         assert_eq!(v.views().last().unwrap().id, "term-new");
     }
+
+    #[test]
+    fn sanitize_strips_8bit_c1_string_controls() {
+        assert_eq!(sanitize("a\u{9d}osc title\u{9c}b"), "ab");
+        assert_eq!(sanitize("x\u{90}dcs\u{9c}y"), "xy");
+        assert_eq!(sanitize("p\u{9e}pm\u{07}q"), "pq");
+    }
 }

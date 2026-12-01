@@ -654,4 +654,11 @@ mod tests {
             Some(RebaseAction::Fixup)
         );
     }
+
+    #[cfg(feature = "process")]
+    #[test]
+    fn rebase_interactive_rejects_option_shaped_base_ref() {
+        let err = rebase_interactive(std::path::Path::new("."), "--exec=evil", &[]).unwrap_err();
+        assert!(matches!(err, GitError::InvalidArgument(_)));
+    }
 }

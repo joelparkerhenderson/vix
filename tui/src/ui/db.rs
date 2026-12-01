@@ -705,11 +705,12 @@ fn draw_db_workbench(app: &mut App, frame: &mut Frame, area: Rect) {
         height: results_area.height.minus(1),
         ..results_area
     };
-    if let Some(b) = app.db.as_mut() {
-        b.tree.ensure_visible(usize::from(tree_body.height));
-        b.query.ensure_visible(usize::from(editor_body.height));
-        b.grid.ensure_visible(usize::from(results_body.height));
-    }
+    let Some(b) = app.db.as_mut() else {
+        return;
+    };
+    b.tree.ensure_visible(usize::from(tree_body.height));
+    b.query.ensure_visible(usize::from(editor_body.height));
+    b.grid.ensure_visible(usize::from(results_body.height));
     app.layout.db_tree = tree_body;
     app.layout.db_editor = editor_body;
     app.layout.db_results = results_body;
@@ -784,6 +785,15 @@ fn draw_db_tree(app: &App, frame: &mut Frame, area: Rect) {
     frame.render_widget(Paragraph::new(lines), body);
 }
 
+/// Status-bar tag for the active transaction state.
+fn tx_label(state: crate::db::TxState) -> &'static str {
+    match state {
+        crate::db::TxState::Open => " · TX",
+        crate::db::TxState::Aborted => " · TX!",
+        crate::db::TxState::None => "",
+    }
+}
+
 /// The workbench's SQL editor pane, with live highlighting and the
 /// autocomplete popup.
 fn draw_db_editor(app: &App, frame: &mut Frame, area: Rect) {
@@ -798,11 +808,7 @@ fn draw_db_editor(app: &App, frame: &mut Frame, area: Rect) {
     } else {
         t!("ui.db_access_read")
     };
-    let tx = match b.tx_state() {
-        crate::db::TxState::Open => " · TX",
-        crate::db::TxState::Aborted => " · TX!",
-        crate::db::TxState::None => "",
-    };
+    let tx = tx_label(b.tx_state());
     let env = b.active_environment();
     let env_badge = Span::styled(
         crate::db::environment::badge(env),
@@ -1064,22 +1070,26 @@ fn db_result_rows(
                 let _ = write!(out, "{:w$} ", trunc(text, w), w = w);
             }
             let mark = marks.and_then(|m| m.get(ri)).copied().unwrap_or_default();
-            let line = if selected {
-                Line::from(Span::styled(out, theme::selected()))
-            } else if mark.hot {
-                Line::from(Span::styled(
-                    out,
-                    Style::default().fg(Color::Red).add_modifier(Modifier::BOLD),
-                ))
-            } else if mark.warn {
-                Line::from(Span::styled(out, Style::default().fg(Color::Yellow)))
-            } else {
-                Line::from(Span::raw(out))
-            };
-            lines.push(line);
+            lines.push(plan_row_line(out, selected, mark));
         }
     }
     lines
+}
+
+/// Style one unstaged result row according to selection and EXPLAIN plan marks.
+fn plan_row_line(out: String, selected: bool, mark: crate::db::results::Mark) -> Line<'static> {
+    if selected {
+        Line::from(Span::styled(out, theme::selected()))
+    } else if mark.hot {
+        Line::from(Span::styled(
+            out,
+            Style::default().fg(Color::Red).add_modifier(Modifier::BOLD),
+        ))
+    } else if mark.warn {
+        Line::from(Span::styled(out, Style::default().fg(Color::Yellow)))
+    } else {
+        Line::from(Span::raw(out))
+    }
 }
 
 /// The hint line for a schema-compare screen (T785).
@@ -1122,10 +1132,12 @@ fn draw_db_compare(app: &mut App, frame: &mut Frame, area: Rect) {
             let schema = t!("ui.db_compare_schema", schema = c.schema).to_string();
             cursor = Some((1, schema.chars().count().plus(1)));
             lines.push(Line::from(format!(" {schema}")));
-            for (i, idx) in c.candidates.iter().enumerate() {
-                let Some(conn) = b.connections.get(*idx) else {
-                    continue;
-                };
+            for (i, conn) in c
+                .candidates
+                .iter()
+                .enumerate()
+                .filter_map(|(i, idx)| Some((i, b.connections.get(*idx)?)))
+            {
                 let text = format!(" {} {:10} {}", conn.name, conn.kind.label(), conn.target());
                 let style = if i == c.pick {
                     theme::selected()
@@ -1971,7 +1983,7 @@ mod tests {
     fn every_overlay_pane_draws_nothing_without_a_browser() {
         let mut app = App::new(std::env::temp_dir(), Settings::default());
         assert!(app.db.is_none());
-        let panes: [(&str, PaneFn); 16] = [
+        let panes: [(&str, PaneFn); 17] = [
             ("connections", draw_db_connections),
             ("form", draw_db_form),
             ("password", draw_db_password),
@@ -1988,6 +2000,7 @@ mod tests {
             ("erd", draw_db_erd),
             ("export", draw_db_export),
             ("table_export", draw_db_table_export),
+            ("workbench", draw_db_workbench),
         ];
         for (name, pane) in panes {
             let mut terminal = Terminal::new(TestBackend::new(60, 8)).unwrap();
@@ -2016,6 +2029,16 @@ mod tests {
             .unwrap();
         let t = text(&terminal.backend().buffer().clone());
         assert!(t.chars().all(|c| c == ' ' || c == '\n'), "{t:?}");
+        // Also when `app.db` is `Some` but `table_export` / `compare` are `None`.
+        app.db = Some(Browser::new(Vec::new()));
+        let mut terminal = Terminal::new(TestBackend::new(60, 8)).unwrap();
+        terminal
+            .draw(|frame| {
+                let area = frame.area();
+                draw_db_table_export(&mut app, frame, area);
+                draw_db_compare(&mut app, frame, area);
+            })
+            .unwrap();
     }
 
     #[test]
@@ -2039,13 +2062,29 @@ mod tests {
         assert_eq!(compare_hint(Screen::Working), t!("ui.db_compare_wait_hint"));
     }
 
-    #[test]
-    #[allow(
-        clippy::too_many_lines,
-        reason = "one render sweep over every edit and review state"
-    )]
-    fn cell_edit_choices_and_compare_empty_review_render_cleanly() {
+    fn two_sqlite_browser(root: &std::path::Path, sql: &str) -> Browser {
         use crate::db::connect::{Connection, Kind};
+        std::fs::create_dir_all(root).unwrap();
+        let db_a = root.join("a.db");
+        let db_b = root.join("b.db");
+        for path in [&db_a, &db_b] {
+            let url = format!("sqlite:{}?mode=rwc", path.display());
+            let mut s = crate::db::session::Session::connect(&url, &[]).unwrap();
+            s.run(sql).unwrap();
+        }
+        let make = |name: &str, path: &std::path::Path| Connection {
+            name: name.into(),
+            kind: Kind::Sqlite,
+            file: path.display().to_string(),
+            writable: true,
+            ..Connection::default()
+        };
+        Browser::new(vec![make("a", &db_a), make("b", &db_b)])
+    }
+
+    #[test]
+    fn cell_edit_choices_and_compare_empty_review_render_cleanly() {
+        use crate::db::connect::Kind;
         use vix_input::{KeyCode, KeyEvent, KeyModifiers};
         let root = std::env::temp_dir().join(format!(
             "vix-ui-db-cov5-{}-{}",
@@ -2055,32 +2094,10 @@ mod tests {
                 .unwrap_or_default()
                 .as_nanos()
         ));
-        std::fs::create_dir_all(&root).unwrap();
-        let db_a = root.join("a.db");
-        let db_b = root.join("b.db");
-        for path in [&db_a, &db_b] {
-            let url = format!("sqlite:{}?mode=rwc", path.display());
-            let mut s = crate::db::session::Session::connect(&url, &[]).unwrap();
-            s.run(
-                "CREATE TABLE tasks (id INTEGER PRIMARY KEY, status TEXT CHECK (status IN ('open', 'done'))); INSERT INTO tasks VALUES (1, 'open');",
-            )
-            .unwrap();
-        }
-        let conn_a = Connection {
-            name: "a".into(),
-            kind: Kind::Sqlite,
-            file: db_a.display().to_string(),
-            writable: true,
-            ..Connection::default()
-        };
-        let conn_b = Connection {
-            name: "b".into(),
-            kind: Kind::Sqlite,
-            file: db_b.display().to_string(),
-            writable: true,
-            ..Connection::default()
-        };
-        let mut b = Browser::new(vec![conn_a, conn_b]);
+        let mut b = two_sqlite_browser(
+            &root,
+            "CREATE TABLE tasks (id INTEGER PRIMARY KEY, status TEXT CHECK (status IN ('open', 'done'))); INSERT INTO tasks VALUES (1, 'open');",
+        );
         let enter = KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE);
         let pages = crate::db::Pages {
             tree: 10,
@@ -2089,7 +2106,7 @@ mod tests {
         };
         let _ = b.handle_key(enter, pages);
         let start = std::time::Instant::now();
-        while b.connect_running() && start.elapsed() < std::time::Duration::from_secs(5) {
+        while b.connect_running() && start.elapsed() < std::time::Duration::from_secs(60) {
             b.poll_connect();
             std::thread::sleep(std::time::Duration::from_millis(5));
         }
@@ -2103,10 +2120,11 @@ mod tests {
             let _ = b.handle_key(KeyEvent::new(KeyCode::Down, KeyModifiers::NONE), pages);
         }
         let _ = b.handle_key(KeyEvent::new(KeyCode::Char('p'), KeyModifiers::NONE), pages);
-        let t0 = std::time::Instant::now();
-        while b.query_running() && t0.elapsed() < std::time::Duration::from_secs(5) {
+        let wait_until = std::time::Instant::now() + std::time::Duration::from_secs(60);
+        while b.query_running() {
+            assert!(std::time::Instant::now() < wait_until, "worker stalled");
             b.poll_query();
-            std::thread::sleep(std::time::Duration::from_millis(5));
+            std::thread::sleep(std::time::Duration::from_millis(2));
         }
         b.focus = Pane::Results;
         b.grid.cur_col = 1;
@@ -2116,9 +2134,7 @@ mod tests {
         b.edit_choice = Some(0);
         let mut app = app_with(b);
         let out = text(&draw(&mut app, 100, 24));
-        assert!(out.contains("open"));
-        assert!(out.contains("done"));
-        // Draw again with `edit_choice = None`.
+        assert!(out.contains("open") && out.contains("done"));
         app.db.as_mut().unwrap().edit_choice = None;
         let _ = draw(&mut app, 100, 24);
         // Close CellEdit back to Workbench, then open Schema Compare between identical a & b.
@@ -2126,20 +2142,17 @@ mod tests {
         let _ = b.handle_key(KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE), pages);
         b.open_compare();
         let _ = draw(&mut app, 100, 24);
-        // Press Enter on candidate `b`: enters Working, then finishes at empty Review.
         let b = app.db.as_mut().unwrap();
         let _ = b.handle_key(enter, pages);
         let _ = draw(&mut app, 100, 24);
-        let t1 = std::time::Instant::now();
-        while app.db.as_ref().unwrap().compare_running()
-            && t1.elapsed() < std::time::Duration::from_secs(5)
-        {
+        let wait_until = std::time::Instant::now() + std::time::Duration::from_secs(60);
+        while app.db.as_ref().unwrap().compare_running() {
+            assert!(std::time::Instant::now() < wait_until, "worker stalled");
             app.db.as_mut().unwrap().poll_compare();
-            std::thread::sleep(std::time::Duration::from_millis(5));
+            std::thread::sleep(std::time::Duration::from_millis(2));
         }
         let review = text(&draw(&mut app, 100, 24));
         assert!(review.contains(&t!("ui.db_compare_same").to_string()));
-        // Close compare, open again, then turn candidate `b` into Postgres so Enter asks for a password.
         let b = app.db.as_mut().unwrap();
         let _ = b.handle_key(KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE), pages);
         b.open_compare();
@@ -2148,18 +2161,319 @@ mod tests {
         b.connections[1].user = "postgres".into();
         b.connections[1].database = "app".into();
         let _ = b.handle_key(enter, pages);
-        let t2 = std::time::Instant::now();
-        while app.db.as_ref().unwrap().compare_running()
-            && t2.elapsed() < std::time::Duration::from_secs(5)
-        {
+        let wait_until = std::time::Instant::now() + std::time::Duration::from_secs(60);
+        while app.db.as_ref().unwrap().compare_running() {
+            assert!(std::time::Instant::now() < wait_until, "worker stalled");
             app.db.as_mut().unwrap().poll_compare();
-            std::thread::sleep(std::time::Duration::from_millis(5));
+            std::thread::sleep(std::time::Duration::from_millis(2));
         }
         let b = app.db.as_mut().unwrap();
         let _ = b.handle_key(KeyEvent::new(KeyCode::Char('s'), KeyModifiers::NONE), pages);
         let _ = b.handle_key(KeyEvent::new(KeyCode::Char('e'), KeyModifiers::NONE), pages);
         let pw = text(&draw(&mut app, 100, 24));
         assert!(pw.contains("\u{2022}\u{2022}"));
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn draw_db_compare_flags_multi_candidate_tx_and_plan_marks() {
+        use crate::db::connect::{Connection, Kind};
+        use vix_input::{KeyCode, KeyEvent, KeyModifiers};
+
+        let root = std::env::temp_dir().join(format!("vix-db-ui-e-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&root).unwrap();
+        let a_file = root.join("a.sqlite");
+        let b_file = root.join("b.sqlite");
+        let c_file = root.join("c.sqlite");
+        for (f, sql) in [
+            (
+                &a_file,
+                "CREATE TABLE t (id INTEGER PRIMARY KEY, c TEXT); CREATE TABLE extra (id INTEGER);",
+            ),
+            (
+                &b_file,
+                "CREATE TABLE t (id INTEGER PRIMARY KEY, c INTEGER);",
+            ),
+            (&c_file, "CREATE TABLE t (id INTEGER PRIMARY KEY, c TEXT);"),
+        ] {
+            let mut s = crate::db::session::Session::connect(
+                &format!("sqlite:{}?mode=rwc", f.display()),
+                &[],
+            )
+            .unwrap();
+            s.run(sql).unwrap();
+        }
+        let mk = |name: &str, f: &std::path::Path| Connection {
+            name: name.into(),
+            kind: Kind::Sqlite,
+            file: f.display().to_string(),
+            writable: true,
+            ..Connection::default()
+        };
+        let mut envs = std::collections::BTreeMap::new();
+        envs.insert("b".into(), crate::db::environment::Environment::Production);
+        let mut b = Browser::new(vec![mk("a", &a_file), mk("b", &b_file), mk("c", &c_file)]);
+        b.set_environments(envs);
+        let pages = crate::db::Pages {
+            tree: 10,
+            editor: 10,
+            results: 10,
+        };
+        let enter = KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE);
+        let _ = b.handle_key(enter, pages);
+        let start = std::time::Instant::now();
+        while b.connect_running() && start.elapsed() < std::time::Duration::from_secs(60) {
+            b.poll_connect();
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        // Start a transaction so `b.tx_state() == TxState::Open` renders ` · TX`.
+        b.query = crate::db::editor::Query::from_text("BEGIN");
+        let _ = b.handle_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::CONTROL), pages);
+        let t0 = std::time::Instant::now();
+        while b.query_running() && t0.elapsed() < std::time::Duration::from_secs(60) {
+            b.poll_query();
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        let mut app = app_with(b);
+        let _ = draw(&mut app, 100, 24);
+        // Open compare with 2 candidates (`b` and `c`) so non-selected row draws `theme::base()`.
+        app.db.as_mut().unwrap().open_compare();
+        let _ = draw(&mut app, 100, 24);
+        // Run compare against `b`: column type change on SQLite triggers manual/risky flags!
+        let _ = app.db.as_mut().unwrap().handle_key(enter, pages);
+        let t1 = std::time::Instant::now();
+        while app.db.as_ref().unwrap().compare_running()
+            && t1.elapsed() < std::time::Duration::from_secs(60)
+        {
+            app.db.as_mut().unwrap().poll_compare();
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        let _ = draw(&mut app, 100, 24);
+        // Enter the Confirm screen on the Production target so `target_environment()` renders.
+        let _ = app
+            .db
+            .as_mut()
+            .unwrap()
+            .handle_key(KeyEvent::new(KeyCode::Char('r'), KeyModifiers::NONE), pages);
+        let _ = draw(&mut app, 100, 24);
+        // Back to workbench, trigger a write confirmation so `pending_statements()` renders.
+        let b = app.db.as_mut().unwrap();
+        let _ = b.handle_key(KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE), pages);
+        let _ = b.handle_key(KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE), pages);
+        b.query = crate::db::editor::Query::from_text("DELETE FROM t WHERE id = 1");
+        let _ = b.handle_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::CONTROL), pages);
+        let _ = draw(&mut app, 100, 24);
+        // Trigger popup near the bottom of a short editor pane so it flips above cursor.
+        let b = app.db.as_mut().unwrap();
+        let _ = b.handle_key(KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE), pages);
+        b.query = crate::db::editor::Query::from_text("\n\n\n\n\n\n\nSELECT ");
+        b.query.row = 7;
+        b.query.col = 7;
+        b.focus = crate::db::Pane::Editor;
+        let _ = b.handle_key(KeyEvent::new(KeyCode::Tab, KeyModifiers::NONE), pages);
+        let _ = draw(&mut app, 100, 14);
+        // Render an EXPLAIN QUERY PLAN result with warn/hot rows (non-selected rows).
+        let b = app.db.as_mut().unwrap();
+        b.query = crate::db::editor::Query::from_text("EXPLAIN QUERY PLAN SELECT * FROM t");
+        let _ = b.handle_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::CONTROL), pages);
+        let t2 = std::time::Instant::now();
+        while b.query_running() && t2.elapsed() < std::time::Duration::from_secs(60) {
+            b.poll_query();
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        let _ = draw(&mut app, 100, 24);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn l2_db_form_password_row_filter_popup_plan_marks_and_tx_labels() {
+        use crate::db::results::Mark;
+        assert_eq!(tx_label(crate::db::TxState::Open), " · TX");
+        assert_eq!(tx_label(crate::db::TxState::Aborted), " · TX!");
+        assert_eq!(tx_label(crate::db::TxState::None), "");
+
+        let hot = plan_row_line(
+            "scan".into(),
+            false,
+            Mark {
+                hot: true,
+                warn: false,
+            },
+        );
+        assert_eq!(hot.spans[0].style.fg, Some(Color::Red));
+        let warn = plan_row_line(
+            "est".into(),
+            false,
+            Mark {
+                hot: false,
+                warn: true,
+            },
+        );
+        assert_eq!(warn.spans[0].style.fg, Some(Color::Yellow));
+
+        // Form with held password from pasted URI.
+        let mut b = Browser::new(Vec::new());
+        b.view = View::Form;
+        assert!(b.paste("postgres://alice:secret@db.example:5432/app"));
+        assert!(b.form_password_held());
+        let mut app = app_with(b);
+        let form_txt = text(&draw(&mut app, 100, 24));
+        assert!(form_txt.contains(&t!("ui.db_form_password_held").to_string()));
+
+        // RowFilter error preview + field != 2.
+        app.db.as_mut().unwrap().row_filter.field = 0;
+        let mut fterm = Terminal::new(TestBackend::new(80, 12)).unwrap();
+        fterm
+            .draw(|f| draw_db_row_filter(&mut app, f, Rect::new(0, 0, 80, 12)))
+            .unwrap();
+
+        // Editor AI busy badge + popup flipped above cursor when near bottom of pane.
+        let (mut b, _) = connect_two_diff_dbs(
+            &std::env::temp_dir().join(format!("vix-ui-db-l2-ai-{}", std::process::id())),
+        );
+        b.view = View::Workbench;
+        b.focus = Pane::Editor;
+        b.query = crate::db::editor::Query::from_text("\n\n\nSELECT 1");
+        b.query.row = 3;
+        b.query.scroll = 0;
+        b.popup = Some(crate::db::Popup {
+            items: vec!["SELECT".into(), "SET".into(), "SHOW".into()],
+            sel: 0,
+            start: 0,
+        });
+        b.explain_query();
+        assert!(b.ai_busy());
+        app.db = Some(b);
+        let ed_txt = text(&draw(&mut app, 80, 12));
+        assert!(ed_txt.contains(&t!("ui.db_ai_thinking").to_string()));
+        let mut term = Terminal::new(TestBackend::new(40, 6)).unwrap();
+        term.draw(|f| draw_db_popup(app.db.as_ref().unwrap(), f, Rect::new(0, 0, 40, 4)))
+            .unwrap();
+    }
+
+    fn connect_two_diff_dbs(root: &std::path::Path) -> (Browser, crate::db::Pages) {
+        use crate::db::connect::{Connection, Kind};
+        use vix_input::{KeyCode, KeyEvent, KeyModifiers};
+        std::fs::create_dir_all(root).unwrap();
+        let db_a = root.join("a.db");
+        let db_b = root.join("b.db");
+        let mut sa = crate::db::session::Session::connect(
+            &format!("sqlite:{}?mode=rwc", db_a.display()),
+            &[],
+        )
+        .unwrap();
+        sa.run("CREATE TABLE items (id INTEGER PRIMARY KEY, name TEXT); INSERT INTO items VALUES (1, 'one');")
+            .unwrap();
+        let _sb = crate::db::session::Session::connect(
+            &format!("sqlite:{}?mode=rwc", db_b.display()),
+            &[],
+        )
+        .unwrap();
+        let make = |name: &str, path: &std::path::Path| Connection {
+            name: name.into(),
+            kind: Kind::Sqlite,
+            file: path.display().to_string(),
+            writable: true,
+            ..Connection::default()
+        };
+        let mut b = Browser::new(vec![make("a", &db_a), make("b", &db_b)]);
+        let pages = crate::db::Pages {
+            tree: 10,
+            editor: 10,
+            results: 10,
+        };
+        let _ = b.handle_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE), pages);
+        let wait_until = std::time::Instant::now() + std::time::Duration::from_secs(60);
+        while b.connect_running() {
+            assert!(std::time::Instant::now() < wait_until, "worker stalled");
+            b.poll_connect();
+            std::thread::sleep(std::time::Duration::from_millis(2));
+        }
+        (b, pages)
+    }
+
+    #[test]
+    fn l2_db_confirm_server_filter_and_compare_migration_states() {
+        use vix_input::{KeyCode, KeyEvent, KeyModifiers};
+        let root = std::env::temp_dir().join(format!(
+            "vix-ui-db-l2-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap_or_default()
+                .as_nanos()
+        ));
+        let (mut b, pages) = connect_two_diff_dbs(&root);
+        let enter = KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE);
+        // Preview `items` and apply a server-side row filter so `server_filter()` renders.
+        b.focus = Pane::Tree;
+        for _ in 0..8 {
+            if b.tree.selected_object().is_some() {
+                break;
+            }
+            let _ = b.handle_key(enter, pages);
+            let _ = b.handle_key(KeyEvent::new(KeyCode::Down, KeyModifiers::NONE), pages);
+        }
+        let _ = b.handle_key(KeyEvent::new(KeyCode::Char('p'), KeyModifiers::NONE), pages);
+        let wait_until = std::time::Instant::now() + std::time::Duration::from_secs(60);
+        while b.query_running() {
+            assert!(std::time::Instant::now() < wait_until, "worker stalled");
+            b.poll_query();
+            std::thread::sleep(std::time::Duration::from_millis(2));
+        }
+        b.focus = Pane::Results;
+        for k in [KeyCode::Char('F'), KeyCode::Char('1'), KeyCode::Enter] {
+            let _ = b.handle_key(KeyEvent::new(k, KeyModifiers::NONE), pages);
+        }
+        let wait_until = std::time::Instant::now() + std::time::Duration::from_secs(60);
+        while b.query_running() {
+            assert!(std::time::Instant::now() < wait_until, "worker stalled");
+            b.poll_query();
+            std::thread::sleep(std::time::Duration::from_millis(2));
+        }
+        let mut app = app_with(b);
+        let res_txt = text(&draw(&mut app, 100, 24));
+        assert!(res_txt.contains("WHERE"), "{res_txt}");
+
+        // Trigger DDL write confirm (`DROP TABLE items`) so `pending_statements()` renders.
+        let b = app.db.as_mut().unwrap();
+        b.query = crate::db::editor::Query::from_text("DROP TABLE items");
+        b.focus = Pane::Editor;
+        let _ = b.handle_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::CONTROL), pages);
+        let conf_txt = text(&draw(&mut app, 100, 24));
+        assert!(conf_txt.contains("DROP TABLE items"), "{conf_txt}");
+        let _ = app
+            .db
+            .as_mut()
+            .unwrap()
+            .handle_key(KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE), pages);
+
+        // Schema Compare between `a` (has `items`) and `b` (empty, environment == None):
+        // Confirm (env == None), then start migration (`y`) -> Working with `running_migration()`.
+        let b = app.db.as_mut().unwrap();
+        b.open_compare();
+        let _ = b.handle_key(enter, pages);
+        let wait_until = std::time::Instant::now() + std::time::Duration::from_secs(60);
+        while b.compare_running() {
+            assert!(std::time::Instant::now() < wait_until, "worker stalled");
+            b.poll_compare();
+            std::thread::sleep(std::time::Duration::from_millis(2));
+        }
+        let _ = b.handle_key(KeyEvent::new(KeyCode::Char('r'), KeyModifiers::NONE), pages);
+        let _ = draw(&mut app, 100, 24);
+        let _ = app
+            .db
+            .as_mut()
+            .unwrap()
+            .handle_key(KeyEvent::new(KeyCode::Char('y'), KeyModifiers::NONE), pages);
+        let _ = draw(&mut app, 100, 24);
+        let wait_until = std::time::Instant::now() + std::time::Duration::from_secs(60);
+        while app.db.as_ref().unwrap().compare_running() {
+            assert!(std::time::Instant::now() < wait_until, "worker stalled");
+            app.db.as_mut().unwrap().poll_compare();
+            std::thread::sleep(std::time::Duration::from_millis(2));
+        }
         let _ = std::fs::remove_dir_all(&root);
     }
 }

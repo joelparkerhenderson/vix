@@ -399,3 +399,34 @@ impl App {
 #[cfg(test)]
 #[path = "tests_r3_http.rs"]
 mod r3_tests;
+
+#[cfg(test)]
+mod l1_http_tests {
+    use super::*;
+    use crate::app::cov4::{app_at, temp};
+
+    #[test]
+    fn l1_http_no_request_and_consent_ignored_key() {
+        let dir = temp("l1-http");
+        let mut app = app_at(&dir);
+
+        // Plain buffer with no HTTP request block -> http_send hits http_prepare_with None (L90-91, L272)
+        app.editor.new_tab_with_content("###\n\n");
+        app.http_send();
+        assert_eq!(app.status, t!("status.http_no_request").to_string());
+
+        // http_confirm_key ignores unrelated keys (L341)
+        app.confirm = Some(Confirm {
+            message: "send?".into(),
+            paths: Vec::new(),
+            kind: ConfirmKind::HttpSendSecrets,
+        });
+        assert!(app.http_confirm_key(KeyEvent::new(
+            KeyCode::Char('x'),
+            vix_input::KeyModifiers::NONE,
+        )));
+        assert!(app.confirm.is_some());
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}

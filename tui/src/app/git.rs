@@ -424,15 +424,15 @@ impl App {
             self.status = t!("status.no_changes").to_string();
             return;
         }
-        let line = self
+        let Some((line, content)) = self
             .editor
             .active_tab()
-            .map_or(0, |t| t.editor.cursor_line());
-        let Some(hunk) = hunks.into_iter().find(|h| h.contains(line)) else {
-            self.status = t!("status.no_hunk").to_string();
+            .map(|t| (t.editor.cursor_line(), t.text()))
+        else {
             return;
         };
-        let Some(content) = self.editor.active_tab().map(Tab::text) else {
+        let Some(hunk) = hunks.into_iter().find(|h| h.contains(line)) else {
+            self.status = t!("status.no_hunk").to_string();
             return;
         };
         let lines: Vec<&str> = content.split_inclusive('\n').collect();
@@ -1945,3 +1945,144 @@ mod cov_r4;
 mod scope_tests;
 #[cfg(test)]
 pub(super) mod tests;
+
+#[cfg(test)]
+mod k4_git_tests {
+    use super::*;
+    use crate::app::cov4::{app_at, temp};
+    use ratatui::layout::Rect;
+    use vix_input::{KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
+
+    #[test]
+    fn k4_git_image_empty_and_error_edges() {
+        let dir = temp("k4-git-edges");
+        let mut app = app_at(&dir);
+
+        // Non-repo guards: open_git_panel_scoped, git_status_scoped, git_log_subproject
+        app.open_git_panel_scoped(crate::git::PathScope::Repository);
+        app.git_status_scoped(&crate::git::PathScope::Repository);
+        // Set up a subproject directory with Cargo.toml so git_subproject_scope returns Some
+        let sub = dir.join("sub");
+        std::fs::create_dir_all(&sub).expect("mkdir sub");
+        std::fs::write(sub.join("Cargo.toml"), "[package]\nname = \"s\"\n").expect("write");
+        let f = sub.join("lib.rs");
+        std::fs::write(&f, "fn f() {}\n").expect("write");
+        app.open_path(&f, false);
+        app.git_log_subproject();
+
+        // apply_hunk_index error path in non-git directory
+        app.apply_hunk_index(
+            "lib.rs",
+            "x\n",
+            "status.hunk_staged",
+            "status.stage_hunk_failed",
+        );
+        assert_ne!(app.status, "");
+
+        // open_selected_commit_diff when LogPanel is empty
+        app.git_log = Some(crate::git::LogPanel::new(
+            Vec::new(),
+            crate::git::LogScope::Repo,
+        ));
+        app.open_selected_commit_diff();
+
+        // conflict_list_mouse with panel closed and with out-of-bounds row
+        app.layout.conflict_list = Rect::new(0, 0, 40, 20);
+        let click = MouseEvent {
+            kind: MouseEventKind::Down(MouseButton::Left),
+            column: 2,
+            row: 15,
+            modifiers: KeyModifiers::NONE,
+        };
+        app.conflict_list = None;
+        app.conflict_list_mouse(click);
+        app.conflict_list = Some(crate::conflict_tool::List::new(Vec::new()));
+        app.conflict_list_mouse(click);
+
+        // resolve_conflict_list_selection & apply_rebuilt_buffer with no active tab
+        app.editor.tabs.clear();
+        app.resolve_conflict_list_selection(crate::conflict_tool::Resolution::Ours);
+        app.apply_rebuilt_buffer("x", 0, "status.hunk_reverted");
+
+        // refresh_git_gutter & git_diff_active on an image tab
+        #[cfg(feature = "image")]
+        {
+            let picker = crate::app::ImagePicker::halfblocks();
+            let proto = picker.new_resize_protocol(image::DynamicImage::new_rgb8(4, 4));
+            app.editor.open_image(&dir.join("pic.png"), proto);
+            app.flags.insert(AppFlags::GIT_REPO);
+            app.refresh_git_gutter();
+            app.git_diff_active(DiffBase::Head);
+            app.flags.remove(AppFlags::GIT_REPO);
+        }
+
+        // refresh_git_panel with scoped path and a pending git_refresh_job
+        app.git_panel_scope = crate::git::PathScope::dir("sub");
+        app.start_git_refresh();
+        app.git_panel = Some(GitPanel { selected: 0 });
+        app.refresh_git_panel();
+    }
+
+    #[test]
+    fn l1_git_hunk_ai_and_scoped_edges() {
+        let dir = temp("l1-git-edges");
+        let mut app = app_at(&dir);
+        app.flags.insert(AppFlags::GIT_REPO);
+
+        // active_hunks on an image tab (L367) + diff_goto with no hunks (L413)
+        #[cfg(feature = "image")]
+        {
+            let picker = crate::app::ImagePicker::halfblocks();
+            let proto = picker.new_resize_protocol(image::DynamicImage::new_rgb8(4, 4));
+            app.editor.open_image(&dir.join("pic.png"), proto);
+            app.diff_goto(true);
+        }
+
+        // revert_hunk with no active tab (L432)
+        app.editor.tabs.clear();
+        app.revert_hunk();
+
+        // stage_hunk on a file with no git index blob -> falls back to git_head_cache (L702)
+        let f = dir.join("tracked.rs");
+        std::fs::write(&f, "new line\n").expect("write");
+        app.open_path(&f, false);
+        let canon = app.active_path().expect("active path");
+        app.git_head_cache.insert(canon, "old line\n".into());
+        app.stage_hunk();
+
+        // git_panel_mouse clicking a row while git_panel is None (L959)
+        app.git_status.push(crate::git::FileStatus {
+            path: "tracked.rs".into(),
+            staged: Some(crate::git::Change::Modified),
+            unstaged: None,
+        });
+        app.git_panel = None;
+        app.layout.git_panel = Rect::new(0, 0, 40, 10);
+        let click = MouseEvent {
+            kind: MouseEventKind::Down(MouseButton::Left),
+            column: 2,
+            row: 2,
+            modifiers: KeyModifiers::NONE,
+        };
+        app.git_panel_mouse(click);
+
+        // git_generate_commit_message with staged entry in non-git dir -> staged_diff None (L1078-1079)
+        #[cfg(feature = "ai")]
+        {
+            app.git_generate_commit_message();
+            assert_eq!(app.status, t!("status.ai_no_input").to_string());
+        }
+
+        // git_status_scoped with PathScope::Repository -> pathspec() None (L1407-1408)
+        app.git_status_scoped(&crate::git::PathScope::Repository);
+        app.cancel_command();
+
+        // git_log_subproject when active file is at workspace root (pathspec None -> L1424)
+        std::fs::write(dir.join("Cargo.toml"), "[package]\nname = \"r\"\n").expect("write");
+        app.open_path(&f, false);
+        app.git_log_subproject();
+        app.cancel_command();
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}

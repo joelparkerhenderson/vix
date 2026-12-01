@@ -60,3 +60,39 @@ pub(super) fn draw_ghost(app: &App, frame: &mut Frame, area: Rect) {
         col = col.plus(width);
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::draw_ghost;
+    use crate::app::cov4::{app_at, temp};
+    use ratatui::{Terminal, backend::TestBackend, layout::Rect};
+
+    #[test]
+    fn l2_draw_ghost_covers_multiline_zero_width_clip_softwrap_and_offscreen() {
+        let dir = temp("l2-ghost");
+        let mut app = app_at(&dir);
+        app.editor.new_tab_with_content("hi ");
+        let tab = app.editor.active_tab_mut().unwrap();
+        let len = tab.editor.code_ref().len_chars();
+        tab.editor.set_cursor(len);
+        let rev = tab.editor.revision();
+        app.ghost.ghost =
+            crate::lsp::ghost::Ghost::new("a\u{200b}bcdefghijklmnopqrstuvwxyz\nsecond", rev, len);
+
+        let mut term = Terminal::new(TestBackend::new(20, 4)).unwrap();
+        // Normal draw: multiline (`more == true`), zero-width char skipped, clipped at right edge.
+        term.draw(|f| draw_ghost(&app, f, Rect::new(0, 0, 12, 4)))
+            .unwrap();
+        // Zero-height area: cursor not visible (`get_visible_cursor` returns None).
+        term.draw(|f| draw_ghost(&app, f, Rect::new(0, 0, 12, 0)))
+            .unwrap();
+        // Soft wrap enabled: returns early.
+        app.editor
+            .active_tab_mut()
+            .unwrap()
+            .editor
+            .set_soft_wrap(true);
+        term.draw(|f| draw_ghost(&app, f, Rect::new(0, 0, 12, 4)))
+            .unwrap();
+    }
+}

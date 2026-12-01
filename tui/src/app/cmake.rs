@@ -677,6 +677,25 @@ mod tests {
         assert!(app.run_cmake_action("project.cmake.select_build_type"));
         assert!(app.run_cmake_action("project.cmake.select_test"));
         assert_eq!(app.status, t!("status.cmake_no_tests").to_string());
+    }
+
+    #[test]
+    fn cmake_test_debug_and_settings_errors() {
+        let dir = temp("cmake-full-2");
+        let mut app = app_at(&dir);
+        std::fs::write(
+            dir.join("CMakeLists.txt"),
+            "cmake_minimum_required(VERSION 3.20)\n",
+        )
+        .unwrap();
+        std::fs::write(
+            dir.join("CMakePresets.json"),
+            r#"{"version":3,"configurePresets":[{"name":"dev","binaryDir":"${sourceDir}/build"}]}"#,
+        )
+        .unwrap();
+        app.cmake_chosen(CmakePick::Preset, Some("dev".to_string()));
+        app.cmake_chosen(CmakePick::LaunchTarget, Some("app".to_string()));
+        write_reply(&dir.join("build"), true);
 
         // CMake test_at_point: no file, non-C++, C++ without test, C++ with TEST().
         app.editor.tabs.clear();
@@ -742,7 +761,10 @@ mod tests {
         // Edit settings (creates starter, then re-opens existing).
         assert!(app.run_cmake_action("project.cmake.edit_settings"));
         assert!(dir.join(".vix/project.toml").is_file());
+    }
 
+    #[test]
+    fn l1_cmake_blocked_settings_and_live_dap_start() {
         // Error branches when `.vix` and `build` are regular files.
         let blocked = temp("cmake-blocked");
         std::fs::write(blocked.join("CMakeLists.txt"), "").unwrap();
@@ -750,7 +772,30 @@ mod tests {
         std::fs::write(blocked.join("build"), "file-not-dir").unwrap();
         let mut bapp = app_at(&blocked);
         assert!(!bapp.cmake_save(&CmakeSettings::default()));
+        bapp.cmake_chosen(CmakePick::BuildType, Some("Release".to_string()));
         bapp.cmake_prepare_queries();
         assert!(bapp.run_cmake_action("project.cmake.edit_settings"));
+
+        // cmake_command_finished with empty env and a spawnable adapter (L515, L519-521)
+        #[cfg(all(unix, feature = "dap"))]
+        {
+            let dir = temp("cmake-live-dap");
+            let mut app = app_at(&dir);
+            app.settings.debug_adapters.clear();
+            app.settings
+                .debug_adapters
+                .push(vix_settings::DebugAdapter::new(
+                    "lldb",
+                    vec!["cpp".to_string()],
+                    vec!["/bin/sleep".to_string(), "10".to_string()],
+                ));
+            app.cmake_debug_after_build = Some(CmakeDebugLaunch {
+                program: dir.join("build/bin/app"),
+                launch: cmake::LaunchSettings::default(),
+            });
+            app.cmake_command_finished(0);
+            assert_eq!(app.status, t!("status.debug_started").to_string());
+            app.dap.stop();
+        }
     }
 }

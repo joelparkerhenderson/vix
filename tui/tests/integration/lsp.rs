@@ -613,11 +613,15 @@ while True:
         reply({'capabilities': {
             'positionEncoding': 'utf-16', 'textDocumentSync': 1,
             'hoverProvider': True, 'definitionProvider': True, 'referencesProvider': True,
+            'implementationProvider': True, 'declarationProvider': True,
+            'typeDefinitionProvider': True,
             'documentSymbolProvider': True, 'workspaceSymbolProvider': True,
             'completionProvider': {'triggerCharacters': ['.']},
             'codeActionProvider': True, 'renameProvider': {'prepareProvider': True},
             'signatureHelpProvider': {'triggerCharacters': ['(']},
-            'documentFormattingProvider': True, 'documentHighlightProvider': True,
+            'documentFormattingProvider': True, 'documentRangeFormattingProvider': True,
+            'documentOnTypeFormattingProvider': {'firstTriggerCharacter': '\n'},
+            'documentHighlightProvider': True,
             'selectionRangeProvider': True, 'linkedEditingRangeProvider': True}})
     elif method == 'textDocument/didOpen':
         uri = p['textDocument']['uri']
@@ -626,10 +630,13 @@ while True:
                 {'range': rng(1, 8, 1, 10), 'severity': 2, 'message': 'unused variable', 'source': 'mock',
                  'relatedInformation': [{'location': {'uri': uri, 'range': rng(0, 3, 0, 7)},
                                          'message': 'in this function'}]},
-                {'range': rng(0, 0, 0, 2), 'severity': 1, 'message': 'an error', 'code': 'E1'}]}})
+                {'range': rng(0, 0, 0, 2), 'severity': 1, 'message': 'an error', 'code': 'E1'},
+                {'range': rng(0, 5, 0, 5), 'severity': 3, 'message': 'an info note'},
+                {'range': rng(2, 0, 2, 1), 'severity': 4, 'message': 'a hint'}]}})
     elif method == 'textDocument/hover':
         reply({'contents': {'kind': 'markdown', 'value': '```rust\nlet x: i32\n```\nA **mock** hover.'}})
-    elif method == 'textDocument/definition':
+    elif method in ('textDocument/definition', 'textDocument/implementation',
+                    'textDocument/declaration', 'textDocument/typeDefinition'):
         reply({'uri': uri, 'range': rng(0, 3, 0, 7)})
     elif method == 'textDocument/references':
         reply([{'uri': uri, 'range': rng(0, 3, 0, 7)}, {'uri': uri, 'range': rng(1, 8, 1, 10)}])
@@ -652,7 +659,8 @@ while True:
         reply({'changes': {uri: [{'range': rng(1, 8, 1, 10), 'newText': p.get('newName', 'y')}]}})
     elif method == 'textDocument/signatureHelp':
         reply({'signatures': [{'label': 'fn main()', 'parameters': []}], 'activeSignature': 0})
-    elif method == 'textDocument/formatting':
+    elif method in ('textDocument/formatting', 'textDocument/rangeFormatting',
+                    'textDocument/onTypeFormatting'):
         reply([{'range': rng(1, 0, 1, 4), 'newText': '    '}])
     elif method == 'textDocument/documentHighlight':
         reply([{'range': rng(1, 8, 1, 10), 'kind': 3}])
@@ -733,6 +741,11 @@ fn every_lsp_action_applies_a_mock_servers_reply() {
         ("lsp.show_log", None),
         ("lsp.format", None),
         ("nav.goto_definition", None),
+        ("nav.goto_implementation", None),
+        ("nav.goto_declaration", None),
+        ("nav.goto_type_definition", None),
+        ("nav.peek_definition", None),
+        ("edit.cleanup", None),
     ] {
         at_x(&mut app);
         app.run_action(action);
@@ -770,13 +783,55 @@ fn every_lsp_action_applies_a_mock_servers_reply() {
         app.editor.active_tab().unwrap().text()
     );
 
-    // Rename through the prompt.
-    at_x(&mut app);
-    app.run_action("lsp.rename");
-    settle(&mut app);
-    draw_frame(&mut app, 120, 40);
+    // Rename through the prompt, selection-scoped formatting & code actions,
+    // diagnostic wrap-around, format-on-type on Enter, and lsp.restart.
+    exercise_lsp_post_actions(&mut app, &file);
+
     app.lsp.shutdown();
     fs::remove_dir_all(&root).ok();
+}
+
+#[cfg(feature = "lsp")]
+fn exercise_lsp_post_actions(app: &mut App, file: &std::path::Path) {
+    let at_x = |app: &mut App| {
+        app.open_initial(file);
+        app.editor.active_tab_mut().unwrap().editor.set_cursor(20);
+    };
+    let settle = |app: &mut App| {
+        let until = Instant::now() + Duration::from_millis(400);
+        while Instant::now() < until {
+            app.poll_lsp();
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    };
+
+    at_x(app);
+    app.run_action("lsp.rename");
+    settle(app);
+    draw_frame(app, 120, 40);
+    app.on_key(esc());
+
+    at_x(app);
+    app.editor.active_tab_mut().unwrap().editor.select_all();
+    app.run_action("lsp.format");
+    app.run_action("lsp.code_action");
+    settle(app);
+    app.on_key(esc());
+
+    at_x(app);
+    for _ in 0..5 {
+        app.run_action("nav.next_issue");
+    }
+    for _ in 0..5 {
+        app.run_action("nav.prev_issue");
+    }
+
+    app.settings.completion.format_on_type = true;
+    app.on_key(keycode(KeyCode::Enter));
+    settle(app);
+
+    app.run_action("lsp.restart");
+    settle(app);
 }
 
 /// A mock language server for T795 that reports `positionEncoding`

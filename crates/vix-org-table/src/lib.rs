@@ -436,11 +436,14 @@ pub fn previous_field(text: &str, line: usize, col: usize) -> Option<(String, us
         if field_idx > 0 && matches!(table.rows.get(row_idx), Some(Row::Data(_))) {
             (row_idx, field_idx - 1)
         } else {
-            let prev = previous_data_row_index(&table.rows, row_idx)?;
-            let Row::Data(cells) = &table.rows[prev] else {
-                return None;
-            };
-            (prev, cells.len().saturating_sub(1))
+            table.rows[..row_idx]
+                .iter()
+                .enumerate()
+                .rev()
+                .find_map(|(i, r)| match r {
+                    Row::Data(cells) => Some((i, cells.len().saturating_sub(1))),
+                    Row::Hline => None,
+                })?
         };
 
     let rendered = render(&table);
@@ -519,9 +522,6 @@ pub fn kill_row(text: &str, line: usize) -> Option<String> {
     let (first, last) = table_range(text, line)?;
     let mut table = parse(text, first, last);
     let row_idx = line - first;
-    if row_idx >= table.rows.len() {
-        return None;
-    }
     table.rows.remove(row_idx);
     if table.rows.is_empty() {
         let mut lines: Vec<&str> = text.split('\n').collect();
@@ -755,7 +755,7 @@ fn move_cell_horizontal(
     let field_idx = field_index_at(orig_lines[line], col);
     let mut table = parse(text, first, last);
     let row_idx = line - first;
-    let Some(Row::Data(cells)) = table.rows.get(row_idx) else {
+    let Some(Row::Data(cells)) = table.rows.get_mut(row_idx) else {
         return None;
     };
     let other = if left {
@@ -766,9 +766,7 @@ fn move_cell_horizontal(
     if other >= cells.len() {
         return None;
     }
-    if let Some(Row::Data(cells)) = table.rows.get_mut(row_idx) {
-        cells.swap(field_idx, other);
-    }
+    cells.swap(field_idx, other);
     let rendered = render(&table);
     let new_text = splice_lines(text, first, last, &rendered);
     let row_line = table_row_line(&rendered, row_idx);
@@ -833,13 +831,16 @@ pub fn sort_rows(
     let mut table = parse(text, first_line, last_line);
     // Rows never cross a horizontal rule: each run of data rows between rules
     // (a header, a body, ...) is sorted on its own, into its own slots.
-    let mut runs: Vec<Vec<usize>> = Vec::new();
+    let mut runs: Vec<(Vec<usize>, Vec<Vec<String>>)> = Vec::new();
     let mut open = false;
     for (i, row) in table.rows.iter().enumerate() {
-        if matches!(row, Row::Data(_)) {
+        if let Row::Data(cells) = row {
             match runs.last_mut() {
-                Some(run) if open => run.push(i),
-                _ => runs.push(vec![i]),
+                Some((slots, rows)) if open => {
+                    slots.push(i);
+                    rows.push(cells.clone());
+                }
+                _ => runs.push((vec![i], vec![cells.clone()])),
             }
             open = true;
         } else {
@@ -849,19 +850,12 @@ pub fn sort_rows(
     if runs.is_empty() {
         return None;
     }
-    for slots in &runs {
-        let mut rows: Vec<Vec<String>> = slots
-            .iter()
-            .map(|&i| match &table.rows[i] {
-                Row::Data(cells) => cells.clone(),
-                Row::Hline => Vec::new(),
-            })
-            .collect();
+    for (slots, mut rows) in runs {
         sort_rows_by_key(&mut rows, column, kind, case_sensitive);
         if reverse {
             rows.reverse();
         }
-        for (&slot, cells) in slots.iter().zip(rows) {
+        for (slot, cells) in slots.into_iter().zip(rows) {
             table.rows[slot] = Row::Data(cells);
         }
     }
@@ -1047,16 +1041,13 @@ pub fn paste_rectangle(text: &str, line: usize, col: usize, rect: &[Vec<String>]
     let rect_cols = rect.iter().map(Vec::len).max().unwrap_or(0);
     let ncols_needed = field_idx + rect_cols;
 
-    let mut targets = Vec::with_capacity(rect.len());
-    let mut probe = row_idx;
-    while targets.len() < rect.len() {
-        if probe >= table.rows.len() {
-            table.rows.push(Row::Data(Vec::new()));
-        }
-        if matches!(table.rows[probe], Row::Data(_)) {
-            targets.push(probe);
-        }
-        probe += 1;
+    let mut data_rows_after = table.rows[row_idx..]
+        .iter()
+        .filter(|r| matches!(r, Row::Data(_)))
+        .count();
+    while data_rows_after < rect.len() {
+        table.rows.push(Row::Data(Vec::new()));
+        data_rows_after += 1;
     }
 
     let ncols_now = table_ncols(&table).max(ncols_needed);
@@ -1068,13 +1059,16 @@ pub fn paste_rectangle(text: &str, line: usize, col: usize, rect: &[Vec<String>]
         }
     }
 
-    for (r, &target_row) in targets.iter().enumerate() {
-        if let Some(Row::Data(cells)) = table.rows.get_mut(target_row) {
-            for (c, val) in rect[r].iter().enumerate() {
-                if let Some(cell) = cells.get_mut(field_idx + c) {
-                    cell.clone_from(val);
-                }
-            }
+    for (cells, src_row) in table.rows[row_idx..]
+        .iter_mut()
+        .filter_map(|r| match r {
+            Row::Data(cells) => Some(cells),
+            Row::Hline => None,
+        })
+        .zip(rect)
+    {
+        for (cell, val) in cells.iter_mut().skip(field_idx).zip(src_row) {
+            cell.clone_from(val);
         }
     }
 
@@ -1791,7 +1785,7 @@ fn format_result(v: f64, format: Option<&str>) -> String {
     } else {
         let s = format!("{v:.2}");
         let trimmed = s.trim_end_matches('0').trim_end_matches('.');
-        if trimmed.is_empty() || trimmed == "-" {
+        if trimmed == "-0" {
             "0".to_string()
         } else {
             trimmed.to_string()
@@ -2184,6 +2178,17 @@ mod tests {
 
     // ------------------------------------ sort --------------------------------------
 
+    fn data_col(table: &Table, col: usize) -> Vec<&str> {
+        table
+            .rows
+            .iter()
+            .filter_map(|r| match r {
+                Row::Data(c) => Some(c[col].as_str()),
+                Row::Hline => None,
+            })
+            .collect()
+    }
+
     #[test]
     fn sort_rows_alphabetic_numeric_and_case_sensitivity() {
         let text = "| banana | 3 |\n| Apple | 1 |\n| cherry | 2 |";
@@ -2191,40 +2196,19 @@ mod tests {
 
         let out = sort_rows(text, first, last, 0, SortKind::Alphabetic, false, false).unwrap();
         let table = parse(&out, first, last);
-        let names: Vec<&str> = table
-            .rows
-            .iter()
-            .map(|r| match r {
-                Row::Data(c) => c[0].as_str(),
-                Row::Hline => "",
-            })
-            .collect();
-        assert_eq!(names, vec!["Apple", "banana", "cherry"]);
+        assert_eq!(data_col(&table, 0), vec!["Apple", "banana", "cherry"]);
 
         let out_cs = sort_rows(text, first, last, 0, SortKind::Alphabetic, false, true).unwrap();
         let table_cs = parse(&out_cs, first, last);
-        let names_cs: Vec<&str> = table_cs
-            .rows
-            .iter()
-            .map(|r| match r {
-                Row::Data(c) => c[0].as_str(),
-                Row::Hline => "",
-            })
-            .collect();
         // Uppercase 'A' sorts before lowercase letters in a case-sensitive (byte) compare.
-        assert_eq!(names_cs, vec!["Apple", "banana", "cherry"]);
+        assert_eq!(data_col(&table_cs, 0), vec!["Apple", "banana", "cherry"]);
 
         let out_num = sort_rows(text, first, last, 1, SortKind::Numeric, true, false).unwrap();
         let table_num = parse(&out_num, first, last);
-        let nums: Vec<&str> = table_num
-            .rows
-            .iter()
-            .map(|r| match r {
-                Row::Data(c) => c[1].as_str(),
-                Row::Hline => "",
-            })
-            .collect();
-        assert_eq!(nums, vec!["3", "2", "1"]);
+        assert_eq!(data_col(&table_num, 1), vec!["3", "2", "1"]);
+        // Exercise the Hline branch of `data_col` too.
+        let with_rule = parse("| a |\n|---|\n| b |", 0, 2);
+        assert_eq!(data_col(&with_rule, 0), vec!["a", "b"]);
     }
 
     #[test]
@@ -2287,15 +2271,10 @@ mod tests {
         let (first, last) = table_range(text, 0).unwrap();
         let out = sort_rows(text, first, last, 0, SortKind::Time, false, false).unwrap();
         let table = parse(&out, first, last);
-        let dates: Vec<&str> = table
-            .rows
-            .iter()
-            .map(|r| match r {
-                Row::Data(c) => c[0].as_str(),
-                Row::Hline => "",
-            })
-            .collect();
-        assert_eq!(dates, vec!["2023-12-01", "2024-01-05", "not-a-date"]);
+        assert_eq!(
+            data_col(&table, 0),
+            vec!["2023-12-01", "2024-01-05", "not-a-date"]
+        );
     }
 
     #[test]
@@ -2345,7 +2324,7 @@ mod tests {
         assert_eq!(parse("plain", 5, 2).rows, [] as [Row; 0]);
         assert_eq!(render(&Table::default()), "");
         assert_eq!(format_result(f64::INFINITY, None), "#ERROR");
-        assert_eq!(format_result(-0.001, None), "-0");
+        assert_eq!(format_result(-0.001, None), "0");
     }
 
     // --------------------------------- rectangles ------------------------------------
@@ -2612,6 +2591,72 @@ mod tests {
                         .collect(),
                 }
             })
+    }
+
+    #[test]
+    fn format_result_negative_zero_and_at_row_col_formula() {
+        assert_eq!(format_result(-0.001, None), "0");
+        let text = "| 10 |\n|    |\n#+TBLFM: @2$1=@1$1+5";
+        let out = apply_tblfm(text, 0, 1, 2).unwrap();
+        assert!(out.contains("| 15 |"), "{out}");
+    }
+
+    #[test]
+    fn edge_cases_for_splice_field_index_set_cell_and_time_keys() {
+        assert_eq!(splice_lines("a\nb", 2, 1, "x"), "a\nb");
+        assert_eq!(splice_lines("a\nb", 0, 5, "x"), "a\nb");
+        assert_eq!(field_index_at("|only_one_pipe", 3), 0);
+
+        let mut table = Table {
+            rows: vec![Row::Data(vec!["a".into()]), Row::Hline],
+        };
+        set_cell(&mut table, 0, 2, "c".into());
+        assert_eq!(
+            table.rows[0],
+            Row::Data(vec!["a".into(), String::new(), "c".into()])
+        );
+        set_cell(&mut table, 1, 0, "ignored".into());
+        assert_eq!(table.rows[1], Row::Hline);
+
+        assert_eq!(
+            parse_time_key("<2025-05-01 09:30 +1w>"),
+            Some("2025-05-01 09:30".to_string())
+        );
+    }
+
+    #[test]
+    fn cut_paste_separator_and_formula_edge_cases() {
+        let text = "| a | b |\n|---+---|\n| c |";
+        let (cut_text, rect) = cut_rectangle(text, (0, 0), (2, 2));
+        assert_eq!(rect.len(), 2);
+        assert!(cut_text.contains("|---+---|"), "{cut_text}");
+
+        let pasted = paste_rectangle(text, 0, 2, &[vec!["x".into()], vec!["y".into()]]);
+        assert!(pasted.contains("| x |"), "{pasted}");
+        assert!(pasted.contains("| y |"), "{pasted}");
+
+        assert_eq!(
+            from_delimited_with("a,b", &Separator::Regex(String::new())),
+            "| a,b |"
+        );
+        assert_eq!(
+            from_delimited_with("foo bar  baz", &Separator::Whitespace),
+            "| foo bar | baz |"
+        );
+
+        let mut table = Table {
+            rows: vec![Row::Hline, Row::Data(vec!["1".into()])],
+        };
+        let ctx = EvalContext {
+            table: &table,
+            data_rows: &[0],
+        };
+        assert_eq!(ctx.field_numeric(1, 1), None);
+        write_result(&mut table, &[0], 0, 1, &Ok(1.0), None);
+        write_result(&mut table, &[0], 1, 1, &Ok(1.0), None);
+        assert_eq!(table.rows[0], Row::Hline);
+
+        assert_eq!(find_matching_paren("(a(b)c)", 0), Some(6));
     }
 
     proptest! {

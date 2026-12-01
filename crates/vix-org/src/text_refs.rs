@@ -80,10 +80,7 @@ fn sparse_folds(text: &str, pred: impl Fn(&str) -> bool) -> Vec<(usize, usize)> 
     let mut folds = Vec::new();
     let mut i = 0;
     while i < lines.len() {
-        if headline_level(line_at(&lines, i)).is_some() {
-            let Some((s, e)) = subtree_range(&lines, i) else {
-                break;
-            };
+        if let Some((s, e)) = subtree_range(&lines, i) {
             if lines.get(s..e).unwrap_or(&[]).iter().any(|l| pred(l)) {
                 i = next(i); // a match inside: descend, folding only its misses
             } else {
@@ -299,11 +296,13 @@ pub fn src_block_at(text: &str, line: usize) -> Option<(usize, usize, String)> {
 pub fn replace_src_body(text: &str, begin_line: usize, body: &str) -> Option<String> {
     let lines: Vec<&str> = text.split('\n').collect();
     src_begin(lines.get(begin_line)?)?;
-    let (begin, end, _) = src_block_at(text, begin_line)?;
-    if begin != begin_line {
-        return None;
-    }
-    let mut out: Vec<&str> = lines.get(..=begin)?.to_vec();
+    let end = (next(begin_line)..lines.len()).find(|&i| {
+        line_at(&lines, i)
+            .trim_start()
+            .to_ascii_lowercase()
+            .starts_with("#+end_src")
+    })?;
+    let mut out: Vec<&str> = lines.get(..=begin_line)?.to_vec();
     let body = body.trim_end_matches('\n');
     if !body.is_empty() {
         out.extend(body.split('\n'));

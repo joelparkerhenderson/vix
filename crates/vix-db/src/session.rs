@@ -855,21 +855,34 @@ mod tests {
         Session::connect("sqlite::memory:", &[]).expect("in-memory sqlite connects")
     }
 
+    /// Result of draining a streamed query: `(headers, rows, truncated)`.
+    type StreamResult = Result<(Vec<String>, Vec<Vec<String>>, bool), QueryError>;
+
+    /// Drain a streamed query to completion (either `(headers, rows, truncated)`
+    /// or its [`QueryError`]), enforcing a generous test deadline.
+    fn drain_stream(s: &Session) -> StreamResult {
+        let mut headers = Vec::new();
+        let mut rows: Vec<Vec<String>> = Vec::new();
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
+        loop {
+            match s.poll() {
+                Some(Chunk::Head(h)) => headers = h,
+                Some(Chunk::Rows(mut b)) => rows.append(&mut b),
+                Some(Chunk::Done(t)) => return Ok((headers, rows, t)),
+                Some(Chunk::Err(e)) => return Err(e),
+                None => std::thread::yield_now(),
+            }
+            assert!(std::time::Instant::now() < deadline);
+        }
+    }
+
     /// Send `sql` (expected to fail) and return its classified error, via
     /// the real async `send`/`poll` path — the actual integration point
     /// `QueryError::from_sqlx` (Run H, T538) is exercised through, not just
     /// the classifier called directly on a synthetic `sqlx::Error`.
     fn send_and_expect_err(s: &mut Session, sql: &str) -> QueryError {
         s.send(sql).unwrap();
-        loop {
-            match s.poll() {
-                Some(Chunk::Err(e)) => return e,
-                Some(Chunk::Head(_) | Chunk::Rows(_) | Chunk::Done(_)) => {
-                    panic!("expected {sql:?} to fail")
-                }
-                None => std::thread::yield_now(),
-            }
-        }
+        drain_stream(s).expect_err("expected query to fail")
     }
 
     /// Columns `SQLite` stores by affinity but `Any` used to reject by their
@@ -1040,17 +1053,7 @@ mod tests {
         s.run("CREATE TABLE t (a INTEGER)").unwrap();
         s.run("INSERT INTO t VALUES (7),(8)").unwrap();
         s.send("SELECT a FROM t ORDER BY a").unwrap();
-        let mut headers = Vec::new();
-        let mut rows: Vec<Vec<String>> = Vec::new();
-        let truncated = loop {
-            match s.poll() {
-                Some(Chunk::Head(h)) => headers = h,
-                Some(Chunk::Rows(mut b)) => rows.append(&mut b),
-                Some(Chunk::Done(t)) => break t,
-                Some(Chunk::Err(e)) => panic!("stream error: {e}"),
-                None => std::thread::yield_now(),
-            }
-        };
+        let (headers, rows, truncated) = drain_stream(&s).expect("stream ok");
         assert_eq!(headers, vec!["a"]);
         assert_eq!(rows, vec![vec!["7".to_string()], vec!["8".to_string()]]);
         assert!(!truncated);
@@ -1418,20 +1421,36 @@ mod tests {
             "WITH RECURSIVE c(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM c WHERE x < {n}) SELECT x FROM c"
         ))
         .unwrap();
-        let mut rows = 0;
-        let mut truncated = None;
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
-        while truncated.is_none() {
-            match s.poll() {
-                Some(Chunk::Rows(batch)) => rows += batch.len(),
-                Some(Chunk::Done(t)) => truncated = Some(t),
-                Some(Chunk::Head(_)) | None => std::thread::yield_now(),
-                Some(Chunk::Err(e)) => panic!("{e}"),
-            }
-            assert!(std::time::Instant::now() < deadline);
-        }
-        assert_eq!(rows, MAX_ROWS);
-        assert_eq!(truncated, Some(true));
+        let (_, rows, truncated) = drain_stream(&s).expect("stream ok");
+        assert_eq!(rows.len(), MAX_ROWS);
+        assert!(truncated);
+    }
+
+    #[test]
+    fn stream_sql_stops_when_reply_channel_is_closed() {
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        let mut conn = rt.block_on(Conn::connect("sqlite::memory:")).unwrap();
+        let (_cancel_tx, mut cancel_rx) = tokio::sync::watch::channel(false);
+        let err_pos = std::sync::atomic::AtomicUsize::new(0);
+        let (tx, rx) = mpsc::channel();
+        drop(rx);
+        assert!(!rt.block_on(stream_sql(
+            &mut conn,
+            "SELECT 1",
+            &tx,
+            &mut cancel_rx,
+            &err_pos
+        )));
+        assert!(!rt.block_on(stream_sql(
+            &mut conn,
+            "SELECT 1 WHERE 0",
+            &tx,
+            &mut cancel_rx,
+            &err_pos
+        )));
     }
 
     #[test]
@@ -1454,6 +1473,15 @@ mod tests {
 
         let other = QueryError::from_sqlx(&sqlx::Error::PoolClosed);
         assert_eq!(other.kind, QueryErrorKind::Other);
+
+        // Real SQLite NOT NULL and CHECK constraint violations.
+        let mut s = memory();
+        s.run("CREATE TABLE nn (a INTEGER NOT NULL CHECK (a > 0))")
+            .unwrap();
+        let e_nn = send_and_expect_err(&mut s, "INSERT INTO nn VALUES (NULL)");
+        assert_eq!(e_nn.kind, QueryErrorKind::NotNullViolation);
+        let e_ck = send_and_expect_err(&mut s, "INSERT INTO nn VALUES (0)");
+        assert_eq!(e_ck.kind, QueryErrorKind::CheckViolation);
 
         assert_eq!(
             backend_id_sql(crate::connect::Kind::Postgres),

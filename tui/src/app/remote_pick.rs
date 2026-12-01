@@ -323,6 +323,26 @@ mod tests {
         enter(&mut app);
         assert!(app.choice_list.is_none());
         assert_ne!(app.status, "");
+
+        // run_remote_picker when kind is not configured (L77)
+        let mut app_none = super::tests::app(&dir, None, None);
+        app_none.run_remote_picker(ExecKind::Wsl);
+
+        // No WSL distros -> status.remote_pick_no_distros (L103)
+        let wsl_empty = fake(&dir, "wsl-empty", "printf ''");
+        let mut app_wsl = super::tests::app(&dir, None, Some(wsl_empty));
+        app_wsl.run_remote_picker(ExecKind::Wsl);
+        assert_eq!(
+            app_wsl.status,
+            t!("status.remote_pick_no_distros").to_string()
+        );
+
+        // run_listing spawn error with nonexistent binary (L148) and drain(None) (L189)
+        assert!(run_listing(Path::new("/nonexistent-vix-remote-pick"), &[]).is_err());
+        let none_pipe: Option<&mut std::io::Empty> = None;
+        let empty = drain(none_pipe);
+        assert_eq!(empty.len(), 0);
+
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

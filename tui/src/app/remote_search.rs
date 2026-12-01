@@ -917,7 +917,7 @@ mod tests {
             let kind = entry.file_type().unwrap();
             if kind.is_dir() {
                 out.extend(walk(&entry.path()));
-            } else if kind.is_file() {
+            } else {
                 out.push(entry.path());
             }
         }
@@ -1203,6 +1203,143 @@ mod tests {
         let (new, old) = both(&app, "plain");
         assert_eq!(new, old);
         assert!(new.0.iter().any(|r| r.0 == "d0/f4.rs"));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn l1_remote_search_edges_and_tool_scan() {
+        let dir = std::env::temp_dir().join(format!("vix-l1-rsearch-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("a.rs"), "needle one\nneedle two\n").unwrap();
+        std::fs::write(dir.join("b.rs"), "plain line\n").unwrap();
+        std::fs::write(dir.join("unindexed.rs"), "needle extra\n").unwrap();
+        #[cfg(unix)]
+        std::os::unix::fs::symlink(dir.join("a.rs"), dir.join("sym.rs")).unwrap();
+
+        let app = App::new(dir.clone(), Settings::default());
+        // Source::Disk snapshot hits empty buffers arm (L439).
+        let snap = app.scan_snapshot(Source::Disk);
+        assert_eq!(snap.buffers.len(), 0);
+
+        // Local scan with invalid regex (prefilter == None -> L230) and a symlink in files (L260).
+        let local = crate::authority::LocalAuthority;
+        let files_local = vec![dir.join("a.rs"), dir.join("sym.rs")];
+        let folders_local = vec![dir.clone()];
+        let memo = std::sync::Mutex::new(super::ScanMemo::default());
+        let scan_local = super::Scan {
+            auth: &local,
+            files: &files_local,
+            root: &dir,
+            folders: &folders_local,
+            buffers: super::Buffers::Snapshot(&[]),
+            memo: &memo,
+            cancel: None,
+        };
+        let mut bad_query = ToolQuery::search("needle", true, false);
+        bad_query.regex = "[unclosed".into();
+        let mut seen = 0usize;
+        scan_local.run(&bad_query, Source::Disk, &|_| true, &mut |_| {
+            seen += 1;
+            ControlFlow::Continue(())
+        });
+        assert!(seen > 0);
+
+        // FakeAuthority (is_local == false): tool_scan with indexed + unindexed files,
+        // visit returning Break (L497, L682-685, L689), and cancelled scan (L487).
+        let fake = crate::authority::FakeAuthority::new(&dir).unwrap();
+        let vfiles = vec![PathBuf::from("/a.rs"), PathBuf::from("/b.rs")];
+        let vfolders = vec![PathBuf::from("/")];
+        let vroot = PathBuf::from("/");
+        let fake_memo = std::sync::Mutex::new(super::ScanMemo::default());
+        let fake_scan = super::Scan {
+            auth: &fake,
+            files: &vfiles,
+            root: &vroot,
+            folders: &vfolders,
+            buffers: super::Buffers::Snapshot(&[]),
+            memo: &fake_memo,
+            cancel: None,
+        };
+        let q = ToolQuery::search("needle", false, false);
+        let mut broke = 0usize;
+        fake_scan.run(&q, Source::Disk, &|_| true, &mut |_| {
+            broke += 1;
+            ControlFlow::Break(())
+        });
+        assert_eq!(broke, 1);
+
+        // Force local_scan with parallel == false on FakeAuthority (L256).
+        let mut local_hits = 0usize;
+        fake_scan.local_scan(&q, Source::Disk, &|_| true, &mut |_| {
+            local_hits += 1;
+            ControlFlow::Continue(())
+        });
+        assert!(local_hits > 0);
+
+        // Cancelled Scan::run after tool_scan returns (L487, L776-777).
+        let cancelled = std::sync::atomic::AtomicBool::new(true);
+        let cancel_scan = super::Scan {
+            auth: &fake,
+            files: &vfiles,
+            root: &vroot,
+            folders: &vfolders,
+            buffers: super::Buffers::Snapshot(&[]),
+            memo: &fake_memo,
+            cancel: Some(&cancelled),
+        };
+        cancel_scan.run(&q, Source::Disk, &|_| true, &mut |_| {
+            ControlFlow::Continue(())
+        });
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[cfg(all(unix, feature = "tasks"))]
+    #[test]
+    fn l1_run_tool_non_utf8_and_cap() {
+        let dir = std::env::temp_dir().join(format!("vix-l1-rtool-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let local = crate::authority::LocalAuthority;
+
+        // Invalid UTF-8 line skipped (L781) alongside a valid grep line.
+        let args = vec![
+            "-c".to_string(),
+            "printf '\\377\\376\\na.rs:1:hi\\n'".to_string(),
+        ];
+        let lines = super::run_tool(
+            &local,
+            crate::workspace_search::tool::Tool::Grep,
+            Path::new("/bin/sh"),
+            &args,
+            &dir,
+            &|_| true,
+            None,
+        )
+        .expect("run_tool ok");
+        assert_eq!(lines.len(), 1);
+
+        // Output exceeding MAX_TOOL_LINES caps and kills child (L786-788).
+        let cap_args = vec![
+            "-c".to_string(),
+            format!(
+                "awk 'BEGIN{{for(i=1;i<={};i++) print \"a.rs:\" i \":x\"}}'",
+                super::MAX_TOOL_LINES + 5
+            ),
+        ];
+        let capped = super::run_tool(
+            &local,
+            crate::workspace_search::tool::Tool::Grep,
+            Path::new("/bin/sh"),
+            &cap_args,
+            &dir,
+            &|_| true,
+            None,
+        )
+        .expect("capped ok");
+        assert_eq!(capped.len(), super::MAX_TOOL_LINES);
+
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

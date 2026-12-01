@@ -156,6 +156,17 @@ fn make_private_dir(dir: &Path) -> io::Result<()> {
 /// Trash `src` into the trash directory `trash` (which holds `files/` and
 /// `info/`), recording `path_field` and `date`. Returns where it landed.
 fn put(trash: &Path, src: &Path, path_field: &str, date: &str) -> io::Result<PathBuf> {
+    put_with_limit(trash, src, path_field, date, MAX_NAME_TRIES)
+}
+
+/// Core of [`put`] with a configurable collision-retry cap.
+fn put_with_limit(
+    trash: &Path,
+    src: &Path,
+    path_field: &str,
+    date: &str,
+    max_tries: u32,
+) -> io::Result<PathBuf> {
     let files = trash.join("files");
     let info = trash.join("info");
     make_private_dir(&files)?;
@@ -165,7 +176,7 @@ fn put(trash: &Path, src: &Path, path_field: &str, date: &str) -> io::Result<Pat
         .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "nothing to trash"))?
         .to_string_lossy()
         .into_owned();
-    for n in 1..=MAX_NAME_TRIES {
+    for n in 1..=max_tries {
         let name = if n == 1 {
             base.clone()
         } else {
@@ -429,5 +440,50 @@ mod tests {
         // Trashing a path with no file name (root `/`) is `InvalidInput`.
         let err = put(&dir, Path::new("/"), "root", "2026-11-30T00:00:00").unwrap_err();
         assert_eq!(err.kind(), io::ErrorKind::InvalidInput);
+        // Bare relative filename resolves parent via `current_dir()`.
+        let bare = absolute_unresolved(Path::new("bare_name_only")).unwrap();
+        assert!(bare.is_absolute() && bare.ends_with("bare_name_only"));
+    }
+
+    #[test]
+    fn edge_cases_for_nearest_device_topdir_fallback_and_put_errors() {
+        let uid = nix::unistd::getuid().as_raw();
+        // Relative nonexistent path has no existing ancestor.
+        let err = device_of_nearest(Path::new("no_such_relative_ancestor_xyz")).unwrap_err();
+        assert_eq!(err.kind(), io::ErrorKind::NotFound);
+
+        // Sticky `.Trash` where `.Trash/<uid>` is a symlink falls back to `.Trash-<uid>`.
+        let top = scratch("top-sticky-symlink");
+        fs::create_dir(top.join(".Trash")).unwrap();
+        fs::set_permissions(top.join(".Trash"), fs::Permissions::from_mode(0o1777)).unwrap();
+        let elsewhere = scratch("top-sticky-elsewhere");
+        std::os::unix::fs::symlink(&elsewhere, top.join(".Trash").join(uid.to_string())).unwrap();
+        assert_eq!(
+            topdir_trash(&top, uid).unwrap(),
+            top.join(format!(".Trash-{uid}"))
+        );
+
+        // `put_with_limit` returns AlreadyExists when every candidate name is taken.
+        let dir = scratch("put-exhaust");
+        let trash = dir.join("Trash");
+        let f1 = dir.join("item.txt");
+        let f2 = dir.join("item2.txt");
+        fs::write(&f1, b"1").unwrap();
+        fs::write(&f2, b"2").unwrap();
+        let _ = put_with_limit(&trash, &f1, "item.txt", "2026-11-30T00:00:00", 1).unwrap();
+        fs::write(&f1, b"1b").unwrap();
+        let err = put_with_limit(&trash, &f1, "item.txt", "2026-11-30T00:00:00", 1).unwrap_err();
+        assert_eq!(err.kind(), io::ErrorKind::AlreadyExists);
+
+        // Unwritable `info/` directory surfaces a non-AlreadyExists error from `put`.
+        let ro_trash = dir.join("RoTrash");
+        fs::create_dir_all(ro_trash.join("files")).unwrap();
+        fs::create_dir_all(ro_trash.join("info")).unwrap();
+        fs::set_permissions(ro_trash.join("info"), fs::Permissions::from_mode(0o500)).unwrap();
+        let res = put(&ro_trash, &f2, "item2.txt", "2026-11-30T00:00:00");
+        fs::set_permissions(ro_trash.join("info"), fs::Permissions::from_mode(0o700)).unwrap();
+        if nix::unistd::geteuid().as_raw() != 0 {
+            assert_eq!(res.unwrap_err().kind(), io::ErrorKind::PermissionDenied);
+        }
     }
 }

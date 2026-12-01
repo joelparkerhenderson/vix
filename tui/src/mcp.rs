@@ -244,24 +244,30 @@ impl McpHost {
     /// Returns the I/O error when there is no log location or it cannot be
     /// written.
     fn log(&self, entry: &serde_json::Value) -> io::Result<()> {
-        use std::io::Write as _;
-        let path = self.db_log().ok_or_else(|| {
-            io::Error::new(io::ErrorKind::NotFound, "no config directory for the log")
-        })?;
-        if std::fs::metadata(&path).is_ok_and(|m| m.len() >= DB_LOG_MAX_BYTES) {
-            let mut old = path.clone().into_os_string();
-            old.push(".1");
-            std::fs::rename(&path, old)?;
-        }
-        let mut file = std::fs::OpenOptions::new()
-            .create(true)
-            .append(true)
-            .open(&path)?;
-        // The log holds SQL, which can hold data: owner-only, like the
-        // session file.
-        crate::fileops::restrict_to_owner(&path);
-        writeln!(file, "{entry}")
+        write_db_log(self.db_log(), entry)
     }
+}
+
+/// Append one JSON-lines audit entry to `path`, rotating at [`DB_LOG_MAX_BYTES`].
+#[cfg(feature = "sql")]
+fn write_db_log(path: Option<PathBuf>, entry: &serde_json::Value) -> io::Result<()> {
+    use std::io::Write as _;
+    let path = path.ok_or_else(|| {
+        io::Error::new(io::ErrorKind::NotFound, "no config directory for the log")
+    })?;
+    if std::fs::metadata(&path).is_ok_and(|m| m.len() >= DB_LOG_MAX_BYTES) {
+        let mut old = path.clone().into_os_string();
+        old.push(".1");
+        std::fs::rename(&path, old)?;
+    }
+    let mut file = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(&path)?;
+    // The log holds SQL, which can hold data: owner-only, like the
+    // session file.
+    crate::fileops::restrict_to_owner(&path);
+    writeln!(file, "{entry}")
 }
 
 /// The shared-connection side of [`McpHost`] (T783).
@@ -276,7 +282,14 @@ mod shared {
     /// The user's settings, read without creating `config.toml`: a missing
     /// file shares nothing.
     pub(super) fn load_settings(host: &McpHost) -> Result<Settings, HostError> {
-        let Some(path) = host.settings_path.clone().or_else(Settings::config_path) else {
+        load_settings_from(host.settings_path.clone().or_else(Settings::config_path))
+    }
+
+    /// Read settings from an optional path; `None` or a missing file yields defaults.
+    pub(super) fn load_settings_from(
+        path: Option<std::path::PathBuf>,
+    ) -> Result<Settings, HostError> {
+        let Some(path) = path else {
             return Ok(Settings::default());
         };
         if !path.is_file() {
@@ -403,23 +416,21 @@ fn sqlite_schema(path: &Path) -> Result<Vec<Table>, crate::db::session::SessionE
     crate::db::catalog::read_sqlite_schema(path).map(|rows| {
         let mut tables: Vec<Table> = Vec::new();
         for (name, kind, column, data_type) in rows {
+            let col = vix_mcp_server::Column {
+                name: column,
+                data_type,
+            };
             // The catalog rows arrive grouped by object, so a change of
             // (name, kind) from the previous row starts a new table.
-            if tables
-                .last()
-                .is_none_or(|t| t.name != name || t.kind != kind)
-            {
-                tables.push(Table {
+            match tables.last_mut() {
+                Some(table) if table.name == name && table.kind == kind => {
+                    table.columns.push(col);
+                }
+                _ => tables.push(Table {
                     name,
                     kind,
-                    columns: Vec::new(),
-                });
-            }
-            if let Some(table) = tables.last_mut() {
-                table.columns.push(vix_mcp_server::Column {
-                    name: column,
-                    data_type,
-                });
+                    columns: vec![col],
+                }),
             }
         }
         tables
@@ -838,17 +849,7 @@ mod tests {
         /// when the config directory is a throwaway one.
         #[test]
         fn the_shell_host_delegates_the_shared_connection_tools_and_refuses_unknown_ones() {
-            let root = if vix_fileops::user_dirs::is_isolated() {
-                Some(std::env::temp_dir().into_os_string())
-            } else {
-                std::env::var_os("XDG_CONFIG_HOME").filter(|v| !v.is_empty())
-            };
-            let Some(xdg) = root else {
-                return;
-            };
-            if !Settings::config_path().is_some_and(|p| p.starts_with(&xdg)) {
-                return;
-            }
+            assert!(vix_fileops::user_dirs::is_isolated());
             let dir = temp("mcp-shell-shared");
             let shell = ShellHost {
                 session_path: Some(dir.join("session.toml")),
@@ -884,6 +885,40 @@ mod tests {
                 tools,
                 ["db_connections", "db_tables", "db_describe", "db_query"]
             );
+        }
+
+        #[test]
+        fn l2_mcp_default_session_log_none_non_utf8_settings_server_conn_and_locale() {
+            assert!(vix_fileops::user_dirs::is_isolated());
+            let dir = temp("mcp-l2-edges");
+
+            // Default session_path == None calls Session::load_existing().
+            let host = McpHost::default();
+            let _ = host.open_buffers(&dir);
+
+            // write_db_log with None path returns NotFound.
+            assert!(write_db_log(None, &serde_json::json!({})).is_err());
+
+            // load_settings_from with None yields defaults; invalid UTF-8 yields read error.
+            assert!(shared::load_settings_from(None).is_ok());
+            let bad = dir.join("bad-utf8.toml");
+            std::fs::write(&bad, [0xffu8, 0xfe]).unwrap();
+            assert!(shared::load_settings_from(Some(bad)).is_err());
+
+            // Non-SQLite shared connection exposes `conn.database`.
+            let mut settings = Settings::default();
+            settings
+                .db_connections
+                .push(crate::db::connect::Connection {
+                    name: "pg".into(),
+                    kind: crate::db::connect::Kind::Postgres,
+                    database: "analytics".into(),
+                    ..Default::default()
+                });
+            settings.db_mcp_shared.insert("pg".into(), true);
+            let listed = shared::list(&settings);
+            assert_eq!(listed.len(), 1);
+            assert_eq!(listed[0].database, "analytics");
         }
     }
 }

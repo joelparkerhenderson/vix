@@ -281,6 +281,22 @@ fn codex_turn_outcomes() {
     );
     let no_thread = json!({"id":2,"result":{}});
     assert!(matches!(&turn.receive(&no_thread)[..], [Event::Failed(_)]));
+    // Edge notifications & unknown response id return empty events.
+    assert!(
+        turn.receive(
+            &json!({"method":"item/started","params":{"threadId":"t","item":{"type":"fileChange"}}})
+        )
+        .is_empty()
+    );
+    assert!(
+        turn.receive(&json!({"method":"item/started","params":{"threadId":"t","item":{"type":"fileChange","id":"fc1","changes":[]}}}))
+            .is_empty()
+    );
+    assert!(
+        turn.receive(&json!({"method":"other/event","params":{"threadId":"t"}}))
+            .is_empty()
+    );
+    assert!(turn.receive(&json!({"id":999,"result":{}})).is_empty());
 }
 
 #[test]
@@ -312,4 +328,38 @@ fn summaries_handle_grant_root_empty_details_non_object_input_and_nested_values(
 
     let rows = claude_summary(&json!({"tool_name": "Bash", "input": "echo hi"}));
     assert!(rows.iter().any(|(_, v)| v == "echo hi"), "{rows:?}");
+
+    // Missing `tool_name` and missing `input` produce an empty summary.
+    assert_eq!(claude_summary(&json!({})), Vec::new());
+
+    // File change without a `diff` falls back to the path header alone.
+    let diff_list = changes(Some(&json!([{"path": "a.rs"}])));
+    assert_eq!(diff_list, vec!["a.rs"]);
+
+    // Claude `initialize` emits the control_request handshake.
+    let claude = Turn::new(Provider::Claude, "/w".into(), None, "go".into());
+    assert_eq!(claude.initialize()["request"]["subtype"], "initialize");
+
+    // Codex notifications/responses missing optional ids are safe no-ops.
+    let mut codex = codex_turn();
+    assert_eq!(
+        codex
+            .receive(
+                &json!({"method": "item/fileChange/patchUpdated", "params": {"threadId": "t"}})
+            )
+            .len(),
+        0
+    );
+    assert_eq!(
+        codex
+            .receive(&json!({"method": "turn/started", "params": {"threadId": "t", "turn": {}}}))
+            .len(),
+        0
+    );
+    assert_eq!(
+        codex
+            .receive(&json!({"id": CODEX_TURN, "result": {"turn": {}}}))
+            .len(),
+        0
+    );
 }

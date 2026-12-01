@@ -83,9 +83,6 @@ impl Editor {
             lines.pop();
         }
         let n = lines.len();
-        if n == 0 {
-            return;
-        }
 
         // The line range to join: the selection's line span, or the cursor line
         // plus the one below it.
@@ -159,9 +156,11 @@ impl Editor {
         if a >= b {
             return;
         }
-        if let Some(range) = lines.get_mut(a..=b) {
-            range.sort_unstable();
-        }
+        #[expect(
+            clippy::indexing_slicing,
+            reason = "n >= 2 and a < b <= last == lines.len() - 1"
+        )]
+        lines[a..=b].sort_unstable();
         let mut new_text = lines.join("\n");
         if had_final_newline {
             new_text.push('\n');
@@ -226,9 +225,6 @@ impl Editor {
             lines.pop();
         }
         let n = lines.len();
-        if n == 0 {
-            return;
-        }
         let (a, b) = match self.get_selection() {
             Some(s) if !s.is_empty() => self.line_span(),
             _ => (0, sub_or(n, 1, 0)),
@@ -749,5 +745,18 @@ mod tests {
         let mut e = ed("a\nb", 3);
         e.join_lines();
         assert_eq!(content(&e), "a\nb");
+
+        // Backward selection exercises the `sel.end <= sel.start` branch of `line_span`.
+        let mut e = ed("b\na\nc\n", 0);
+        e.set_selection(Some(crate::selection::Selection::new(3, 0)));
+        e.sort_lines();
+        assert_eq!(content(&e), "a\nb\nc\n");
+
+        // Moving lines outside a collapsed fold leaves the untouched fold in place.
+        let mut e = ed("f0\nf1\na\nb\n", 6);
+        e.set_fold_ranges(vec![(0, 1)]);
+        e.toggle_fold(0);
+        e.move_line_down();
+        assert_eq!(content(&e), "f0\nf1\nb\na\n");
     }
 }

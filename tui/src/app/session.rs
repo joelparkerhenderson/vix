@@ -1055,9 +1055,8 @@ mod tests {
         let dir = temp("sess-isfile");
         let app = app_at(&dir);
         assert!(!app.is_settings_file(&dir.join("config.toml")));
-        if let Some(real) = app.settings_file_path() {
-            assert!(app.is_settings_file(&real));
-        }
+        let real = app.settings_file_path().expect("settings path");
+        assert!(app.is_settings_file(&real));
     }
 
     #[test]
@@ -1074,5 +1073,49 @@ mod tests {
             app.status,
             t!("status.settings_imported", count = 0).to_string()
         );
+    }
+
+    #[test]
+    fn k4_session_edge_branches() {
+        let dir = temp("k4-session");
+        // session_key fallback when root does not exist on disk
+        let ghost = dir.join("nonexistent-root");
+        let mut app = app_at(&ghost);
+        assert!(app.session_key().contains("nonexistent-root"));
+
+        // apply_session with 2 open tabs (hits `_ => false` in had_blank)
+        app.editor.new_tab_with_content("one");
+        app.editor.new_tab_with_content("two");
+        let ws = crate::session::WorkspaceSession::default();
+        assert_eq!(app.apply_session(&ws), 0);
+
+        // restore_session when workspace session exists on disk with 0 open files (L161)
+        let sess_file = dir.join("empty-sess.toml");
+        let mut app2 = app_at(&dir).with_session_path(&sess_file);
+        let mut empty_sess = crate::session::Session::default();
+        let empty_ws = crate::session::WorkspaceSession {
+            root: app2.session_key(),
+            ..crate::session::WorkspaceSession::default()
+        };
+        empty_sess.set_workspace(empty_ws);
+        app2.store_session(&empty_sess)
+            .expect("store empty session");
+        app2.restore_session();
+
+        // switch_workspace warning when session_path is a directory
+        let sess_dir = dir.join("sess-is-dir");
+        std::fs::create_dir_all(&sess_dir).expect("mkdir");
+        app2.session_path = Some(sess_dir);
+        app2.switch_workspace(&dir, &[]);
+        assert!(!app2.messages.items.is_empty());
+
+        // apply_settings when theme and time_zone differ from `old` (restoring defaults!) -> L625
+        let mut old = Settings::default();
+        old.theme = "light".into();
+        old.time_zone = "America/New_York".into();
+        let new = Settings::default();
+        app2.apply_settings(&old, new);
+
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

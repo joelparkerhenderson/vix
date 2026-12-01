@@ -598,9 +598,16 @@ mod tests {
 
     #[test]
     fn unescape_handles_known_escapes_and_leaves_groups() {
-        assert_eq!(unescape(r"a\nb\tc"), "a\nb\tc");
+        assert_eq!(unescape(r"a\nb\tc\rd"), "a\nb\tc\rd");
         assert_eq!(unescape(r"\\"), "\\");
         assert_eq!(unescape(r"$1\x"), r"$1\x"); // unknown escape kept verbatim
+    }
+
+    #[test]
+    fn l4_scope_label_keys() {
+        assert_eq!(Scope::Buffer.label_key(), "ui.find_scope_buffer");
+        assert_eq!(Scope::Files.label_key(), "ui.find_scope_files");
+        assert_eq!(Scope::Workspace.label_key(), "ui.find_scope_workspace");
     }
 
     #[test]

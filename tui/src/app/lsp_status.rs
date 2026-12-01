@@ -117,3 +117,32 @@ impl App {
         format!("{text}   ")
     }
 }
+
+#[cfg(test)]
+mod l1_lsp_status_tests {
+    use crate::app::cov4::{app_at, click, temp};
+    use crate::app::info_panel::InfoSlot as _;
+
+    #[test]
+    fn l1_lsp_status_none_and_empty_starts_edges() {
+        let dir = temp("l1-lsp-status");
+        let mut app = app_at(&dir);
+
+        // lsp_status_mouse and lsp_status_restart_selected when panel is None (L85, L96)
+        app.layout.lsp_status = ratatui::layout::Rect::new(0, 0, 60, 20);
+        app.info.close_lsp_status();
+        app.lsp_status_mouse(click(2, 2));
+        app.lsp_status_restart_selected();
+
+        // lsp_status_mouse when panel is open with empty starts (L90)
+        app.open_lsp_status();
+        app.info
+            .lsp_status_mut()
+            .expect("lsp status")
+            .starts
+            .clear();
+        app.lsp_status_mouse(click(2, 2));
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}

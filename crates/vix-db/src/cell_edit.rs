@@ -1562,4 +1562,43 @@ mod tests {
         b.refresh_popup();
         assert!(b.popup.is_none());
     }
+
+    #[test]
+    fn edit_enter_missing_cell_all_generated_row_and_catalog_errors() {
+        let mut b = family(true);
+        preview(&mut b, "parent");
+        // Enter on CellEdit with no editing_cell, then with out-of-range cell.
+        b.view = View::CellEdit;
+        b.editing_cell = None;
+        press(&mut b, KeyCode::Enter);
+        assert_eq!(b.view, View::Workbench);
+        b.view = View::CellEdit;
+        b.editing_cell = Some((99, 99));
+        b.edit_input = "val".into();
+        press(&mut b, KeyCode::Enter);
+        assert!(b.edits.contains_key(&(99, 99)));
+        b.edits.clear();
+
+        // stage_new_row when every column is generated leaves cur_col unchanged.
+        for col in &mut b.columns {
+            col.generated = true;
+        }
+        b.stage_new_row(10);
+        assert_eq!(b.message, Some(t!("msg.db_edit_row_added").to_string()));
+
+        // Empty DDL when the table no longer exists in sqlite_master.
+        select_table(&mut b, "child");
+        b.session.as_mut().unwrap().run("DROP TABLE child").unwrap();
+        b.show_ddl();
+        assert_eq!(b.message, Some(t!("msg.db_ddl_none").to_string()));
+
+        // refresh_preview, show_relations, and show_ddl error paths when disconnected.
+        b.session = None;
+        b.refresh_preview("main", "parent", connect::Kind::Sqlite);
+        b.show_relations();
+        assert_eq!(b.message, Some(t!("msg.db_not_connected").to_string()));
+        b.message = None;
+        b.show_ddl();
+        assert_eq!(b.message, Some(t!("msg.db_not_connected").to_string()));
+    }
 }

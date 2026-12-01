@@ -278,19 +278,11 @@ pub fn plan(text: &str, sub: &Substitute, cursor_line: usize) -> Vec<(usize, usi
             // with many matches stays linear.
             let (mut seen_byte, mut seen_chars) = (0usize, 0usize);
             for (byte, _) in line.match_indices(sub.pattern.as_str()) {
-                let Some(gap) = line.get(seen_byte..byte).map(|p| p.chars().count()) else {
-                    break;
-                };
-                let Some(chars) = seen_chars.checked_add(gap) else {
-                    break;
-                };
+                let gap = line.get(seen_byte..byte).map_or(0, |p| p.chars().count());
+                let chars = add_or(seen_chars, gap, usize::MAX);
                 (seen_byte, seen_chars) = (byte, chars);
-                let Some(start) = line_start.checked_add(chars) else {
-                    break;
-                };
-                let Some(end) = start.checked_add(pat_chars) else {
-                    break;
-                };
+                let start = add_or(line_start, chars, usize::MAX);
+                let end = add_or(start, pat_chars, usize::MAX);
                 out.push((start, end));
                 if !sub.global {
                     break;
@@ -298,15 +290,19 @@ pub fn plan(text: &str, sub: &Substitute, cursor_line: usize) -> Vec<(usize, usi
             }
         }
         // The next line starts past this one and its newline.
-        let Some(next) = line_start
-            .checked_add(line.chars().count())
-            .and_then(|s| s.checked_add(1))
-        else {
-            break;
-        };
-        line_start = next;
+        line_start = add_or(
+            add_or(line_start, line.chars().count(), usize::MAX),
+            1,
+            usize::MAX,
+        );
     }
     out
+}
+
+/// `a + b`, or `fallback` on overflow (char offsets inside an in-memory `&str`
+/// never exceed `isize::MAX`).
+fn add_or(a: usize, b: usize, fallback: usize) -> usize {
+    a.checked_add(b).unwrap_or(fallback)
 }
 
 /// `text` with every range in `ranges` (ascending, non-overlapping, non-empty

@@ -354,4 +354,17 @@ mod tests {
         assert_eq!(extract_sql("no sql here"), "no sql here");
         assert_eq!(extract_sql("   "), "");
     }
+
+    #[test]
+    fn schema_brief_handles_untyped_columns_and_partial_foreign_keys() {
+        let cols = vec![("items".into(), "raw".into(), "  ".into())];
+        let rels = vec![
+            (String::new(), "c".into(), "p".into(), "id".into()),
+            ("orders".into(), "uid".into(), "users".into(), String::new()),
+        ];
+        let brief = schema_block(&cols, &rels);
+        assert!(brief.contains("  items(raw)\n"), "{brief}");
+        assert!(brief.contains("  orders.uid -> users\n"), "{brief}");
+        assert!(!brief.contains("-> p"), "{brief}");
+    }
 }

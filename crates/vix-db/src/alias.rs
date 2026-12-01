@@ -299,11 +299,7 @@ fn nested(toks: &[Tok], i: usize, out: &mut Vec<Alias>) -> usize {
         Some(last) if toks.get(last) == Some(&Tok::Close) => last,
         _ => end,
     };
-    if i < inner_end
-        && let Some(inside) = toks.get(ahead(i, 1)..inner_end)
-    {
-        scan(inside, out);
-    }
+    scan(toks.get(ahead(i, 1)..inner_end).unwrap_or(&[]), out);
     end
 }
 
@@ -527,6 +523,8 @@ mod tests {
             "FROM a.",
             "FROM a AS",
             "))((",
+            "SELECT * FROM (SELECT * FROM (SELECT 1 FROM inner_t it) a) b",
+            "SELECT * FROM WHERE x = 1",
         ] {
             let _ = aliases(sql);
         }

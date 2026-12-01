@@ -364,4 +364,16 @@ mod tests {
         );
         assert_eq!(parse_token_response("x"), Err(FhirError::BadTokenResponse));
     }
+
+    #[test]
+    fn smart_backend_rejects_bad_token_url() {
+        assert_eq!(
+            Profile::parse(
+                r#"{"base_url":"https://e.com/fhir","auth":{"type":"smart_backend",
+                "token_url":"ftp://auth.e.com/token","client_id_env":"FHIR_ID",
+                "client_secret_env":"FHIR_SECRET"}}"#,
+            ),
+            Err(FhirError::BadUrl("ftp://auth.e.com/token".into()))
+        );
+    }
 }

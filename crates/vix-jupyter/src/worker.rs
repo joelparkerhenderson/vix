@@ -629,12 +629,37 @@ impl Worker {
 
 #[cfg(test)]
 mod rca_tests {
-    use super::to_zmq;
+    use super::*;
+    use vix_jupyter_core::Transport;
 
     /// A message needs at least one frame; none is an error, not an empty frame.
     #[test]
     fn a_message_without_frames_is_an_error() {
         assert!(to_zmq(Vec::new()).is_err());
         assert_eq!(to_zmq(vec![b"a".to_vec(), b"b".to_vec()]).unwrap().len(), 2);
+    }
+
+    #[test]
+    fn attached_worker_relaunch_and_socket_failed() {
+        let info = ConnectionInfo::new(Transport::Tcp, "127.0.0.1", [1, 2, 3, 4, 5], "k", "x");
+        let signer = Signer::new(info.key.as_bytes()).unwrap();
+        let (tx, _rx) = std::sync::mpsc::channel();
+        let mut worker = Worker::new(
+            info,
+            signer,
+            "s".into(),
+            &LaunchOptions::default(),
+            None,
+            tx,
+        );
+        // Attached kernels have no launched child to relaunch.
+        assert_eq!(worker.relaunch(), Ok(()));
+
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .enable_time()
+            .build()
+            .unwrap();
+        let next = rt.block_on(worker.socket_failed(&zeromq::ZmqError::Other("boom")));
+        assert!(matches!(next, Next::Stop(DeathReason::Transport(_))));
     }
 }

@@ -713,12 +713,52 @@ fn serve_refuses_an_oversized_jsonrpc_line() {
     let huge = vec![b'a'; 16 * 1024 * 1024 + 32];
     let err = crate::serve(&mut s, std::io::Cursor::new(huge), std::io::sink()).unwrap_err();
     assert_eq!(err.kind(), std::io::ErrorKind::InvalidData);
-    // CRLF line endings are trimmed cleanly, and invalid UTF-8 fails with InvalidData.
+    // CRLF line endings are trimmed cleanly, trailing EOF without newline works,
+    // and invalid UTF-8 fails with InvalidData.
     let mut out = Vec::new();
     let ping = b"{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"ping\"}\r\n";
     crate::serve(&mut s, std::io::Cursor::new(&ping[..]), &mut out).unwrap();
     assert!(String::from_utf8(out).unwrap().contains("\"id\":1"));
+    let mut out_no_nl = Vec::new();
+    let ping_no_nl = b"{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"ping\"}";
+    crate::serve(
+        &mut s,
+        std::io::Cursor::new(&ping_no_nl[..]),
+        &mut out_no_nl,
+    )
+    .unwrap();
+    assert!(String::from_utf8(out_no_nl).unwrap().contains("\"id\":2"));
     let bad_utf8: &[u8] = b"\xff\xfe\n";
     let err = crate::serve(&mut s, std::io::Cursor::new(bad_utf8), std::io::sink()).unwrap_err();
     assert_eq!(err.kind(), std::io::ErrorKind::InvalidData);
+}
+
+#[test]
+fn tools_call_without_arguments_defaults_and_skips_binary_open_buffers() {
+    let root = workspace("default-args-and-binary");
+    let bin = root.join("blob.bin");
+    fs::write(&bin, [0u8, 1, 2, 3]).unwrap();
+    let host = FakeHost {
+        buffers: vec![bin, root.join("merge.txt")],
+        schema: None,
+    };
+    let mut s = Server::new(&root, host, "1.0.0").unwrap();
+    s.handle(&json!({"jsonrpc": "2.0", "id": 0, "method": "initialize",
+        "params": {"protocolVersion": "2025-06-18"}}));
+    // Omitting `arguments` defaults to `{}` and skips the unreadable binary open buffer.
+    let reply = s
+        .handle(&json!({"jsonrpc": "2.0", "id": 1, "method": "tools/call",
+            "params": {"name": "diagnostics"}}))
+        .unwrap();
+    assert_eq!(reply["result"]["isError"], false);
+    assert_eq!(
+        reply["result"]["structuredContent"]["diagnostics"][0]["path"],
+        json!("merge.txt")
+    );
+    // Optional string argument (`schema`) is parsed when supplied as a string.
+    let db_reply = s
+        .handle(&json!({"jsonrpc": "2.0", "id": 2, "method": "tools/call",
+            "params": {"name": "db_tables", "arguments": {"connection": "app", "schema": "public"}}}))
+        .unwrap();
+    assert_eq!(db_reply["result"]["isError"], true);
 }

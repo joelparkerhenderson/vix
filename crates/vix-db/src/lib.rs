@@ -1949,5 +1949,6 @@ mod tests {
             View::Workbench,
             "an unclaimed chord changes nothing"
         );
+        assert_eq!(object_triples(vec![vec!["only_one".into()]]), Vec::new());
     }
 }

@@ -63,19 +63,19 @@ fn message_rows(app: &App, id: &ConversationId, m: &Message) -> Vec<(String, boo
 /// Break `text` into rows at most `width` columns wide, by display width.
 fn wrap(text: &str, width: usize) -> Vec<String> {
     let width = width.max(1);
-    let mut rows = vec![String::new()];
+    let mut rows = Vec::new();
+    let mut cur = String::new();
     let mut used = 0;
     for c in text.chars() {
         let w = c.width().unwrap_or(0);
         if used.plus(w) > width && used > 0 {
-            rows.push(String::new());
+            rows.push(std::mem::take(&mut cur));
             used = 0;
         }
-        if let Some(last) = rows.last_mut() {
-            last.push(c);
-        }
+        cur.push(c);
         used = used.plus(w);
     }
+    rows.push(cur);
     rows
 }
 
@@ -438,6 +438,89 @@ mod tests {
         let buf = term.backend().buffer();
         let text: String = (0..20).map(|x| buf[(x, 0)].symbol()).collect();
         assert!(text.contains("alice"), "{text:?}");
+    }
+
+    #[test]
+    fn l2_im_dock_and_dialogs_cover_session_scroll_highlight_and_threads() {
+        use super::{draw_im_dialog, draw_im_dock, draw_messages};
+        use crate::app::cov4::{app_at, temp};
+        use crate::app::im::ImDialog;
+        use ratatui::{Terminal, backend::TestBackend, layout::Rect};
+        use vix_im::{Conversation, ConversationId, ConversationKind, Message};
+
+        let dir = temp("l2-im-cov");
+        let mut app = app_at(&dir);
+        app.settings_path = Some(dir.join("vix-test-config.toml"));
+        let mut term = Terminal::new(TestBackend::new(60, 12)).unwrap();
+
+        // Empty inbox hits draw_messages early return.
+        app.im.inbox = vix_im::Inbox::new("me", vix_im::CaseMapping::Rfc1459);
+        term.draw(|f| draw_messages(&mut app, f, Rect::new(0, 0, 40, 6)))
+            .unwrap();
+
+        // Session conversation exercises cowork_roster branch + overflowing message scroll + selection.
+        let sess = ConversationId::new("session/demo");
+        app.im.inbox.add(Conversation::new(
+            sess.clone(),
+            ConversationKind::Session,
+            "Session",
+        ));
+        for i in 0..12 {
+            app.im
+                .inbox
+                .push(&sess, Message::text("bob", i, format!("line {i} hello")));
+        }
+        app.im.panel.select(&mut app.im.inbox, &sess);
+        app.im.panel.up(&app.im.inbox);
+        term.draw(|f| draw_im_dock(&mut app, f, Rect::new(0, 0, 50, 10)))
+            .unwrap();
+
+        // Share dialog with plain text (non-Snippet) covers false branch of Snippet check.
+        app.im_dialog = Some(ImDialog::Share {
+            to: sess,
+            title: "Session".into(),
+            message: Message::text("me", 0, "plain share"),
+        });
+        term.draw(|f| draw_im_dialog(&app, f, Rect::new(0, 0, 60, 12)))
+            .unwrap();
+
+        // Threads dialog: empty list, outdated thread, and thread with no messages.
+        app.im_dialog = Some(ImDialog::Threads {
+            ids: Vec::new(),
+            selected: 0,
+        });
+        term.draw(|f| draw_im_dialog(&app, f, Rect::new(0, 0, 60, 12)))
+            .unwrap();
+
+        app.im.threads.threads.push(vix_im::Thread {
+            id: "t-out".into(),
+            path: "missing.rs".into(),
+            anchor_text: "old".into(),
+            context_before: Vec::new(),
+            context_after: Vec::new(),
+            start_line: 1,
+            end_line: 1,
+            resolved: false,
+            messages: vec![Message::text("alice", 10, "stale")],
+        });
+        app.im.threads.outdated.insert("t-out".into());
+        app.im.threads.threads.push(vix_im::Thread {
+            id: "t-empty".into(),
+            path: "empty.rs".into(),
+            anchor_text: "x".into(),
+            context_before: Vec::new(),
+            context_after: Vec::new(),
+            start_line: 2,
+            end_line: 2,
+            resolved: false,
+            messages: Vec::new(),
+        });
+        app.im_dialog = Some(ImDialog::Threads {
+            ids: vec!["t-out".into(), "t-empty".into()],
+            selected: 0,
+        });
+        term.draw(|f| draw_im_dialog(&app, f, Rect::new(0, 0, 60, 12)))
+            .unwrap();
     }
 }
 

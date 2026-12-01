@@ -129,17 +129,15 @@ impl SharedPath {
             ".kdbx",
             ".gpg",
         ];
-        let parts: Vec<String> = self.0.split('/').map(str::to_ascii_lowercase).collect();
-        let Some((name, dirs)) = parts.split_last() else {
-            return false;
-        };
+        let mut dirs: Vec<String> = self.0.split('/').map(str::to_ascii_lowercase).collect();
+        let name = dirs.pop().unwrap_or_default();
         dirs.iter().any(|d| DIRS.contains(&d.as_str()))
             || DIRS.contains(&name.as_str())
             || name.starts_with(".env")
             || NAMES.contains(&name.as_str())
             || KEYS
                 .iter()
-                .any(|k| name == k || name.strip_prefix(k) == Some(".pub"))
+                .any(|k| name == *k || name.strip_prefix(k) == Some(".pub"))
             || EXTS.iter().any(|e| name.ends_with(e))
     }
 

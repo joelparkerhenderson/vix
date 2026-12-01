@@ -1803,13 +1803,16 @@ mod tests {
             { "range": {"start":{"line":0,"character":0},"end":{"line":0,"character":3}},
               "severity": 2, "message": "pulled" } ] });
         let (main, related) = parse_document_diagnostic_report(&result).expect("a report");
-        let DiagnosticReport::Full { result_id, items } = main else {
-            panic!("expected a full report");
-        };
-        assert_eq!(result_id.as_deref(), Some("r1"));
-        assert_eq!(items.len(), 1);
-        assert_eq!(items[0].message, "pulled");
-        assert_eq!(items[0].severity, Severity::Warning);
+        assert!(matches!(
+            main,
+            DiagnosticReport::Full {
+                result_id: Some(ref id),
+                ref items,
+            } if id == "r1"
+                && items.len() == 1
+                && items[0].message == "pulled"
+                && items[0].severity == Severity::Warning
+        ));
         assert!(related.is_empty());
     }
 
@@ -2206,10 +2209,25 @@ mod tests {
             ]
         }))
         .unwrap();
-        let SemanticTokensReply::Edits { result_id, edits } = reply else {
-            panic!("expected edits");
-        };
-        assert_eq!(result_id.as_deref(), Some("2"));
+        let edits = vec![
+            SemanticTokensEdit {
+                start: 5,
+                delete_count: 5,
+                data: Vec::new(),
+            },
+            SemanticTokensEdit {
+                start: 0,
+                delete_count: 1,
+                data: vec![1],
+            },
+        ];
+        assert_eq!(
+            reply,
+            SemanticTokensReply::Edits {
+                result_id: Some("2".into()),
+                edits: edits.clone(),
+            }
+        );
         let previous = [0, 0, 3, 0, 0, 1, 2, 3, 1, 0];
         assert_eq!(
             apply_semantic_tokens_edits(&previous, &edits),
@@ -2697,5 +2715,33 @@ mod tests {
         assert_eq!(workspace_symbol_params("foo")["query"], json!("foo"));
         assert_eq!(did_save_params("u", "hi")["text"], json!("hi"));
         assert_eq!(formatting_params("u", 4)["options"]["tabSize"], json!(4));
+        // Non-array / non-matching JSON inputs for parsers return empty/None cleanly.
+        assert_eq!(parse_text_edits(&Value::Null), Vec::new());
+        assert_eq!(parse_folding_ranges(&Value::Null), Vec::new());
+        assert_eq!(parse_code_lenses(&Value::Null), Vec::new());
+        assert_eq!(parse_selection_ranges(&Value::Null), Vec::new());
+        assert_eq!(parse_linked_editing_ranges(&Value::Null), Vec::new());
+        assert_eq!(parse_workspace_symbols(&Value::Null), Vec::new());
+        assert_eq!(
+            parse_semantic_tokens_reply(&json!({"edits": "not-an-array"})),
+            None
+        );
+        assert_eq!(
+            parse_progress(&json!({"token": true, "value": {"kind": "end"}})),
+            None
+        );
+        // Unresolved lens with missing/invalid range is ignored.
+        let (resolved, unresolved) = parse_code_lens_list(&json!([{"data": 1}]));
+        assert!(resolved.is_empty() && unresolved.is_empty());
+        // Selection range node without `range` still walks `parent`.
+        let sel = parse_selection_ranges(&json!([{
+            "parent": {"range": {"start": {"line": 1, "character": 0}, "end": {"line": 1, "character": 3}}}
+        }]));
+        assert_eq!(sel.len(), 1);
+        // Resource-op entry in `documentChanges` (no `textDocument`/`edits`) is ignored.
+        let ws = parse_workspace_edit(&json!({
+            "documentChanges": [{"kind": "create", "uri": "file:///new.rs"}]
+        }));
+        assert_eq!(ws, Vec::new());
     }
 }

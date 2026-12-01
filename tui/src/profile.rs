@@ -153,8 +153,13 @@ impl Profiler {
     /// not empty.
     #[must_use]
     pub fn from_env() -> Option<Profiler> {
-        std::env::var_os(ENV)
-            .filter(|v| !v.is_empty())
+        Self::from_env_value(std::env::var_os(ENV))
+    }
+
+    /// Build a profiler from an optional `VIX_PROFILE` environment value.
+    #[must_use]
+    fn from_env_value(val: Option<std::ffi::OsString>) -> Option<Profiler> {
+        val.filter(|v| !v.is_empty())
             .map(|v| Profiler::new(PathBuf::from(v)))
     }
 
@@ -175,14 +180,23 @@ impl Profiler {
 
     /// Record that `phase` took `took`.
     pub fn record(&mut self, phase: Phase, took: Duration) {
-        let i = phase.index();
-        if let Some(count) = self.counts.get_mut(i) {
-            *count = count.plus(1);
-        }
+        let [c_tick, c_draw, c_input, c_i2f] = &mut self.counts;
+        let count = match phase {
+            Phase::Tick => c_tick,
+            Phase::Draw => c_draw,
+            Phase::Input => c_input,
+            Phase::InputToFrame => c_i2f,
+        };
+        *count = count.plus(1);
         let micros = u32::try_from(took.as_micros()).unwrap_or(u32::MAX);
-        if let Some(samples) = self.samples.get_mut(i)
-            && samples.len() < MAX_SAMPLES
-        {
+        let [s_tick, s_draw, s_input, s_i2f] = &mut self.samples;
+        let samples = match phase {
+            Phase::Tick => s_tick,
+            Phase::Draw => s_draw,
+            Phase::Input => s_input,
+            Phase::InputToFrame => s_i2f,
+        };
+        if samples.len() < MAX_SAMPLES {
             samples.push(micros);
         }
         if phase == Phase::InputToFrame {
@@ -409,14 +423,25 @@ mod tests {
         p.sample_memory(t0 + Duration::from_millis(500));
         assert_eq!(p.memory.samples, first, "not due yet");
         p.sample_memory(t0 + MEMORY_EVERY + Duration::from_millis(1));
-        if cfg!(any(
-            target_os = "linux",
-            target_os = "macos",
-            target_os = "windows"
-        )) {
+        #[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
+        {
             assert_eq!((first, p.memory.samples), (1, 2));
             assert!(p.memory.peak > 0);
         }
+    }
+
+    #[test]
+    fn l2_from_env_value_and_sample_cap_notice() {
+        assert!(Profiler::from_env_value(None).is_none());
+        assert!(Profiler::from_env_value(Some(std::ffi::OsString::new())).is_none());
+        assert!(Profiler::from_env_value(Some("out.txt".into())).is_some());
+
+        let mut p = Profiler::new(PathBuf::from("unused"));
+        p.samples[0] = vec![1; MAX_SAMPLES];
+        p.counts[0] = u64::try_from(MAX_SAMPLES).unwrap();
+        p.record(Phase::Tick, Duration::from_micros(5));
+        assert_eq!(p.samples[0].len(), MAX_SAMPLES);
+        assert!(p.report().contains("only the first"));
     }
 
     #[test]

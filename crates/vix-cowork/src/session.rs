@@ -1274,7 +1274,7 @@ mod tests {
         deliver(o2, &mut [&mut g1, &mut g2]);
         // g1 claims to be the host.
         let Some(Message::Presence(mut p)) = g1.cursor(&path("a"), 2, None) else {
-            panic!("no presence");
+            unreachable!()
         };
         p.peer = PeerId::HOST;
         let h = host.handle(g1.me(), Message::Presence(p)).unwrap();
@@ -1325,7 +1325,7 @@ mod tests {
         deliver(o2, &mut [&mut g1, &mut g2]);
         // g2's edit arrives on g1's connection: authored by the wrong peer.
         let Some(Message::Update { bytes, .. }) = g2.edit(&path("a"), 0, 0, "z").unwrap() else {
-            panic!("no update");
+            unreachable!()
         };
         let h = host
             .handle(
@@ -1685,7 +1685,7 @@ mod tests {
         deliver(o2, &mut [&mut g1, &mut g2]);
 
         let Message::Chat(mut forged) = g1.chat(line("hi")).unwrap() else {
-            panic!("not a chat message");
+            unreachable!()
         };
         assert_eq!(forged.from, g1.me(), "the guest fills in its own id");
         forged.from = PeerId::HOST;
@@ -1697,8 +1697,27 @@ mod tests {
         assert!(matches!(&events[0], (to, GuestEvent::Chat(l))
             if *to == g2.me() && l.from == g1.me() && l.body == "hi"));
 
+        assert!(matches!(
+            GuestSession::from_welcome(
+                &Message::Error {
+                    code: ErrorCode::Declined
+                },
+                DEFAULT_CAP_BYTES
+            ),
+            Err(CoworkError::PermissionDenied)
+        ));
         let out = host.chat(line("welcome")).unwrap();
         let events = deliver(out, &mut [&mut g1, &mut g2]);
+        // Cap `0` clamps to 1 byte (`clamp_cap`), and a huge edit triggers `ErrorCode::TooLarge`.
+        let mut tiny = HostSession::new("Tiny", 0);
+        tiny.share(&path("a"), "").unwrap();
+        let (mut ge, oe) = join(&mut tiny, "Ge", Permission::Edit);
+        deliver(oe, &mut [&mut ge]);
+        let big = Message::Update {
+            path: path("a"),
+            bytes: vec![0u8; 16],
+        };
+        let _ = tiny.handle(ge.me(), big);
         assert_eq!(events.len(), 2);
         assert!(
             events
@@ -1872,5 +1891,54 @@ mod tests {
             )
             .unwrap();
         assert_eq!(h.open, Vec::new());
+    }
+
+    #[test]
+    fn edge_cases_for_noop_edit_oob_cursor_oversized_update_and_unknown_messages() {
+        // `within` clamps 0 to 1.
+        assert_eq!(within(0, 80), 1);
+
+        let mut host = HostSession::new("Host", 8);
+        host.share(&path("a"), "hi").unwrap();
+        // No-op host edit produces no outbound messages.
+        assert_eq!(host.local_edit(&path("a"), 0, 0, "").unwrap(), Vec::new());
+        // Out-of-bounds cursor offset cannot anchor and produces no messages.
+        assert_eq!(host.local_cursor(&path("a"), usize::MAX, None), Vec::new());
+
+        // Guest update that would exceed the host's document cap gets ErrorCode::TooLarge.
+        let (mut ed, o) = join(&mut host, "Ed", Permission::Edit);
+        deliver(o, &mut [&mut ed]);
+        // Craft an update authored by `ed.me()` from a higher-cap clone of the same doc.
+        let snap = host.doc(&path("a")).unwrap().snapshot().unwrap();
+        let mut big_doc = SharedDoc::from_snapshot(ed.me(), &snap, 1024).unwrap();
+        let big_bytes = big_doc.edit(0, 0, "0123456789").unwrap().unwrap();
+        let h = host
+            .handle(
+                ed.me(),
+                Message::Update {
+                    path: path("a"),
+                    bytes: big_bytes,
+                },
+            )
+            .unwrap();
+        assert_eq!(
+            h.out,
+            vec![HostSession::refuse(ed.me(), ErrorCode::TooLarge)]
+        );
+        assert_eq!(h.disconnect, vec![ed.me()]);
+
+        // Guest ignores an update for an unknown path and handles PeerLeft for an unknown peer.
+        assert_eq!(
+            ed.handle(Message::Update {
+                path: path("unknown.rs"),
+                bytes: Vec::new(),
+            })
+            .unwrap(),
+            Vec::new()
+        );
+        assert_eq!(
+            ed.handle(Message::PeerLeft { peer: PeerId(99) }).unwrap(),
+            vec![GuestEvent::Presence]
+        );
     }
 }

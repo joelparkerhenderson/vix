@@ -152,27 +152,24 @@ impl App {
     /// event-loop iteration; cheap when no walk is running. A list for
     /// folders the workspace no longer has is dropped.
     pub fn poll_file_index(&mut self) {
-        let files = {
-            let Some(job) = self.file_index_job.as_ref() else {
-                return;
-            };
-            match job.rx.try_recv() {
-                Ok(files) => files,
-                Err(TryRecvError::Empty) => return,
-                Err(TryRecvError::Disconnected) => {
-                    // The worker died: what the first pass found is all there is.
-                    self.file_index_job = None;
-                    if self.file_index_state == FileIndexState::Building {
-                        self.file_index_state = FileIndexState::CutShort;
-                    }
-                    return;
-                }
-            }
-        };
-        let Some(job) = self.file_index_job.take() else {
+        let Some(job) = self.file_index_job.as_ref() else {
             return;
         };
-        if job.folders != self.workspace_folders {
+        let files = match job.rx.try_recv() {
+            Ok(files) => files,
+            Err(TryRecvError::Empty) => return,
+            Err(TryRecvError::Disconnected) => {
+                // The worker died: what the first pass found is all there is.
+                self.file_index_job = None;
+                if self.file_index_state == FileIndexState::Building {
+                    self.file_index_state = FileIndexState::CutShort;
+                }
+                return;
+            }
+        };
+        let folders = job.folders.clone();
+        self.file_index_job = None;
+        if folders != self.workspace_folders {
             return;
         }
         self.file_index_state = if files.len() >= FILE_INDEX_CAP {
@@ -182,7 +179,7 @@ impl App {
         };
         self.file_index = files;
         self.watch_scan.index_changed();
-        self.file_index_folders.clone_from(&job.folders);
+        self.file_index_folders = folders;
         if self.palette.is_some() {
             self.recompute_palette();
         }

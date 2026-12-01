@@ -319,45 +319,44 @@ impl Browser {
 
     /// Keys while the schema compare is open.
     pub(crate) fn key_compare(&mut self, key: KeyEvent, page: usize) -> Outcome {
-        let Some(screen) = self.compare.as_ref().map(|c| c.screen) else {
+        let Some(c) = self.compare.as_mut() else {
             return Outcome::Consumed;
         };
-        match screen {
+        match c.screen {
             Screen::Pick => self.key_compare_pick(key),
             Screen::Password => self.key_compare_password(key),
             Screen::Working => {
                 // Reading can be abandoned; a running migration cannot.
-                if key.code == KeyCode::Esc
-                    && let Some(c) = self.compare.as_mut()
-                    && !c.running_migration()
-                {
+                if key.code == KeyCode::Esc && !c.running_migration() {
                     c.pending = None;
                     c.screen = Screen::Pick;
                 }
             }
             Screen::Review => self.key_compare_review(key, page),
-            Screen::Confirm => self.key_compare_confirm(key),
+            Screen::Confirm => match key.code {
+                KeyCode::Enter | KeyCode::Char('y') => self.run_compare(),
+                KeyCode::Esc | KeyCode::Char('n' | 'q') => c.screen = Screen::Review,
+                _ => {}
+            },
             Screen::SavePath => self.key_compare_save(key),
             Screen::Script => {
-                if let Some(c) = self.compare.as_mut() {
-                    let step = page.max(1);
-                    match key.code {
-                        KeyCode::Up | KeyCode::Char('k') => {
-                            c.script_scroll = sub_or(c.script_scroll, 1, 0);
-                        }
-                        KeyCode::Down | KeyCode::Char('j') => {
-                            c.script_scroll = add_or(c.script_scroll, 1, usize::MAX);
-                        }
-                        KeyCode::PageUp => c.script_scroll = sub_or(c.script_scroll, step, 0),
-                        KeyCode::PageDown => {
-                            c.script_scroll = add_or(c.script_scroll, step, usize::MAX);
-                        }
-                        KeyCode::Home => c.script_scroll = 0,
-                        KeyCode::Esc | KeyCode::Char('q') | KeyCode::Enter => {
-                            c.screen = Screen::Review;
-                        }
-                        _ => {}
+                let step = page.max(1);
+                match key.code {
+                    KeyCode::Up | KeyCode::Char('k') => {
+                        c.script_scroll = sub_or(c.script_scroll, 1, 0);
                     }
+                    KeyCode::Down | KeyCode::Char('j') => {
+                        c.script_scroll = add_or(c.script_scroll, 1, usize::MAX);
+                    }
+                    KeyCode::PageUp => c.script_scroll = sub_or(c.script_scroll, step, 0),
+                    KeyCode::PageDown => {
+                        c.script_scroll = add_or(c.script_scroll, step, usize::MAX);
+                    }
+                    KeyCode::Home => c.script_scroll = 0,
+                    KeyCode::Esc | KeyCode::Char('q') | KeyCode::Enter => {
+                        c.screen = Screen::Review;
+                    }
+                    _ => {}
                 }
             }
         }
@@ -669,19 +668,6 @@ impl Browser {
         } else {
             t!("msg.db_read_only_on").to_string()
         });
-    }
-
-    /// Keys on the run confirmation: Enter/`y` runs, Esc/`n` goes back.
-    fn key_compare_confirm(&mut self, key: KeyEvent) {
-        match key.code {
-            KeyCode::Enter | KeyCode::Char('y') => self.run_compare(),
-            KeyCode::Esc | KeyCode::Char('n' | 'q') => {
-                if let Some(c) = self.compare.as_mut() {
-                    c.screen = Screen::Review;
-                }
-            }
-            _ => {}
-        }
     }
 
     /// Run the migration on the target in one transaction, on a background
@@ -1489,6 +1475,41 @@ mod tests {
         b.start_compare(None);
         assert_eq!(b.compare().unwrap().screen, Screen::Pick);
         assert!(b.message.is_some());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn keyring_save_failure_and_review_empty_space_and_unclaimed_key() {
+        let dir = scratch("keyring-and-review");
+        let mut b = at_review(&dir, true);
+        // Keyring save fails when system keyring is not installed (tests).
+        b.compare
+            .as_mut()
+            .unwrap()
+            .target
+            .as_mut()
+            .unwrap()
+            .store_keyring = true;
+        with_pending(
+            &mut b,
+            Work::Connected {
+                session: memory_session(),
+                tunnel: None,
+                snapshot: Ok(Snapshot::new(connect::Kind::Sqlite, "main")),
+            },
+            "typed-secret",
+        );
+        b.poll_compare();
+        assert_eq!(
+            b.message,
+            Some(t!("msg.db_keyring_save_failed").to_string())
+        );
+
+        // Space on an empty changes list and an unclaimed key on Review are no-ops.
+        b.compare.as_mut().unwrap().checked.clear();
+        press(&mut b, KeyCode::Char(' '));
+        press(&mut b, KeyCode::Char('z'));
+        assert_eq!(b.compare().unwrap().screen, Screen::Review);
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

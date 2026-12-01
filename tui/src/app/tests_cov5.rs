@@ -11,7 +11,6 @@ use vix_input::{KeyCode, KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
 use super::chooser::ChooserSlot;
 use super::cov4::{alt, app_at, buffer_with, code, key, temp};
 use super::edit_surface::EditSlot;
-#[cfg(feature = "lsp")]
 use super::info_panel::InfoSlot;
 use super::{App, AppFlags, Confirm, ConfirmKind, Focus, MacroState};
 
@@ -454,11 +453,12 @@ fn isolated_config_writers_cover_snippets_themes_spell_macros_import_and_db_stor
     )
     .unwrap();
     app.import_settings(&bundle_path.display().to_string());
+    let expected_preserved = t!("msg.settings_import_command_fields_preserved");
     assert!(
         app.messages
             .items
             .iter()
-            .any(|m| m.text == t!("msg.settings_import_command_fields_preserved"))
+            .any(|m| m.text == expected_preserved.as_ref())
     );
 
     #[cfg(feature = "sql")]
@@ -503,29 +503,28 @@ fn ui_scrollbars_and_terminal_copy_cover_remaining_overlay_branches() {
     app.choice_list = None;
 
     // Terminal copy: with open terminal + active tab, then with no active tab.
-    #[cfg(feature = "terminal")]
+    #[cfg(all(unix, feature = "terminal"))]
     {
         let empty: &[&str] = &[];
-        if let Ok(term) = crate::terminal::Terminal::open_command(
+        let term = crate::terminal::Terminal::open_command(
             std::path::Path::new("true"),
             empty,
             &dir,
             6,
             40,
             100,
-        ) {
-            app.terminals.push(term);
-            app.run_action("terminal.copy");
-            assert_eq!(app.status, t!("status.terminal_copied").to_string());
-            app.editor.tabs.clear();
-            app.run_action("terminal.copy");
-        }
+        )
+        .unwrap();
+        app.terminals.push(term);
+        app.run_action("terminal.copy");
+        assert_eq!(app.status, t!("status.terminal_copied").to_string());
+        app.editor.tabs.clear();
+        app.run_action("terminal.copy");
     }
 }
 
 #[test]
 fn settings_apply_theme_fallback_reroot_and_keybinding_editor_ui() {
-    use vix_keybinding_editor_panel::{Panel as KbPanel, Row as KbRow, Source as KbSource};
     let dir = temp("cov5-settings-kb");
     let other = temp("cov5-settings-kb-other");
     let mut app = app_at(&dir);
@@ -569,29 +568,29 @@ fn settings_apply_theme_fallback_reroot_and_keybinding_editor_ui() {
 
     // `ui/help.rs`: keybinding editor with User + Script sources and an empty-match query.
     let rows = vec![
-        KbRow {
+        vix_keybinding_editor_panel::Row {
             key_token: "C-s".into(),
             key_display: "Ctrl+S".into(),
             action_id: "file.save".into(),
             action_title: "Save".into(),
-            source: KbSource::BuiltIn,
+            source: vix_keybinding_editor_panel::Source::BuiltIn,
         },
-        KbRow {
+        vix_keybinding_editor_panel::Row {
             key_token: "C-k".into(),
             key_display: "Ctrl+K".into(),
             action_id: "edit.cut".into(),
             action_title: "Cut".into(),
-            source: KbSource::User,
+            source: vix_keybinding_editor_panel::Source::User,
         },
-        KbRow {
+        vix_keybinding_editor_panel::Row {
             key_token: "C-j".into(),
             key_display: "Ctrl+J".into(),
             action_id: "script.foo".into(),
             action_title: "Foo".into(),
-            source: KbSource::Script("myplugin".into()),
+            source: vix_keybinding_editor_panel::Source::Script("myplugin".into()),
         },
     ];
-    app.keybinding_editor = Some(KbPanel::open(rows));
+    app.keybinding_editor = Some(vix_keybinding_editor_panel::Panel::open(rows));
     let _ = draw_app(&mut app, 90, 14);
     app.keybinding_editor.as_mut().unwrap().query = "zzzz-no-match-anywhere".into();
     let _ = draw_app(&mut app, 90, 14);
@@ -726,55 +725,54 @@ fn git_graph_file_browser_scrollbars_clangd_org_dblocks_rebase_and_ai_branches()
 
     // `tutor.rs`: `tutor_restart_chapter` handles an unwritable chapter path.
     app.open_tutor();
-    if let Some(p) = app.active_path() {
-        let _ = std::fs::remove_file(&p);
-        let _ = std::fs::create_dir_all(&p);
-        app.tutor_restart_chapter();
-        let _ = std::fs::remove_dir_all(&p);
-    }
+    let p = app.active_path().unwrap();
+    let _ = std::fs::remove_file(&p);
+    let _ = std::fs::create_dir_all(&p);
+    app.tutor_restart_chapter();
+    let _ = std::fs::remove_dir_all(&p);
 
     // `terminal.rs`: mouse down -> drag -> up selects and copies from terminal.
-    #[cfg(feature = "terminal")]
+    #[cfg(all(unix, feature = "terminal"))]
     {
         let empty: &[&str] = &[];
-        if let Ok(term) = crate::terminal::Terminal::open_command(
+        let term = crate::terminal::Terminal::open_command(
             std::path::Path::new("true"),
             empty,
             &dir,
             6,
             40,
             100,
-        ) {
-            app.terminals.push(term);
-            app.terminals.set_shown(true);
-            app.layout.terminal = ratatui::layout::Rect::new(0, 0, 40, 6);
-            assert!(app.terminal_mouse(left_click(1, 1)));
-            assert!(app.terminal_mouse(MouseEvent {
-                kind: MouseEventKind::Drag(MouseButton::Left),
-                column: 5,
-                row: 1,
-                modifiers: KeyModifiers::NONE,
-            }));
-            assert!(app.terminal_mouse(MouseEvent {
-                kind: MouseEventKind::Up(MouseButton::Left),
-                column: 5,
-                row: 1,
-                modifiers: KeyModifiers::NONE,
-            }));
-            assert!(app.terminal_mouse(MouseEvent {
-                kind: MouseEventKind::ScrollUp,
-                column: 1,
-                row: 1,
-                modifiers: KeyModifiers::NONE,
-            }));
-            assert!(app.terminal_mouse(MouseEvent {
-                kind: MouseEventKind::ScrollDown,
-                column: 1,
-                row: 1,
-                modifiers: KeyModifiers::NONE,
-            }));
-            app.terminals.set_shown(false);
-        }
+        )
+        .unwrap();
+        app.terminals.push(term);
+        app.terminals.set_shown(true);
+        app.layout.terminal = ratatui::layout::Rect::new(0, 0, 40, 6);
+        assert!(app.terminal_mouse(left_click(1, 1)));
+        assert!(app.terminal_mouse(MouseEvent {
+            kind: MouseEventKind::Drag(MouseButton::Left),
+            column: 5,
+            row: 1,
+            modifiers: KeyModifiers::NONE,
+        }));
+        assert!(app.terminal_mouse(MouseEvent {
+            kind: MouseEventKind::Up(MouseButton::Left),
+            column: 5,
+            row: 1,
+            modifiers: KeyModifiers::NONE,
+        }));
+        assert!(app.terminal_mouse(MouseEvent {
+            kind: MouseEventKind::ScrollUp,
+            column: 1,
+            row: 1,
+            modifiers: KeyModifiers::NONE,
+        }));
+        assert!(app.terminal_mouse(MouseEvent {
+            kind: MouseEventKind::ScrollDown,
+            column: 1,
+            row: 1,
+            modifiers: KeyModifiers::NONE,
+        }));
+        app.terminals.set_shown(false);
     }
 }
 
@@ -1101,17 +1099,16 @@ fn chooser_slots_task_problems_crash_notice_and_debug_exception_toggle() {
     assert!(loc.is_some());
 
     // 3. `crash_report.rs`: `notice_crash_report` and `help.crash_report` when a report exists.
-    if let Some(cdir) = crate::crash::crashes_dir() {
-        std::fs::create_dir_all(&cdir).unwrap();
-        let rep = cdir.join("crash-20261130T000001Z.txt");
-        std::fs::write(&rep, "Vix crash report\nmessage: cov5\n").unwrap();
-        app.notice_crash_report();
-        assert_eq!(app.status, t!("status.crash_report_waiting").to_string());
-        app.report_crash();
-        assert!(app.confirm.is_some());
-        app.confirm = None;
-        let _ = std::fs::remove_file(&rep);
-    }
+    let cdir = crate::crash::crashes_dir().unwrap();
+    std::fs::create_dir_all(&cdir).unwrap();
+    let rep = cdir.join("crash-20261130T000001Z.txt");
+    std::fs::write(&rep, "Vix crash report\nmessage: cov5\n").unwrap();
+    app.notice_crash_report();
+    assert_eq!(app.status, t!("status.crash_report_waiting").to_string());
+    app.report_crash();
+    assert!(app.confirm.is_some());
+    app.confirm = None;
+    let _ = std::fs::remove_file(&rep);
 
     // 4. `debug_panel.rs`: toggle an exception filter ON then OFF (`on.remove(i)`).
     let ids = vec!["raised".to_string(), "uncaught".to_string()];
@@ -1496,9 +1493,11 @@ fn wave_b_app_rs_and_guards_sweep() {
             app.settings.ai_provider = "openai".into();
             app.settings.ai_model = "gpt-test".into();
             app.settings.ai_api_key_command = "false".into();
-            if let Some(rx) = app.spawn_ai("p", "hello") {
-                let _ = rx.recv_timeout(std::time::Duration::from_secs(2));
-            }
+            // A dead loopback endpoint: never the real provider, even if a
+            // key turns up in the keyring.
+            app.settings.ai_endpoint = "http://127.0.0.1:1/v1/chat/completions".into();
+            let rx = app.spawn_ai("p", "hello").unwrap();
+            let _ = rx.recv_timeout(std::time::Duration::from_secs(2));
         }
     }
 
@@ -1684,4 +1683,273 @@ fn wave_c_modal_git_search_terminal_picker_and_ui_branches() {
         let _ = draw_app(&mut gapp, 80, 16);
         gapp.git_panel = None;
     }
+}
+
+#[test]
+#[allow(clippy::too_many_lines, reason = "multi-scenario coverage test")]
+fn wave_d2_tui_branches() {
+    let dir = temp("cov5-wave-d2");
+    let mut app = app_at(&dir);
+
+    // 1. `picker_panels.rs`: out-of-range nerd/x11 selection + theme save failure.
+    app.run_action("tools.nerd_palette");
+    app.info.nerd_palette_mut().unwrap().selected = usize::MAX;
+    app.on_key(code(KeyCode::Enter));
+    app.info = None;
+
+    app.run_action("tools.x11_colors");
+    app.x11_panel.as_mut().unwrap().selected = usize::MAX;
+    app.on_key(code(KeyCode::Enter));
+    app.flags.insert(AppFlags::THEME_EDITOR_PICKING);
+    app.on_key(code(KeyCode::Enter));
+    app.flags.remove(AppFlags::THEME_EDITOR_PICKING);
+    app.x11_panel = None;
+
+    // `save_theme_as` with a path separator fails `std::fs::write`.
+    app.open_theme_editor();
+    app.save_theme_as("nonexistent-subdir/bad");
+    app.close_theme_editor();
+
+    // 2. `command_palette.rs`: recents boost for menu + catalog commands,
+    //    `workspace_symbol_entries` hitting MAX_RESULTS (200), and image preview = None.
+    app.command_recents = vec![
+        "cursor_down".into(),
+        "tools.system_info".into(),
+        "view.theme".into(),
+    ];
+    let _ = app.palette_entries(crate::palette::Mode::Commands, "");
+    let _ = app.palette_entries(crate::palette::Mode::Commands, "down");
+    let _ = app.palette_entries(crate::palette::Mode::Commands, "system");
+
+    let many_syms = dir.join("many.rs");
+    let mut body = String::new();
+    for i in 0..210 {
+        let _ = std::fmt::Write::write_fmt(&mut body, format_args!("fn f{i}() {{}}\n"));
+    }
+    std::fs::write(&many_syms, body).unwrap();
+    app.file_index = vec![many_syms.clone(), many_syms];
+    let ws = app.palette_entries(crate::palette::Mode::WorkspaceSymbols, "f");
+    assert_eq!(ws.len(), 200);
+
+    // Non-UTF-8 cowork path exercises `palette_rel`'s `None` arm on Unix.
+    #[cfg(unix)]
+    {
+        use std::os::unix::ffi::OsStrExt;
+        let bad = std::ffi::OsStr::from_bytes(b"cowork:\xff/a.rs");
+        app.file_index = vec![std::path::PathBuf::from(bad)];
+        let entries = app.palette_entries(crate::palette::Mode::Files, "");
+        assert_eq!(entries.len(), 1);
+    }
+
+    // 3. `modal.rs`: `d<Left>`, unknown `g` suffix, read-only modal edit, macro switch tab.
+    app.settings.keymap = "vi".into();
+    app.settings.subsystems.modal_engine = true;
+    app.reset_keymap_modes();
+    buffer_with(&mut app, "abcdef\n", 3);
+    app.on_key(key('d'));
+    app.on_key(code(KeyCode::Left));
+    app.on_key(key('g'));
+    app.on_key(key('Z'));
+    // `g-` and `g+` on a fresh buffer with no history hit the `None => break` guard.
+    app.on_key(key('g'));
+    app.on_key(key('-'));
+    app.on_key(key('g'));
+    app.on_key(key('+'));
+    // Start recording a macro in tab 0, switch to a new tab, stop recording.
+    app.on_key(key('q'));
+    app.on_key(key('a'));
+    app.editor.new_tab_with_content("second\n");
+    app.on_key(key('q'));
+    app.settings.subsystems.modal_engine = false;
+    app.settings.keymap = "apple".into();
+    app.reset_keymap_modes();
+
+    // 4. `app.rs`: 2-char jump label prefix keeps `self.jump` open.
+    app.jump = Some(super::JumpMode {
+        labels: vec![("aa".into(), 0), ("ab".into(), 1)],
+        typed: String::new(),
+    });
+    app.on_key(key('a'));
+    assert!(app.jump.is_some());
+    app.jump = None;
+
+    // 6. `oc/workspace.rs`: devcontainer confirm + missing CLI + fake podman CLI.
+    #[cfg(feature = "oc")]
+    {
+        let dc_dir = temp("cov5-devcontainer");
+        std::fs::create_dir_all(dc_dir.join(".devcontainer")).unwrap();
+        std::fs::write(
+            dc_dir.join(".devcontainer/devcontainer.json"),
+            r#"{"name":"demo"}"#,
+        )
+        .unwrap();
+        let mut dc_app = app_at(&dc_dir);
+        dc_app.remote.devcontainer_cli = None;
+        dc_app.oc_devcontainer_reopen();
+        // Confirm with empty CLI exercises `devcontainer_up`'s missing-CLI branch.
+        dc_app.confirm = Some(Confirm {
+            message: "up?".into(),
+            paths: vec![dc_dir.join(".devcontainer/devcontainer.json")],
+            kind: ConfirmKind::DevcontainerUp,
+        });
+        dc_app.remote.devcontainer_prompt_at = None;
+        dc_app.devcontainer_confirm_key(key('y'));
+        // Fake CLI returning valid container JSON with an invalid container id exercises
+        // the `podman` + `parse_up` + `bad` error closure in `devcontainer_up`.
+        let fake_cli = dc_dir.join("fake-devcontainer.sh");
+        std::fs::write(
+            &fake_cli,
+            "#!/bin/sh\nprintf '{\"outcome\":\"success\",\"containerId\":\";bad\",\"remoteWorkspaceFolder\":\"/w\",\"remoteUser\":\"u\"}\\n'\n",
+        )
+        .unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mut perms = std::fs::metadata(&fake_cli).unwrap().permissions();
+            perms.set_mode(0o755);
+            std::fs::set_permissions(&fake_cli, perms).unwrap();
+        }
+        dc_app.settings.oc_engine = "podman".into();
+        dc_app.remote.devcontainer_cli = Some(fake_cli);
+        dc_app.confirm = Some(Confirm {
+            message: "up?".into(),
+            paths: vec![dc_dir.join(".devcontainer/devcontainer.json")],
+            kind: ConfirmKind::DevcontainerUp,
+        });
+        dc_app.devcontainer_confirm_key(key('y'));
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(3);
+        while dc_app.remote_busy() && std::time::Instant::now() < deadline {
+            dc_app.poll_remote();
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+    }
+}
+
+#[test]
+#[allow(clippy::too_many_lines, reason = "multi-scenario coverage test")]
+fn wave_e_tui_git_im_ai_and_ui_branches() {
+    let dir = temp("cov5-wave-e");
+    let mut app = app_at(&dir);
+
+    // 1. `app/git.rs`: `git_log_key` navigation (Up/Down/PageUp/PageDown/Esc),
+    //    `branch_key` Up/Down/Esc, `git_edit_description`, and `git.commit_ai` with empty diff.
+    #[cfg(feature = "git")]
+    {
+        let repo = temp("cov5-wave-e-git");
+        crate::git::run(&repo, &["init"]).unwrap();
+        let mut gapp = app_at(&repo);
+        gapp.git_log = Some(crate::git::LogPanel::new(
+            vec![
+                crate::git::LogEntry {
+                    sha: "1111111111111111111111111111111111111111".into(),
+                    abbrev: "1111111".into(),
+                    date: "2026-11-30".into(),
+                    author: "a".into(),
+                    subject: "first".into(),
+                },
+                crate::git::LogEntry {
+                    sha: "2222222222222222222222222222222222222222".into(),
+                    abbrev: "2222222".into(),
+                    date: "2026-11-30".into(),
+                    author: "a".into(),
+                    subject: "second".into(),
+                },
+            ],
+            crate::git::LogScope::Repo,
+        ));
+        for k in [
+            code(KeyCode::Down),
+            code(KeyCode::Up),
+            code(KeyCode::PageDown),
+            code(KeyCode::PageUp),
+            code(KeyCode::Esc),
+        ] {
+            gapp.git_log_key(k);
+        }
+        assert!(gapp.git_log.is_none());
+        gapp.chooser = Some(crate::app::chooser::Chooser::Branch(super::BranchChooser {
+            branches: vec!["main".into(), "dev".into()],
+            selected: 0,
+            merge: false,
+            gutter: false,
+        }));
+        gapp.branch_key(code(KeyCode::Up));
+        gapp.branch_key(code(KeyCode::Down));
+        gapp.branch_key(code(KeyCode::Esc));
+        assert!(gapp.chooser.is_none());
+        gapp.git_edit_description("test repo desc");
+        #[cfg(feature = "ai")]
+        {
+            // Staging an empty file satisfies `require_staged()` while `staged_diff` is empty.
+            let empty_f = repo.join("empty.txt");
+            std::fs::write(&empty_f, "").unwrap();
+            crate::git::run(&repo, &["add", "empty.txt"]).unwrap();
+            gapp.settings.ai = "on".into();
+            gapp.settings.ai_command = "cat".into();
+            gapp.run_action("git.status");
+            gapp.on_key(key('g'));
+            gapp.ai_replace = None;
+            gapp.git_panel = None;
+        }
+    }
+
+    // 2. `app/ai.rs`: `ai.explain` on an empty buffer hits `status.ai_no_input`.
+    #[cfg(feature = "ai")]
+    {
+        app.settings.ai = "on".into();
+        app.settings.ai_command = "cat".into();
+        buffer_with(&mut app, "", 0);
+        app.run_action("ai.explain");
+        assert_eq!(app.status, t!("status.ai_no_input").to_string());
+    }
+
+    // 3. `app/im_threads.rs`: jumping to a thread outside root hits `status.im_ref_outside`.
+    #[cfg(feature = "im")]
+    {
+        let th = vix_im::thread::Thread::new("ext-1", "../outside.rs", &["line 1"], 1, 1).unwrap();
+        app.im.threads.threads.push(th);
+        app.im_dialog = Some(crate::app::im::ImDialog::Threads {
+            ids: vec!["ext-1".into()],
+            selected: 0,
+        });
+        app.on_key(code(KeyCode::Enter));
+        assert_eq!(
+            app.status,
+            t!("status.im_ref_outside", reference = "../outside.rs").to_string()
+        );
+    }
+
+    // 4. `ui/picker_panels.rs`: Nerd palette scrolled to final partial row pads empty cells,
+    //    and theme editor draws a cleared color slot as `··`.
+    app.run_action("tools.nerd_palette");
+    let np = app.info.nerd_palette_mut().unwrap();
+    np.selected = np.len().saturating_sub(1);
+    let _ = draw_app(&mut app, 80, 14);
+    app.info = None;
+
+    app.open_theme_editor();
+    app.theme_editor.as_mut().unwrap().theme.menu_bar.foreground = None;
+    let _ = draw_app(&mut app, 80, 14);
+    app.close_theme_editor();
+
+    // 5. `ui/edit_surfaces.rs`: small viewport rendering for bytes/table/value/outline surfaces.
+    let raw = dir.join("e.bin");
+    std::fs::write(&raw, (0..128u8).collect::<Vec<_>>()).unwrap();
+    app.open_binary_file(&raw);
+    let _ = draw_app(&mut app, 40, 8);
+    let csv = dir.join("e.csv");
+    std::fs::write(&csv, "a,b,c\n1,2,3\n4,5,6\n7,8,9\n").unwrap();
+    app.open_path(&csv, false);
+    app.run_action("tools.edit_table");
+    let _ = draw_app(&mut app, 30, 8);
+    let yml = dir.join("e.yaml");
+    std::fs::write(&yml, "a:\n  b: 1\n  c: 2\nd:\n  e: 3\n").unwrap();
+    app.open_path(&yml, false);
+    app.run_action("tools.edit_value");
+    let _ = draw_app(&mut app, 30, 8);
+    let md = dir.join("e.md");
+    std::fs::write(&md, "# A\n## B\n### C\n# D\n## E\n").unwrap();
+    app.open_path(&md, false);
+    app.run_action("tools.edit_outline");
+    let _ = draw_app(&mut app, 30, 8);
 }

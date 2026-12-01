@@ -583,11 +583,17 @@ mod tests {
         e.set_selection_range(0, 1);
         press(&mut e, KeyCode::Backspace, KeyModifiers::NONE);
         assert_eq!(content(&e), ")");
-        // With auto-pair off an opener is inserted alone.
+        // With auto-pair off an opener is inserted alone, and auto_pair_backspace returns false.
+        let mut e = ed("()", 1);
+        e.set_auto_pair(false);
+        assert!(!e.auto_pair_backspace());
         let mut e = ed("", 0);
         e.set_auto_pair(false);
         typed(&mut e, "(");
         assert_eq!(content(&e), "(");
+        // At cursor 0 with auto-pair on, there is no char before the cursor.
+        let mut e = ed("()", 0);
+        assert!(!e.auto_pair_backspace());
     }
 
     #[test]

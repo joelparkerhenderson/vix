@@ -164,6 +164,11 @@ impl LineIndex {
         self.shared.failed.load(Ordering::Acquire)
     }
 
+    #[cfg(test)]
+    pub(crate) fn mark_failed_for_test(&self) {
+        self.shared.failed.store(true, Ordering::Release);
+    }
+
     /// The line count, once the index is done. A trailing `\n` ends the last
     /// line rather than starting another; an empty file has one line.
     #[must_use]
@@ -360,10 +365,50 @@ mod tests {
         let src = Source::open(&path).unwrap();
         let mut idx = LineIndex::build_with(&path, src.len(), 2, 4).unwrap();
         idx.wait();
+        idx.wait();
         assert_eq!(idx.line_start(&src, 2).unwrap(), Lookup::Found(4));
         assert_eq!(idx.line_start(&src, 3).unwrap(), Lookup::BeyondEnd);
         assert_eq!(idx.line_of(&src, 4).unwrap(), Some(2));
         std::fs::remove_file(path).unwrap();
+    }
+
+    #[test]
+    fn missing_checkpoint_and_truncated_source_lookups() {
+        let path = temp_file(b"a\nb\nc\nd\n");
+        let src = Source::open(&path).unwrap();
+        // Truncate after open so `forward_exact` cannot reach line 1 from checkpoint 0.
+        std::fs::write(&path, b"").unwrap();
+
+        let shared = Arc::new(Shared::default());
+        shared
+            .checkpoints
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .push(0);
+        shared.newlines.store(4, Ordering::Release);
+        let idx = LineIndex {
+            shared: Arc::clone(&shared),
+            stride: 2,
+            len: 8,
+            handle: None,
+        };
+        // Not done yet: forward_exact returns None -> Pending.
+        assert_eq!(idx.line_start(&src, 1).unwrap(), Lookup::Pending);
+        // Done: forward_exact returns None -> BeyondEnd; missing checkpoint k=1 -> BeyondEnd.
+        shared.done.store(true, Ordering::Release);
+        assert_eq!(idx.line_start(&src, 1).unwrap(), Lookup::BeyondEnd);
+        assert_eq!(idx.line_start(&src, 2).unwrap(), Lookup::BeyondEnd);
+        std::fs::remove_file(path).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn run_marks_failed_on_read_error() {
+        let dir = File::open(std::env::temp_dir()).unwrap();
+        let shared = Shared::default();
+        run(&dir, 16, 2, 8, &shared);
+        assert!(shared.failed.load(Ordering::Acquire));
+        assert!(!shared.done.load(Ordering::Acquire));
     }
 
     proptest! {

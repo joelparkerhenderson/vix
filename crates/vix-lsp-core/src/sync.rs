@@ -251,6 +251,11 @@ mod tests {
         assert_eq!(c.range.start, pos(0, 1));
         assert_eq!(c.range.end, pos(0, 2));
         assert_eq!(c.text, "è");
+        // Different multi-byte chars sharing their final UTF-8 byte (0xA9) step back
+        // the common suffix to a char boundary; `position_at` mid-char rounds down.
+        let s = diff("a\u{00E9}", "a\u{01A9}", Encoding::Utf16).unwrap();
+        assert_eq!(apply("a\u{00E9}", &s, Encoding::Utf16), "a\u{01A9}");
+        assert_eq!(position_at("é", 1, Encoding::Utf16), pos(0, 0));
     }
 
     #[test]
