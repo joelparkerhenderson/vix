@@ -343,3 +343,40 @@ fn find_next_structural(
         t.editor.code_ref().byte_to_char(m.end),
     ))
 }
+
+#[cfg(test)]
+mod l1_structural_replace_tests {
+    use super::*;
+    use crate::app::cov4::{app_at, temp};
+
+    #[test]
+    fn l1_structural_replace_empty_no_tab_and_missing_file_edges() {
+        let dir = temp("l1-srep");
+        let mut app = app_at(&dir);
+
+        // Empty pattern returns early (L58)
+        app.accept_structural_pattern("");
+        // Replacement with no pending pattern returns early (L82)
+        app.accept_structural_replacement("foo");
+
+        // No active tab guards in begin_structural_replace_buffer (L104) and sr_apply (L163)
+        let pat = Pattern::compile("foo($x)").expect("compile");
+        app.editor.tabs.clear();
+        app.begin_structural_replace_buffer(&pat, "bar($x)", "foo($x)".into());
+        app.structural_replace = Some(StructuralReplace {
+            pattern: pat.clone(),
+            template: "bar($x)".into(),
+            label: "foo($x)".into(),
+            current: (0, 3),
+            bounds: None,
+            replaced: 0,
+        });
+        app.sr_apply(Decision::Replace);
+
+        // Workspace structural replace skips unreadable/missing file (L248)
+        let missing = dir.join("missing.rs");
+        assert!(!app.plan_structural_workspace(&pat, "bar($x)", Some(&[missing])));
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}

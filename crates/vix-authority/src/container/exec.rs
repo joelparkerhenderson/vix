@@ -369,6 +369,17 @@ mod tests {
             options: ExecOptions::default(),
         };
         assert_eq!(args(&plain.prefix(false, &[])), ["exec", "-i", "api"]);
+        let mut bare_target = ContainerTarget::kubernetes("default", "pod-1", "app").unwrap();
+        bare_target.namespace = None;
+        bare_target.container = None;
+        let bare_k8s = ExecTransport {
+            target: bare_target,
+            options: ExecOptions::default(),
+        };
+        assert_eq!(
+            args(&bare_k8s.prefix(false, &[])),
+            ["exec", "-i", "pod-1", "--"]
+        );
     }
 
     #[test]

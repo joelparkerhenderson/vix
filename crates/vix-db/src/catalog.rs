@@ -219,25 +219,22 @@ impl Tree {
     /// ```
     #[must_use]
     pub fn from_objects(objects: &[(String, String, String)]) -> Tree {
+        let push_object = |entry: &mut Schema, name: &String, kind: &String| match kind.as_str() {
+            "view" => entry.views.push(name.clone()),
+            "function" => entry.functions.push(name.clone()),
+            _ => entry.tables.push(name.clone()),
+        };
         let mut schemas: Vec<Schema> = Vec::new();
         for (schema, name, kind) in objects {
-            let idx = schemas
-                .iter()
-                .position(|s| s.name == *schema)
-                .unwrap_or_else(|| {
-                    schemas.push(Schema {
-                        name: schema.clone(),
-                        ..Schema::default()
-                    });
-                    sub_or(schemas.len(), 1, 0)
-                });
-            let Some(entry) = schemas.get_mut(idx) else {
-                continue;
-            };
-            match kind.as_str() {
-                "view" => entry.views.push(name.clone()),
-                "function" => entry.functions.push(name.clone()),
-                _ => entry.tables.push(name.clone()),
+            if let Some(entry) = schemas.iter_mut().find(|s| s.name == *schema) {
+                push_object(entry, name, kind);
+            } else {
+                let mut entry = Schema {
+                    name: schema.clone(),
+                    ..Schema::default()
+                };
+                push_object(&mut entry, name, kind);
+                schemas.push(entry);
             }
         }
         schemas.sort_by(|a, b| a.name.cmp(&b.name));
@@ -291,13 +288,10 @@ impl Tree {
                     s.folder_flag(Folder::Functions),
                 ),
             ] {
-                let matches: Vec<usize> = (0..names.len())
-                    .filter(|&i| {
-                        !searching
-                            || names
-                                .get(i)
-                                .is_some_and(|name| name.to_lowercase().contains(&needle))
-                    })
+                let matches: Vec<(usize, &String)> = names
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, name)| !searching || name.to_lowercase().contains(&needle))
                     .collect();
                 if names.is_empty() || (searching && matches.is_empty()) {
                     continue;
@@ -312,10 +306,7 @@ impl Tree {
                 if !expanded && !searching {
                     continue;
                 }
-                for oi in matches {
-                    let Some(name) = names.get(oi) else {
-                        continue;
-                    };
+                for (oi, name) in matches {
                     out.push(RowView {
                         depth: 2,
                         text: name.clone(),
@@ -350,23 +341,22 @@ impl Tree {
     /// *stored* expansion flags, so it has no visible effect during a search
     /// (which forces everything open).
     pub fn toggle(&mut self, expand: Option<bool>) {
-        let rows = self.rows();
-        let Some(row) = rows.get(self.sel) else {
+        let Some(reference) = self.rows().get(self.sel).map(|r| r.reference) else {
             return;
         };
-        match row.reference {
-            RowRef::Schema(si) => {
-                if let Some(schema) = self.schemas.get_mut(si) {
-                    schema.expanded = expand.unwrap_or(!schema.expanded);
-                }
-            }
-            RowRef::Folder(si, folder) => {
-                if let Some(schema) = self.schemas.get_mut(si) {
-                    let flag = schema.folder_flag_mut(folder);
+        let (si, folder) = match reference {
+            RowRef::Schema(si) => (si, None),
+            RowRef::Folder(si, folder) => (si, Some(folder)),
+            RowRef::Object(..) => return,
+        };
+        if let Some(schema) = self.schemas.get_mut(si) {
+            match folder {
+                None => schema.expanded = expand.unwrap_or(!schema.expanded),
+                Some(f) => {
+                    let flag = schema.folder_flag_mut(f);
                     *flag = expand.unwrap_or(!*flag);
                 }
             }
-            RowRef::Object(..) => {}
         }
     }
 

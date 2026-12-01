@@ -135,19 +135,11 @@ fn table_status_line(grid: &crate::edit_table::Grid) -> Line<'static> {
 /// Render the table editor overlay: pinned header, scrolling body with the
 /// selected cell highlighted, and a status/hint line.
 pub(super) fn draw_edit_table(app: &mut App, frame: &mut Frame, area: Rect) {
-    if app.edit.edit_table().is_none() {
+    let Some(grid) = app.edit.edit_table_mut() else {
         return;
-    }
-    frame.render_widget(Clear, area);
-    let dirty = if app
-        .edit
-        .edit_table()
-        .is_some_and(crate::edit_table::Grid::is_dirty)
-    {
-        " *"
-    } else {
-        ""
     };
+    frame.render_widget(Clear, area);
+    let dirty = if grid.is_dirty() { " *" } else { "" };
     let block = Block::default()
         .style(theme::base())
         .borders(Borders::ALL)
@@ -171,21 +163,12 @@ pub(super) fn draw_edit_table(app: &mut App, frame: &mut Frame, area: Rect) {
         ])
         .split(inner);
 
-    let Some(grid) = app.edit.edit_table() else {
-        return;
-    };
     let widths = column_widths(grid);
     let avail = usize::from(chunk(&chunks, 1).width);
     let first = first_visible_col(grid, &widths, avail);
     let body_h = usize::from(chunk(&chunks, 1).height);
-    if let Some(g) = app.edit.edit_table_mut() {
-        g.set_col_scroll(first);
-        g.ensure_row_visible(body_h);
-    }
-
-    let Some(grid) = app.edit.edit_table() else {
-        return;
-    };
+    grid.set_col_scroll(first);
+    grid.ensure_row_visible(body_h);
     let cols = visible_cols(grid, &widths, avail);
     frame.render_widget(
         Paragraph::new(table_row_line(grid, 0, &cols, &widths)),
@@ -307,9 +290,9 @@ fn column_view_status_line(view: &crate::column_view::ColumnView) -> Line<'stati
 /// Render the interactive Column View overlay: a pinned header row, a
 /// scrolling body with the selected field highlighted, and a status/hint line.
 pub(super) fn draw_column_view(app: &mut App, frame: &mut Frame, area: Rect) {
-    if app.edit.column_view().is_none() {
+    let Some(view) = app.edit.column_view_mut() else {
         return;
-    }
+    };
     frame.render_widget(Clear, area);
     let block = Block::default()
         .style(theme::base())
@@ -329,20 +312,11 @@ pub(super) fn draw_column_view(app: &mut App, frame: &mut Frame, area: Rect) {
         ])
         .split(inner);
 
-    let Some(view) = app.edit.column_view() else {
-        return;
-    };
     let widths = column_view_widths(view);
     let avail = usize::from(chunk(&chunks, 1).width);
     let cols = column_view_visible_cols(view, &widths, avail);
     let body_h = usize::from(chunk(&chunks, 1).height);
-    if let Some(v) = app.edit.column_view_mut() {
-        v.ensure_row_visible(body_h);
-    }
-
-    let Some(view) = app.edit.column_view() else {
-        return;
-    };
+    view.ensure_row_visible(body_h);
     frame.render_widget(
         Paragraph::new(column_view_row_line(view, true, 0, &cols, &widths)),
         chunk(&chunks, 0),
@@ -384,19 +358,11 @@ fn outline_line(tree: &crate::edit_outline::Tree, i: usize, selected: bool) -> L
 /// in `app.layout.edit_sql` for mouse hit-testing.
 #[cfg(feature = "sql")]
 pub(super) fn draw_edit_sql(app: &mut App, frame: &mut Frame, area: Rect) {
-    if app.edit.edit_sql().is_none() {
+    let Some(editor) = app.edit.edit_sql_mut() else {
         return;
-    }
-    frame.render_widget(Clear, area);
-    let dirty = if app
-        .edit
-        .edit_sql()
-        .is_some_and(crate::edit_sql::Editor::is_dirty)
-    {
-        " *"
-    } else {
-        ""
     };
+    frame.render_widget(Clear, area);
+    let dirty = if editor.is_dirty() { " *" } else { "" };
     let block = Block::default()
         .style(theme::base())
         .borders(Borders::ALL)
@@ -412,12 +378,7 @@ pub(super) fn draw_edit_sql(app: &mut App, frame: &mut Frame, area: Rect) {
         .split(inner);
 
     let body_h = usize::from(chunk(&chunks, 0).height);
-    if let Some(e) = app.edit.edit_sql_mut() {
-        e.ensure_visible(body_h);
-    }
-    let Some(editor) = app.edit.edit_sql() else {
-        return;
-    };
+    editor.ensure_visible(body_h);
     let total = editor.len();
     let width = usize::from(chunk(&chunks, 0).width);
     let mut lines: Vec<Line> = Vec::with_capacity(body_h);
@@ -455,19 +416,11 @@ pub(super) fn draw_edit_sql(app: &mut App, frame: &mut Frame, area: Rect) {
 
 /// Render the prose outline editor overlay.
 pub(super) fn draw_edit_outline(app: &mut App, frame: &mut Frame, area: Rect) {
-    if app.edit.edit_outline().is_none() {
+    let Some(tree) = app.edit.edit_outline_mut() else {
         return;
-    }
-    frame.render_widget(Clear, area);
-    let dirty = if app
-        .edit
-        .edit_outline()
-        .is_some_and(crate::edit_outline::Tree::is_dirty)
-    {
-        " *"
-    } else {
-        ""
     };
+    frame.render_widget(Clear, area);
+    let dirty = if tree.is_dirty() { " *" } else { "" };
     let block = Block::default()
         .style(theme::base())
         .borders(Borders::ALL)
@@ -488,12 +441,7 @@ pub(super) fn draw_edit_outline(app: &mut App, frame: &mut Frame, area: Rect) {
         .split(inner);
 
     let body_h = usize::from(chunk(&chunks, 0).height);
-    if let Some(t) = app.edit.edit_outline_mut() {
-        t.ensure_visible(body_h);
-    }
-    let Some(tree) = app.edit.edit_outline() else {
-        return;
-    };
+    tree.ensure_visible(body_h);
     let vis = tree.visible();
     let start = tree.scroll();
     let mut lines = Vec::with_capacity(body_h);
@@ -544,19 +492,12 @@ fn value_line(tree: &crate::edit_value::Tree, i: usize, editing: bool) -> Line<'
 
 /// Render the structured-value editor overlay (Edit JSON / Edit YAML).
 pub(super) fn draw_edit_value(app: &mut App, frame: &mut Frame, area: Rect) {
-    let Some(format) = app.edit.edit_value().map(crate::edit_value::Tree::format) else {
+    let Some(tree) = app.edit.edit_value_mut() else {
         return;
     };
+    let format = tree.format();
     frame.render_widget(Clear, area);
-    let dirty = if app
-        .edit
-        .edit_value()
-        .is_some_and(crate::edit_value::Tree::is_dirty)
-    {
-        " *"
-    } else {
-        ""
-    };
+    let dirty = if tree.is_dirty() { " *" } else { "" };
     let title_key = match format {
         crate::edit_value::Format::Json => "ui.edit_json",
         crate::edit_value::Format::Yaml => "ui.edit_yaml",
@@ -576,12 +517,7 @@ pub(super) fn draw_edit_value(app: &mut App, frame: &mut Frame, area: Rect) {
         .split(inner);
 
     let body_h = usize::from(chunk(&chunks, 0).height);
-    if let Some(t) = app.edit.edit_value_mut() {
-        t.ensure_visible(body_h);
-    }
-    let Some(tree) = app.edit.edit_value() else {
-        return;
-    };
+    tree.ensure_visible(body_h);
     let editing = tree.is_editing();
     let start = tree.scroll();
     let mut lines = Vec::with_capacity(body_h);
@@ -640,19 +576,11 @@ fn bytes_line(hex: &crate::edit_bytes::Hex, row: usize) -> Line<'static> {
 
 /// Render the byte (hex) editor overlay.
 pub(super) fn draw_edit_bytes(app: &mut App, frame: &mut Frame, area: Rect) {
-    if app.edit.edit_bytes().is_none() {
+    let Some(hex) = app.edit.edit_bytes_mut() else {
         return;
-    }
-    frame.render_widget(Clear, area);
-    let dirty = if app
-        .edit
-        .edit_bytes()
-        .is_some_and(crate::edit_bytes::Hex::is_dirty)
-    {
-        " *"
-    } else {
-        ""
     };
+    frame.render_widget(Clear, area);
+    let dirty = if hex.is_dirty() { " *" } else { "" };
     let block = Block::default()
         .style(theme::base())
         .borders(Borders::ALL)
@@ -673,12 +601,7 @@ pub(super) fn draw_edit_bytes(app: &mut App, frame: &mut Frame, area: Rect) {
         .split(inner);
 
     let body_h = usize::from(chunk(&chunks, 0).height);
-    if let Some(h) = app.edit.edit_bytes_mut() {
-        h.ensure_visible(body_h);
-    }
-    let Some(hex) = app.edit.edit_bytes() else {
-        return;
-    };
+    hex.ensure_visible(body_h);
     let start = hex.scroll();
     let mut lines = Vec::with_capacity(body_h);
     for row in start..start.plus(body_h).min(hex.rows()) {
@@ -699,9 +622,9 @@ pub(super) fn draw_edit_bytes(app: &mut App, frame: &mut Frame, area: Rect) {
 pub(super) fn draw_html_panel(app: &mut App, frame: &mut Frame, area: Rect) {
     let entities = crate::html_character_picker::entities();
     let total = entities.len();
-    if app.html_panel.is_none() || total == 0 {
+    let Some(p) = app.html_panel.as_mut() else {
         return;
-    }
+    };
     let width = 46u16.min(area.width);
     let max_rows = area.height.minus(4).max(1);
     let rows = u16::try_from(total).unwrap_or(u16::MAX).min(max_rows);
@@ -735,12 +658,7 @@ pub(super) fn draw_html_panel(app: &mut App, frame: &mut Frame, area: Rect) {
     frame.render_widget(Paragraph::new(header), chunk(&chunks, 0));
 
     let view_h = usize::from(chunk(&chunks, 1).height);
-    if let Some(p) = app.html_panel.as_mut() {
-        p.ensure_visible(view_h);
-    }
-    let Some(p) = app.html_panel.as_ref() else {
-        return;
-    };
+    p.ensure_visible(view_h);
     let mut lines: Vec<Line> = Vec::with_capacity(view_h);
     for (i, e) in entities
         .get(p.scroll..p.scroll.plus(view_h).min(total))
@@ -792,9 +710,10 @@ pub(super) fn draw_html_panel(app: &mut App, frame: &mut Frame, area: Rect) {
 /// current buffer's headings/symbols — distinct from the prose outline
 /// editor's own `edit_outline` overlay above).
 pub(super) fn draw_outline(app: &mut App, frame: &mut Frame, area: Rect) {
-    let Some(n) = app.outline.as_ref().map(vix_outline_panel::Outline::len) else {
+    let Some(o) = app.outline.as_mut() else {
         return;
     };
+    let n = o.len();
     let width = 48u16.min(area.width);
     let max_rows = area.height.minus(3).max(1);
     let rows = u16::try_from(n).unwrap_or(u16::MAX).min(max_rows);
@@ -821,17 +740,9 @@ pub(super) fn draw_outline(app: &mut App, frame: &mut Frame, area: Rect) {
         .split(inner);
 
     let view_h = usize::from(chunk(&chunks, 0).height);
-    if let Some(o) = app.outline.as_mut() {
-        o.ensure_visible(view_h);
-    }
-    let Some(o) = app.outline.as_ref() else {
-        return;
-    };
+    o.ensure_visible(view_h);
     let mut lines: Vec<Line> = Vec::with_capacity(view_h);
-    for idx in o.scroll..o.scroll.plus(view_h).min(o.len()) {
-        let Some(e) = o.entries.get(idx) else {
-            break;
-        };
+    for (idx, e) in o.entries.iter().enumerate().skip(o.scroll).take(view_h) {
         let kind = if e.kind.is_empty() {
             String::new()
         } else {
@@ -882,9 +793,10 @@ fn preview_line(text: &str, max: usize) -> String {
 /// Render the Conflict overlay (T556, `git.conflict_list`): every merge
 /// conflict in the active buffer, each row previewing both sides.
 pub(super) fn draw_conflict_list(app: &mut App, frame: &mut Frame, area: Rect) {
-    let Some(n) = app.conflict_list.as_ref().map(vix_conflict_tool::List::len) else {
+    let Some(l) = app.conflict_list.as_mut() else {
         return;
     };
+    let n = l.len();
     let width = 64u16.min(area.width);
     let max_rows = area.height.minus(3).max(1);
     let rows = u16::try_from(n).unwrap_or(u16::MAX).min(max_rows);
@@ -911,20 +823,12 @@ pub(super) fn draw_conflict_list(app: &mut App, frame: &mut Frame, area: Rect) {
         .split(inner);
 
     let view_h = usize::from(chunk(&chunks, 0).height);
-    if let Some(l) = app.conflict_list.as_mut() {
-        l.ensure_visible(view_h);
-    }
-    let Some(l) = app.conflict_list.as_ref() else {
-        return;
-    };
+    l.ensure_visible(view_h);
     // Reserve room for the row number and the " → " separator so both
     // previews get a fair, even share of the remaining width.
     let side_width = ((usize::from(chunk(&chunks, 0).width)).minus(9)).quot(2);
     let mut lines: Vec<Line> = Vec::with_capacity(view_h);
-    for idx in l.scroll..l.scroll.plus(view_h).min(l.len()) {
-        let Some(c) = l.entries.get(idx) else {
-            break;
-        };
+    for (idx, c) in l.entries.iter().enumerate().skip(l.scroll).take(view_h) {
         let text = format!(
             "{:>3}: {} → {}",
             idx.plus(1),
@@ -1253,5 +1157,30 @@ mod tests {
         let rows = render(&mut app, 100, 20);
         assert!(any_row(&rows, "…"), "{rows:?}");
         assert!(any_row(&rows, "gone"));
+    }
+
+    #[test]
+    fn l2_column_view_overflow_and_narrow_html_panel() {
+        use vix_input::{KeyCode, KeyEvent, KeyModifiers};
+        let mut text = "#+COLUMNS: %20ITEM %10A %10B %10C\n* Task A\n:PROPERTIES:\n:A: 111111\n:B: 222222\n:C: 333333\n:END:\n".to_string();
+        let mut view = crate::column_view::ColumnView::open(&text, 1, (2026, 1, 1), None);
+        let right = KeyEvent::new(KeyCode::Right, KeyModifiers::NONE);
+        let left = KeyEvent::new(KeyCode::Left, KeyModifiers::NONE);
+        let _ = view.handle_key(right, &mut text);
+        let _ = view.handle_key(right, &mut text);
+        let widths = vec![20, 10, 10, 10];
+        let cols = column_view_visible_cols(&view, &widths, 15);
+        assert!(cols.contains(&2), "{cols:?}");
+        // Narrow avail breaks early once out is non-empty.
+        let _ = view.handle_key(left, &mut text);
+        let _ = view.handle_key(left, &mut text);
+        let cols2 = column_view_visible_cols(&view, &widths, 22);
+        assert_eq!(cols2, vec![0]);
+
+        // HTML panel with narrow width (inner width <= 1 -> no scrollbar) and normal width.
+        let mut app = app_at(&temp("l2-html-narrow"));
+        app.html_panel = Some(crate::html_character_picker::Panel::open());
+        let _ = render(&mut app, 3, 12);
+        let _ = render(&mut app, 60, 12);
     }
 }

@@ -89,9 +89,9 @@ fn footer(p: &Panel) -> String {
 /// current list and a footer (key hint, the exact command awaiting a yes, or a
 /// text prompt). No-op when the panel is closed.
 pub(super) fn draw_oc(app: &mut App, frame: &mut Frame, area: Rect) {
-    if app.oc.is_none() {
+    let Some(p) = app.oc.as_mut() else {
         return;
-    }
+    };
     let width = 120u16.min(area.width);
     let height = area.height.minus(2).max(6).min(area.height);
     let rect = Rect {
@@ -101,7 +101,7 @@ pub(super) fn draw_oc(app: &mut App, frame: &mut Frame, area: Rect) {
         height,
     };
     frame.render_widget(Clear, rect);
-    let engine = app.oc.as_ref().map_or("", |p| p.engine.binary());
+    let engine = p.engine.binary();
     let block = Block::default()
         .style(theme::base())
         .borders(Borders::ALL)
@@ -120,12 +120,7 @@ pub(super) fn draw_oc(app: &mut App, frame: &mut Frame, area: Rect) {
         .split(inner);
 
     let view_h = usize::from(chunk(&chunks, 1).height);
-    if let Some(p) = app.oc.as_mut() {
-        p.ensure_visible(view_h);
-    }
-    let Some(p) = app.oc.as_ref() else {
-        return;
-    };
+    p.ensure_visible(view_h);
 
     let tabs: Vec<Span> = p
         .kinds()

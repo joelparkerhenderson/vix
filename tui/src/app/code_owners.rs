@@ -150,3 +150,45 @@ impl App {
         };
     }
 }
+
+#[cfg(test)]
+mod k4_code_owners_tests {
+    use crate::app::cov4::{app_at, temp};
+
+    #[test]
+    fn k4_code_owners_all_lookup_variants() {
+        let dir = temp("k4-owners");
+        let outside_dir = temp("k4-owners-out");
+        let mut app = app_at(&dir);
+
+        // Untitled tab -> OwnersLookup::NoPath
+        app.editor.new_tab_with_content("hello");
+        app.show_code_owners();
+        assert_eq!(app.status, t!("status.code_owners_no_path").to_string());
+
+        // File outside root -> path_under_root returns None -> OwnersLookup::NoPath
+        let out_file = outside_dir.join("ext.rs");
+        std::fs::write(&out_file, "fn x() {}\n").expect("write");
+        app.open_path(&out_file, false);
+        app.show_code_owners();
+        assert_eq!(app.status, t!("status.code_owners_no_path").to_string());
+
+        // File inside root with CODEOWNERS that does not match -> Found { matches: [] }
+        let f = dir.join("unmatched.rs");
+        std::fs::write(&f, "fn x() {}\n").expect("write");
+        std::fs::write(dir.join("CODEOWNERS"), "*.md @docs\n").expect("write");
+        app.open_path(&f, false);
+        app.show_code_owners();
+        assert!(app.status.contains("unmatched.rs"));
+
+        // Unreadable CODEOWNERS (directory at CODEOWNERS path) -> OwnersLookup::Unreadable (L99-102, L124)
+        let co = dir.join("CODEOWNERS");
+        std::fs::remove_file(&co).expect("rm CODEOWNERS");
+        std::fs::create_dir_all(&co).expect("mkdir CODEOWNERS");
+        app.show_code_owners();
+        assert!(app.status.contains("CODEOWNERS"));
+
+        let _ = std::fs::remove_dir_all(&dir);
+        let _ = std::fs::remove_dir_all(&outside_dir);
+    }
+}

@@ -508,5 +508,13 @@ mod lens_edge_tests {
         let mut buf = Buffer::empty(area);
         (&e).render(area, &mut buf);
         assert!(!row(&buf, 0).contains('L'));
+        // Calling `draw_lens_row` directly for a line with no lens is a no-op,
+        // as is a line whose indentation overflows `u16` when added to `text_x`.
+        e.draw_lens_row(&mut buf, 1, 0, 4, 0);
+        let huge_indent = format!("{}x", " ".repeat(usize::from(u16::MAX)));
+        let mut huge = bare(&huge_indent);
+        huge.set_code_lenses(vec![(0, "L".into())]);
+        huge.draw_lens_row(&mut buf, 0, 1, 4, 0);
+        assert!(!row(&buf, 0).contains('L'));
     }
 }

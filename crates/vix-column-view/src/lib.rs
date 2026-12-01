@@ -406,9 +406,11 @@ impl ColumnView {
             }
             KeyCode::Char(c) if c.is_ascii_digit() => {
                 // `0` selects the 10th entry, mirroring Org's `1`..`9`,`0`.
-                if let Some(n) = c.to_digit(10).and_then(|n| usize::try_from(n).ok()) {
-                    self.jump_allowed(text, if n == 0 { 10 } else { n });
-                }
+                let n = c
+                    .to_digit(10)
+                    .and_then(|d| usize::try_from(d).ok())
+                    .unwrap_or(0);
+                self.jump_allowed(text, if n == 0 { 10 } else { n });
             }
             KeyCode::Char('n') => self.cycle_allowed(text, true),
             KeyCode::Char('p') => self.cycle_allowed(text, false),
@@ -1367,5 +1369,30 @@ mod tests {
         assert_eq!(view.cell(0, 99), "");
         assert!(!view.is_editing() && !view.is_editing_allowed());
         assert_eq!(view.columns().len(), 4);
+    }
+
+    #[test]
+    fn l4_defensive_out_of_range_and_stale_buffer_paths() {
+        let (mut view, mut buf) = open_doc(DOC);
+        // Out-of-range column in `allowed_values_for_current` and `commit_allowed_edit`.
+        view.col = 99;
+        assert_eq!(view.allowed_values_for_current(), Vec::<String>::new());
+        view.edit_buf = "a b".to_string();
+        view.commit_allowed_edit(&mut buf);
+        assert_eq!(view.edit_buf, "");
+
+        // Out-of-range row in `commit_value` and `move_row`.
+        view.col = 0;
+        view.row = 99;
+        let before = buf.clone();
+        view.commit_value(&mut buf, "X");
+        view.move_row(&mut buf, true);
+        assert_eq!(buf, before);
+
+        // Valid row index, but buffer was emptied externally so `apply_column_edit` returns None.
+        view.row = 0;
+        let mut empty = String::new();
+        view.commit_value(&mut empty, "X");
+        assert_eq!(empty, "");
     }
 }

@@ -1164,38 +1164,21 @@ impl Settings {
         while !rest.is_empty() {
             let next_prompt = rest.find("{prompt}");
             let next_file = rest.find("{file}");
-            match (next_prompt, next_file) {
-                (Some(p), Some(f)) if p <= f => {
-                    if let Some((head, tail)) = rest.split_once("{prompt}") {
-                        out.push_str(head);
-                        out.push_str(&quoted_prompt);
-                        rest = tail;
-                    } else {
-                        break;
-                    }
-                }
-                (Some(_), None) => {
-                    if let Some((head, tail)) = rest.split_once("{prompt}") {
-                        out.push_str(head);
-                        out.push_str(&quoted_prompt);
-                        rest = tail;
-                    } else {
-                        break;
-                    }
-                }
-                (_, Some(_)) => {
-                    if let Some((head, tail)) = rest.split_once("{file}") {
-                        out.push_str(head);
-                        out.push_str(&quoted_file);
-                        rest = tail;
-                    } else {
-                        break;
-                    }
-                }
-                (None, None) => {
-                    out.push_str(rest);
-                    break;
-                }
+            let pick = match (next_prompt, next_file) {
+                (Some(p), Some(f)) if p <= f => Some(("{prompt}", quoted_prompt.as_str())),
+                (Some(_), None) => Some(("{prompt}", quoted_prompt.as_str())),
+                (_, Some(_)) => Some(("{file}", quoted_file.as_str())),
+                (None, None) => None,
+            };
+            if let Some((needle, value)) = pick
+                && let Some((head, tail)) = rest.split_once(needle)
+            {
+                out.push_str(head);
+                out.push_str(value);
+                rest = tail;
+            } else {
+                out.push_str(rest);
+                break;
             }
         }
         if has_file {

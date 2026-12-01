@@ -145,3 +145,24 @@ impl App {
         );
     }
 }
+
+#[cfg(test)]
+mod l1_project_settings_tests {
+    use crate::app::cov4::{app_at, temp};
+
+    #[test]
+    fn l1_malformed_project_settings_reports_error() {
+        let dir = temp("l1-proj-set");
+        let path = vix_settings::project_settings_path(&dir);
+        std::fs::create_dir_all(path.parent().expect("parent")).expect("mkdir");
+        std::fs::write(&path, "not = [valid toml").expect("write bad toml");
+        let mut app = app_at(&dir).with_session_path(dir.join("session.toml"));
+        let mut sess = crate::session::Session::default();
+        sess.set_scripts_trusted(&app.session_key(), Some(true));
+        app.store_session(&sess).expect("store trusted session");
+        let before = app.messages.items.len();
+        let _ = app.merge_project_file(crate::settings::Settings::default());
+        assert!(app.messages.items.len() > before);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}

@@ -343,4 +343,19 @@ mod tests {
         assert!(s.items.len() <= MAX_SUGGESTIONS);
         assert!(s.items.contains(&"SELECT".to_string()));
     }
+
+    #[test]
+    fn join_completion_falls_back_on_no_match_and_matches_child_side() {
+        let mut c = engine();
+        c.set_relationships(vec![(
+            "orders".into(),
+            "user_id".into(),
+            "users".into(),
+            "id".into(),
+        )]);
+        let miss = c.suggest("SELECT * FROM users JOIN zzz", 28);
+        assert_eq!(miss.items, Vec::<String>::new());
+        let child = c.suggest("SELECT * FROM users JOIN ord", 28);
+        assert_eq!(child.items, vec!["orders ON orders.user_id = users.id"]);
+    }
 }

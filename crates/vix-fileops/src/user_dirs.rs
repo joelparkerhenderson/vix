@@ -117,7 +117,14 @@ pub fn load<T: Serialize + DeserializeOwned + Default>(
     app: &str,
     name: &str,
 ) -> Result<T, confy::ConfyError> {
-    match config_file(app, name) {
+    load_from(config_file(app, name))
+}
+
+/// Core of [`load`], taking an already-resolved path.
+fn load_from<T: Serialize + DeserializeOwned + Default>(
+    path: Option<PathBuf>,
+) -> Result<T, confy::ConfyError> {
+    match path {
         Some(path) => confy::load_path(path),
         None => Err(confy::ConfyError::BadConfigDirectory(
             "no configuration directory".to_string(),
@@ -132,7 +139,12 @@ pub fn load<T: Serialize + DeserializeOwned + Default>(
 /// A [`confy::ConfyError`] when the configuration directory cannot be found or
 /// the file cannot be written.
 pub fn store<T: Serialize>(app: &str, name: &str, value: &T) -> Result<(), confy::ConfyError> {
-    match config_file(app, name) {
+    store_to(config_file(app, name), value)
+}
+
+/// Core of [`store`], taking an already-resolved path.
+fn store_to<T: Serialize>(path: Option<PathBuf>, value: &T) -> Result<(), confy::ConfyError> {
+    match path {
         Some(path) => confy::store_path(path, value),
         None => Err(confy::ConfyError::BadConfigDirectory(
             "no configuration directory".to_string(),
@@ -192,5 +204,22 @@ mod tests {
         let path = config_file("vix-test", "demo").expect("path");
         assert!(path.is_file());
         assert!(path.starts_with(std::env::temp_dir()));
+    }
+
+    #[test]
+    fn missing_config_dir_returns_bad_config_directory() {
+        use serde::Deserialize;
+        #[derive(Default, Debug, Serialize, Deserialize)]
+        struct Demo {
+            n: u32,
+        }
+        assert!(matches!(
+            load_from::<Demo>(None),
+            Err(confy::ConfyError::BadConfigDirectory(_))
+        ));
+        assert!(matches!(
+            store_to(None, &Demo { n: 1 }),
+            Err(confy::ConfyError::BadConfigDirectory(_))
+        ));
     }
 }

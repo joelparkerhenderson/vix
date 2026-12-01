@@ -189,27 +189,24 @@ pub fn redact_quoted(message: &str) -> String {
     let mut out = String::with_capacity(message.len());
     let mut rest = message;
     while let Some(open) = rest.find(['`', '"']) {
-        let Some((before, from_open)) = rest.split_at_checked(open) else {
-            break;
-        };
-        let quote = from_open.chars().next().unwrap_or('`');
-        // The quote is one ASCII byte, so skipping a byte lands on a boundary.
-        let after_open = from_open.get(1..).unwrap_or("");
-        let Some(len) = after_open.find(quote) else {
-            break;
-        };
-        let inner = after_open.get(..len).unwrap_or("");
-        out.push_str(before);
-        if quote == '`' || inner.chars().count() > 40 {
-            out.push(quote);
-            out.push_str("<removed>");
-            out.push(quote);
+        let quote = if rest.as_bytes().get(open) == Some(&b'"') {
+            '"'
         } else {
-            out.push(quote);
+            '`'
+        };
+        let (before, after_open) = rest.split_once(quote).unwrap_or((rest, ""));
+        let Some((inner, tail)) = after_open.split_once(quote) else {
+            break;
+        };
+        out.push_str(before);
+        out.push(quote);
+        if quote == '`' || inner.chars().count() > 40 {
+            out.push_str("<removed>");
+        } else {
             out.push_str(inner);
-            out.push(quote);
         }
-        rest = after_open.get(len.plus(1)..).unwrap_or("");
+        out.push(quote);
+        rest = tail;
     }
     out.push_str(rest);
     out
@@ -535,12 +532,21 @@ mod tests {
         let caught_owned = std::panic::catch_unwind(|| {
             panic!("{}", String::from("r4 owned panic payload"));
         });
+        // Also cover the `saved == None` branch when no report directory exists,
+        // chained onto a quiet hook so it doesn't overwrite `dir`'s report.
+        let _ = std::panic::take_hook();
+        std::panic::set_hook(Box::new(|_| {}));
+        install_hook_with_dir("vix-test", || None);
+        let caught_none = std::panic::catch_unwind(|| {
+            panic!("l2 no-dir panic");
+        });
         // Restore: drop our hook, put back the harness's.
         let _ = std::panic::take_hook();
         std::panic::set_hook(original);
 
         assert!(caught_str.is_err());
         assert!(caught_owned.is_err());
+        assert!(caught_none.is_err());
         assert!(
             chained.load(Ordering::SeqCst),
             "the previous hook still ran"

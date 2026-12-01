@@ -172,11 +172,18 @@ impl App {
         (self.active_path().as_ref() == Some(&state.tab_path)).then_some(state)
     }
 
+    /// Mutable review state when the active tab is its tab.
+    fn active_review_mut(&mut self) -> Option<&mut ReviewState> {
+        let active = self.editor.active_tab()?.path.as_ref()?;
+        let state = self.review.as_mut()?;
+        (active == &state.tab_path).then_some(state)
+    }
+
     /// **Git → Comment on Review Line…**: prompt for the comment on the diff
     /// line (or its existing comment row) under the cursor.
     fn begin_review_comment(&mut self) {
         let row = self.editor.cursor_line();
-        let Some(state) = self.active_review() else {
+        let Some(state) = self.active_review_mut() else {
             self.status = t!("status.git_review_none").to_string();
             return;
         };
@@ -200,9 +207,7 @@ impl App {
             .and_then(|f| state.review.comment_text(&f.path, side, line))
             .unwrap_or_default()
             .to_string();
-        if let Some(s) = self.review.as_mut() {
-            s.pending = Some((file, side, line));
-        }
+        state.pending = Some((file, side, line));
         self.prompt = Some(
             Prompt::new(
                 PromptKind::GitReviewComment,
@@ -383,15 +388,13 @@ impl App {
     /// with the new diff, keeping its comments. When git cannot diff the range
     /// any more the buffer is left as it was.
     fn rediff_review(&mut self) {
-        let Some(range) = self.review.as_ref().map(|s| s.review.range.clone()) else {
+        let Some(s) = self.review.as_mut() else {
             return;
         };
-        let Some(diff) = crate::git::review_diff(&self.root, &range) else {
+        let Some(diff) = crate::git::review_diff(&self.root, &s.review.range) else {
             return;
         };
-        if let Some(s) = self.review.as_mut() {
-            s.review.replace_diff(&diff);
-        }
+        s.review.replace_diff(&diff);
         self.redraw_review();
     }
 
@@ -641,11 +644,8 @@ impl App {
     /// **Git → Review Two-Pane View** (and `v` in the review): switch the
     /// open review between the inline buffer and the side-by-side view.
     fn review_toggle_view(&mut self) {
-        if self.active_review().is_none() {
+        let Some(state) = self.active_review_mut() else {
             self.status = t!("status.git_review_none").to_string();
-            return;
-        }
-        let Some(state) = self.review.as_mut() else {
             return;
         };
         state.side_by_side = !state.side_by_side;
@@ -811,3 +811,133 @@ fn review_select_error(e: SelectError) -> String {
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod k4_git_review_tests {
+    use super::*;
+    use crate::app::cov4::{app_at, temp};
+
+    const SAMPLE_DIFF: &str = "\
+diff --git a/a.txt b/a.txt
+--- a/a.txt
++++ b/a.txt
+@@ -1,2 +1,3 @@
+ keep
+-old
++new1
++new2
+";
+
+    #[test]
+    fn k4_git_review_none_and_apply_error_paths() {
+        let dir = temp("k4-git-review");
+        let mut app = app_at(&dir);
+
+        // Handlers when self.review is None
+        app.accept_review_comment("hi");
+        app.save_review_comments("HEAD~1..HEAD");
+        app.redraw_review();
+        app.rediff_review();
+
+        // Legacy comment file load path
+        let legacy_dir = dir.join(".vix").join("review");
+        std::fs::create_dir_all(&legacy_dir).expect("mkdir review");
+        let range = "main..feat";
+        let legacy = legacy_dir.join(format!("{}.json", vix_review::legacy_store_name(range)));
+        let mut tmp_rev = Review::new(range, SAMPLE_DIFF);
+        tmp_rev.set_comment("a.txt", Side::New, 2, "new1", "note");
+        std::fs::write(&legacy, tmp_rev.to_json()).expect("write legacy json");
+
+        app.open_review_from_diff(range, SAMPLE_DIFF);
+        assert_eq!(
+            app.review.as_ref().expect("review").review.comments.len(),
+            1
+        );
+
+        // accept_review_comment with out-of-bounds file index
+        app.review.as_mut().expect("review").pending = Some((99, Side::New, 1));
+        app.accept_review_comment("oops");
+
+        // review_discard_answered with out-of-bounds pending_hunk
+        app.review.as_mut().expect("review").pending_hunk = Some((99, 99));
+        app.review_discard_answered(true);
+
+        // review_discard_lines_answered with out-of-bounds file/hunk -> review_lines_patch None (L554)
+        app.review.as_mut().expect("review").pending_lines = Some(LineSelection {
+            file: 99,
+            hunk: 99,
+            lines: Vec::new(),
+        });
+        app.review_discard_lines_answered(true);
+
+        // Position cursor on an added line (`+new1`) so stage_hunk / stage_all / stage_lines
+        // build valid patches and hit the git apply Err path in a non-git dir.
+        let added_row = app
+            .review
+            .as_ref()
+            .expect("review")
+            .rendered
+            .targets
+            .iter()
+            .position(|t| {
+                matches!(
+                    t,
+                    Target::Line {
+                        side: Side::New,
+                        line: 2,
+                        ..
+                    }
+                )
+            })
+            .expect("added row");
+        app.editor.goto(added_row + 1, None, app.layout.editor);
+        app.review_stage_hunk();
+        app.review_stage_all();
+        app.review_stage_lines();
+        assert!(!app.messages.items.is_empty());
+
+        // review_goto_hunk when review has no hunks at all
+        app.review
+            .as_mut()
+            .expect("review")
+            .rendered
+            .targets
+            .clear();
+        app.review_goto_hunk(true);
+
+        // begin_review_discard_lines on a no-newline hunk hits review_lines_patch None (L527).
+        let no_nl_diff = "\
+diff --git a/a.txt b/a.txt
+--- a/a.txt
++++ b/a.txt
+@@ -1 +1 @@
+-old
+\\ No newline at end of file
++new
+\\ No newline at end of file
+";
+        app.open_review_from_diff(range, no_nl_diff);
+        // Selecting only the removed line while the added line carries `\ No newline`
+        // forces the unselected added line to become context -> SelectError::NoNewline.
+        let old_row = app
+            .review
+            .as_ref()
+            .expect("review")
+            .rendered
+            .targets
+            .iter()
+            .position(|t| {
+                matches!(
+                    t,
+                    Target::Line {
+                        side: Side::Old,
+                        ..
+                    }
+                )
+            })
+            .expect("old row");
+        app.editor.goto(old_row + 1, None, app.layout.editor);
+        app.begin_review_discard_lines();
+        assert!(app.confirm.is_none());
+    }
+}

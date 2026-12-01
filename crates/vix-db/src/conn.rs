@@ -550,7 +550,7 @@ mod tests {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let addr = listener.local_addr().unwrap();
         let server = std::thread::spawn(move || {
-            for _ in 0..2 {
+            for _ in 0..4 {
                 let (mut s, _) = listener.accept().unwrap();
                 let mut len_buf = [0u8; 4];
                 s.read_exact(&mut len_buf).unwrap();
@@ -587,6 +587,43 @@ mod tests {
                         let sql = String::from_utf8_lossy(&body);
                         if sql.starts_with("UPDATE") {
                             s.write_all(&pg_msg(b'C', b"UPDATE 3\0")).unwrap();
+                            s.write_all(&pg_msg(b'Z', b"I")).unwrap();
+                        } else if sql.contains("ERR_ORIG") {
+                            s.write_all(&pg_msg(b'E', b"SERROR\0C42601\0Mbad syntax\0P5\0\0"))
+                                .unwrap();
+                            s.write_all(&pg_msg(b'Z', b"I")).unwrap();
+                        } else if sql.contains("ERR_INT") {
+                            s.write_all(&pg_msg(
+                                b'E',
+                                b"SERROR\0C23P01\0Mexclusion\0p3\0qSELECT 1\0\0",
+                            ))
+                            .unwrap();
+                            s.write_all(&pg_msg(b'Z', b"I")).unwrap();
+                        } else if sql.contains("ERR_NOPOS")
+                            || sql.contains("BEGIN")
+                            || sql.contains("statement_timeout")
+                        {
+                            s.write_all(&pg_msg(b'E', b"SERROR\0C42601\0Mno pos\0\0"))
+                                .unwrap();
+                            s.write_all(&pg_msg(b'Z', b"I")).unwrap();
+                        } else if sql.contains("pg_namespace") {
+                            // Report 0 schemas matching so compare sees `source.missing = true`.
+                            let mut rd = Vec::new();
+                            rd.extend_from_slice(&1i16.to_be_bytes());
+                            rd.extend_from_slice(b"count\0");
+                            rd.extend_from_slice(&0i32.to_be_bytes());
+                            rd.extend_from_slice(&0i16.to_be_bytes());
+                            rd.extend_from_slice(&25i32.to_be_bytes());
+                            rd.extend_from_slice(&(-1i16).to_be_bytes());
+                            rd.extend_from_slice(&(-1i32).to_be_bytes());
+                            rd.extend_from_slice(&0i16.to_be_bytes());
+                            s.write_all(&pg_msg(b'T', &rd)).unwrap();
+                            let mut r1 = Vec::new();
+                            r1.extend_from_slice(&1i16.to_be_bytes());
+                            r1.extend_from_slice(&1i32.to_be_bytes());
+                            r1.extend_from_slice(b"0");
+                            s.write_all(&pg_msg(b'D', &r1)).unwrap();
+                            s.write_all(&pg_msg(b'C', b"SELECT 1\0")).unwrap();
                             s.write_all(&pg_msg(b'Z', b"I")).unwrap();
                         } else {
                             // RowDescription: 3 columns: i (INT4/text), b (BOOL/text), bin (BYTEA/text)
@@ -652,9 +689,57 @@ mod tests {
             drop(stream);
             conn.close().await.unwrap();
         });
-        // Second connection via `Session::connect` exercises `backend_id_sql` + `CancelHandle`.
-        let sess = crate::session::Session::connect(&url, &[]).unwrap();
+        // Second connection via `Session::connect` exercises `backend_id_sql`, `CancelHandle`,
+        // `PgErrorPosition::Original`, `PgErrorPosition::Internal`, missing position, and `ExclusionViolation`.
+        let mut sess = crate::session::Session::connect(&url, &[]).unwrap();
+        let recv_err = |s: &mut crate::session::Session, sql: &str| {
+            s.send(sql).unwrap();
+            loop {
+                if let Some(crate::session::Chunk::Err(e)) = s.poll() {
+                    return e;
+                }
+                std::thread::yield_now();
+            }
+        };
+        let _ = recv_err(&mut sess, "ERR_ORIG");
+        assert_eq!(sess.error_position(), Some(5));
+        let e2 = recv_err(&mut sess, "ERR_INT");
+        assert_eq!(e2.kind, crate::session::QueryErrorKind::ExclusionViolation);
+        assert_eq!(sess.error_position(), None);
+        let _ = recv_err(&mut sess, "ERR_NOPOS");
+        assert_eq!(sess.error_position(), None);
         drop(sess);
+
+        // Third connection: Browser schema compare sees `source.missing = true` for missing PG schema.
+        let pg_conn = crate::connect::Connection {
+            name: "pg-src".into(),
+            kind: crate::connect::Kind::Postgres,
+            host: "127.0.0.1".into(),
+            port: addr.port().to_string(),
+            user: "u".into(),
+            database: "db".into(),
+            sslmode: "disable".into(),
+            password_command: "echo pw".into(),
+            ..crate::connect::Connection::default()
+        };
+        let mut target_conn = pg_conn.clone();
+        target_conn.name = "pg-dst".into();
+        let mut browser = crate::Browser::new(vec![pg_conn.clone(), target_conn]);
+        browser.conn = Some(pg_conn.clone());
+        browser.session = Some(crate::session::Session::connect(&url, &[]).unwrap());
+        browser.open_compare();
+        let _ = browser.handle_key(
+            vix_input::KeyEvent::new(vix_input::KeyCode::Enter, vix_input::KeyModifiers::NONE),
+            crate::Pages::default(),
+        );
+        assert!(browser.message.is_some());
+        browser.session = None;
+
+        // Fourth connection: `mcp_share::query` on Postgres hits `SERVER_GRACE` and opening SQL error.
+        assert!(matches!(
+            crate::mcp_share::query(&pg_conn, "SELECT 1"),
+            Err(crate::mcp_share::ShareError::Query(_))
+        ));
         server.join().unwrap();
     }
 
@@ -712,61 +797,76 @@ mod tests {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let addr = listener.local_addr().unwrap();
         let server = std::thread::spawn(move || {
-            let (mut s, _) = listener.accept().unwrap();
-            // HandshakeV10 with empty password / mysql_native_password.
-            let mut hs = Vec::new();
-            hs.push(10); // protocol 10
-            hs.extend_from_slice(b"8.0.0\0");
-            hs.extend_from_slice(&1u32.to_le_bytes()); // conn id
-            hs.extend_from_slice(&[1u8; 8]); // auth data part 1
-            hs.push(0); // filler
-            let caps: u32 = 0x0000_0200 | 0x0000_8000 | 0x0008_0000 | 0x0100_0000;
-            hs.extend_from_slice(&u16::try_from(caps & 0xffff).unwrap().to_le_bytes());
-            hs.push(33); // charset
-            hs.extend_from_slice(&2u16.to_le_bytes()); // status
-            hs.extend_from_slice(&u16::try_from(caps >> 16).unwrap().to_le_bytes());
-            hs.push(21); // auth plugin data len
-            hs.extend_from_slice(&[0u8; 10]); // reserved
-            hs.extend_from_slice(&[2u8; 12]); // auth data part 2
-            hs.push(0);
-            hs.extend_from_slice(b"mysql_native_password\0");
-            write_pkt(&mut s, 0, &hs);
-            s.flush().unwrap();
+            for _ in 0..2 {
+                let (mut s, _) = listener.accept().unwrap();
+                // HandshakeV10 with empty password / mysql_native_password.
+                let mut hs = Vec::new();
+                hs.push(10); // protocol 10
+                hs.extend_from_slice(b"8.0.0\0");
+                hs.extend_from_slice(&1u32.to_le_bytes()); // conn id
+                hs.extend_from_slice(&[1u8; 8]); // auth data part 1
+                hs.push(0); // filler
+                let caps: u32 = 0x0000_0200 | 0x0000_8000 | 0x0008_0000 | 0x0100_0000;
+                let caps_lo = u16::try_from(caps & 0xffff).unwrap();
+                let caps_hi = u16::try_from(caps >> 16).unwrap();
+                hs.extend_from_slice(&caps_lo.to_le_bytes());
+                hs.push(33); // charset
+                hs.extend_from_slice(&2u16.to_le_bytes()); // status
+                hs.extend_from_slice(&caps_hi.to_le_bytes());
+                hs.push(21); // auth plugin data len
+                hs.extend_from_slice(&[0u8; 10]); // reserved
+                hs.extend_from_slice(&[2u8; 12]); // auth data part 2
+                hs.push(0);
+                hs.extend_from_slice(b"mysql_native_password\0");
+                write_pkt(&mut s, 0, &hs);
+                s.flush().unwrap();
 
-            // Read HandshakeResponse41 -> reply OK.
-            let _ = read_pkt(&mut s).unwrap();
-            write_pkt(&mut s, 2, &[0x00, 0, 0, 2, 0, 0, 0]);
-            s.flush().unwrap();
+                // Read HandshakeResponse41 -> reply OK.
+                let _ = read_pkt(&mut s).unwrap();
+                write_pkt(&mut s, 2, &[0x00, 0, 0, 2, 0, 0, 0]);
+                s.flush().unwrap();
 
-            while let Some((_seq, body)) = read_pkt(&mut s) {
-                if body.is_empty() || body[0] == 0x01 {
-                    break; // COM_QUIT
-                }
-                if body[0] == 0x03 {
-                    let sql = String::from_utf8_lossy(&body[1..]);
-                    if sql.starts_with("SET") {
-                        write_pkt(&mut s, 1, &[0x00, 0, 0, 2, 0, 0, 0]);
-                    } else if sql.starts_with("UPDATE") {
-                        write_pkt(&mut s, 1, &[0x00, 2, 0, 2, 0, 0, 0]);
-                    } else {
-                        // 2 columns: i (LONG 0x03), s (VAR_STRING 0xfd)
-                        write_pkt(&mut s, 1, &[2]);
-                        write_pkt(&mut s, 2, &col_def("i", 0x03, 0));
-                        write_pkt(&mut s, 3, &col_def("s", 0xfd, 0));
-                        // Row 1: "7", "hi"
-                        let mut r1 = Vec::new();
-                        lenenc_str(&mut r1, b"7");
-                        lenenc_str(&mut r1, b"hi");
-                        write_pkt(&mut s, 4, &r1);
-                        // Row 2: NULL (0xfb), "yo"
-                        let mut r2 = Vec::new();
-                        r2.push(0xfb);
-                        lenenc_str(&mut r2, b"yo");
-                        write_pkt(&mut s, 5, &r2);
-                        // OK/EOF packet (CLIENT_DEPRECATE_EOF)
-                        write_pkt(&mut s, 6, &[0xfe, 0, 0, 2, 0, 0, 0]);
+                while let Some((_seq, body)) = read_pkt(&mut s) {
+                    if body.is_empty() || body[0] == 0x01 {
+                        break; // COM_QUIT
                     }
-                    s.flush().unwrap();
+                    if body[0] == 0x03 {
+                        let sql = String::from_utf8_lossy(&body[1..]);
+                        if sql.starts_with("SET") {
+                            write_pkt(&mut s, 1, &[0x00, 0, 0, 2, 0, 0, 0]);
+                        } else if sql.starts_with("UPDATE") {
+                            write_pkt(&mut s, 1, &[0x00, 2, 0, 2, 0, 0, 0]);
+                        } else if sql.contains("view_table_usage") {
+                            // Fail primary view query so `show_relations` exercises `views_fallback`.
+                            let mut err = vec![0xff, 0x76, 0x04, b'#'];
+                            err.extend_from_slice(b"42S02no view_table_usage");
+                            write_pkt(&mut s, 1, &err);
+                        } else if sql.contains("key_column_usage")
+                            || sql.contains("information_schema.views")
+                        {
+                            write_pkt(&mut s, 1, &[1]);
+                            write_pkt(&mut s, 2, &col_def("c", 0xfd, 0));
+                            write_pkt(&mut s, 3, &[0xfe, 0, 0, 2, 0, 0, 0]);
+                        } else {
+                            // 2 columns: i (LONG 0x03), s (VAR_STRING 0xfd)
+                            write_pkt(&mut s, 1, &[2]);
+                            write_pkt(&mut s, 2, &col_def("i", 0x03, 0));
+                            write_pkt(&mut s, 3, &col_def("s", 0xfd, 0));
+                            // Row 1: "7", "hi"
+                            let mut r1 = Vec::new();
+                            lenenc_str(&mut r1, b"7");
+                            lenenc_str(&mut r1, b"hi");
+                            write_pkt(&mut s, 4, &r1);
+                            // Row 2: NULL (0xfb), "yo"
+                            let mut r2 = Vec::new();
+                            r2.push(0xfb);
+                            lenenc_str(&mut r2, b"yo");
+                            write_pkt(&mut s, 5, &r2);
+                            // OK/EOF packet (CLIENT_DEPRECATE_EOF)
+                            write_pkt(&mut s, 6, &[0xfe, 0, 0, 2, 0, 0, 0]);
+                        }
+                        s.flush().unwrap();
+                    }
                 }
             }
         });
@@ -790,6 +890,34 @@ mod tests {
             drop(stream);
             conn.close().await.unwrap();
         });
+
+        // Second connection: `Browser::show_relations` on MySQL falls back to `views_fallback`.
+        let my_conn = crate::connect::Connection {
+            name: "my".into(),
+            kind: crate::connect::Kind::Mysql,
+            host: "127.0.0.1".into(),
+            port: addr.port().to_string(),
+            user: "u".into(),
+            database: "db".into(),
+            sslmode: "disabled".into(),
+            ..crate::connect::Connection::default()
+        };
+        let mut browser = crate::Browser::new(vec![my_conn.clone()]);
+        browser.conn = Some(my_conn);
+        browser.session = Some(crate::session::Session::connect(&url, &[]).unwrap());
+        browser.tree = crate::catalog::Tree::from_objects(&[(
+            "db".into(),
+            "orders".into(),
+            "BASE TABLE".into(),
+        )]);
+        browser.tree.sel = 2;
+        browser.show_relations();
+        browser.session = None;
         server.join().unwrap();
+    }
+
+    #[test]
+    fn pg_bool_falls_back_to_text_for_unrecognized_flag() {
+        assert_eq!(pg_value("BOOL", b"x"), Value::Text("x".into()));
     }
 }

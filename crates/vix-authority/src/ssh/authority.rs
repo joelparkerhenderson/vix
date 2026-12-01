@@ -864,7 +864,12 @@ fn finish(transport: &impl Transport, out: &Output) -> io::Result<Vec<u8>> {
 /// `$XDG_RUNTIME_DIR/vix-ssh`, else `/tmp/vix-ssh-<uid>`: short, so the
 /// socket path fits the 104-byte limit, and per-user.
 fn default_control_dir() -> io::Result<PathBuf> {
-    if let Some(run) = std::env::var_os("XDG_RUNTIME_DIR").map(PathBuf::from)
+    default_control_dir_from(std::env::var_os("XDG_RUNTIME_DIR"))
+}
+
+/// Pure core of [`default_control_dir`].
+fn default_control_dir_from(xdg_runtime_dir: Option<OsString>) -> io::Result<PathBuf> {
+    if let Some(run) = xdg_runtime_dir.map(PathBuf::from)
         && run.is_absolute()
         && run.is_dir()
     {
@@ -1093,10 +1098,9 @@ impl<T: Transport> Authority for ShellAuthority<T> {
         let out = self.run(&script, None)?;
         Ok(out
             .split(|&b| b == 0)
-            .filter(|rec| rec.len() > 2)
             .filter_map(|rec| {
                 let (kind_byte, dir_flag, name) = match rec {
-                    [kind, flag, name @ ..] => (*kind, *flag, name),
+                    [kind, flag, name @ ..] if !name.is_empty() => (*kind, *flag, name),
                     _ => return None,
                 };
                 let kind = match kind_byte {
@@ -1515,5 +1519,48 @@ mod tests {
             control_pattern(&PathBuf::from(format!("/{}", "x".repeat(60)))),
             None
         );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn private_dir_rejects_foreign_owner_and_disconnect_formats_port_and_user() {
+        // `/` is owned by root (uid 0); non-root users hit the foreign-owner refusal.
+        if own_uid().ok() != Some(0) {
+            let err = private_dir(Path::new("/")).unwrap_err();
+            assert_eq!(err.kind(), io::ErrorKind::PermissionDenied);
+            assert!(err.to_string().contains("belongs to another user"), "{err}");
+        }
+        // `disconnect` passes `-p` and `-l` when set, and omits them when absent.
+        let dir = std::env::temp_dir().join(format!("vix-ssh-disc-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let opts = SshOptions {
+            program: PathBuf::from("true"),
+            control_dir: Some(dir.clone()),
+            ..SshOptions::default()
+        };
+        let with_both = SshAuthority::with_options(
+            SshTarget::parse("ssh://alice@example.com:2222/").unwrap(),
+            opts.clone(),
+        )
+        .unwrap();
+        with_both.disconnect();
+        let plain =
+            SshAuthority::with_options(SshTarget::parse("ssh://example.com/").unwrap(), opts)
+                .unwrap();
+        plain.disconnect();
+        // `default_control_dir_from` uses an existing absolute XDG_RUNTIME_DIR
+        // and falls back to `/tmp/vix-ssh-<uid>` otherwise.
+        let tmp = std::env::temp_dir();
+        assert_eq!(
+            default_control_dir_from(Some(tmp.as_os_str().to_os_string())).unwrap(),
+            tmp.join("vix-ssh")
+        );
+        assert!(
+            default_control_dir_from(Some(OsString::from("relative")))
+                .unwrap()
+                .to_string_lossy()
+                .starts_with("/tmp/vix-ssh-")
+        );
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

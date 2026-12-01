@@ -142,8 +142,14 @@ mod tests {
 
     #[test]
     fn parse_accepts_an_array_and_a_list() {
-        let arr = json!([{"insertText": "foo()"}, {"insertText": ""}, {"nope": 1}]);
+        let arr =
+            json!([{"insertText": "foo()"}, {"insertText": ""}, {"insertText": 42}, {"nope": 1}]);
         assert_eq!(parse(&arr), ["foo()"]);
+        // Unterminated snippet placeholder still extracts its inner text.
+        assert_eq!(
+            parse(&json!([{"insertText": {"kind": "snippet", "value": "fn(${1:arg"}}])),
+            ["fn(arg"]
+        );
         let list = json!({"items": [{"insertText": "a"}, {"insertText": "b"}]});
         assert_eq!(parse(&list), ["a", "b"]);
         assert_eq!(parse(&Value::Null), Vec::<String>::new());

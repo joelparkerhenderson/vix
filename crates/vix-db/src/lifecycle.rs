@@ -899,4 +899,51 @@ mod tests {
         assert!(b.session.is_none());
         assert!(b.message.is_some());
     }
+
+    #[test]
+    fn poll_connect_reports_keyring_save_failure_and_worker_covers_cmd_and_bad_tunnel() {
+        let mut b = list(&["a"]);
+        let mut c = conn("a");
+        c.store_keyring = true;
+        let s = session::Session::connect("sqlite::memory:", &[]).unwrap();
+        let (tx, rx) = std::sync::mpsc::channel();
+        tx.send(ConnectOutcome::Connected {
+            session: s,
+            tunnel: None,
+        })
+        .unwrap();
+        b.pending_connect = Some(PendingConnect {
+            idx: Some(0),
+            conn: c,
+            password: "typed-secret".into(),
+            rx,
+            started: std::time::Instant::now(),
+        });
+        b.poll_connect();
+        assert_eq!(
+            b.message,
+            Some(t!("msg.db_keyring_save_failed").to_string())
+        );
+
+        // connect_worker resolves password_command and fails cleanly on bad SSH host.
+        let mut pg = connect::Connection {
+            name: "pg".into(),
+            kind: connect::Kind::Postgres,
+            host: "127.0.0.1".into(),
+            database: "db".into(),
+            user: "u".into(),
+            password_command: "printf secret".into(),
+            ssh_host: "-oProxyCommand=bad".into(),
+            ..connect::Connection::default()
+        };
+        assert!(matches!(
+            connect_worker(&pg, None),
+            ConnectOutcome::Failed(_)
+        ));
+        pg.password_command.clear();
+        assert!(matches!(
+            connect_worker(&pg, Some("pw")),
+            ConnectOutcome::Failed(_)
+        ));
+    }
 }

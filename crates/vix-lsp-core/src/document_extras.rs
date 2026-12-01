@@ -284,6 +284,8 @@ mod tests {
         let r = json!([
             {"range": {"start": {"line": 0, "character": 1}, "end": {"line": 0, "character": 5}},
              "target": "https://example.com"},
+            {"range": {"start": {"line": 0, "character": 1}, "end": {"line": 0, "character": 5}},
+             "target": ""},
             {"range": {"start": {"line": 0, "character": 1}, "end": {"line": 0, "character": 5}}}
         ]);
         let l = parse_links(&r);

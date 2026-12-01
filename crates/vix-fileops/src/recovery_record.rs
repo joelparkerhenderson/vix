@@ -324,4 +324,40 @@ mod tests {
         assert_eq!(decode_legacy(b"VIXRECOVER 2\n/a\nx"), None);
         assert_eq!(decode_legacy(b"VIXRECOVER"), None);
     }
+
+    #[test]
+    fn utf8_kind_bad_framing_and_legacy_filename_validation() {
+        // PathKind::Utf8 round-trips cleanly and converts to a native path.
+        let raw = encode(PathKind::Utf8, b"/tmp/hello.txt", b"body");
+        let back = decode(&raw).unwrap();
+        assert_eq!(back.kind, PathKind::Utf8);
+        assert_eq!(
+            native_path(back.kind, &back.path),
+            Some(PathBuf::from("/tmp/hello.txt"))
+        );
+        // Malformed framed headers (wrong magic, missing newline after bytes, bad path/data heads).
+        assert_eq!(decode(b"WRONG\n"), None);
+        assert_eq!(
+            decode(b"VIXRECOVER 2\npath unix 1\naXdata 0\n\nend\n"),
+            None
+        );
+        assert_eq!(decode(b"VIXRECOVER 2\nbadhead\n"), None);
+        assert_eq!(decode(b"VIXRECOVER 2\npath unix 1\na\nbaddata\n"), None);
+        // Legacy path validation rejects replacement chars and non-digit pid/seq.
+        assert_eq!(
+            legacy_identity(Path::new("1-2-a.txt.vixrecover"), "/dir/\u{FFFD}/a.txt"),
+            None
+        );
+        let tmp = std::env::temp_dir().join(format!("vix-rec-id-{}.txt", std::process::id()));
+        std::fs::write(&tmp, b"x").unwrap();
+        let name = tmp.file_name().unwrap().to_str().unwrap();
+        assert_eq!(
+            legacy_identity(
+                Path::new(&format!("xx-2-{name}.vixrecover")),
+                tmp.to_str().unwrap()
+            ),
+            None
+        );
+        let _ = std::fs::remove_file(&tmp);
+    }
 }

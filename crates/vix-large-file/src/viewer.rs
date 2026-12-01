@@ -775,4 +775,111 @@ mod tests {
         assert_eq!(parse_target("nope"), None);
         assert_eq!(parse_target(""), None);
     }
+
+    #[test]
+    fn ensure_visible_search_cancel_and_finish_branches() {
+        let dir = std::env::temp_dir().join(format!("vix-lf-unit-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("big.log");
+        let mut content = String::new();
+        for i in 0..40 {
+            use std::fmt::Write as _;
+            let _ = writeln!(content, "line-{i:03}");
+        }
+        std::fs::write(&path, &content).unwrap();
+
+        let mut v = Viewer::open(&path).unwrap();
+        let _ = v.view(4, 40);
+        // Move cursor far below `top` (> 2*height lines ahead) -> `None => jump_to`.
+        v.cursor = v.src.forward_exact(0, 30).unwrap().unwrap();
+        v.ensure_visible().unwrap();
+        assert!(v.top > 0);
+        // Move cursor far above `top` (> height lines back) -> `jump_to(cursor)`.
+        v.cursor = 0;
+        v.ensure_visible().unwrap();
+        assert_eq!(v.top, 0);
+
+        // Starting a second search cancels the first; finish_search handles Cancelled/Failed.
+        v.start_search("line-035".into(), Direction::Forward);
+        v.start_search("line-039".into(), Direction::Forward);
+        v.finish_search(Found::Cancelled, 1);
+        assert_eq!(v.notice, Some(Notice::SearchCancelled));
+        v.finish_search(Found::Failed("boom".into()), 1);
+        assert_eq!(v.notice, Some(Notice::ReadFailed("boom".into())));
+
+        // Removing the backing file makes `start_search` report `ReadFailed`.
+        std::fs::remove_file(&path).unwrap();
+        v.start_search("missing".into(), Direction::Forward);
+        assert!(matches!(v.notice, Some(Notice::ReadFailed(_))));
+
+        // `input_key` with `input == None` is a safe no-op; `pending_goto` beyond EOF reports `BeyondEnd`.
+        let path2 = dir.join("small.log");
+        std::fs::write(&path2, "alpha needle beta\nline2\n").unwrap();
+        let mut v2 = Viewer::open(&path2).unwrap();
+        v2.input_key(vix_input::KeyEvent::new(
+            vix_input::KeyCode::Char('x'),
+            vix_input::KeyModifiers::NONE,
+        ));
+        v2.pending_goto = Some(9_999);
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        while v2.pending_goto.is_some() && std::time::Instant::now() < deadline {
+            let _ = v2.poll();
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        assert!(matches!(v2.notice, Some(Notice::BeyondEnd(_))));
+        // Highlighting a search hit beyond `shown_chars` covers the `start_col >= shown_chars` branch.
+        v2.hscroll = 2;
+        v2.hit = Some((12, 4));
+        let rows = v2.view(4, 8);
+        assert_ne!(rows.len(), 0);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn error_paths_and_invalid_utf8_truncation() {
+        let dir = std::env::temp_dir().join(format!("vix-lf-err-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+
+        // Line longer than `want = width * 4 + 4` (= 44 for width 10) with an
+        // invalid UTF-8 lead byte (0xFF) right at the read boundary (byte 43).
+        let mut raw = vec![b'a'; 100];
+        raw[43] = 0xFF;
+        raw.extend_from_slice(b"\nsecond\n");
+        let path = dir.join("utf8.log");
+        std::fs::write(&path, &raw).unwrap();
+        let mut v = Viewer::open(&path).unwrap();
+        v.index.wait();
+        let rows = v.view(2, 10);
+        assert_ne!(rows.len(), 0);
+
+        // Truncate the file to two bare continuation bytes and call `render` with
+        // the original span so `end` backs up to 0 on a short read.
+        std::fs::write(&path, [0x80u8, 0x80]).unwrap();
+        let row = v.render(LineSpan { start: 0, end: 100 }).unwrap();
+        assert!(row.more_right);
+
+        // `attempt` turns an I/O error into `Notice::ReadFailed`.
+        v.attempt(|_| Err(io::Error::other("disk error")));
+        assert_eq!(v.notice, Some(Notice::ReadFailed("disk error".into())));
+
+        // Index failure is reported once on poll.
+        v.index.mark_failed_for_test();
+        assert!(v.poll());
+        assert_eq!(v.notice, Some(Notice::IndexFailed));
+
+        #[cfg(unix)]
+        {
+            // Pending goto against a failing source turns into `Notice::ReadFailed`.
+            let dir_file = std::fs::File::open(&dir).unwrap();
+            v.src = Source::from_raw_for_test(dir_file, 100);
+            v.pending_goto = Some(1);
+            assert!(v.poll());
+            assert!(matches!(v.notice, Some(Notice::ReadFailed(_))));
+            assert_eq!(v.pending_goto, None);
+        }
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }

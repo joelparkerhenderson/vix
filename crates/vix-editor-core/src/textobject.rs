@@ -729,11 +729,62 @@ mod tests {
             };
             let asset = LangAssets::get(&file).expect("asset");
             let source = std::str::from_utf8(asset.data.as_ref()).expect("utf-8");
-            if let Err(e) = compiled_query(lang, &language, source) {
-                panic!("{lang}/textobjects.scm: {e}");
-            }
+            assert!(compiled_query(lang, &language, source).is_ok());
             checked += 1;
         }
         assert!(checked > 0 || cfg!(not(feature = "lang-rust")));
+    }
+
+    #[test]
+    fn large_function_doubles_scan_window_and_plain_text_returns_none() {
+        assert_eq!(super::mul_or(3, 4, 0), 12);
+        assert_eq!(super::mul_or(usize::MAX, 2, 7), 7);
+        let plain = code("hello world\n", "text");
+        assert_eq!(
+            plain.textobject_range(TextObjectKind::Function, false, 2),
+            None
+        );
+
+        #[cfg(feature = "lang-rust")]
+        {
+            use std::fmt::Write as _;
+            // A function > 4 KiB forces the widening window loop (`mul_or(width, 2, ...)`).
+            let mut src = String::from("fn huge() {\n");
+            for i in 0..250 {
+                let _ = writeln!(src, "    let v{i} = {i} + 1;");
+            }
+            src.push_str("}\n\n");
+            let mid = src.len() / 2;
+            let c = code(&src, "rust");
+            let range = c.textobject_range(TextObjectKind::Function, false, mid);
+            assert!(range.is_some());
+            let around = c.textobject_range(TextObjectKind::Function, true, mid);
+            assert!(around.is_some());
+
+            // Spaces before a parameter comma, `trim_braces` on short span, out-of-bounds pos,
+            // `next_textobject` with no match, and `nearest_start` doubling its scan window.
+            let psrc = "fn f(a   , b: i32) {}\n";
+            let pc = code(psrc, "rust");
+            let pr = pc.textobject_range(TextObjectKind::Parameter, false, 5);
+            assert_eq!(text(&pc, pr), "a   , ");
+            assert_eq!(pc.trim_braces((0, 1)), (0, 1));
+            assert_eq!(
+                pc.enclosing_textobjects(TextObjectKind::Function, 9999),
+                Vec::new()
+            );
+
+            let no_fn = code("const X: usize = 1;\n", "rust");
+            assert_eq!(
+                no_fn.next_textobject(TextObjectKind::Function, TextObjectDir::Next, 0),
+                None
+            );
+
+            let far_src = format!("{}fn distant() {{}}\n", "\n".repeat(20_000));
+            let far = code(&far_src, "rust");
+            assert_eq!(
+                far.next_textobject(TextObjectKind::Function, TextObjectDir::Next, 0),
+                Some(20_000)
+            );
+        }
     }
 }

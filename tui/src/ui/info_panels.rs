@@ -32,9 +32,10 @@ use crate::theme::{self, icon};
 
 /// Draw the contacts list panel, sized to its row count.
 pub(super) fn draw_contacts(app: &mut App, frame: &mut Frame, area: Rect) {
-    let Some(total) = app.contacts.as_ref().map(crate::contact_panel::Panel::len) else {
+    let Some(p) = app.contacts.as_mut() else {
         return;
     };
+    let total = p.len();
     let width = 40u16.min(area.width);
     let max_rows = area.height.minus(3).max(1);
     let rows = u16::try_from(total.max(1))
@@ -62,12 +63,7 @@ pub(super) fn draw_contacts(app: &mut App, frame: &mut Frame, area: Rect) {
         .constraints([Constraint::Min(1), Constraint::Length(1)])
         .split(inner);
     let view_h = usize::from(chunk(&chunks, 0).height);
-    if let Some(p) = app.contacts.as_mut() {
-        p.ensure_visible(view_h);
-    }
-    let Some(p) = app.contacts.as_ref() else {
-        return;
-    };
+    p.ensure_visible(view_h);
     let show_bar = total > view_h && chunk(&chunks, 0).width > 1;
     let list_area = if show_bar {
         Rect {
@@ -84,10 +80,7 @@ pub(super) fn draw_contacts(app: &mut App, frame: &mut Frame, area: Rect) {
             theme::dim(),
         )));
     } else {
-        for idx in p.scroll..p.scroll.plus(view_h).min(total) {
-            let Some(contact) = p.contacts.get(idx) else {
-                continue;
-            };
+        for (idx, contact) in p.contacts.iter().enumerate().skip(p.scroll).take(view_h) {
             let text = format!("  {}", contact.name);
             if idx == p.selected {
                 lines.push(Line::from(Span::styled(text, theme::selected())));
@@ -121,13 +114,11 @@ pub(super) fn draw_contacts(app: &mut App, frame: &mut Frame, area: Rect) {
 
 /// Draw the vCard viewer panel, titled with the card's name.
 pub(super) fn draw_vcard(app: &mut App, frame: &mut Frame, area: Rect) {
-    let Some(total) = app.vcard.as_ref().map(crate::vcard_panel::Panel::len) else {
+    let Some(p) = app.vcard.as_mut() else {
         return;
     };
-    let title = app
-        .vcard
-        .as_ref()
-        .map_or_default(crate::vcard_panel::Panel::title);
+    let total = p.len();
+    let title = p.title();
     let width = 60u16.min(area.width);
     let max_rows = area.height.minus(3).max(1);
     let rows = u16::try_from(total.max(1))
@@ -155,10 +146,7 @@ pub(super) fn draw_vcard(app: &mut App, frame: &mut Frame, area: Rect) {
         .constraints([Constraint::Min(1), Constraint::Length(1)])
         .split(inner);
     let view_h = usize::from(chunk(&chunks, 0).height);
-    if let Some(p) = app.vcard.as_mut() {
-        p.ensure_visible(view_h);
-    }
-    let Some(p) = app.vcard.as_ref() else { return };
+    p.ensure_visible(view_h);
     let show_bar = total > view_h && chunk(&chunks, 0).width > 1;
     let list_area = if show_bar {
         Rect {
@@ -169,10 +157,7 @@ pub(super) fn draw_vcard(app: &mut App, frame: &mut Frame, area: Rect) {
         chunk(&chunks, 0)
     };
     let mut lines: Vec<Line> = Vec::with_capacity(view_h);
-    for idx in p.scroll..p.scroll.plus(view_h).min(total) {
-        let Some(row) = p.rows.get(idx) else {
-            continue;
-        };
+    for (idx, row) in p.rows.iter().enumerate().skip(p.scroll).take(view_h) {
         let text = format!("  {:<14} {}", row.label, row.value);
         if idx == p.selected {
             lines.push(Line::from(Span::styled(text, theme::selected())));
@@ -202,9 +187,9 @@ pub(super) fn draw_vcard(app: &mut App, frame: &mut Frame, area: Rect) {
 
 /// Draw the snippet browser panel.
 pub(super) fn draw_snippets(app: &mut App, frame: &mut Frame, area: Rect) {
-    if app.snippets.is_none() {
+    let Some(picker) = app.snippets.as_mut() else {
         return;
-    }
+    };
     let width = 60u16.min(area.width).max(24);
     let height = area.height.minus(4).max(6).min(area.height);
     let rect = Rect {
@@ -214,9 +199,6 @@ pub(super) fn draw_snippets(app: &mut App, frame: &mut Frame, area: Rect) {
         height,
     };
     frame.render_widget(Clear, rect);
-    let Some(picker) = app.snippets.as_ref() else {
-        return;
-    };
     let block = Block::default()
         .style(theme::base())
         .borders(Borders::ALL)
@@ -250,12 +232,7 @@ pub(super) fn draw_snippets(app: &mut App, frame: &mut Frame, area: Rect) {
 
     let view_h = usize::from(chunk(&chunks, 1).height);
     let lib = &app.snippet_library;
-    if let Some(p) = app.snippets.as_mut() {
-        p.ensure_visible(view_h, lib);
-    }
-    let Some(picker) = app.snippets.as_ref() else {
-        return;
-    };
+    picker.ensure_visible(view_h, lib);
     let filtered = picker.matches(lib);
     let total = filtered.len();
     let colw = usize::from(chunk(&chunks, 1).width);
@@ -382,9 +359,10 @@ pub(super) fn draw_markdown_preview(app: &mut App, frame: &mut Frame, area: Rect
 /// the same way `draw_outline` draws over the editor -- see that function
 /// for the shared layout shape.
 pub(super) fn draw_markdown_toc(app: &mut App, frame: &mut Frame, area: Rect) {
-    let Some(n) = app.markdown_toc.as_ref().map(crate::app::Outline::len) else {
+    let Some(o) = app.markdown_toc.as_mut() else {
         return;
     };
+    let n = o.len();
     let width = 48u16.min(area.width);
     let max_rows = area.height.minus(3).max(1);
     let rows = u16::try_from(n).unwrap_or(u16::MAX).min(max_rows);
@@ -411,17 +389,9 @@ pub(super) fn draw_markdown_toc(app: &mut App, frame: &mut Frame, area: Rect) {
         .split(inner);
 
     let view_h = usize::from(chunk(&chunks, 0).height);
-    if let Some(o) = app.markdown_toc.as_mut() {
-        o.ensure_visible(view_h);
-    }
-    let Some(o) = app.markdown_toc.as_ref() else {
-        return;
-    };
+    o.ensure_visible(view_h);
     let mut lines: Vec<Line> = Vec::with_capacity(view_h);
-    for idx in o.scroll..o.scroll.plus(view_h).min(o.len()) {
-        let Some(e) = o.entries.get(idx) else {
-            continue;
-        };
+    for (idx, e) in o.entries.iter().enumerate().skip(o.scroll).take(view_h) {
         // `kind` is the heading's `#`-run; indent nested levels under it.
         let indent = "  ".repeat(e.kind.len().minus(1));
         let text = format!("  {indent}{}", e.name);
@@ -442,13 +412,10 @@ pub(super) fn draw_markdown_toc(app: &mut App, frame: &mut Frame, area: Rect) {
 
 /// Draw the text-information panel (counts and statistics for the buffer).
 pub(super) fn draw_text_info(app: &mut App, frame: &mut Frame, area: Rect) {
-    let Some(n) = app
-        .info
-        .text_info()
-        .map(crate::text_information_panel::Panel::len)
-    else {
+    let Some(p) = app.info.text_info() else {
         return;
     };
+    let n = p.len();
     let width = 40u16.min(area.width).max(24);
     let height = u16::try_from(n)
         .unwrap_or(u16::MAX)
@@ -475,9 +442,6 @@ pub(super) fn draw_text_info(app: &mut App, frame: &mut Frame, area: Rect) {
         .constraints([Constraint::Min(1), Constraint::Length(1)])
         .split(inner);
 
-    let Some(p) = app.info.text_info() else {
-        return;
-    };
     let view_h = usize::from(chunk(&chunks, 0).height);
     let mut lines: Vec<Line> = Vec::with_capacity(view_h);
     for (idx, row) in p.rows.iter().take(view_h).enumerate() {
@@ -508,13 +472,10 @@ pub(super) fn draw_text_info(app: &mut App, frame: &mut Frame, area: Rect) {
 
 /// Draw the file-information panel for the active file.
 pub(super) fn draw_file_info(app: &mut App, frame: &mut Frame, area: Rect) {
-    let Some(n) = app
-        .info
-        .file_info()
-        .map(vix_file_information_panel::Panel::len)
-    else {
+    let Some(p) = app.info.file_info_mut() else {
         return;
     };
+    let n = p.len();
     let width = 64u16.min(area.width);
     let max_rows = area.height.minus(3).max(1);
     let rows = u16::try_from(n).unwrap_or(u16::MAX).min(max_rows);
@@ -541,17 +502,9 @@ pub(super) fn draw_file_info(app: &mut App, frame: &mut Frame, area: Rect) {
         .split(inner);
 
     let view_h = usize::from(chunk(&chunks, 0).height);
-    if let Some(p) = app.info.file_info_mut() {
-        p.ensure_visible(view_h);
-    }
-    let Some(p) = app.info.file_info() else {
-        return;
-    };
+    p.ensure_visible(view_h);
     let mut lines: Vec<Line> = Vec::with_capacity(view_h);
-    for idx in p.scroll..p.scroll.plus(view_h).min(p.len()) {
-        let Some(row) = p.rows.get(idx) else {
-            continue;
-        };
+    for (idx, row) in p.rows.iter().enumerate().skip(p.scroll).take(view_h) {
         let text = format!("  {:<14} {}", row.label, row.value);
         if idx == p.selected {
             lines.push(Line::from(Span::styled(text, theme::selected())));
@@ -579,13 +532,10 @@ pub(super) fn draw_file_info(app: &mut App, frame: &mut Frame, area: Rect) {
 
 /// Draw the system-information panel.
 pub(super) fn draw_system_info(app: &mut App, frame: &mut Frame, area: Rect) {
-    let Some(n) = app
-        .info
-        .system_info()
-        .map(vix_system_information_panel::Panel::len)
-    else {
+    let Some(p) = app.info.system_info_mut() else {
         return;
     };
+    let n = p.len();
     let width = 60u16.min(area.width);
     let max_rows = area.height.minus(3).max(1);
     let rows = u16::try_from(n).unwrap_or(u16::MAX).min(max_rows);
@@ -612,17 +562,9 @@ pub(super) fn draw_system_info(app: &mut App, frame: &mut Frame, area: Rect) {
         .split(inner);
 
     let view_h = usize::from(chunk(&chunks, 0).height);
-    if let Some(p) = app.info.system_info_mut() {
-        p.ensure_visible(view_h);
-    }
-    let Some(p) = app.info.system_info() else {
-        return;
-    };
+    p.ensure_visible(view_h);
     let mut lines: Vec<Line> = Vec::with_capacity(view_h);
-    for idx in p.scroll..p.scroll.plus(view_h).min(p.len()) {
-        let Some(row) = p.rows.get(idx) else {
-            continue;
-        };
+    for (idx, row) in p.rows.iter().enumerate().skip(p.scroll).take(view_h) {
         let line = if row.is_heading() {
             Line::from(Span::styled(row.label.clone(), theme::title(true)))
         } else {

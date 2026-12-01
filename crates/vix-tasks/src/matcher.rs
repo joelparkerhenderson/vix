@@ -1451,5 +1451,40 @@ mod cov_tests {
             })
         );
         assert_eq!(l.current(), Some(1));
+        assert_eq!(Severity::from_text("note"), Severity::Info);
+        assert_eq!(
+            resolve_path(Path::new("/w"), "./a/./b.rs"),
+            PathBuf::from("/w/a/b.rs")
+        );
+        // Leading `./` on an empty relative cwd exercises `Component::CurDir`.
+        assert_eq!(
+            resolve_path(Path::new(""), "./a/b.rs"),
+            PathBuf::from("a/b.rs")
+        );
+    }
+
+    #[test]
+    fn python_empty_line_duplicate_panic_and_zero_line_eslint() {
+        // Blank line after a Python traceback frame keeps the frame active until exception.
+        let mut py = Scanner::new(MatcherSpec::Builtin(Builtin::Python));
+        py.push_line(r#"  File "app.py", line 7, in main"#);
+        py.push_line("");
+        py.push_line("ValueError: boom");
+        assert_eq!(py.problems().len(), 1);
+        assert_eq!(py.problems()[0].line, 7);
+
+        // Duplicate Rust panic at the exact same location is deduplicated (doesn't reopen panic_open).
+        let mut rs = Scanner::new(MatcherSpec::Builtin(Builtin::Rustc));
+        rs.push_line("thread 'main' panicked at src/lib.rs:4:5:");
+        rs.push_line("");
+        rs.push_line("thread 'main' panicked at src/lib.rs:4:5:");
+        assert_eq!(rs.problems().len(), 1);
+
+        // ESLint stylish row with line 0 or overflowing line number is ignored safely.
+        let mut es = Scanner::new(MatcherSpec::Builtin(Builtin::Eslint));
+        es.push_line("/proj/src/a.js");
+        es.push_line("  0:1  error  bad  no-undef");
+        es.push_line("  99999999999999999999999999999:1  error  overflow  no-undef");
+        assert_eq!(es.problems(), []);
     }
 }

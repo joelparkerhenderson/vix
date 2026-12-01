@@ -156,3 +156,33 @@ fn headers_carry_the_resolved_api_key() {
         "{request_text}"
     );
 }
+
+#[test]
+fn l4_non_json_and_transport_errors_are_surfaced() {
+    let listener = TcpListener::bind("127.0.0.1:0").expect("bind");
+    let endpoint = format!("http://{}/api/generate", listener.local_addr().unwrap());
+    let server = std::thread::spawn(move || serve_one(&listener, "HTTP/1.1 200 OK", "not-json"));
+
+    let reply = vix_ai_core::complete(Provider::Ollama, &endpoint, "m", "", "sys", "hi");
+    server.join().expect("server thread");
+    assert!(
+        matches!(reply, Err(vix_ai_core::AiError::NotJson(_))),
+        "{reply:?}"
+    );
+
+    // Transport error: server accepts and closes immediately without replying.
+    let drop_listener = TcpListener::bind("127.0.0.1:0").expect("bind");
+    let drop_endpoint = format!(
+        "http://{}/api/generate",
+        drop_listener.local_addr().unwrap()
+    );
+    let drop_server = std::thread::spawn(move || {
+        let _ = drop_listener.accept();
+    });
+    let reply = vix_ai_core::complete(Provider::Ollama, &drop_endpoint, "m", "", "sys", "hi");
+    drop_server.join().expect("drop server");
+    assert!(
+        matches!(reply, Err(vix_ai_core::AiError::Transport(_))),
+        "{reply:?}"
+    );
+}

@@ -132,7 +132,7 @@ impl Editor {
         );
 
         // draw indentation guides (faint vertical bars at each indent level)
-        self.draw_indent_guides(area, buf, line_number_width_u16, total_lines);
+        self.draw_indent_guides(area, buf, line_number_width_u16);
 
         // draw syntax highlighting -- or the LSP semantic-token overlay
         // (T123a) alone, for a file whose language has a server but no
@@ -143,14 +143,13 @@ impl Editor {
                 buf,
                 line_number_width,
                 line_number_width_u16,
-                total_lines,
                 total_chars,
             );
         }
 
         // recolor brackets by nesting depth (over the syntax colors)
         if self.flags.contains(Flags::RAINBOW_BRACKETS) {
-            self.draw_rainbow_brackets(area, buf, line_number_width_u16, total_lines);
+            self.draw_rainbow_brackets(area, buf, line_number_width_u16);
         }
 
         // draw selection(s) — one range per caret (multiple-cursor aware)
@@ -312,9 +311,6 @@ impl Editor {
             .enumerate()
         {
             let draw_y = area.top().plus(u16::try_from(row).unwrap_or(u16::MAX));
-            if draw_y >= area.bottom() {
-                break;
-            }
             let line_idx = match view_row {
                 crate::lens::ViewRow::Lens(line) => {
                     self.draw_lens_row(buf, line, text_x0, area.right(), draw_y);
@@ -326,9 +322,6 @@ impl Editor {
                 }
                 crate::lens::ViewRow::Text(line) => line,
             };
-            if line_idx >= total_lines {
-                break;
-            }
             self.draw_line_gutter(buf, area, draw_y, line_idx, line_number_digits);
             let line_len = code.line_len(line_idx);
             let max_x = usize::from(area.width).minus(line_number_width);
@@ -721,13 +714,7 @@ impl Editor {
     /// Draw faint vertical indentation guides at each indent level on every
     /// visible line. Space-indented buffers only (the common case); tab- or
     /// mixed-indented buffers are skipped to avoid column-mapping ambiguity.
-    fn draw_indent_guides(
-        &self,
-        area: Rect,
-        buf: &mut Buffer,
-        line_number_width_u16: u16,
-        total_lines: usize,
-    ) {
+    fn draw_indent_guides(&self, area: Rect, buf: &mut Buffer, line_number_width_u16: u16) {
         let code = self.code_ref();
         let unit = code.indent();
         if unit.is_empty() || unit.contains('\t') {
@@ -736,9 +723,6 @@ impl Editor {
         let step = unit.chars().count();
         let max_x = usize::from(area.width).minus(usize::from(line_number_width_u16));
         for (screen_y, line_idx) in self.text_rows(usize::from(area.height)) {
-            if line_idx >= total_lines {
-                break;
-            }
             let line_start = code.line_to_char(line_idx);
             let len = code.line_len(line_idx);
             let leading = code
@@ -760,11 +744,9 @@ impl Editor {
                     .plus(line_number_width_u16)
                     .plus(u16::try_from(x).unwrap_or(u16::MAX));
                 let draw_y = area.top().plus(u16::try_from(screen_y).unwrap_or(u16::MAX));
-                if draw_x < area.right() && draw_y < area.bottom() {
-                    buf[(draw_x, draw_y)]
-                        .set_symbol("\u{2502}")
-                        .set_style(self.whitespace_style);
-                }
+                buf[(draw_x, draw_y)]
+                    .set_symbol("\u{2502}")
+                    .set_style(self.whitespace_style);
             }
         }
     }
@@ -773,13 +755,7 @@ impl Editor {
     /// brackets). Depth is seeded by counting brackets from the start of the
     /// document to the first visible line, then carried line to line. Skipped for
     /// very large documents to keep the per-frame cost bounded.
-    fn draw_rainbow_brackets(
-        &self,
-        area: Rect,
-        buf: &mut Buffer,
-        line_number_width_u16: u16,
-        total_lines: usize,
-    ) {
+    fn draw_rainbow_brackets(&self, area: Rect, buf: &mut Buffer, line_number_width_u16: u16) {
         // Cycled by nesting depth modulo 6; closers re-use their opener's colour.
         const COLORS: [Color; 6] = [
             Color::Rgb(0xff, 0xd7, 0x00), // gold
@@ -819,9 +795,6 @@ impl Editor {
             });
         let max_x = usize::from(area.width).minus(usize::from(line_number_width_u16));
         for (screen_y, line_idx) in rows {
-            if line_idx >= total_lines {
-                break;
-            }
             let ls = code.line_to_char(line_idx);
             let len = code.line_len(line_idx);
             let slice = code.char_slice(ls, ls.plus(len));
@@ -852,9 +825,7 @@ impl Editor {
                                 .plus(line_number_width_u16)
                                 .plus(u16::try_from(x).unwrap_or(u16::MAX));
                             let dy = area.top().plus(u16::try_from(screen_y).unwrap_or(u16::MAX));
-                            if dx < area.right() && dy < area.bottom() {
-                                buf[(dx, dy)].set_fg(color);
-                            }
+                            buf[(dx, dy)].set_fg(color);
                         }
                     }
                 }
@@ -873,7 +844,6 @@ impl Editor {
         buf: &mut Buffer,
         line_number_width: usize,
         line_number_width_u16: u16,
-        total_lines: usize,
         total_chars: usize,
     ) {
         let code = self.code_ref();
@@ -883,9 +853,6 @@ impl Editor {
         let mut region: Option<(usize, usize)> = None;
         let rows = self.text_rows(usize::from(area.height));
         for &(_, line_idx) in &rows {
-            if line_idx >= total_lines {
-                break;
-            }
             let ls = code.line_to_char(line_idx);
             let s = code.char_to_byte(ls);
             let e = code.char_to_byte(ls.plus(code.line_len(line_idx)));
@@ -932,10 +899,6 @@ impl Editor {
         let mut highlights = treesitter_highlights;
         highlights.extend(semantic.into_iter().rev());
         for (screen_y, line_idx) in rows {
-            if line_idx >= total_lines {
-                break;
-            }
-
             let line_len = code.line_len(line_idx);
             let max_x = usize::from(area.width).minus(line_number_width);
 
@@ -2023,5 +1986,63 @@ mod layer_tests {
             Color::Rgb(0x00, 0xaa, 0x00),
             "uncovered: @string still applies"
         );
+    }
+
+    #[test]
+    fn folded_eol_virtual_text_and_rainbow_brackets_bounds() {
+        // Folded line with EOL virtual text accounts for the `...` ellipsis width.
+        let mut e = Editor::new("text", "fn a() {\n    body\n}\n", Vec::new()).unwrap();
+        e.set_fold_ranges(vec![(0, 2)]);
+        e.toggle_fold(0);
+        e.set_eol_texts(
+            crate::virtual_text::VirtualTextLayer::Diagnostics,
+            vec![crate::virtual_text::EolText::new(0, "  note")],
+        );
+        let _ = draw(&e, 40, 4);
+
+        // Rainbow brackets seed depth across closers before viewport, and skip past 200k chars.
+        let mut rb = Editor::new("text", "((a))\n(b)\n", Vec::new()).unwrap();
+        rb.set_rainbow_brackets(true);
+        rb.scroll_down(1);
+        let _ = draw(&rb, 20, 2);
+
+        let huge = "a\n".repeat(100_050);
+        let mut big = Editor::new("text", &huge, Vec::new()).unwrap();
+        big.set_rainbow_brackets(true);
+        big.set_cursor_line(100_010);
+        big.focus(&Rect::new(0, 0, 20, 4));
+        let _ = draw(&big, 20, 4);
+
+        // Clipping edge cases: folded ellipsis past right edge, wide chars pushing
+        // whitespace/inlay/selection past right edge, combining grapheme in rainbow
+        // brackets, off-viewport semantic token, and zero-text-row viewport.
+        let mut narrow_fold = bare("text", "abcdefghij\nbody\n");
+        narrow_fold.set_fold_ranges(vec![(0, 1)]);
+        narrow_fold.toggle_fold(0);
+        let _ = draw(&narrow_fold, 5, 2);
+
+        let mut ws = bare("text", "\u{4e2d}\u{4e2d} \u{4e2d}");
+        ws.show_whitespace(true);
+        ws.set_selection_range(0, 4);
+        let _ = draw(&ws, 3, 1);
+
+        let mut inlay = bare("text", "abc");
+        inlay.set_inlay_hints(vec![(0, 2, ": very_long_hint".into())]);
+        let _ = draw(&inlay, 6, 1);
+
+        let mut comb = bare("text", "e\u{0301}()\nline1\nline2\nline3\n");
+        comb.set_rainbow_brackets(true);
+        let _ = draw(&comb, 10, 2);
+        // Lens-only 1-row viewport gives empty `text_rows` for both rainbow brackets and syntax layer.
+        comb.set_code_lenses(vec![(0, "Run".into())]);
+        comb.set_semantic_tokens(vec![(0, 2, "keyword".into())]);
+        comb.theme
+            .insert("keyword".into(), Style::default().fg(Color::Red));
+        let _ = draw(&comb, 10, 1);
+        // Scrolled past a semantic token skips it cleanly.
+        comb.clear_code_lenses();
+        comb.scroll_down(1);
+        comb.scroll_down(1);
+        let _ = draw(&comb, 10, 2);
     }
 }

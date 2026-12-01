@@ -781,5 +781,11 @@ mod tests {
         assert_eq!(pg_not_bool[0].choices, [] as [String; 0]);
         assert_eq!(mysql_enum_values("enum()"), None);
         assert_eq!(mysql_enum_values("enum('a"), None);
+        assert_eq!(
+            parse_in_check("a::text IN ('x', 'y')"),
+            Some(("a".into(), row(&["x", "y"])))
+        );
+        let stripped = strip_casts(tokenize("a::text[1]").unwrap());
+        assert_eq!(stripped.first(), Some(&Token::Word("a".into())));
     }
 }

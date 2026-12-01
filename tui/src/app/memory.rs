@@ -90,9 +90,13 @@ mod tests {
 
     /// What `lsp_sync_active` records when a server handles the active file.
     fn mark_synced(app: &mut App, path: &Path) {
-        if let Some(rev) = app.editor.active_tab().map(|t| t.editor.revision()) {
-            app.lsp_synced.insert(path.to_path_buf(), rev);
-        }
+        let rev = app
+            .editor
+            .active_tab()
+            .expect("active tab")
+            .editor
+            .revision();
+        app.lsp_synced.insert(path.to_path_buf(), rev);
     }
 
     /// Run the once-a-second disk poll now.

@@ -378,7 +378,7 @@ fn file_api_paths() {
     assert_eq!(TargetKind::Other.label(), "other");
 
     let io_err: CmakeError = std::io::Error::other("disk").into();
-    assert!(io_err.source().is_some());
+    assert!(std::error::Error::source(&io_err).is_some());
     assert!(io_err.to_string().contains("disk"));
     for e in [
         CmakeError::Presets {
@@ -393,6 +393,99 @@ fn file_api_paths() {
         assert_ne!(e.to_string(), "");
         assert!(e.source().is_none());
     }
+
+    // `read_reply` rejects reply filenames escaping the reply directory and missing files.
+    let dir = std::env::temp_dir().join(format!("vix-cmake-e-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let reply_dir = dir.join(".cmake/api/v1/reply");
+    std::fs::create_dir_all(&reply_dir).unwrap();
+    std::fs::write(
+        reply_dir.join("index-1.json"),
+        r#"{"objects":[{"kind":"codemodel","version":{"major":2},"jsonFile":"../escape.json"}]}"#,
+    )
+    .unwrap();
+    assert!(matches!(load_reply(&dir, None), Err(CmakeError::Reply(_))));
+    std::fs::write(
+        reply_dir.join("index-1.json"),
+        r#"{"objects":[{"kind":"codemodel","version":{"major":2},"jsonFile":"missing.json"}]}"#,
+    )
+    .unwrap();
+    assert!(matches!(load_reply(&dir, None), Err(CmakeError::Reply(_))));
+
+    // `list_tests` follows relative and absolute `include(...)` files.
+    let abs_inc = dir.join("abs_extra.cmake");
+    std::fs::write(&abs_inc, "add_test(abs_t ./a)\n").unwrap();
+    std::fs::write(dir.join("rel_extra.cmake"), "add_test(rel_t ./r)\n").unwrap();
+    std::fs::write(
+        dir.join("CTestTestfile.cmake"),
+        format!(
+            "include(\"rel_extra.cmake\")\ninclude(\"{}\")\n",
+            abs_inc.display()
+        ),
+    )
+    .unwrap();
+    let tests = list_tests(&dir);
+    assert!(tests.contains(&"rel_t".to_string()));
+    assert!(tests.contains(&"abs_t".to_string()));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn cmake_edge_branches_for_presets_replies_and_ctest() {
+    // Non-string/bool/object cache variable is ignored; child generator overrides parent.
+    let presets_json = r#"{
+        "configurePresets": [
+            {"name": "base", "generator": "Unix Makefiles", "binaryDir": "b"},
+            {
+                "name": "child",
+                "inherits": "base",
+                "generator": "Ninja",
+                "cacheVariables": {"NUM": 42, "CMAKE_BUILD_TYPE": "Debug"}
+            }
+        ]
+    }"#;
+    let presets = presets_from(Some(presets_json), None, Path::new("/proj")).unwrap();
+    let child = presets.iter().find(|p| p.name == "child").unwrap();
+    assert_eq!(child.generator.as_deref(), Some("Ninja"));
+    assert_eq!(child.build_type.as_deref(), Some("Debug"));
+
+    // `parse_index` when `objects` is not an array.
+    assert_eq!(parse_index(r#"{"objects": "bad"}"#).unwrap(), (None, None));
+
+    // `parse_target` preserves absolute artifact paths.
+    let target = parse_target(
+        r#"{"name":"app","type":"EXECUTABLE","artifacts":[{"path":"/abs/app"}]}"#,
+        Path::new("/proj/build"),
+    )
+    .unwrap();
+    assert_eq!(target.artifacts, vec![PathBuf::from("/abs/app")]);
+
+    // `parse_ctest_file` ignores unterminated quoted argument.
+    let ctest = parse_ctest_file("add_test(\"unterminated ./a)\n");
+    assert_eq!(ctest.tests, Vec::<String>::new());
+
+    // `display_relative` falls back to full path when outside root.
+    assert_eq!(
+        display_relative(Path::new("/elsewhere/build"), Path::new("/proj")),
+        "/elsewhere/build"
+    );
+
+    // `load_reply` with no codemodel object and `list_tests` with self-include + duplicate test.
+    let dir = std::env::temp_dir().join(format!("vix-cmake-edge-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let reply_dir = dir.join(".cmake/api/v1/reply");
+    std::fs::create_dir_all(&reply_dir).unwrap();
+    std::fs::write(reply_dir.join("index-1.json"), r#"{"objects":[]}"#).unwrap();
+    let empty_reply = load_reply(&dir, None).unwrap();
+    assert_eq!(empty_reply.targets, Vec::new());
+
+    std::fs::write(
+        dir.join("CTestTestfile.cmake"),
+        "add_test(dup ./a)\nadd_test(dup ./a)\ninclude(\"CTestTestfile.cmake\")\n",
+    )
+    .unwrap();
+    assert_eq!(list_tests(&dir), vec!["dup".to_string()]);
+    let _ = std::fs::remove_dir_all(&dir);
 }
 
 proptest! {

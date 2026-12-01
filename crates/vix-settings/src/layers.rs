@@ -312,11 +312,25 @@ mod tests {
         let io_err = read_layer(&dir).unwrap_err();
         assert_ne!(io_err.to_string(), "");
         // `for_language` on an unconfigured language borrows `self` unchanged.
-        let s = Settings::default();
+        let mut s = Settings::default();
         assert!(matches!(
             s.for_language("unknown"),
             std::borrow::Cow::Borrowed(_)
         ));
+        // `for_language` with a language table carrying only non-language keys also borrows.
+        let mut non_lang = toml::Table::new();
+        non_lang.insert("theme".into(), toml::Value::String("dark".into()));
+        s.languages.insert("rust".into(), non_lang);
+        assert!(matches!(
+            s.for_language("rust"),
+            std::borrow::Cow::Borrowed(_)
+        ));
+        // `LayerError::Serialize` formats cleanly.
+        let ser_err = toml::Value::try_from(u64::MAX).unwrap_err();
+        assert_ne!(LayerError::Serialize(ser_err).to_string(), "");
+        // Known table key overridden with a non-table value does not recurse.
+        let bad_nested: toml::Table = toml::from_str("im = 42\n").unwrap();
+        assert_eq!(unknown_keys(&bad_nested), Vec::<String>::new());
         std::fs::remove_dir_all(&dir).ok();
     }
 }

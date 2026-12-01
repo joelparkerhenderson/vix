@@ -328,3 +328,100 @@ fn processes(auth: &dyn Authority, scratch: &Path, r: &mut Report) {
         "command is Unsupported without the process feature",
     );
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{DirEntry, FileStat, TextFile};
+    use std::io;
+    use std::path::PathBuf;
+
+    /// An authority whose operations all fail, exercising every failure branch
+    /// of the conformance runner.
+    #[derive(Debug)]
+    struct FailingAuthority;
+
+    fn boom<T>() -> io::Result<T> {
+        Err(io::Error::other("injected failure"))
+    }
+
+    impl Authority for FailingAuthority {
+        fn name(&self) -> &'static str {
+            "failing"
+        }
+        fn read(&self, _: &Path) -> io::Result<Vec<u8>> {
+            boom()
+        }
+        fn read_limited(&self, _: &Path, _: u64) -> io::Result<Vec<u8>> {
+            boom()
+        }
+        fn read_to_string(&self, _: &Path) -> io::Result<String> {
+            boom()
+        }
+        fn read_text_guarded(&self, _: &Path, _: u64) -> io::Result<TextFile> {
+            boom()
+        }
+        fn write(&self, _: &Path, _: &[u8]) -> io::Result<()> {
+            boom()
+        }
+        fn write_atomic(&self, _: &Path, _: &[u8]) -> io::Result<()> {
+            boom()
+        }
+        fn write_text_in_file_encoding(&self, _: &Path, _: &str) -> io::Result<()> {
+            boom()
+        }
+        fn metadata(&self, _: &Path) -> io::Result<FileStat> {
+            boom()
+        }
+        fn symlink_metadata(&self, _: &Path) -> io::Result<FileStat> {
+            boom()
+        }
+        fn canonicalize(&self, _: &Path) -> io::Result<PathBuf> {
+            boom()
+        }
+        fn read_dir(&self, _: &Path) -> io::Result<Vec<DirEntry>> {
+            boom()
+        }
+        fn create_dir_all(&self, _: &Path) -> io::Result<()> {
+            boom()
+        }
+        fn rename(&self, _: &Path, _: &Path) -> io::Result<()> {
+            boom()
+        }
+        fn remove_file(&self, _: &Path) -> io::Result<()> {
+            boom()
+        }
+        fn remove_path(&self, _: &Path) -> io::Result<()> {
+            boom()
+        }
+        fn move_path(&self, _: &Path, _: &Path) -> io::Result<()> {
+            boom()
+        }
+        fn copy_recursive(&self, _: &Path, _: &Path) -> io::Result<()> {
+            boom()
+        }
+        fn trash(&self, _: &Path) -> io::Result<()> {
+            boom()
+        }
+        fn is_unwritable(&self, _: &Path) -> bool {
+            true
+        }
+        fn walk_files(&self, _: &Path, _: &WalkOptions) -> Vec<PathBuf> {
+            Vec::new()
+        }
+        fn which(&self, _: &str) -> Option<PathBuf> {
+            None
+        }
+        fn command(&self, _: &ProcessSpec) -> io::Result<crate::Command> {
+            boom()
+        }
+    }
+
+    #[test]
+    fn failing_authority_records_failures_across_all_sections() {
+        assert_eq!(FailingAuthority.name(), "failing");
+        assert!(FailingAuthority.trash(Path::new("/x")).is_err());
+        let failures = run(&FailingAuthority, Path::new("/nonexistent-conformance"));
+        assert_ne!(failures, Vec::<String>::new());
+    }
+}

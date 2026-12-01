@@ -789,11 +789,7 @@ pub fn scroll_parser(parser: &mut vt100::Parser, delta: isize) -> usize {
     let now = parser.screen().scrollback();
     // A step past either end of the range goes to that end; `vt100` then
     // limits it to the lines it holds.
-    let target = match now.checked_add_signed(delta) {
-        Some(target) => target,
-        None if delta < 0 => 0,
-        None => usize::MAX,
-    };
+    let target = now.saturating_add_signed(delta);
     parser.screen_mut().set_scrollback(target);
     parser.screen().scrollback()
 }
@@ -1304,11 +1300,9 @@ mod pty_tests {
     use std::time::{Duration, Instant};
 
     /// A `cat` on a PTY: it never exits by itself and echoes what it is sent.
+    #[expect(clippy::expect_used, reason = "test helper")]
     fn cat(rows: u16, cols: u16, scrollback: usize) -> Terminal {
-        match Terminal::open("/bin/cat", Path::new("/"), rows, cols, scrollback) {
-            Ok(t) => t,
-            Err(e) => panic!("spawn cat: {e}"),
-        }
+        Terminal::open("/bin/cat", Path::new("/"), rows, cols, scrollback).expect("spawn cat")
     }
 
     /// Poll (bounded) until the screen satisfies `pred`.
@@ -1620,5 +1614,20 @@ mod encode_cov_tests {
     fn pty_errors_become_io_errors_with_their_message() {
         let e = to_io(&anyhow::anyhow!("no pty"));
         assert_eq!(e.to_string(), "no pty");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn open_applies_active_project_env_set_and_unset() {
+        let mut vars = std::collections::BTreeMap::new();
+        vars.insert("VIX_TERM_COV_SET".to_string(), Some("ok".to_string()));
+        vars.insert("VIX_TERM_COV_UNSET".to_string(), None);
+        vix_project_env::set_active(Some(vix_project_env::ProjectEnv::new(
+            vix_project_env::Source::Custom,
+            vars,
+        )));
+        let term = Terminal::open("/bin/cat", std::path::Path::new("/"), 5, 20, 0).unwrap();
+        vix_project_env::set_active(None);
+        drop(term);
     }
 }

@@ -137,5 +137,6 @@ mod tests {
     fn sha_is_stable_and_distinct() {
         assert_eq!(sha("abc"), sha("abc"));
         assert_ne!(sha("abc"), sha("abd"));
+        assert!(load(Path::new("/no/such/vix-undo-file.txt"), "abc").is_none());
     }
 }

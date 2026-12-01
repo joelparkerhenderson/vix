@@ -104,5 +104,12 @@ mod tests {
         assert!(App::project_env_status_text(Some(s), None, ".venv", "direnv").contains("direnv"));
         assert!(App::project_env_status_text(Some(s), None, ".venv", "").contains(".venv"));
         assert_ne!(App::project_env_status_text(None, None, "", ""), "");
+
+        let dir = crate::app::cov4::temp("l1-proj-env");
+        let mut app = crate::app::cov4::app_at(&dir);
+        app.project_env_source = Some(s);
+        app.project_env_label = Some(".venv".to_string());
+        assert!(app.project_env_segment().contains(".venv"));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

@@ -279,4 +279,39 @@ mod tests {
         assert_eq!(lines.len(), 1);
         assert!(lines[0].to_string().contains("Looks good"));
     }
+
+    #[test]
+    fn l2_empty_cell_and_review_panes_zero_and_short_height() {
+        let empty = Cell {
+            number: 1,
+            text: String::new(),
+            kind: LineKind::Context,
+            inline: 0,
+            marks: Vec::new(),
+        };
+        let spans = cell_spans(Some(&empty), 10, 0, false, Modifier::empty());
+        assert_ne!(spans.len(), 0);
+
+        let dir = crate::app::cov4::temp("l2-review-panes");
+        let mut app = crate::app::cov4::app_at(&dir);
+        app.settings.review_view = "side_by_side".into();
+        let diff = "diff --git a/a.rs b/a.rs\n--- a/a.rs\n+++ b/a.rs\n@@ -1,4 +1,4 @@\n-a\n-b\n-c\n-d\n+A\n+B\n+C\n+D\n";
+        app.open_review_from_diff("main", diff);
+        let mut term = ratatui::Terminal::new(ratatui::backend::TestBackend::new(80, 10)).unwrap();
+        term.draw(|f| {
+            assert!(draw_review_panes(
+                &app,
+                f,
+                Rect::new(0, 0, 80, 0),
+                app.editor.active
+            ));
+            assert!(draw_review_panes(
+                &app,
+                f,
+                Rect::new(0, 0, 80, 2),
+                app.editor.active
+            ));
+        })
+        .unwrap();
+    }
 }

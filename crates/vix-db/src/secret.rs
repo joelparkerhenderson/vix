@@ -304,4 +304,40 @@ mod tests {
         };
         assert_eq!(account(&conn), "prod db");
     }
+
+    #[test]
+    fn run_covers_stdin_spawn_failure_nonzero_exit_blank_resolve_and_store() {
+        assert_eq!(
+            run(&Cmd {
+                program: "cat".into(),
+                args: Vec::new(),
+                stdin: Some("from-stdin\n".into()),
+            })
+            .as_deref(),
+            Some("from-stdin")
+        );
+        assert_eq!(
+            run(&Cmd {
+                program: "vix-definitely-missing-binary-xyz".into(),
+                args: Vec::new(),
+                stdin: None,
+            }),
+            None
+        );
+        assert_eq!(
+            run(&Cmd {
+                program: "false".into(),
+                args: Vec::new(),
+                stdin: None,
+            }),
+            None
+        );
+        let blank_cmd = Connection {
+            name: "blank-cmd".into(),
+            password_command: "printf '   '".into(),
+            ..Connection::default()
+        };
+        assert_eq!(resolve(&blank_cmd), None);
+        assert!(!store(&blank_cmd, "pw"));
+    }
 }

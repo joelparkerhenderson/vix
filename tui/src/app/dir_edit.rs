@@ -411,3 +411,61 @@ fn diff_error_text(e: &DiffError) -> String {
 #[cfg(test)]
 #[path = "tests_r3_dir_edit.rs"]
 mod r3_tests;
+
+#[cfg(test)]
+mod l1_dir_edit_tests {
+    use super::*;
+    use crate::app::cov4::{app_at, temp};
+
+    #[test]
+    fn l1_dir_edit_none_refresh_and_rename_collision_edges() {
+        let dir = temp("l1-dir-edit");
+        let a = dir.join("a.txt");
+        let b = dir.join("b.txt");
+        std::fs::write(&a, "one\n").expect("write a");
+        std::fs::write(&b, "two\n").expect("write b");
+
+        let mut app = app_at(&dir);
+
+        // prepare_dir_edit_confirm with dir_edit == None (L187)
+        app.prepare_dir_edit_confirm();
+
+        // prepare_dir_edit_confirm with dir_edit == Some but no active tab (L190)
+        app.dir_edit = Some(DirEditSession {
+            dir: dir.clone(),
+            entries: Vec::new(),
+        });
+        app.editor.tabs.clear();
+        app.prepare_dir_edit_confirm();
+
+        // accept_dir_edit_confirm & apply_dir_edit_plan with dir_edit == None (L248, L263)
+        let make_confirm = || DirEditConfirm {
+            dir_label: dir.display().to_string(),
+            count: 1,
+            lines: Vec::new(),
+            scroll: 0,
+            steps: vec![Step::Rename {
+                from: "a.txt".into(),
+                to: "b.txt".into(),
+            }],
+        };
+        app.dir_edit = None;
+        app.dir_edit_confirm = Some(make_confirm());
+        app.dir_edit_confirm_key(KeyEvent::new(KeyCode::Enter, vix_input::KeyModifiers::NONE));
+        let confirm = make_confirm();
+        app.apply_dir_edit_plan(&confirm);
+
+        // open_dir_edit_refresh on missing directory (L293)
+        app.open_dir_edit_refresh(&dir.join("nonexistent-sub"));
+
+        // Renaming a.txt onto existing distinct b.txt triggers exists_err (L347)
+        app.dir_edit = Some(DirEditSession {
+            dir: dir.clone(),
+            entries: Vec::new(),
+        });
+        app.apply_dir_edit_plan(&confirm);
+        assert!(!app.messages.items.is_empty());
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}

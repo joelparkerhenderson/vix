@@ -322,3 +322,24 @@ impl App {
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod k4_ghost_tests {
+    use crate::app::cov4::{app_at, temp};
+
+    #[test]
+    fn k4_ghost_no_tab_edges() {
+        let dir = temp("k4-ghost");
+        let mut app = app_at(&dir);
+        app.editor.tabs.clear();
+
+        // on_ghost_lsp when ghost_cursor() is None -> L222
+        app.on_ghost_lsp(&dir.join("a.rs"), vec!["hello".into()]);
+
+        // ghost_accept when no active tab (insert_str returns false -> L280)
+        app.ghost.ghost = crate::lsp::ghost::Ghost::new("hello", 0, 0);
+        assert!(!app.ghost_accept(false));
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}

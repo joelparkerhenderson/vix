@@ -498,21 +498,19 @@ impl App {
             let revision = tab.editor.revision();
             let code = tab.editor.code_ref();
             let path = store.path_of(key.as_key());
-            let snapshot = (code.len_bytes() > LARGE_BYTES
-                || self.hot_exit.in_flight.contains_key(&path))
-            .then(|| code.rope().clone());
-            let queued = snapshot
-                .is_some_and(|rope| self.queue_backup_write(&store, key.clone(), path, rope));
-            let written = if queued {
-                Ok(())
-            } else {
-                // Copying the text is the cost T749 cares about; it happens
-                // only for a buffer that changed since its last backup.
-                match self.editor.tabs.get(idx) {
-                    Some(tab) => store.write(key.as_key(), &tab.text()),
-                    None => continue,
-                }
-            };
+            let written =
+                if code.len_bytes() > LARGE_BYTES || self.hot_exit.in_flight.contains_key(&path) {
+                    let rope = code.rope().clone();
+                    if self.queue_backup_write(&store, key.clone(), path, rope.clone()) {
+                        Ok(())
+                    } else {
+                        store.write(key.as_key(), &rope.to_string())
+                    }
+                } else {
+                    // Copying the text is the cost T749 cares about; it happens
+                    // only for a buffer that changed since its last backup.
+                    store.write(key.as_key(), &tab.text())
+                };
             match written {
                 Ok(()) => {
                     if let Some(tab) = self.editor.tabs.get_mut(idx) {
@@ -735,41 +733,40 @@ impl App {
     /// Put a backup back: a file's text into its tab, untitled buffers into
     /// new tabs. Either way the buffer is left dirty — nothing is saved.
     fn recover(&mut self, item: Recovery) {
-        if let Recovery::InterruptedSave(rec) = &item {
-            self.restore_interrupted_save(rec);
-            return;
-        }
-        let Some(store) = self.backup_store() else {
-            return;
-        };
         match item {
+            Recovery::InterruptedSave(rec) => self.restore_interrupted_save(&rec),
             Recovery::File { path, identity } => {
+                let Some(store) = self.backup_store() else {
+                    return;
+                };
                 self.settle_backup(&store.path_of(BackupKey::File(&identity)));
                 let Some(backup) = store.read(BackupKey::File(&identity)) else {
                     return;
                 };
-                let Some(i) = self
+                let Some((i, tab)) = self
                     .editor
                     .tabs
-                    .iter()
-                    .position(|t| t.path.as_deref() == Some(path.as_path()))
+                    .iter_mut()
+                    .enumerate()
+                    .find(|(_, t)| t.path.as_deref() == Some(path.as_path()))
                 else {
                     return;
                 };
+                let caret = tab.editor.get_cursor().min(backup.text.chars().count());
+                tab.editor.set_content(&backup.text);
+                tab.editor.set_selection(None);
+                tab.editor.set_cursor(caret);
+                tab.dirty = true;
+                tab.preview = false;
+                tab.backup.revision = Some(tab.editor.revision());
+                tab.backup.written_at = Some(Instant::now());
                 self.editor.active = i;
-                if let Some(tab) = self.editor.tabs.get_mut(i) {
-                    let caret = tab.editor.get_cursor().min(backup.text.chars().count());
-                    tab.editor.set_content(&backup.text);
-                    tab.editor.set_selection(None);
-                    tab.editor.set_cursor(caret);
-                    tab.dirty = true;
-                    tab.preview = false;
-                    tab.backup.revision = Some(tab.editor.revision());
-                    tab.backup.written_at = Some(Instant::now());
-                }
                 self.status = t!("status.hot_exit_recovered").to_string();
             }
             Recovery::Untitled(ids) => {
+                let Some(store) = self.backup_store() else {
+                    return;
+                };
                 let workspace = self.session_key();
                 let mut count = 0usize;
                 for id in ids {
@@ -791,33 +788,36 @@ impl App {
                 }
                 self.status = t!("status.hot_exit_recovered_untitled", count = count).to_string();
             }
-            Recovery::InterruptedSave(_) => {}
         }
     }
 
     /// Delete the backups behind `item`.
     fn discard_backup(&mut self, item: &Recovery) {
-        if let Recovery::InterruptedSave(rec) = item {
-            self.status = match rec.discard() {
-                Ok(()) => t!("status.interrupted_save_discarded").to_string(),
-                Err(e) => t!("status.interrupted_save_failed", error = e.to_string()).to_string(),
-            };
-            return;
-        }
-        let Some(store) = self.backup_store() else {
-            return;
-        };
         match item {
-            Recovery::File { identity, .. } => {
-                self.remove_backup(&store, OwnedKey::File(identity.clone()));
+            Recovery::InterruptedSave(rec) => {
+                self.status = match rec.discard() {
+                    Ok(()) => t!("status.interrupted_save_discarded").to_string(),
+                    Err(e) => {
+                        t!("status.interrupted_save_failed", error = e.to_string()).to_string()
+                    }
+                };
             }
-            Recovery::Untitled(ids) => {
-                let workspace = self.session_key();
-                for id in ids {
-                    self.remove_backup(&store, OwnedKey::Untitled(workspace.clone(), id.clone()));
+            Recovery::File { identity, .. } => {
+                if let Some(store) = self.backup_store() {
+                    self.remove_backup(&store, OwnedKey::File(identity.clone()));
                 }
             }
-            Recovery::InterruptedSave(_) => {}
+            Recovery::Untitled(ids) => {
+                if let Some(store) = self.backup_store() {
+                    let workspace = self.session_key();
+                    for id in ids {
+                        self.remove_backup(
+                            &store,
+                            OwnedKey::Untitled(workspace.clone(), id.clone()),
+                        );
+                    }
+                }
+            }
         }
     }
 
@@ -909,13 +909,11 @@ impl App {
 
     /// Show the file as opened against its backup in the diff overlay.
     fn show_backup_diff(&mut self, path: &Path, identity: &str) {
-        if let Some(store) = self.backup_store() {
-            self.settle_backup(&store.path_of(BackupKey::File(identity)));
-        }
-        let Some(backup) = self
-            .backup_store()
-            .and_then(|s| s.read(BackupKey::File(identity)))
-        else {
+        let Some(store) = self.backup_store() else {
+            return;
+        };
+        self.settle_backup(&store.path_of(BackupKey::File(identity)));
+        let Some(backup) = store.read(BackupKey::File(identity)) else {
             return;
         };
         let Some(current) = self
@@ -964,3 +962,210 @@ fn printable(text: &str) -> String {
 #[cfg(test)]
 #[path = "tests_r3_hot_exit.rs"]
 mod r3_tests;
+
+#[cfg(test)]
+mod k4_hot_exit_tests {
+    use super::*;
+    use crate::app::cov4::{app_at, temp};
+
+    #[test]
+    fn k4_hot_exit_dead_worker_settle_remove_and_drain_edges() {
+        let dir = temp("k4-he-worker");
+        let mut app = app_at(&dir).with_backup_dir(dir.join("backup"));
+        let store = app.backup_store().expect("backup store");
+        let key = OwnedKey::File("k4-dead-worker".into());
+        store.write(key.as_key(), "hello").expect("write backup");
+        let path = store.path_of(key.as_key());
+        assert!(path.exists());
+
+        // Dead worker channel: remove_backup falls back to std::fs::remove_file.
+        let (req_tx, req_rx) = std::sync::mpsc::channel();
+        drop(req_rx);
+        let (_done_tx, done_rx) = std::sync::mpsc::channel();
+        app.hot_exit.worker = Some(BackupWorker {
+            requests: req_tx,
+            done: done_rx,
+        });
+        app.hot_exit
+            .in_flight
+            .insert(path.clone(), (1, Arc::new(AtomicBool::new(false))));
+        app.remove_backup(&store, key);
+        assert!(!path.exists());
+
+        // settle_backup when in_flight has an entry and worker is None.
+        app.hot_exit
+            .in_flight
+            .insert(path.clone(), (2, Arc::new(AtomicBool::new(false))));
+        app.settle_backup(&path);
+
+        // settle_backups when in_flight has an entry and worker channel is dead.
+        let (dead_req_tx, dead_req_rx) = std::sync::mpsc::channel();
+        drop(dead_req_rx);
+        let (_dead_done_tx, dead_done_rx) = std::sync::mpsc::channel();
+        app.hot_exit.worker = Some(BackupWorker {
+            requests: dead_req_tx,
+            done: dead_done_rx,
+        });
+        app.hot_exit
+            .in_flight
+            .insert(path.clone(), (3, Arc::new(AtomicBool::new(false))));
+        app.settle_backups();
+
+        // drain_backup_results when failed path does not match open tabs.
+        let (fail_req_tx, _fail_req_rx) = std::sync::mpsc::channel();
+        let (fail_done_tx, fail_done_rx) = std::sync::mpsc::channel();
+        app.hot_exit.worker = Some(BackupWorker {
+            requests: fail_req_tx,
+            done: fail_done_rx,
+        });
+        app.editor.new_tab_with_content("unrelated");
+        let miss_path = dir.join("backup").join("nonexistent-tab-key");
+        app.hot_exit
+            .in_flight
+            .insert(miss_path.clone(), (9, Arc::new(AtomicBool::new(false))));
+        fail_done_tx
+            .send(Done {
+                path: miss_path,
+                seq: 9,
+                result: Err("io err".into()),
+            })
+            .expect("send done");
+        app.drain_backup_results();
+        assert!(app.hot_exit.warned);
+    }
+
+    #[test]
+    fn k4_hot_exit_large_interval_and_recovery_edges() {
+        let dir = temp("k4-he-edges");
+        let mut app = app_at(&dir).with_backup_dir(dir.join("backup"));
+        let store = app.backup_store().expect("backup store");
+
+        // drop_active_backup with no tabs hits None branch of tabs.get_mut.
+        app.editor.tabs.clear();
+        app.drop_active_backup(None);
+
+        // check_backup_on_open when path is not open in tabs -> early return.
+        let file = dir.join("missing-tab.txt");
+        let id = app.backup_identity(&file);
+        store.write(BackupKey::File(&id), "saved").expect("write");
+        app.check_backup_on_open(&file);
+        assert!(!app.recovery_pending());
+
+        // check_backup_on_open twice for an open tab -> dedup branch.
+        std::fs::write(&file, "disk").expect("write disk");
+        app.open_path(&file, false);
+        app.check_backup_on_open(&file);
+        let pending_count = app.hot_exit.pending.len();
+        app.check_backup_on_open(&file);
+        assert_eq!(app.hot_exit.pending.len(), pending_count);
+
+        // recover(Recovery::File) when the tab is no longer open -> early return.
+        app.editor.tabs.clear();
+        app.recover(Recovery::File {
+            path: file.clone(),
+            identity: id.clone(),
+        });
+
+        // show_backup_diff when path is not open in tabs -> early return.
+        app.show_backup_diff(&file, &id);
+        assert!(app.diff_view.is_none());
+
+        // show_backup_diff with a path having no file_name() (e.g., `/`).
+        let root_path = PathBuf::from("/");
+        let root_id = app.backup_identity(&root_path);
+        store
+            .write(BackupKey::File(&root_id), "backup root")
+            .expect("write root backup");
+        app.editor.new_tab_with_content("current root");
+        app.editor.active_tab_mut().expect("root tab").path = Some(root_path.clone());
+        app.show_backup_diff(&root_path, &root_id);
+        assert!(app.diff_view.is_some());
+
+        // Large buffer with force=false and written_at=None hits LARGE_INTERVAL check,
+        // and a second pass with written_at=Some(now) exercises the elapsed closure.
+        app.editor.tabs.clear();
+        app.editor
+            .new_tab_with_content(&"a".repeat(LARGE_BYTES + 16));
+        app.editor.active_tab_mut().expect("large tab").dirty = true;
+        app.backup_dirty_tabs(false);
+        app.settle_backups();
+        // Mutate the large buffer while written_at is Some(recent) -> skipped by LARGE_INTERVAL.
+        let tab = app.editor.active_tab_mut().expect("large tab");
+        tab.editor.set_content(&"b".repeat(LARGE_BYTES + 16));
+        tab.dirty = true;
+        tab.backup.written_at = Some(Instant::now());
+        app.backup_dirty_tabs(false);
+
+        // Dead worker channel on a large buffer forces synchronous store.write fallback.
+        let (dead_tx, dead_rx) = std::sync::mpsc::channel();
+        drop(dead_rx);
+        let (_dead_done_tx, dead_done_rx) = std::sync::mpsc::channel();
+        app.hot_exit.worker = Some(BackupWorker {
+            requests: dead_tx,
+            done: dead_done_rx,
+        });
+        app.backup_dirty_tabs(true);
+    }
+
+    #[test]
+    fn k4_hot_exit_interrupted_save_errors_and_diff() {
+        let dir = temp("k4-he-int");
+        let mut app = app_at(&dir).with_backup_dir(dir.join("backup"));
+
+        // show_next_recovery pops an unreadable InterruptedSave record and continues.
+        let missing = vix_fileops::Recovery {
+            original: dir.join("gone.txt"),
+            copy: dir.join("missing.recovery"),
+        };
+        app.hot_exit
+            .pending
+            .push_back(Recovery::InterruptedSave(missing.clone()));
+        app.show_next_recovery();
+        assert!(!app.recovery_pending());
+
+        // show_interrupted_save_diff on unreadable record -> early return.
+        app.diff_view = None;
+        app.show_interrupted_save_diff(&missing);
+        assert!(app.diff_view.is_none());
+
+        // show_interrupted_save_diff on legacy record whose original is None (relative path).
+        let legacy_copy = dir.join("legacy.recovery");
+        std::fs::write(&legacy_copy, b"VIXRECOVER\nrel.txt\nrecovered text").expect("write legacy");
+        let legacy = vix_fileops::Recovery {
+            original: PathBuf::from("rel.txt"),
+            copy: legacy_copy,
+        };
+        app.show_interrupted_save_diff(&legacy);
+        assert!(app.diff_view.is_some());
+
+        // discard_backup fails when `copy` is a non-empty directory.
+        let non_empty_dir = dir.join("dir_as_copy");
+        std::fs::create_dir_all(&non_empty_dir).expect("mkdir");
+        std::fs::write(non_empty_dir.join("child"), "x").expect("write child");
+        let bad_discard = vix_fileops::Recovery {
+            original: dir.join("orig.txt"),
+            copy: non_empty_dir,
+        };
+        app.discard_backup(&Recovery::InterruptedSave(bad_discard));
+        assert_ne!(app.status, "");
+
+        // restore_interrupted_save fails when original target path is an existing directory
+        // using a v2 recovery record (so `record.original` is `Some(target_dir)`).
+        let target_dir = dir.join("target_is_dir");
+        std::fs::create_dir_all(&target_dir).expect("mkdir target");
+        let restore_copy = dir.join("restore_err.recovery");
+        let target_str = target_dir.to_string_lossy();
+        let payload = format!(
+            "VIXRECOVER 2\npath utf8 {}\n{}\ndata 7\ncontent\nend\n",
+            target_str.len(),
+            target_str
+        );
+        std::fs::write(&restore_copy, payload.as_bytes()).expect("write restore copy");
+        let bad_restore = vix_fileops::Recovery {
+            original: target_dir,
+            copy: restore_copy,
+        };
+        app.restore_interrupted_save(&bad_restore);
+        assert_ne!(app.status, "");
+    }
+}

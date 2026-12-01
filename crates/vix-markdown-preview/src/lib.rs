@@ -477,4 +477,28 @@ mod tests {
         assert!(p.lines.iter().any(|l| l.contains("1. first")));
         assert!(p.lines.iter().any(|l| l.contains("let x = 1;")));
     }
+
+    #[test]
+    fn headings_h4_to_h6_inline_code_empty_scroll_and_sync_before_first_line() {
+        let r = render_full(
+            "#### H4\n\n##### H5\n\n###### H6\n\nUse `code` and [site](https://e.com).\n",
+        );
+        assert_eq!(r.toc[0].kind, "####");
+        assert_eq!(r.toc[1].kind, "#####");
+        assert_eq!(r.toc[2].kind, "######");
+        assert!(
+            r.lines
+                .iter()
+                .any(|l| l.contains("Use code and site (https://e.com)."))
+        );
+
+        let mut empty = Panel::open("");
+        empty.scroll_to_line(3);
+        assert_eq!(empty.scroll, 0);
+
+        let mut p = Panel::open("# Top\n\nbody\n");
+        p.scroll = 1;
+        p.sync_to_source_line(0);
+        assert_eq!(p.scroll, 0);
+    }
 }

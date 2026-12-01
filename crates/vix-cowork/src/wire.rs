@@ -1213,4 +1213,16 @@ mod tests {
         assert_eq!(presence.channel(), Channel::Presence);
         assert_eq!(decode(&presence.encode()), Ok(presence));
     }
+
+    #[test]
+    fn terminal_codec_ignores_non_terminal_and_rejects_unknown_tag() {
+        let mut w = Writer(Vec::new());
+        Message::PeerLeft { peer: PeerId(1) }.encode_terminal(&mut w);
+        assert_eq!(w.0, Vec::<u8>::new());
+        let mut r = Reader { buf: &[], pos: 0 };
+        assert_eq!(
+            decode_terminal(99, &mut r),
+            Err(WireProblem::UnknownTag(99))
+        );
+    }
 }

@@ -512,4 +512,19 @@ mod tests {
         );
         assert_eq!(pretty("nope"), Err(FhirError::NotJson));
     }
+
+    #[test]
+    fn bare_query_param_and_missing_id_on_build() {
+        let req = build("search Patient ?_summary").unwrap();
+        assert_eq!(req.url, "https://fhir.example.com/r4/Patient?_summary=");
+
+        let spec = Spec {
+            interaction: Interaction::Read,
+            resource_type: "Patient".into(),
+            id: None,
+            params: Vec::new(),
+            body: None,
+        };
+        assert_eq!(spec.build(&profile()), Err(FhirError::MissingId));
+    }
 }

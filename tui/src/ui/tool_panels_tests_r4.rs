@@ -185,10 +185,9 @@ fn the_color_converter_paints_a_swatch_of_the_current_color() {
 fn the_unit_converter_shows_value_units_and_output() {
     let mut a = app_at(&temp("r4-tp-unit"));
     a.run_action("convert.unit");
-    if a.unit_converter.is_none() {
-        a.unit_converter = Some(crate::unit_converter_tool::Converter::new());
-    }
-    a.unit_converter.as_mut().unwrap().value = "12".to_string();
+    a.unit_converter
+        .get_or_insert_with(crate::unit_converter_tool::Converter::new)
+        .value = "12".to_string();
     let drawn = text(&render(&mut a, 80, 24, draw_unit_converter));
     assert!(drawn.contains("12"), "{drawn}");
     assert!(drawn.contains(&t!("ui.unit_from").to_string()));

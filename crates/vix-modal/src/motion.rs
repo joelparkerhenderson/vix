@@ -949,95 +949,94 @@ mod tests {
 
     /// The counted motions for [`agree_on`].
     fn agree_counted(s: &str, rope: &Rope, pos: usize, count: usize) {
-        let at = |m: &str| format!("{m} on {s:?} at {pos} x{count}");
         same!(
             s,
             rope,
-            at("h"),
+            format!("h on {s:?} at {pos} x{count}"),
             |t| char_left(t, pos, count),
             reference::char_left(s, pos, count)
         );
         same!(
             s,
             rope,
-            at("l"),
+            format!("l on {s:?} at {pos} x{count}"),
             |t| char_right(t, pos, count),
             reference::char_right(s, pos, count)
         );
         same!(
             s,
             rope,
-            at("j"),
+            format!("j on {s:?} at {pos} x{count}"),
             |t| line_down(t, pos, count),
             reference::line_down(s, pos, count)
         );
         same!(
             s,
             rope,
-            at("k"),
+            format!("k on {s:?} at {pos} x{count}"),
             |t| line_up(t, pos, count),
             reference::line_up(s, pos, count)
         );
         same!(
             s,
             rope,
-            at("$"),
+            format!("$ on {s:?} at {pos} x{count}"),
             |t| line_end(t, pos, count),
             reference::line_end(s, pos, count)
         );
         same!(
             s,
             rope,
-            at("w"),
+            format!("w on {s:?} at {pos} x{count}"),
             |t| word_forward(t, pos, count),
             reference::word_forward(s, pos, count)
         );
         same!(
             s,
             rope,
-            at("b"),
+            format!("b on {s:?} at {pos} x{count}"),
             |t| word_backward(t, pos, count),
             reference::word_backward(s, pos, count)
         );
         same!(
             s,
             rope,
-            at("e"),
+            format!("e on {s:?} at {pos} x{count}"),
             |t| word_end(t, pos, count),
             reference::word_end(s, pos, count)
         );
         same!(
             s,
             rope,
-            at("}"),
+            format!("}} on {s:?} at {pos} x{count}"),
             |t| paragraph_forward(t, pos, count),
             reference::paragraph_forward(s, pos, count)
         );
         same!(
             s,
             rope,
-            at("{"),
+            format!("{{ on {s:?} at {pos} x{count}"),
             |t| paragraph_backward(t, pos, count),
             reference::paragraph_backward(s, pos, count)
         );
         same!(
             s,
             rope,
-            at(")"),
+            format!(") on {s:?} at {pos} x{count}"),
             |t| sentence_forward(t, pos, count),
             reference::sentence_forward(s, pos, count)
         );
         same!(
             s,
             rope,
-            at("("),
+            format!("( on {s:?} at {pos} x{count}"),
             |t| sentence_backward(t, pos, count),
             reference::sentence_backward(s, pos, count)
         );
         same!(
             s,
             rope,
-            at("gg"),
+            format!("gg on {s:?} at {pos} x{count}"),
             |t| goto_line(t, Some(count)),
             reference::goto_line(s, Some(count))
         );
@@ -1046,32 +1045,31 @@ mod tests {
     /// `f`/`F`/`t`/`T` for [`agree_on`].
     fn agree_finds(s: &str, rope: &Rope, pos: usize, count: usize) {
         for target in ['a', '.', ' '] {
-            let at = |m: &str| format!("{m}{target} on {s:?} at {pos} x{count}");
             same!(
                 s,
                 rope,
-                at("f"),
+                format!("f{target} on {s:?} at {pos} x{count}"),
                 |t| find_char_forward(t, pos, target, count),
                 reference::find_char_forward(s, pos, target, count)
             );
             same!(
                 s,
                 rope,
-                at("F"),
+                format!("F{target} on {s:?} at {pos} x{count}"),
                 |t| find_char_backward(t, pos, target, count),
                 reference::find_char_backward(s, pos, target, count)
             );
             same!(
                 s,
                 rope,
-                at("t"),
+                format!("t{target} on {s:?} at {pos} x{count}"),
                 |t| till_char_forward(t, pos, target, count),
                 reference::till_char_forward(s, pos, target, count)
             );
             same!(
                 s,
                 rope,
-                at("T"),
+                format!("T{target} on {s:?} at {pos} x{count}"),
                 |t| till_char_backward(t, pos, target, count),
                 reference::till_char_backward(s, pos, target, count)
             );
@@ -1191,9 +1189,8 @@ mod tests {
                 word_end(&small, col, 1),
             );
             assert_eq!(word_forward(&rope, off + col, 1) - off, w, "w at {col}");
-            if b > 0 {
-                assert_eq!(word_backward(&rope, off + col, 1) - off, b, "b at {col}");
-            }
+            assert!(b > 0, "b stayed on the line at {col}");
+            assert_eq!(word_backward(&rope, off + col, 1) - off, b, "b at {col}");
             assert_eq!(word_end(&rope, off + col, 1) - off, e, "e at {col}");
         }
     }

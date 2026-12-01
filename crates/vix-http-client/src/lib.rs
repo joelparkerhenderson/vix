@@ -577,6 +577,7 @@ mod net_tests {
     fn unbuildable_requests_and_foreign_schemes_are_rejected_up_front() {
         let mut bad = get("http://127.0.0.1:1/");
         bad.method = "NOT A METHOD".into();
+        bad.headers.push(("X-Api-Key".into(), "secret".into()));
         let err = send_response(&bad).unwrap_err();
         assert!(matches!(err, HttpError::InvalidRequest(_)), "{err}");
         let file = get("file:///etc/passwd");

@@ -254,3 +254,28 @@ impl App {
         self.file_index_state != super::FileIndexState::Complete
     }
 }
+
+#[cfg(test)]
+mod l1_replace_guard_tests {
+    use super::*;
+    use crate::app::cov4::{app_at, temp};
+
+    #[test]
+    fn l1_replace_guard_canonical_and_write_error_edges() {
+        // canonical_target on root path (no parent/file_name -> L135)
+        assert_eq!(App::canonical_target(Path::new("/")), PathBuf::from("/"));
+
+        let dir = temp("l1-rguard");
+        let as_dir = dir.join("unwritable-dir");
+        std::fs::create_dir_all(&as_dir).expect("mkdir");
+        let mut app = app_at(&dir);
+
+        // apply_reviewed writing to an existing directory hits write_failed error arm (L207-209)
+        let plan = vec![(as_dir, "new content".to_string())];
+        let review = ReplaceReview::new(ReviewOrigin::Text, false);
+        let _ = app.apply_reviewed(&plan, &review);
+        assert!(!app.messages.items.is_empty());
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}

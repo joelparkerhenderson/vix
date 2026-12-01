@@ -68,9 +68,6 @@ pub fn inner_word(text: &str, pos: usize, count: usize) -> Option<(usize, usize)
 pub fn around_word(text: &str, pos: usize, count: usize) -> Option<(usize, usize)> {
     let chars = chars_of(text);
     let (start, end) = word_or_space_run(&chars, pos, count)?;
-    if start >= chars.len() {
-        return Some((start, end));
-    }
     let is_space = |i: usize| chars[i].is_whitespace() && chars[i] != '\n';
     if is_word_char(chars[start]) {
         let mut e2 = end;
@@ -376,5 +373,13 @@ mod tests {
     fn a_second_quote_pair_on_the_same_line_is_found_by_position() {
         let text = "\"one\" \"two\"";
         assert_eq!(inner_quote(text, 8, '"'), Some((7, 10)));
+    }
+
+    #[test]
+    fn empty_text_and_oversized_word_count_are_handled() {
+        assert_eq!(inner_word("", 0, 1), None);
+        assert_eq!(around_word("", 0, 1), None);
+        assert_eq!(inner_word("foo", 0, 5), Some((0, 3)));
+        assert_eq!(inner_pair("", 0, 1, '(', ')'), None);
     }
 }

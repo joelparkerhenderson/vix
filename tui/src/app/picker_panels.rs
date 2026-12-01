@@ -631,12 +631,10 @@ impl App {
     /// Handle a mouse event in the Todo Tree: a left click selects a row and activates it (a
     /// group row folds, an item jumps to its location).
     pub(super) fn todo_tree_mouse(&mut self, mouse: MouseEvent) {
-        let Some(idx) =
-            list_panel_click_index(self.todo_tree.as_ref(), self.layout.todo_tree, mouse)
-        else {
+        let Some(p) = self.todo_tree.as_mut() else {
             return;
         };
-        let Some(p) = self.todo_tree.as_mut() else {
+        let Some(idx) = list_panel_click_index(Some(&*p), self.layout.todo_tree, mouse) else {
             return;
         };
         if p.select_index(idx)
@@ -705,6 +703,7 @@ mod nav_tests {
         let mut press = |code| list_panel_full_nav_key(Some(&mut p), code, 4);
         assert!(press(KeyCode::Home));
         assert_eq!(p.selected, 0);
+        assert_eq!(p.scroll(), 0);
     }
 
     #[test]
@@ -1000,13 +999,11 @@ mod tests {
         // Enter on an item opens its file at the line.
         app.open_todo_tree();
         app.todo_tree_key(key(']'));
-        for _ in 0..rows {
+        let _ = (0..rows).find(|_| {
             app.todo_tree_key(code(KeyCode::Down));
             app.todo_tree_key(code(KeyCode::Enter));
-            if app.todo_tree.is_none() {
-                break;
-            }
-        }
+            app.todo_tree.is_none()
+        });
         assert!(app.todo_tree.is_none(), "an item was activated");
         assert!(
             app.editor
@@ -1092,6 +1089,52 @@ mod tests {
         app.open_theme_editor();
         app.save_theme_as("");
         assert!(app.theme_editor.is_some(), "a blank name keeps the draft");
+    }
+
+    #[test]
+    fn k4_picker_panels_edge_branches() {
+        let mut app = fresh("k4-pickers");
+
+        // Out-of-bounds clicks on ascii, x11, media_type, and theme_editor panels
+        app.layout.ascii_panel = Rect::new(0, 0, 40, 200);
+        app.open_ascii_panel();
+        app.ascii_mouse(click(1, 199));
+
+        app.layout.x11_panel = Rect::new(0, 0, 40, 250);
+        app.open_x11_panel();
+        app.x11_mouse(click(1, 249));
+
+        app.layout.media_type_panel = Rect::new(0, 0, 40, 250);
+        app.open_media_type_panel();
+        app.media_type_mouse(click(1, 249));
+
+        app.layout.theme_editor = Rect::new(0, 0, 40, 200);
+        app.open_theme_editor();
+        app.theme_editor_mouse(click(1, 199));
+
+        // todo_tree_key(Enter) on a group header (activate returns None) + closed todo_tree_mouse
+        std::fs::write(app.root.join("t.rs"), "// TODO: item\n").expect("write");
+        app.open_todo_tree();
+        app.todo_tree_key(code(KeyCode::Enter));
+        assert!(app.todo_tree.is_some());
+        app.todo_tree = None;
+        app.layout.todo_tree = Rect::new(0, 0, 40, 20);
+        app.todo_tree_mouse(click(1, 1));
+
+        // insert_selected_glyph and insert_selected_ascii with no active tab
+        app.editor.tabs.clear();
+        app.open_nerd_palette();
+        app.insert_selected_glyph();
+        app.open_ascii_panel();
+        app.insert_selected_ascii();
+
+        // use_selected_x11 when theme_editor.apply_color fails (out-of-range slot -> L376-377)
+        app.open_theme_editor();
+        app.theme_editor.as_mut().expect("theme editor").selected = 9999;
+        app.open_x11_panel();
+        app.flags.insert(AppFlags::THEME_EDITOR_PICKING);
+        app.use_selected_x11();
+        assert!(!app.messages.items.is_empty());
     }
 }
 

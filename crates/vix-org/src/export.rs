@@ -523,3 +523,15 @@ pub fn to_ics(text: &str, name: &str, now: &str) -> String {
     out.push_str("END:VCALENDAR\r\n");
     out
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn stash_restore_ignores_unknown_placeholder() {
+        let stash = Stash::default();
+        let raw = format!("a{STASH_OPEN}99{STASH_CLOSE}b");
+        assert_eq!(stash.restore(&raw), "ab");
+    }
+}

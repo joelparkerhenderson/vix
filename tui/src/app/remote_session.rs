@@ -334,15 +334,15 @@ impl App {
             )
             .to_string()),
         };
-        let Some(pending) = self.remote.pending.take() else {
-            return;
-        };
+        let reconnect = pending.reconnect;
+        let label = pending.label.clone();
+        self.remote.pending = None;
         match result {
-            Ok(connected) if pending.reconnect => self.finish_reconnect(connected),
+            Ok(connected) if reconnect => self.finish_reconnect(connected),
             Ok(connected) => self.enter_remote(connected),
             Err(message) => {
                 self.messages.error(message);
-                self.status = t!("status.remote_connect_failed", host = pending.label).to_string();
+                self.status = t!("status.remote_connect_failed", host = label).to_string();
             }
         }
     }
@@ -610,12 +610,11 @@ impl App {
 
     /// Ask whether to trust the open remote workspace.
     fn open_remote_trust_prompt(&mut self) {
-        let Some(key) = self.remote_session_key() else {
+        let Some(s) = self.remote.session.as_mut() else {
             return;
         };
-        if let Some(s) = self.remote.session.as_mut() {
-            s.trust_prompt_at = Some(Instant::now());
-        }
+        let key = s.name_of(&self.root);
+        s.trust_prompt_at = Some(Instant::now());
         self.confirm = Some(Confirm {
             message: t!("confirm.remote_trust", name = key).to_string(),
             paths: Vec::new(),
@@ -625,12 +624,11 @@ impl App {
 
     /// Record the trust answer, persisted per host and path.
     fn set_remote_trust(&mut self, trusted: bool) {
-        let Some(key) = self.remote_session_key() else {
+        let Some(s) = self.remote.session.as_mut() else {
             return;
         };
-        if let Some(s) = self.remote.session.as_mut() {
-            s.trusted = Some(trusted);
-        }
+        let key = s.name_of(&self.root);
+        s.trusted = Some(trusted);
         let mut store = self.load_session();
         store.set_remote_trusted(&key, Some(trusted));
         self.store_session_quietly(&store);
@@ -945,9 +943,11 @@ mod tests {
         // A key typed ahead of the prompt is ignored (T655).
         app.remote_confirm_key(key('y'));
         assert!(app.remote_untrusted());
-        if let Some(s) = app.remote.session.as_mut() {
-            s.trust_prompt_at = None;
-        }
+        app.remote
+            .session
+            .as_mut()
+            .expect("session")
+            .trust_prompt_at = None;
         assert!(app.remote_confirm_key(key('y')));
         assert!(!app.remote_untrusted());
         assert!(app.confirm.is_none());
@@ -968,7 +968,8 @@ mod tests {
         );
         assert!(other.remote_untrusted());
         let recent = other.load_session().recent_remotes.first().cloned();
-        if cfg!(windows) {
+        #[cfg(windows)]
+        {
             // The name is built from the App's root, which here is the local
             // (verbatim) temp dir standing in for a remote POSIX path (T772).
             assert!(
@@ -977,12 +978,12 @@ mod tests {
                     .is_some_and(|r| r.starts_with("ssh://me@box:2200/")),
                 "{recent:?}"
             );
-        } else {
-            assert_eq!(
-                recent.as_deref(),
-                Some(format!("ssh://me@box:2200{}", url_path(&dir)).as_str())
-            );
         }
+        #[cfg(not(windows))]
+        assert_eq!(
+            recent.as_deref(),
+            Some(format!("ssh://me@box:2200{}", url_path(&dir)).as_str())
+        );
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -1349,5 +1350,69 @@ mod tests {
             split_remote_target_path(PathBuf::from("/"), false),
             (PathBuf::from("/"), Some(PathBuf::from("/")))
         );
+    }
+
+    #[test]
+    fn k4_remote_session_edge_branches() {
+        let (mut app, dir) = app("k4-remote");
+        // open_remote_trust_prompt and set_remote_trust when session is None
+        app.open_remote_trust_prompt();
+        app.set_remote_trust(true);
+
+        // store_session_quietly error path when session_path points at a directory
+        let sess_dir = dir.join("sess_is_dir");
+        std::fs::create_dir_all(&sess_dir).expect("mkdir");
+        app.session_path = Some(sess_dir);
+        app.store_session_quietly(&crate::session::Session::default());
+        assert!(!app.messages.items.is_empty());
+
+        // adopt_remote when persisted trust is Some(false) -> restricted status
+        let session_file = dir.join("restricted_session.toml");
+        let mut restricted =
+            App::new(dir.clone(), Settings::default()).with_session_path(&session_file);
+        let target = SshTarget::parse(&format!("ssh://me@box:2299{}", url_path(&dir))).unwrap();
+        restricted.adopt_remote(target.clone());
+        restricted.set_remote_trust(false);
+        let mut reopened =
+            App::new(dir.clone(), Settings::default()).with_session_path(&session_file);
+        reopened.adopt_remote(target.clone());
+        assert_eq!(reopened.status, t!("status.remote_restricted").to_string());
+
+        // enter_remote with connected.file, agent_note, and blocked session_path (warns on save_session)
+        let f = dir.join("opened.txt");
+        std::fs::write(&f, "hello\n").expect("write");
+        app.enter_remote(Connected {
+            authority: Arc::new(vix_authority::LocalAuthority),
+            target: RemoteTarget::Ssh(target.clone()),
+            file: Some(f.clone()),
+            agent_note: Some("agent note".into()),
+            trusted: true,
+        });
+        assert_eq!(app.active_path().as_deref(), Some(f.as_path()));
+
+        // finish_reconnect with session None and with agent_note
+        app.remote.session = None;
+        app.finish_reconnect(Connected {
+            authority: Arc::new(vix_authority::LocalAuthority),
+            target: RemoteTarget::Ssh(target),
+            file: None,
+            agent_note: Some("reconnected note".into()),
+            trusted: false,
+        });
+
+        // compare_with_disk when file is not open in tabs
+        app.editor.tabs.clear();
+        app.compare_with_disk(&f);
+        assert!(app.diff_view.is_none());
+
+        // SaveConflict 'o' key when path is no longer open in any tab
+        app.confirm = Some(Confirm {
+            message: "conflict".into(),
+            paths: vec![f.clone()],
+            kind: ConfirmKind::SaveConflict,
+        });
+        assert!(app.remote_confirm_key(key('o')));
+
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

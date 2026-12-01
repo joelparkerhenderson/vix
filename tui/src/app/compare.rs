@@ -136,13 +136,14 @@ impl App {
         let Some((l, r)) = self.compare_tabs() else {
             return false;
         };
+        let Some(c) = self.compare.as_mut() else {
+            return false;
+        };
         let (Some(lt), Some(rt)) = (self.editor.tabs.get(l), self.editor.tabs.get(r)) else {
             return false;
         };
         let revisions = (lt.editor.revision(), rt.editor.revision());
-        if let Some(c) = self.compare.as_mut()
-            && c.revisions != Some(revisions)
-        {
+        if c.revisions != Some(revisions) {
             c.hunks = compare::hunks(&lt.editor.get_content(), &rt.editor.get_content());
             c.revisions = Some(revisions);
             for (side, i) in [(Side::Left, l), (Side::Right, r)] {
@@ -150,32 +151,37 @@ impl App {
                     .into_iter()
                     .map(|(line, m)| (line, mark_hex(m)))
                     .collect();
+                let fillers = compare::fillers(&c.hunks, side);
                 if let Some(tab) = self.editor.tabs.get_mut(i) {
                     tab.editor.set_gutter_marks(marks);
                     // Filler rows (T671) keep the shorter side of each change
                     // row-aligned with the longer one.
-                    tab.editor.set_filler_rows(compare::fillers(&c.hunks, side));
+                    tab.editor.set_filler_rows(fillers);
                 }
             }
         }
-        let Some((side, l, r)) = self.compare_side() else {
+        let side = if self.editor.active == l {
+            Side::Left
+        } else if self.editor.active == r {
+            Side::Right
+        } else {
             return false;
         };
         let (here, there) = match side {
             Side::Left => (l, r),
             Side::Right => (r, l),
         };
-        let Some(top) = self.editor.tabs.get(here).map(|t| t.editor.get_offset_y()) else {
-            return false;
-        };
-        if let Some(c) = self.compare.as_ref() {
-            // A line the hunk table cannot map (an inconsistent table) leaves the
-            // other pane where it is.
-            if let Some(mapped) = compare::map_line(&c.hunks, side, top)
-                && let Some(tab) = self.editor.tabs.get_mut(there)
-            {
-                tab.editor.set_offset_y(mapped);
-            }
+        let top = self
+            .editor
+            .tabs
+            .get(here)
+            .map_or(0, |t| t.editor.get_offset_y());
+        // A line the hunk table cannot map (an inconsistent table) leaves the
+        // other pane where it is.
+        if let Some(mapped) = compare::map_line(&c.hunks, side, top)
+            && let Some(tab) = self.editor.tabs.get_mut(there)
+        {
+            tab.editor.set_offset_y(mapped);
         }
         true
     }
@@ -194,32 +200,30 @@ impl App {
         true
     }
 
-    /// The active compare side and its cursor line, or a status saying no
-    /// comparison is active here.
-    fn compare_cursor(&mut self) -> Option<(Side, usize, usize, usize)> {
+    /// The active compare side, tab indices, cursor line and current hunks, or
+    /// a status saying no comparison is active here.
+    fn compare_cursor(&mut self) -> Option<(Side, usize, usize, usize, Vec<compare::Hunk>)> {
         self.refresh_compare();
         let Some((side, l, r)) = self.compare_side() else {
             self.status = t!("status.compare_inactive").to_string();
             return None;
         };
         let line = self.editor.active_tab()?.editor.cursor_line();
-        Some((side, l, r, line))
+        let hunks = self.compare.as_ref()?.hunks.clone();
+        Some((side, l, r, line, hunks))
     }
 
     /// Move the cursor to the next (`forward`) or previous difference.
     fn compare_jump(&mut self, forward: bool) {
-        let Some((side, _, _, line)) = self.compare_cursor() else {
-            return;
-        };
-        let Some(c) = self.compare.as_ref() else {
+        let Some((side, _, _, line, hunks)) = self.compare_cursor() else {
             return;
         };
         let found = if forward {
-            compare::next_hunk(&c.hunks, side, line)
+            compare::next_hunk(&hunks, side, line)
         } else {
-            compare::prev_hunk(&c.hunks, side, line)
+            compare::prev_hunk(&hunks, side, line)
         };
-        let Some(start) = found.and_then(|i| c.hunks.get(i)).map(|h| h.on(side).start) else {
+        let Some(start) = found.and_then(|i| hunks.get(i)).map(|h| h.on(side).start) else {
             self.status = t!("status.compare_no_more").to_string();
             return;
         };
@@ -235,7 +239,7 @@ impl App {
     /// Copy the change at the cursor from `from` to the other side, as one
     /// undo step there.
     fn compare_copy(&mut self, from: Side) {
-        let Some((_, l, r, line)) = self.compare_cursor() else {
+        let Some((_, l, r, line, hunks)) = self.compare_cursor() else {
             return;
         };
         let side = if self.editor.active == l {
@@ -247,37 +251,34 @@ impl App {
             Side::Left => r,
             Side::Right => l,
         };
-        let Some(target_tab) = self.editor.tabs.get(target) else {
+        let (Some(lt), Some(rt)) = (self.editor.tabs.get(l), self.editor.tabs.get(r)) else {
             return;
         };
-        if target_tab.read_only {
+        let target_ro = match from {
+            Side::Left => rt.read_only,
+            Side::Right => lt.read_only,
+        };
+        if target_ro {
             self.status = t!("status.read_only_blocked").to_string();
             return;
         }
-        let Some(c) = self.compare.as_ref() else {
-            return;
-        };
-        let Some(index) = compare::hunk_at(&c.hunks, side, line) else {
+        let Some(index) = compare::hunk_at(&hunks, side, line) else {
             self.status = t!("status.compare_no_change_here").to_string();
-            return;
-        };
-        let (Some(lt), Some(rt)) = (self.editor.tabs.get(l), self.editor.tabs.get(r)) else {
             return;
         };
         let left = lt.editor.get_content();
         let right = rt.editor.get_content();
-        let Some(new) = compare::copy_hunk(&c.hunks, index, from, &left, &right) else {
+        let Some(new) = compare::copy_hunk(&hunks, index, from, &left, &right) else {
             return;
         };
-        let Some(tab) = self.editor.tabs.get_mut(target) else {
-            return;
-        };
-        let cursor = tab.editor.get_cursor();
-        tab.editor.set_content(&new);
-        tab.editor.set_selection(None);
-        tab.editor.set_cursor(cursor.min(new.chars().count()));
-        tab.dirty = true;
-        tab.preview = false;
+        if let Some(tab) = self.editor.tabs.get_mut(target) {
+            let cursor = tab.editor.get_cursor();
+            tab.editor.set_content(&new);
+            tab.editor.set_selection(None);
+            tab.editor.set_cursor(cursor.min(new.chars().count()));
+            tab.dirty = true;
+            tab.preview = false;
+        }
         self.refresh_compare();
     }
 
@@ -326,5 +327,43 @@ impl App {
         self.editor.split_root = None;
         self.editor.focused_leaf = 0;
         self.status = t!("status.compare_closed").to_string();
+    }
+}
+
+#[cfg(test)]
+mod l1_compare_tests {
+    use super::*;
+    use crate::app::cov4::{app_at, temp};
+
+    #[test]
+    fn l1_compare_stale_tabs_and_close_edges() {
+        let dir = temp("l1-compare");
+        let a = dir.join("a.txt");
+        let b = dir.join("b.txt");
+        let sub = dir.join("sub");
+        std::fs::create_dir_all(&sub).expect("mkdir sub");
+        std::fs::write(&a, "one\ntwo\n").expect("write a");
+        std::fs::write(&b, "one\nthree\n").expect("write b");
+
+        let mut app = app_at(&dir);
+        // open_compare_files with a directory (open_path does not add a tab -> L59)
+        app.open_compare_files(&a, &sub);
+        assert!(app.compare.is_none());
+
+        // Start a real compare, then drop a tab so compare tab indices go out of range
+        // across refresh_compare (L143), compare_copy (L255), compare_unified (L292), close_compare (L324).
+        app.open_compare_files(&a, &b);
+        assert!(app.compare.is_some());
+        app.editor.tabs.pop();
+        assert!(!app.refresh_compare());
+        app.compare_copy(Side::Left);
+        app.compare_unified();
+        app.close_compare();
+        assert!(app.compare.is_none());
+
+        // refresh_compare when compare is None (L140)
+        assert!(!app.refresh_compare());
+
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

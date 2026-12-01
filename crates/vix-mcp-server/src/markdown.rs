@@ -97,10 +97,18 @@ mod tests {
 
     #[test]
     fn atx_headings_carry_level_title_and_source_line() {
-        let text = "# Title\n\nIntro.\n\n## Usage\n\n###### Deep ##\n";
+        let text =
+            "# Title\n\nIntro.\n\n## Usage\n### Three\n#### Four\n##### Five\n###### Deep ##\n";
         assert_eq!(
             headings(text),
-            [h(1, "Title", 1), h(2, "Usage", 5), h(6, "Deep", 7)]
+            [
+                h(1, "Title", 1),
+                h(2, "Usage", 5),
+                h(3, "Three", 6),
+                h(4, "Four", 7),
+                h(5, "Five", 8),
+                h(6, "Deep", 9),
+            ]
         );
     }
 
@@ -132,5 +140,6 @@ mod tests {
     fn no_headings_is_empty() {
         assert_eq!(headings(""), []);
         assert_eq!(headings("plain text\n"), []);
+        assert_eq!(headings("line one\nline two\n"), []);
     }
 }

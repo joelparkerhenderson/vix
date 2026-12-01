@@ -226,4 +226,14 @@ mod tests {
         merge_scoped_status(&mut all, &PathScope::Workspace, vec![row("a/z")]);
         assert_eq!(all, vec![row("a/z"), row("../b")]);
     }
+
+    #[cfg(feature = "process")]
+    #[test]
+    fn status_in_repository_scope_delegates_to_whole_repo_status() {
+        let dir = std::env::temp_dir().join(format!("vix-git-scope-all-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        assert_eq!(status_in(&dir, &PathScope::Repository), Vec::new());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }

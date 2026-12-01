@@ -292,10 +292,8 @@ pub fn whole_word_matches<'a>(
         let last = chunks.peek().is_none();
         let mut from = floor_char_boundary(&buf, sub_or(next, base, 0));
         while let Some(k) = buf.get(from..).and_then(|rest| rest.find(word)) {
-            let Some(s) = from.checked_add(k) else { break };
-            let Some(e) = s.checked_add(word.len()) else {
-                break;
-            };
+            let s = add_or(from, k, usize::MAX);
+            let e = add_or(s, word.len(), usize::MAX);
             let abs = add_or(base, s, usize::MAX);
             if abs < next {
                 from = s.checked_add(step).unwrap_or(buf.len());
@@ -400,33 +398,24 @@ pub fn sentence_starts(text: &str) -> Vec<usize> {
             break;
         };
         // Past the mark and every closer after it (all one byte each).
-        let Some(mark_end) = pos.checked_add(k).and_then(|m| m.checked_add(1)) else {
-            break;
-        };
+        let mark_end = add_or(add_or(pos, k, usize::MAX), 1, usize::MAX);
         let closers = bytes.get(mark_end..).map_or(0, |b| {
             b.iter()
                 .take_while(|&&b| is_sentence_closer(char::from(b)))
                 .count()
         });
-        let Some(after) = mark_end.checked_add(closers) else {
-            break;
-        };
+        let after = add_or(mark_end, closers, usize::MAX);
         let space: usize = text.get(after..).map_or(0, |s| {
             s.chars()
                 .take_while(|c| c.is_whitespace())
                 .map(char::len_utf8)
                 .sum()
         });
-        let Some(next) = after.checked_add(space) else {
-            break;
-        };
+        let next = add_or(after, space, usize::MAX);
         if next >= text.len() {
             break;
         }
-        let Some(moved) = index.checked_add(count_chars(pos, next)) else {
-            break;
-        };
-        index = moved;
+        index = add_or(index, count_chars(pos, next), usize::MAX);
         pos = next;
         if space > 0 {
             starts.push(index);
@@ -1706,6 +1695,9 @@ mod tests {
         ] {
             sentence_scans_agree(text);
         }
+        // Preserve trailing newline when squeezing all-blank input, and marker-only wrap.
+        assert_eq!(squeeze_blank_lines("\n\n"), "\n");
+        assert_eq!(wrap("//\n//  ", 40), "//\n//  ");
     }
 
     proptest! {

@@ -385,3 +385,78 @@ impl App {
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod l1_worktree_tests {
+    use super::*;
+    use crate::app::AppFlags;
+    use crate::app::cov4::{app_at, temp};
+
+    #[test]
+    fn l1_worktree_empty_bare_and_current_remove_edges() {
+        let dir = temp("l1-wt");
+        let mut app = app_at(&dir);
+
+        // open_worktree_chooser in a non-git dir with GIT_REPO flag -> worktree_list empty (L246, L255-256)
+        app.flags.insert(AppFlags::GIT_REPO);
+        app.open_worktree_chooser(false);
+        assert_eq!(app.status, t!("status.git_not_repo").to_string());
+        assert!(app.chooser.is_none());
+
+        // switch_to_selected_worktree on a Bare worktree (L336-337)
+        let other = dir.join("bare");
+        app.chooser = Some(crate::app::chooser::Chooser::Worktree(WorktreeChooser {
+            worktrees: vec![
+                crate::git::Worktree {
+                    path: dir.clone(),
+                    head: Some("abc".into()),
+                    checkout: crate::git::Checkout::Branch("main".into()),
+                    locked: false,
+                    prunable: false,
+                },
+                crate::git::Worktree {
+                    path: other,
+                    head: None,
+                    checkout: crate::git::Checkout::Bare,
+                    locked: false,
+                    prunable: false,
+                },
+            ],
+            selected: 1,
+            remove: false,
+        }));
+        app.switch_to_selected_worktree();
+        assert_eq!(
+            app.status,
+            t!("status.git_worktree_unavailable").to_string()
+        );
+
+        // confirm_remove_selected_worktree when idx != 0 and current == true (L355-356)
+        let canon_root = dir.canonicalize().unwrap_or_else(|_| dir.clone());
+        app.root.clone_from(&canon_root);
+        app.chooser = Some(crate::app::chooser::Chooser::Worktree(WorktreeChooser {
+            worktrees: vec![
+                crate::git::Worktree {
+                    path: dir.join("main-wt"),
+                    head: Some("abc".into()),
+                    checkout: crate::git::Checkout::Branch("main".into()),
+                    locked: false,
+                    prunable: false,
+                },
+                crate::git::Worktree {
+                    path: canon_root,
+                    head: Some("def".into()),
+                    checkout: crate::git::Checkout::Branch("feat".into()),
+                    locked: false,
+                    prunable: false,
+                },
+            ],
+            selected: 1,
+            remove: true,
+        }));
+        app.confirm_remove_selected_worktree();
+        assert_eq!(app.status, t!("status.git_worktree_current").to_string());
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}

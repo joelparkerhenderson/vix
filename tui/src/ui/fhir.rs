@@ -55,9 +55,9 @@ fn info_line(b: &crate::fhir::Bundle) -> String {
 
 /// Draw the FHIR Bundle viewer overlay: one row per entry. No-op when none is open.
 pub(super) fn draw_fhir_bundle(app: &mut App, frame: &mut Frame, area: Rect) {
-    if app.fhir_bundle.is_none() {
+    let Some(p) = app.fhir_bundle.as_mut() else {
         return;
-    }
+    };
     let rect = overlay_rect(area);
     frame.render_widget(Clear, rect);
     let block = Block::default()
@@ -78,12 +78,7 @@ pub(super) fn draw_fhir_bundle(app: &mut App, frame: &mut Frame, area: Rect) {
         .split(inner);
 
     let view_h = usize::from(chunk(&chunks, 1).height);
-    if let Some(p) = app.fhir_bundle.as_mut() {
-        p.ensure_visible(view_h);
-    }
-    let Some(p) = app.fhir_bundle.as_ref() else {
-        return;
-    };
+    p.ensure_visible(view_h);
     frame.render_widget(
         Paragraph::new(Line::from(Span::styled(info_line(&p.bundle), theme::dim()))),
         chunk(&chunks, 0),

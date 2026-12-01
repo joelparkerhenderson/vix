@@ -328,21 +328,17 @@ impl App {
 
     /// Handle a key while the completion popup is open. Returns true if consumed.
     pub(super) fn completion_key(&mut self, key: KeyEvent) -> bool {
-        if self.completion.is_none() {
+        let Some(p) = self.completion.as_mut() else {
             return false;
-        }
+        };
         match key.code {
             KeyCode::Up => {
-                if let Some(p) = self.completion.as_mut() {
-                    p.selected = p.selected.minus(1);
-                }
+                p.selected = p.selected.minus(1);
                 self.resolve_selected_completion();
                 true
             }
             KeyCode::Down => {
-                if let Some(p) = self.completion.as_mut()
-                    && p.selected.plus(1) < p.visible.len()
-                {
+                if p.selected.plus(1) < p.visible.len() {
                     p.selected = p.selected.plus(1);
                 }
                 self.resolve_selected_completion();
@@ -1110,6 +1106,43 @@ mod tests {
         app.completion.as_mut().unwrap().anchor = 99;
         key(&mut app, KeyCode::Char('c'));
         assert!(app.completion.is_none());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn k4_completion_edge_branches() {
+        let (mut app, dir) = app_with("k4-comp", "abc");
+
+        // refresh_completion_popup when completion is None
+        app.refresh_completion_popup();
+
+        // completion_key(Up) when completion is None
+        assert!(!app.completion_key(KeyEvent::new(KeyCode::Up, KeyModifiers::NONE)));
+
+        // completion_after_key when lsp_auto_complete is false
+        app.settings.completion.lsp_auto_complete = false;
+        app.completion_after_key(KeyEvent::new(KeyCode::Char('a'), KeyModifiers::NONE));
+
+        // accept_completion with an item that produces identical text (new == text branch)
+        app.on_completion_list(CompletionList::new(
+            vec![CompletionItem::new("abc", "abc")],
+            false,
+        ));
+        app.accept_completion();
+
+        // accept_completion with no active tab (prefix matches "abc" so popup stays open)
+        app.on_completion_list(CompletionList::new(
+            vec![CompletionItem::new("abc_xyz", "abc_xyz")],
+            false,
+        ));
+        assert!(app.completion.is_some());
+        app.editor.tabs.clear();
+        app.accept_completion();
+
+        // poll_completion_due when due has passed and there is no active path
+        app.completion_due = Some((std::time::Instant::now(), None));
+        app.poll_completion_due();
+
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

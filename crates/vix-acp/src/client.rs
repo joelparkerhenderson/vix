@@ -1164,14 +1164,17 @@ mod tests {
             let s = c.handle(&json!({"id":11,"method":method,
                 "params":{"sessionId":"S","terminalId":"T1"}}));
             let ev = s.events.first().expect(method);
-            let ok = match (expect, ev) {
-                ("output", Event::TerminalOutput { terminal_id, .. })
-                | ("wait", Event::TerminalWait { terminal_id, .. })
-                | ("kill", Event::TerminalKill { terminal_id, .. })
-                | ("release", Event::TerminalRelease { terminal_id, .. }) => terminal_id == "T1",
-                _ => false,
-            };
-            assert!(ok, "{method}: {ev:?}");
+            assert!(
+                matches!(
+                    (expect, ev),
+                    ("output", Event::TerminalOutput { terminal_id, .. })
+                        | ("wait", Event::TerminalWait { terminal_id, .. })
+                        | ("kill", Event::TerminalKill { terminal_id, .. })
+                        | ("release", Event::TerminalRelease { terminal_id, .. })
+                        if terminal_id == "T1"
+                ),
+                "{method}: {ev:?}"
+            );
             let s = c.handle(&json!({"id":12,"method":method,
                 "params":{"sessionId":"S"}}));
             assert_eq!(s.out[0]["error"]["code"], -32602, "{method}");
@@ -1252,5 +1255,54 @@ mod tests {
             ]
         );
         assert_eq!(options[1].name, "Never");
+    }
+
+    #[test]
+    fn prompt_error_recovers_phase_and_terminal_output_without_exit_omits_status() {
+        let mut c = ready();
+        let req = c.prompt("hello").expect("prompt sent");
+        assert_eq!(c.phase(), Phase::Prompting);
+        let req_id = req["id"].as_u64().unwrap();
+        let step = c.handle(&json!({
+            "jsonrpc": "2.0",
+            "id": req_id,
+            "error": {"code": -32000, "message": "model overloaded"}
+        }));
+        assert_eq!(c.phase(), Phase::Ready);
+        assert_eq!(step.events, vec![Event::Failed("model overloaded".into())]);
+
+        // Update missing `sessionId` is ignored.
+        let ignored = c.handle(&json!({
+            "jsonrpc": "2.0",
+            "method": "session/update",
+            "params": {"sessionUpdate": "agent_message_chunk"}
+        }));
+        assert_eq!(ignored.events, Vec::new());
+
+        // `answer_terminal_output` with `exit: None` omits `exitStatus`.
+        let out = Client::answer_terminal_output(&json!(7), "hi", false, None);
+        assert_eq!(out["result"], json!({"output": "hi", "truncated": false}));
+
+        // Non-Prompt request error emits `Event::Failed` without forcing `Phase::Ready`.
+        let mut init_client = Client::new("/tmp");
+        let init_req = init_client.start().pop().unwrap();
+        let init_id = init_req["id"].as_u64().unwrap();
+        let err_step = init_client.handle(&json!({
+            "jsonrpc": "2.0",
+            "id": init_id,
+            "error": {"code": -32001, "message": "init denied"}
+        }));
+        assert_eq!(err_step.events, vec![Event::Failed("init denied".into())]);
+        assert_eq!(init_client.phase(), Phase::Initializing);
+
+        // `Pending::LoadSession` reply when `session_id` is absent emits no Ready event.
+        init_client.pending.insert(99, Pending::LoadSession);
+        init_client.session_id = None;
+        let load_step = init_client.handle(&json!({
+            "jsonrpc": "2.0",
+            "id": 99,
+            "result": {}
+        }));
+        assert_eq!(load_step.events, Vec::new());
     }
 }

@@ -1187,7 +1187,6 @@ fn push_hunk(out: &mut String, h: &Hunk) {
 pub fn parse(diff: &str) -> Vec<FileDiff> {
     let mut files: Vec<FileDiff> = Vec::new();
     let (mut old_n, mut new_n) = (0usize, 0usize);
-    let mut in_hunk = false;
     for line in diff.lines() {
         if let Some(rest) = line.strip_prefix("diff --git ") {
             let path = rest.rsplit_once(" b/").map_or(rest, |(_, p)| p).to_string();
@@ -1196,7 +1195,6 @@ pub fn parse(diff: &str) -> Vec<FileDiff> {
                 binary: false,
                 hunks: Vec::new(),
             });
-            in_hunk = false;
             continue;
         }
         let Some(file) = files.last_mut() else {
@@ -1204,15 +1202,11 @@ pub fn parse(diff: &str) -> Vec<FileDiff> {
         };
         if line.starts_with("@@") {
             (old_n, new_n) = parse_hunk_header(line);
-            in_hunk = true;
             file.hunks.push(Hunk {
                 header: line.to_string(),
                 lines: Vec::new(),
             });
-        } else if in_hunk {
-            let Some(hunk) = file.hunks.last_mut() else {
-                continue;
-            };
+        } else if let Some(hunk) = file.hunks.last_mut() {
             let (kind, text) = match line.split_at_checked(1) {
                 Some(("+", t)) => (LineKind::Added, t),
                 Some(("-", t)) => (LineKind::Removed, t),
@@ -1805,5 +1799,43 @@ mod tests {
             comments.iter().any(|c| c.contains("context note")),
             "expected context-line comment in {comments:?}"
         );
+        // Side-by-side boundary guards: out-of-range inline row, cursor above top, zero height, out-of-range row.
+        assert_eq!(sbs.row_for_inline(usize::MAX), sbs.rows.len() - 1);
+        assert_eq!(sbs.view_start(usize::MAX, 0, 5, |_| 1), 0);
+        assert_eq!(sbs.view_start(0, 0, 0, |_| 1), 0);
+        assert_eq!(sbs.top_for_row(usize::MAX), sbs.rows.last().unwrap().last);
+        // Empty export when there are no comments, plus parser edge lines (preamble, no-newline, comment between -/+).
+        let clean = Review::new("a..b", DIFF);
+        assert!(clean.to_markdown().contains("No comments."));
+        let quirky = "preamble before diff\ndiff --git a/q b/q\nstray before hunk\n--- a/q\n+++ b/q\n@@ -1,2 +1,2 @@\n\\ No newline at end of file\n+added_first\n-old\n\\ No newline at end of file\n+new\n?unknown\n";
+        let mut rq = Review::new("a..b", quirky);
+        rq.set_comment("q", Side::Old, 1, "", "old note");
+        let sbs2 = rq.side_by_side();
+        assert!(sbs2.rows.iter().any(|r| r.kind == PaneKind::Comment));
+        assert!(rq.to_markdown().contains("old note"));
+
+        // Synthetic Rendered targets covering orphaned line, mismatched file, and missing line.
+        let synthetic = Rendered {
+            text: String::new(),
+            targets: vec![
+                Target::Line {
+                    file: 0,
+                    side: Side::New,
+                    line: 1,
+                },
+                Target::Hunk(0, 0),
+                Target::Line {
+                    file: 99,
+                    side: Side::New,
+                    line: 1,
+                },
+                Target::Line {
+                    file: 0,
+                    side: Side::New,
+                    line: 9999,
+                },
+            ],
+        };
+        assert_eq!(rq.select_rows(&synthetic, 0, 3), Err(SelectError::NoLines));
     }
 }

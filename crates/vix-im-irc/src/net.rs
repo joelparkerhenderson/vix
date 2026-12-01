@@ -494,4 +494,26 @@ mod tests {
         let _ = h.join().unwrap();
         server.join().unwrap();
     }
+
+    #[test]
+    fn tls_transport_delegates_io_and_tcp() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        let server = thread::spawn(move || {
+            let (mut sock, _) = listener.accept().unwrap();
+            // Send non-TLS bytes and close so TLS read/write/flush all exercise their arms.
+            let _ = sock.write_all(b"not-tls\r\n");
+            let _ = sock.shutdown(std::net::Shutdown::Both);
+        });
+        let tcp = TcpStream::connect(addr).unwrap();
+        let name = ServerName::try_from("example.com".to_string()).unwrap();
+        let conn = rustls::ClientConnection::new(tls_config().unwrap(), name).unwrap();
+        let mut transport = Transport::Tls(Box::new(rustls::StreamOwned::new(conn, tcp)));
+        let _ = transport.tcp().peer_addr().unwrap();
+        let _ = transport.write(b"PING\r\n");
+        let _ = transport.flush();
+        let mut buf = [0u8; 16];
+        let _ = transport.read(&mut buf);
+        server.join().unwrap();
+    }
 }

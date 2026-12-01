@@ -149,8 +149,12 @@ impl Editor {
                 self.eol_texts.remove(i);
             }
             (Ok(i), false) => {
-                if let Some(slot) = self.eol_texts.get_mut(i) {
-                    slot.1 = texts;
+                #[expect(
+                    clippy::indexing_slicing,
+                    reason = "binary_search_by_key returned Ok(i), which is in bounds"
+                )]
+                {
+                    self.eol_texts[i].1 = texts;
                 }
             }
             (Err(_), true) => {}
@@ -231,11 +235,8 @@ impl Editor {
             if let Some(color) = t.color {
                 style = style.fg(color);
             }
-            // Terminal columns are `u16`; a larger absolute column means the
-            // view is off-screen anyway.
-            let Ok(x16) = u16::try_from(x) else {
-                return;
-            };
+            // `x < right == usize::from(right_edge) <= usize::from(u16::MAX)`.
+            let x16 = u16::try_from(x).unwrap_or(right_edge);
             buf.set_string(x16, draw_y, &shown, style);
             x = add_or(
                 x,
@@ -387,5 +388,11 @@ mod tests {
         ed.set_eol_texts(VirtualTextLayer::TaskProblems, Vec::new());
         assert_eq!(ed.eol_texts(VirtualTextLayer::TaskProblems).len(), 0);
         assert!(ed.has_eol_texts(1));
+        // Control-only EOL text draws nothing and skips cleanly.
+        ed.set_eol_texts(
+            VirtualTextLayer::Diagnostics,
+            vec![EolText::new(0, "\x07\x08"), EolText::new(0, "ok")],
+        );
+        assert!(row(&render(&ed, 20), 0).contains("ok"));
     }
 }

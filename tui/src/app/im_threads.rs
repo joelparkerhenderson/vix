@@ -269,7 +269,10 @@ impl App {
             }
             return;
         };
-        let text = self.editor.active_tab().map_or_default(Tab::text);
+        let Some(t) = self.editor.active_tab_mut() else {
+            return;
+        };
+        let text = t.text();
         let lines = buffer_lines(&text);
         let store = &mut self.im.threads;
         let on_file: Vec<&mut Thread> =
@@ -296,9 +299,7 @@ impl App {
                 (line, mark)
             })
             .collect();
-        if let Some(t) = self.editor.active_tab_mut() {
-            t.editor.set_comment_marks(marks);
-        }
+        t.editor.set_comment_marks(marks);
     }
 
     /// The per-frame refresh from `ui::draw`: recompute the active tab's
@@ -723,5 +724,78 @@ mod tests {
         let (outdated, _) = anchor_all(threads.iter_mut(), &gone);
         assert_eq!(outdated, ["t1", "t2"]);
         assert_eq!(threads[0].start_line, 5);
+    }
+
+    #[test]
+    fn k4_im_threads_edge_branches() {
+        use super::*;
+        use crate::app::cov4::{app_at, temp};
+        use vix_input::{KeyCode, KeyEvent, KeyModifiers};
+
+        let dir = temp("k4-im-threads");
+        let tdir = dir.join(THREADS_DIR);
+        std::fs::create_dir_all(&tdir).expect("mkdir threads");
+        // Non-json file in threads dir is skipped during load
+        std::fs::write(tdir.join("ignore.txt"), "not json").expect("write");
+
+        let mut app = app_at(&dir);
+        app.im_threads_load_once();
+
+        // Unknown id guards: im_write_thread, im_jump_to_thread, im_thread_status, im_toggle_resolved
+        app.im_write_thread("missing");
+        app.im_jump_to_thread("missing");
+        app.im_thread_status("missing");
+        app.im_toggle_resolved("missing");
+
+        // im_comment with no pending, Reply to missing id, and New with out-of-range lines
+        app.im_comment("hi");
+        app.im.threads.pending = Some(PendingComment::Reply("missing".into()));
+        app.im_comment("hi");
+
+        let f = dir.join("code.rs");
+        std::fs::write(&f, "fn a() {}\n").expect("write");
+        app.open_path(&f, false);
+        // Empty selection (s == e) in im_ask_comment
+        app.editor
+            .active_tab_mut()
+            .expect("tab")
+            .editor
+            .set_selection_range(1, 1);
+        app.im_ask_comment();
+
+        app.im.threads.pending = Some(PendingComment::New {
+            path: "code.rs".into(),
+            start: 50,
+            end: 55,
+        });
+        app.im_comment("out of range");
+
+        // im_threads_key Enter & 'r' when selected is out of bounds of ids
+        let enter = KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE);
+        let r_key = KeyEvent::new(KeyCode::Char('r'), KeyModifiers::NONE);
+        assert!(app.im_threads_key(enter, Vec::new(), 0).is_none());
+        assert!(app.im_threads_key(r_key, Vec::new(), 0).is_some());
+
+        // im_threads_saved with a path outside root
+        let outside = std::env::temp_dir().join("outside-k4-thread.rs");
+        app.im_threads_saved(&outside);
+
+        // im_threads_refresh_active when no tabs are open
+        app.editor.tabs.clear();
+        app.im_threads_refresh_active();
+
+        // im_write_thread failure when threads dir is blocked by a regular file
+        let blocked_dir = temp("k4-im-threads-blocked");
+        std::fs::create_dir_all(blocked_dir.join(".vix/im")).expect("mkdir");
+        std::fs::write(blocked_dir.join(THREADS_DIR), "file").expect("write blocker");
+        let mut bapp = app_at(&blocked_dir);
+        let lines = buffer_lines("hello\n");
+        let t = Thread::new("t1", "a.rs", &lines, 1, 1).expect("thread");
+        bapp.im.threads.threads.push(t);
+        bapp.im_write_thread("t1");
+        assert!(!bapp.messages.items.is_empty());
+
+        let _ = std::fs::remove_dir_all(&dir);
+        let _ = std::fs::remove_dir_all(&blocked_dir);
     }
 }

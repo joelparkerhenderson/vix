@@ -92,9 +92,9 @@ pub(super) fn draw_pomodoro(app: &mut App, frame: &mut Frame, area: Rect) {
 
 /// Draw the welcome screen. No-op once it is dismissed.
 pub(super) fn draw_welcome(app: &mut App, frame: &mut Frame, area: Rect) {
-    if app.welcome.is_none() {
+    let Some(w) = app.welcome.as_mut() else {
         return;
-    }
+    };
     let width = 72u16.min(area.width.minus(2)).max(24);
     let height = area.height.minus(2).clamp(6, 24);
     let rect = Rect {
@@ -123,15 +123,10 @@ pub(super) fn draw_welcome(app: &mut App, frame: &mut Frame, area: Rect) {
     // Wrap the paragraphs to the text width (reserving the scrollbar column), so
     // the lines below are already soft-wrapped; then clamp the scroll to them.
     let text_width = usize::from(body.width.minus(1).max(1));
-    if let Some(w) = app.welcome.as_mut() {
-        w.wrap_to(text_width);
-        w.clamp(view_h);
-    }
-    let total = app
-        .welcome
-        .as_ref()
-        .map_or(0, crate::welcome_panel::Panel::len);
-    let scroll = app.welcome.as_ref().map_or(0, |w| w.scroll);
+    w.wrap_to(text_width);
+    w.clamp(view_h);
+    let total = w.len();
+    let scroll = w.scroll;
     let show_bar = total > view_h && body.width > 1;
     let text_area = if show_bar {
         Rect {
@@ -141,14 +136,13 @@ pub(super) fn draw_welcome(app: &mut App, frame: &mut Frame, area: Rect) {
     } else {
         body
     };
-    let visible: Vec<Line> = app.welcome.as_ref().map_or_default(|w| {
-        w.lines()
-            .get(scroll..scroll.plus(view_h).min(total))
-            .unwrap_or(&[])
-            .iter()
-            .map(|l| Line::from(Span::raw(l.clone())))
-            .collect()
-    });
+    let visible: Vec<Line> = w
+        .lines()
+        .get(scroll..scroll.plus(view_h).min(total))
+        .unwrap_or(&[])
+        .iter()
+        .map(|l| Line::from(Span::raw(l.clone())))
+        .collect();
     frame.render_widget(Paragraph::new(visible), text_area);
     if show_bar {
         let sb_area = Rect {
@@ -170,12 +164,11 @@ pub(super) fn draw_welcome(app: &mut App, frame: &mut Frame, area: Rect) {
 /// Draw the generic modal dialog (About, Website, Email): title, body and an
 /// OK button, sized to its content.
 pub(super) fn draw_dialog(app: &mut App, frame: &mut Frame, area: Rect) {
-    let (title, body, has_editor) = match app.dialog.as_ref() {
-        Some(d) => (d.title.clone(), d.body.clone(), d.editor.is_some()),
-        None => return,
+    let Some(d) = app.dialog.as_ref() else {
+        return;
     };
     let content_w =
-        u16::try_from(body.chars().count().max(title.chars().count())).unwrap_or(u16::MAX);
+        u16::try_from(d.body.chars().count().max(d.title.chars().count())).unwrap_or(u16::MAX);
     let width = content_w.plus(6).clamp_fit(16, area.width);
     let height = 5u16.min(area.height); // border + body + blank + Ok + border
     let rect = Rect {
@@ -189,7 +182,7 @@ pub(super) fn draw_dialog(app: &mut App, frame: &mut Frame, area: Rect) {
         .borders(Borders::ALL)
         .border_type(BorderType::Rounded)
         .border_style(theme::title(true))
-        .title(format!(" {title} "));
+        .title(format!(" {} ", d.title));
     let inner = block.inner(rect);
     let rows = Layout::default()
         .direction(Direction::Vertical)
@@ -204,14 +197,12 @@ pub(super) fn draw_dialog(app: &mut App, frame: &mut Frame, area: Rect) {
 
     frame.render_widget(Clear, rect);
     frame.render_widget(block, rect);
-    if has_editor {
+    if let Some(ed) = d.editor.as_ref() {
         // A selectable/copyable text field (Website/Email).
-        if let Some(ed) = app.dialog.as_ref().and_then(|d| d.editor.as_ref()) {
-            frame.render_widget(ed, chunk(&rows, 0));
-        }
+        frame.render_widget(ed, chunk(&rows, 0));
     } else {
         frame.render_widget(
-            Paragraph::new(body).alignment(Alignment::Center),
+            Paragraph::new(d.body.as_str()).alignment(Alignment::Center),
             chunk(&rows, 0),
         );
     }
@@ -265,7 +256,12 @@ pub(super) fn draw_color_converter(app: &mut App, frame: &mut Frame, area: Rect)
         ])
         .split(inner);
 
-    for (i, field) in Field::ALL.iter().enumerate() {
+    for (slot, (i, field)) in app
+        .layout
+        .color_converter_rows
+        .iter_mut()
+        .zip(Field::ALL.iter().enumerate())
+    {
         let focused = conv.focus == *field;
         let text = conv.fields.get(field.index()).map_or("", String::as_str);
         let style = if focused {
@@ -278,10 +274,9 @@ pub(super) fn draw_color_converter(app: &mut App, frame: &mut Frame, area: Rect)
             Span::styled(format!(" {:<4}", field.label()), theme::dim()),
             Span::styled(format!("{text}{caret}"), style),
         ]);
-        frame.render_widget(Paragraph::new(line), chunk(&rows, i));
-        if let Some(slot) = app.layout.color_converter_rows.get_mut(i) {
-            *slot = chunk(&rows, i);
-        }
+        let row = chunk(&rows, i);
+        frame.render_widget(Paragraph::new(line), row);
+        *slot = row;
     }
 
     // A swatch of the current color, when the focused field parses.

@@ -344,25 +344,22 @@ impl Pattern {
     /// own what is below a directory) one of its leading directories.
     fn matches(&self, path: &str) -> bool {
         let comps: Vec<&str> = path.split('/').filter(|c| !c.is_empty()).collect();
-        let Some(last) = comps.len().checked_sub(1) else {
+        let Some((last_comp, init)) = comps.split_last() else {
             return false;
         };
         let accept = self.segs.len();
         let mut states = self.closure(vec![0]);
-        for (k, comp) in comps.iter().enumerate() {
+        for comp in init {
             states = self.step(&states, comp);
             if states.is_empty() {
                 return false;
             }
-            let accepted = states.contains(&accept);
-            if k < last && accepted && self.owns_below {
+            if states.contains(&accept) && self.owns_below {
                 return true;
             }
-            if k == last {
-                return accepted && !self.dir_only;
-            }
         }
-        false
+        states = self.step(&states, last_comp);
+        states.contains(&accept) && !self.dir_only
     }
 
     /// Add to `states` every state reachable by skipping `**` segments.
@@ -625,5 +622,9 @@ mod tests {
         assert_eq!(owners("/src/ @s\n", "./src/a"), ["@s"]);
         assert_eq!(owners("/src/ @s\n", "src\\a"), ["@s"]);
         assert!(unowned("* @s\n", ""));
+        // Trailing backslash at EOF, consecutive `**`, and overlapping globstars.
+        assert_eq!(tokens("foo\\"), vec!["foo\\"]);
+        assert_eq!(owners("a/**/**/b @g\n", "a/x/b"), ["@g"]);
+        assert_eq!(owners("**/a/**/b @g\n", "a/a/b"), ["@g"]);
     }
 }

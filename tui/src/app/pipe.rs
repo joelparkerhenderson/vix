@@ -94,6 +94,7 @@ impl App {
             self.status = t!("status.read_only_blocked").into();
             return;
         }
+        let area = self.editor_view();
         let Some(tab) = self.editor.active_tab_mut() else {
             return;
         };
@@ -106,10 +107,7 @@ impl App {
         };
         match run(&input) {
             Ok(output) => {
-                let area = self.editor_view();
-                if let Some(tab) = self.editor.active_tab_mut() {
-                    tab.editor.set_selection(None);
-                }
+                tab.editor.set_selection(None);
                 self.editor.insert_str(&output, area);
             }
             Err(e) => self.status = e,
@@ -152,5 +150,44 @@ mod tests {
     #[test]
     fn keeps_deliberate_blank_line() {
         assert_eq!(trim_added_newline("x", "X\n\n".into()), "X\n\n");
+    }
+
+    #[test]
+    fn k4_pipe_edge_branches() {
+        use crate::app::cov4::{app_at, temp};
+        let dir = temp("k4-pipe");
+        let mut app = app_at(&dir);
+
+        // Blank command in pipe_selection -> early return
+        app.pipe_selection("   ", true);
+
+        // insert_command_output with non-empty selection
+        app.editor.new_tab_with_content("hello world");
+        app.editor
+            .active_tab_mut()
+            .expect("tab")
+            .editor
+            .set_selection_range(0, 5);
+        app.insert_command_output(&|s| Ok(s.to_uppercase()));
+
+        // insert_command_output on read-only tab
+        app.editor.active_tab_mut().expect("tab").read_only = true;
+        app.insert_command_output(&|s| Ok(s.to_string()));
+        assert_eq!(app.status, t!("status.read_only_blocked").to_string());
+
+        // insert_command_output with no active tab
+        app.editor.tabs.clear();
+        app.insert_command_output(&|s| Ok(s.to_string()));
+
+        // insert_command_output on image tab
+        #[cfg(feature = "image")]
+        {
+            let picker = crate::app::ImagePicker::halfblocks();
+            let proto = picker.new_resize_protocol(image::DynamicImage::new_rgb8(4, 4));
+            app.editor.open_image(&dir.join("pic.png"), proto);
+            app.insert_command_output(&|s| Ok(s.to_string()));
+        }
+
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

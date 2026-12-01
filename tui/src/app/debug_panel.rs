@@ -559,3 +559,158 @@ impl App {
 
 #[cfg(test)]
 mod cov_r3;
+
+#[cfg(test)]
+mod k4_debug_panel_tests {
+    use super::*;
+    use crate::app::cov4::{app_at, temp};
+
+    #[test]
+    fn k4_debug_panel_events_and_breakpoint_edges() {
+        let dir = temp("k4-dap");
+        let mut app = app_at(&dir);
+
+        // Set a frame without a source path so Scopes match frame_id=1 (L58),
+        // watches evaluate (L148, L151), and SelectFrame with path=None hits L247.
+        app.dap_view.watches.push(("x".to_string(), String::new()));
+        app.apply_dap_event(DapEvent::Stack(vec![crate::dap::Frame::new(
+            1, "native", None, 0,
+        )]));
+        app.apply_dap_event(DapEvent::Scopes {
+            frame_id: 1,
+            scopes: vec![crate::dap::Scope::new("Locals", 10)],
+        });
+
+        // DapEvent::Variables with an expandable variable
+        let mut var = crate::dap::Variable::new("x", "42");
+        var.variables_reference = 20;
+        app.apply_dap_event(DapEvent::Variables {
+            reference: 10,
+            variables: vec![var.clone()],
+        });
+
+        // Find the variable row, expand it (so next arrival asks for child ref -> L68),
+        // and call begin_set_variable (L265-266) + begin_data_breakpoint (L303) while inactive.
+        let var_idx = (0..app.dap_view.rows().len())
+            .find(|&idx| {
+                app.dap_view.selected = idx;
+                app.dap_view.selected_variable().is_some()
+            })
+            .expect("variable row");
+        app.dap_view.selected = var_idx;
+        app.begin_set_variable();
+        assert_eq!(
+            app.status,
+            t!("status.debug_set_variable_unsupported").to_string()
+        );
+        app.begin_data_breakpoint();
+        assert_eq!(app.status, t!("status.debug_data_no_variable").to_string());
+
+        app.debug_panel_key(vix_input::KeyEvent::new(
+            vix_input::KeyCode::Enter,
+            vix_input::KeyModifiers::NONE,
+        ));
+        app.apply_dap_event(DapEvent::Variables {
+            reference: 10,
+            variables: vec![var],
+        });
+
+        // Activate the frame row whose path is None (hits L247).
+        let frame_idx = (0..app.dap_view.rows().len())
+            .find(|&idx| app.dap_view.rows()[idx].label.contains("native"))
+            .expect("frame row");
+        app.dap_view.selected = frame_idx;
+        app.debug_panel_key(vix_input::KeyEvent::new(
+            vix_input::KeyCode::Enter,
+            vix_input::KeyModifiers::NONE,
+        ));
+
+        // data_breakpoint_info_arrived with access_types lacking "write" -> L336
+        app.data_breakpoint_info_arrived("x", Some("id1".into()), "x", &["read".to_string()]);
+
+        // DapEvent::Terminated when focus is Editor (not Debug) -> L102
+        app.focus = Focus::Editor;
+        app.apply_dap_event(DapEvent::Terminated);
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn l1_debug_panel_active_session_and_inline_value_edges() {
+        let dir = temp("l1-dap-live");
+        let file = dir.join("main.rs");
+        std::fs::write(&file, "fn main() {}\n").expect("write");
+        let mut app = app_at(&dir);
+        app.open_path(&file, false);
+        let path = app.active_path().expect("active path");
+
+        // Tiny /bin/sh adapter emitting one DAP `stopped` event and staying alive.
+        let body =
+            r#"{"seq":1,"type":"event","event":"stopped","body":{"reason":"step","threadId":1}}"#;
+        let cmd = format!(
+            "printf 'Content-Length: {}\\r\\n\\r\\n%s' '{}'; sleep 10",
+            body.len(),
+            body
+        );
+        let adapter = vix_settings::DebugAdapter::new(
+            "mock",
+            vec!["rs".to_string()],
+            vec!["/bin/sh".to_string(), "-c".to_string(), cmd],
+        );
+        assert!(app.dap.start(
+            &adapter,
+            &path.to_string_lossy(),
+            std::collections::HashMap::new(),
+            crate::dap::StartMode::Launch,
+        ));
+
+        // Active session: push_breakpoints (lsp_dap.rs L350-354), instruction & function bp unsupported (L390, L497, L499).
+        app.push_breakpoints(&path);
+        app.accept_instruction_breakpoint("0x1000");
+        assert_eq!(
+            app.status,
+            t!("status.debug_instruction_breakpoint_unsupported").to_string()
+        );
+        app.accept_function_breakpoint("main");
+        assert_eq!(
+            app.status,
+            t!("status.debug_function_breakpoint_unsupported").to_string()
+        );
+
+        // Wait briefly for the mock adapter's `stopped` event so `dap.is_stopped()` becomes true.
+        for _ in 0..100 {
+            for ev in app.dap.poll() {
+                app.apply_dap_event(ev);
+            }
+            if app.dap.is_stopped() {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        assert!(app.dap.is_stopped());
+        // No frame -> L168
+        app.dap_view.clear();
+        assert_eq!(app.debug_inline_values(&path).len(), 0);
+        // Frame on wrong path -> L171
+        app.apply_dap_event(DapEvent::Stack(vec![crate::dap::Frame::new(
+            1,
+            "main",
+            Some(dir.join("other.rs").to_string_lossy().into_owned()),
+            1,
+        )]));
+        assert_eq!(app.debug_inline_values(&path).len(), 0);
+        // Frame on right path with no open tabs -> L174
+        app.apply_dap_event(DapEvent::Stack(vec![crate::dap::Frame::new(
+            1,
+            "main",
+            Some(path.to_string_lossy().into_owned()),
+            1,
+        )]));
+        app.editor.tabs.clear();
+        assert_eq!(app.debug_inline_values(&path).len(), 0);
+
+        app.dap.stop();
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}

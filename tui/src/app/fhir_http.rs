@@ -229,3 +229,36 @@ fn outcome_text(oo: &OperationOutcome) -> String {
 #[cfg(test)]
 #[path = "fhir_http_tests_r4.rs"]
 mod tests_r4;
+
+#[cfg(test)]
+mod l1_fhir_http_tests {
+    use super::*;
+    use crate::app::cov4::{app_at, temp};
+
+    #[test]
+    fn l1_fhir_env_build_err_and_busy_edges() {
+        // process_env exercises env lookup (L39-41)
+        let _ = process_env("PATH");
+
+        let dir = temp("l1-fhir");
+        std::fs::create_dir_all(dir.join(".vix")).expect("mkdir .vix");
+        std::fs::write(
+            dir.join(".vix/fhir.json"),
+            r#"{"base_url":"https://example.org/fhir"}"#,
+        )
+        .expect("write profile");
+        let mut app = app_at(&dir);
+
+        // Spec build error: create without active tab body hits Err arm (L94)
+        app.editor.tabs.clear();
+        app.fhir_send("create Patient");
+
+        // Busy guard: existing fhir_rx blocks second spawn (L122-123)
+        let (_tx, rx) = std::sync::mpsc::channel();
+        app.fhir_rx = Some(rx);
+        app.fhir_send("read Patient/1");
+        assert_eq!(app.status, t!("status.fhir_busy").to_string());
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}

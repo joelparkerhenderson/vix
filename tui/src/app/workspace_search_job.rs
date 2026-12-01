@@ -405,14 +405,23 @@ mod tests {
     #[test]
     fn a_fixed_list_replacing_the_panel_gets_no_hits() {
         let (mut app, tx, cancel) = app_with_job(&["def"]);
-        if let Some(p) = app.workspace_search.as_mut() {
-            p.flags.insert(super::super::WorkspaceFlags::STATIC_RESULTS);
-        }
+        app.workspace_search
+            .as_mut()
+            .expect("ws")
+            .flags
+            .insert(super::super::WorkspaceFlags::STATIC_RESULTS);
         tx.send((7, Event::Hits(vec![hit("search")]))).unwrap();
         app.poll_workspace_search();
         assert_eq!(rels(&app), ["def"]);
         assert!(!app.workspace_search_busy());
         assert!(cancel.load(Ordering::Relaxed));
+
+        // Polling when workspace_search panel was closed clears the pending job (L294-295).
+        let (mut closed_app, closed_tx, _) = app_with_job(&["old"]);
+        closed_app.workspace_search = None;
+        closed_tx.send((7, Event::Done(0))).unwrap();
+        closed_app.poll_workspace_search();
+        assert!(!closed_app.workspace_search_busy());
     }
 
     #[test]

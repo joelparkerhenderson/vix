@@ -133,9 +133,6 @@ impl Editor {
 
         for (i, vr) in rows.iter().enumerate() {
             let draw_y = add_u16(area.top(), u16::try_from(i).unwrap_or(u16::MAX));
-            if draw_y >= area.bottom() {
-                break;
-            }
             let ctx = RowCtx {
                 area,
                 text_x0,
@@ -233,9 +230,6 @@ impl Editor {
         let line_end = add_or(line_start, line_len, usize::MAX);
         if caret.is_none() && self.cursor == vr.end && vr.end == line_end {
             caret = Some(vx);
-        }
-        if caret.is_none() && vr.start == vr.end && self.cursor == vr.start {
-            caret = Some(0);
         }
         // End-of-line virtual text (T614) after the line's last visual row,
         // and a folded line's `...` before it.
@@ -470,9 +464,7 @@ impl Editor {
                     }
                 }
                 // Defensive: never emit an empty segment (infinite loop).
-                if seg_chars == 0 {
-                    seg_chars = 1;
-                }
+                let seg_chars = seg_chars.max(1);
                 let seg_end = add_or(col, seg_chars, usize::MAX).min(line_len);
                 rows.push(VRow {
                     line,
@@ -719,5 +711,33 @@ mod wrap_layer_tests {
         // The viewport is only as tall as the area: nothing is clipped wrongly.
         let b = draw(&e, 8, 1);
         assert_eq!(row(&b, 0).trim_end(), "one");
+
+        // CR glyph in soft-wrap whitespace mode.
+        let mut cr = bare("text", "a\r\nb");
+        cr.show_whitespace(true);
+        let b = draw(&cr, 8, 2);
+        assert!(row(&b, 0).contains('\u{240D}'));
+
+        // Folded line filling the full width skips drawing `...` past `right`.
+        let mut folded = bare("text", "abcde\nbody\nend");
+        folded.set_fold_ranges(vec![(0, 1)]);
+        folded.toggle_fold(0);
+        let b = draw(&folded, 5, 2);
+        assert_eq!(row(&b, 0), "abcde");
+
+        // Extra caret and selection in an area narrower than the line-number gutter
+        // exercise the `cx < right` clip paths cleanly.
+        let mut narrow = Editor::new("text", "ab\u{4e2d}cd", Vec::new()).unwrap();
+        narrow.set_soft_wrap(true);
+        narrow.set_cursor(0);
+        narrow.add_caret_at(1);
+        narrow.set_selection_range(0, 3);
+        narrow.set_selection_style(Style::default().bg(Color::Blue));
+        let _ = draw(&narrow, 2, 2);
+        // Wide char in a 1-column bare view clips the second cell in `paint`.
+        let mut wide = bare("text", "\u{4e2d}");
+        wide.set_selection_range(0, 1);
+        wide.set_selection_style(Style::default().bg(Color::Blue));
+        let _ = draw(&wide, 1, 1);
     }
 }

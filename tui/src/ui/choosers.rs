@@ -118,9 +118,10 @@ pub(super) fn draw_worktree_chooser(app: &mut App, frame: &mut Frame, area: Rect
 /// commit first, one `action  abbrev  subject` row per commit (a typed
 /// reword message shown after an arrow), and the key hint.
 pub(super) fn draw_git_rebase(app: &mut App, frame: &mut Frame, area: Rect) {
-    let Some(n) = app.git_rebase.as_ref().map(|t| t.commits.len()) else {
+    let Some(t) = app.git_rebase.as_mut() else {
         return;
     };
+    let n = t.commits.len();
     let width = 90u16.min(area.width);
     let max_rows = area.height.minus(4).max(1);
     let rows = u16::try_from(n).unwrap_or(u16::MAX).min(max_rows);
@@ -132,10 +133,6 @@ pub(super) fn draw_git_rebase(app: &mut App, frame: &mut Frame, area: Rect) {
         height,
     };
     frame.render_widget(Clear, rect);
-    let base = app
-        .git_rebase
-        .as_ref()
-        .map_or_default(|t| t.base_label.clone());
     let block = Block::default()
         .style(theme::base())
         .borders(Borders::ALL)
@@ -144,7 +141,7 @@ pub(super) fn draw_git_rebase(app: &mut App, frame: &mut Frame, area: Rect) {
         .title(format!(
             " {} {} ",
             icon::BRANCH,
-            t!("ui.git_rebase", base = base)
+            t!("ui.git_rebase", base = t.base_label)
         ));
     let inner = block.inner(rect);
     frame.render_widget(block, rect);
@@ -153,9 +150,6 @@ pub(super) fn draw_git_rebase(app: &mut App, frame: &mut Frame, area: Rect) {
         .constraints([Constraint::Min(1), Constraint::Length(1)])
         .split(inner);
     let view_h = usize::from(chunk(&chunks, 0).height);
-    let Some(t) = app.git_rebase.as_mut() else {
-        return;
-    };
     t.ensure_visible(view_h);
     let lines: Vec<Line> = t
         .commits
@@ -537,13 +531,10 @@ pub(super) fn draw_git_panel(app: &mut App, frame: &mut Frame, area: Rect) {
 /// mirrors `draw_outline`'s own manual scroll/`ensure_visible` layout
 /// instead.
 pub(super) fn draw_git_log(app: &mut App, frame: &mut Frame, area: Rect) {
-    let Some((n, scope)) = app
-        .git_log
-        .as_ref()
-        .map(|p| (p.entries.len(), p.scope.clone()))
-    else {
+    let Some(p) = app.git_log.as_mut() else {
         return;
     };
+    let n = p.entries.len();
     let width = 100u16.min(area.width);
     let max_rows = area.height.minus(4).max(1);
     let rows = u16::try_from(n).unwrap_or(u16::MAX).min(max_rows);
@@ -555,11 +546,11 @@ pub(super) fn draw_git_log(app: &mut App, frame: &mut Frame, area: Rect) {
         height,
     };
     frame.render_widget(Clear, rect);
-    let title = match &scope {
-        crate::git::LogScope::File(p) => {
-            let name = std::path::Path::new(p)
+    let title = match &p.scope {
+        crate::git::LogScope::File(path) => {
+            let name = std::path::Path::new(path)
                 .file_name()
-                .map_or_else(|| p.clone(), |n| n.to_string_lossy().into_owned());
+                .map_or_else(|| path.clone(), |n| n.to_string_lossy().into_owned());
             format!(" {} {} — {name} ", icon::BRANCH, t!("ui.git_file_history"))
         }
         crate::git::LogScope::Pick(rev) => format!(
@@ -569,7 +560,7 @@ pub(super) fn draw_git_log(app: &mut App, frame: &mut Frame, area: Rect) {
         ),
         _ => format!(" {} {} ", icon::BRANCH, t!("ui.git_log")),
     };
-    let hint_text = if matches!(scope, crate::git::LogScope::Pick(_)) {
+    let hint_text = if matches!(p.scope, crate::git::LogScope::Pick(_)) {
         t!("ui.git_cherry_pick_hint")
     } else {
         t!("ui.git_log_hint")
@@ -589,30 +580,28 @@ pub(super) fn draw_git_log(app: &mut App, frame: &mut Frame, area: Rect) {
         .split(inner);
 
     let view_h = usize::from(chunk(&chunks, 0).height);
-    if let Some(p) = app.git_log.as_mut() {
-        p.ensure_visible(view_h);
-    }
-    let Some(p) = app.git_log.as_ref() else {
-        return;
-    };
-    let mut lines: Vec<Line> = Vec::with_capacity(view_h);
-    for idx in p.scroll..p.scroll.plus(view_h).min(p.entries.len()) {
-        let Some(e) = p.entries.get(idx) else {
-            break;
-        };
-        let text = format!(
-            "  {:<8} {:<10} {:<20} {}",
-            e.abbrev,
-            e.date,
-            trunc(&e.author, 20),
-            e.subject
-        );
-        if idx == p.selected {
-            lines.push(Line::from(Span::styled(text, theme::selected())));
-        } else {
-            lines.push(Line::from(text));
-        }
-    }
+    p.ensure_visible(view_h);
+    let lines: Vec<Line> = p
+        .entries
+        .iter()
+        .enumerate()
+        .skip(p.scroll)
+        .take(view_h)
+        .map(|(idx, e)| {
+            let text = format!(
+                "  {:<8} {:<10} {:<20} {}",
+                e.abbrev,
+                e.date,
+                trunc(&e.author, 20),
+                e.subject
+            );
+            if idx == p.selected {
+                Line::from(Span::styled(text, theme::selected()))
+            } else {
+                Line::from(text)
+            }
+        })
+        .collect();
     frame.render_widget(Paragraph::new(lines), chunk(&chunks, 0));
 
     let hint = Line::from(Span::styled(hint_text.to_string(), theme::dim()));
@@ -1449,12 +1438,7 @@ mod tests {
             .find(|(_, act)| *act != "menu.separator")
             .unwrap();
         assert!(t.contains(&t!(first.0).to_string()));
-        if CONTEXT_ITEMS
-            .iter()
-            .any(|(_, act)| *act == "menu.separator")
-        {
-            assert!(t.contains("\u{2500}\u{2500}\u{2500}"));
-        }
+        assert!(t.contains("\u{2500}\u{2500}\u{2500}"));
     }
 
     #[test]
@@ -1510,5 +1494,26 @@ mod tests {
             a.layout.chooser.height >= 2,
             "both data rows are hit-testable"
         );
+    }
+
+    #[test]
+    fn l2_git_panel_dir_scope_and_parentless_location_chooser() {
+        use crate::app::chooser::ChooserSlot;
+        let mut a = app();
+        a.git_panel = Some(GitPanel { selected: 0 });
+        a.git_panel_scope = crate::git::PathScope::Dir("src".into());
+        let t = text(&render(&mut a, 100, 20, draw_git_panel));
+        assert!(t.contains("src/"), "{t}");
+
+        a.chooser.open_location(crate::app::LocationChooser {
+            entries: vec![crate::app::Location {
+                path: std::path::PathBuf::from("solo.rs"),
+                line: 7,
+                col: 1,
+            }],
+            selected: 0,
+        });
+        let loc = text(&render(&mut a, 80, 16, draw_location_chooser));
+        assert!(loc.contains("solo.rs:7"), "{loc}");
     }
 }

@@ -163,10 +163,7 @@ impl Link {
         } else {
             data.chunks(CHUNK).collect()
         };
-        // There is always at least one chunk (see above); with none, nothing is sent.
-        let Some(last) = chunks.len().checked_sub(1) else {
-            return Ok(());
-        };
+        let last = chunks.len().saturating_sub(1);
         for (i, chunk) in chunks.into_iter().enumerate() {
             if w.nonce == u64::MAX {
                 return Err(NetError::Crypto);
@@ -238,12 +235,12 @@ impl LinkReader {
         let mut assembled: Vec<u8> = Vec::new();
         loop {
             if let Some((started, limit)) = budget {
-                let Some(rem) = limit.checked_sub(started.elapsed()) else {
+                let Some(rem) = limit
+                    .checked_sub(started.elapsed())
+                    .filter(|r| !r.is_zero())
+                else {
                     return Err(NetError::Timeout);
                 };
-                if rem.is_zero() {
-                    return Err(NetError::Timeout);
-                }
                 self.set_timeout(Some(rem))?;
             }
             let ct = read_frame(&mut self.stream)?;
@@ -308,5 +305,125 @@ impl LinkReader {
                 }
             }
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::handshake::{accept_stream, connect, new_keypair};
+    use crate::invite::{Invite, InviteTable};
+    use std::net::TcpListener;
+
+    fn connected_pair() -> ((Link, LinkReader), (Link, LinkReader)) {
+        let kp = new_keypair().unwrap();
+        let mut pub_key = [0u8; 32];
+        pub_key.copy_from_slice(&kp.public);
+        let invites = InviteTable::default();
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        let (id, secret) = invites.mint(Duration::from_secs(30)).unwrap();
+        let invite = Invite {
+            addr: addr.to_string(),
+            id,
+            secret,
+            host_key: pub_key,
+        };
+        let cli = std::thread::spawn(move || connect(&invite, Duration::from_secs(2)).unwrap());
+        let (s, _) = listener.accept().unwrap();
+        let host = accept_stream(s, &kp, &invites, Duration::from_secs(2)).unwrap();
+        let guest = cli.join().unwrap();
+        (host, guest)
+    }
+
+    fn send_raw_chunk(link: &Link, flag: u8, body: &[u8]) {
+        let mut w = link.writer.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut plain = Vec::with_capacity(body.len() + 1);
+        plain.push(flag);
+        plain.extend_from_slice(body);
+        let mut ct = vec![0u8; plain.len() + TAG];
+        let n = link.state.write_message(w.nonce, &plain, &mut ct).unwrap();
+        w.nonce += 1;
+        write_frame(&mut w.stream, &ct[..n]).unwrap();
+    }
+
+    #[test]
+    fn empty_send_multichunk_and_error_guards() {
+        // Multi-chunk message (> CHUNK bytes) hits continuation arm (flag 0, non-empty).
+        let ((host_tx, _host_rx), (_guest_tx, mut guest_rx)) = connected_pair();
+        let big = Message::Update {
+            path: vix_cowork::SharedPath::parse("a.txt").unwrap(),
+            bytes: vec![b'x'; CHUNK + 128],
+        };
+        let sender = std::thread::spawn(move || {
+            host_tx.send(&big).unwrap();
+            host_tx
+        });
+        assert!(matches!(guest_rx.recv().unwrap(), Message::Update { .. }));
+        let host_tx = sender.join().unwrap();
+
+        // Expired timeout budget returns Timeout.
+        assert!(matches!(
+            guest_rx.recv_with_timeout(Duration::ZERO),
+            Err(NetError::Timeout)
+        ));
+
+        // Empty send_encoded produces one empty final chunk, which fails wire decode.
+        host_tx.send_encoded(&[]).unwrap();
+        assert!(matches!(guest_rx.recv(), Err(NetError::Cowork(_))));
+
+        // Empty continuation chunk (flag 0, empty body) is rejected as Protocol.
+        send_raw_chunk(&host_tx, 0, &[]);
+        assert!(matches!(guest_rx.recv(), Err(NetError::Protocol)));
+
+        // Nonce exhaustion on send returns Crypto.
+        host_tx.writer.lock().unwrap().nonce = u64::MAX;
+        assert!(matches!(
+            host_tx.send(&Message::Leave),
+            Err(NetError::Crypto)
+        ));
+    }
+
+    #[test]
+    fn short_frame_reader_nonce_exhaustion_and_too_large_reassembly() {
+        // Short frame (< TAG + 1) returns Crypto.
+        let ((host_tx, _host_rx), (_guest_tx, mut guest_rx)) = connected_pair();
+        {
+            let mut w = host_tx.writer.lock().unwrap();
+            write_frame(&mut w.stream, &[1, 2, 3]).unwrap();
+        }
+        assert!(matches!(guest_rx.recv(), Err(NetError::Crypto)));
+
+        // Reader nonce exhaustion returns Crypto.
+        let ((host_tx, _host_rx), (_guest_tx, mut guest_rx)) = connected_pair();
+        guest_rx.nonce = u64::MAX;
+        host_tx.send(&Message::Leave).unwrap();
+        assert!(matches!(guest_rx.recv(), Err(NetError::Crypto)));
+
+        // Continuation chunks exceeding MAX_MESSAGE_BYTES return TooLarge.
+        let ((host_tx, _host_rx), (guest_tx, mut guest_rx)) = connected_pair();
+        let pusher = std::thread::spawn(move || {
+            let chunk = vec![b'a'; CHUNK];
+            let count = (MAX_MESSAGE_BYTES / CHUNK) + 2;
+            for _ in 0..count {
+                let mut w = host_tx.writer.lock().unwrap();
+                let mut plain = Vec::with_capacity(chunk.len() + 1);
+                plain.push(0);
+                plain.extend_from_slice(&chunk);
+                let mut ct = vec![0u8; plain.len() + TAG];
+                let n = host_tx
+                    .state
+                    .write_message(w.nonce, &plain, &mut ct)
+                    .unwrap();
+                w.nonce += 1;
+                if write_frame(&mut w.stream, &ct[..n]).is_err() {
+                    break;
+                }
+            }
+        });
+        assert!(matches!(guest_rx.recv(), Err(NetError::TooLarge)));
+        guest_tx.close();
+        drop((guest_tx, guest_rx));
+        pusher.join().unwrap();
     }
 }

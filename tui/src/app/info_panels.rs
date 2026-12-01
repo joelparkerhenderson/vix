@@ -332,18 +332,16 @@ impl App {
     /// jump-to on Enter. No-op with a status message when the document has
     /// no headings.
     pub(super) fn open_markdown_toc(&mut self) {
-        let Some(entries) = self.markdown_preview.as_ref().map(|p| p.toc.clone()) else {
+        let Some(p) = self.markdown_preview.as_ref() else {
             return;
         };
-        if entries.is_empty() {
+        if p.toc.is_empty() {
             self.status = t!("status.markdown_toc_empty").into();
             return;
         }
-        let mut toc = Outline::new(entries);
-        if let Some(scroll) = self.markdown_preview.as_ref().map(|p| p.scroll) {
-            // 0-based scroll -> 1-based "current line" for select_nearest.
-            toc.select_nearest(scroll.plus(1));
-        }
+        let mut toc = Outline::new(p.toc.clone());
+        // 0-based scroll -> 1-based "current line" for select_nearest.
+        toc.select_nearest(p.scroll.plus(1));
         self.markdown_toc = Some(toc);
     }
 
@@ -984,9 +982,8 @@ mod tests {
         press(&mut a, KeyCode::Down);
         let value = a.info.file_info().unwrap().selected_value();
         press(&mut a, KeyCode::Enter);
-        if !value.is_empty() {
-            assert!(tab_text(&a).contains(&value));
-        }
+        assert_ne!(value, "");
+        assert!(tab_text(&a).contains(&value));
         press(&mut a, KeyCode::PageDown);
         press(&mut a, KeyCode::PageUp);
         // A click on the first row inserts it too, and the panel stays open.
@@ -995,9 +992,8 @@ mod tests {
         click(&mut a, rect, 0);
         assert!(a.info.file_info().is_some());
         let first = a.info.file_info().unwrap().selected_value();
-        if !first.is_empty() {
-            assert!(tab_text(&a).len() > before.len());
-        }
+        assert_ne!(first, "");
+        assert!(tab_text(&a).len() > before.len());
         press(&mut a, KeyCode::Esc);
         assert!(a.info.file_info().is_none());
         std::fs::remove_dir_all(&dir).ok();
@@ -1280,14 +1276,13 @@ mod tests {
         press(&mut a, KeyCode::Up);
         assert!(n > 3);
         // Walk to a row that has a value and insert it with Enter.
-        let mut value = String::new();
-        for _ in 0..n {
-            press(&mut a, KeyCode::Down);
-            value = a.info.system_info().unwrap().selected_value();
-            if !value.is_empty() {
-                break;
-            }
-        }
+        let value = (0..n)
+            .find_map(|_| {
+                press(&mut a, KeyCode::Down);
+                let v = a.info.system_info().unwrap().selected_value();
+                (!v.is_empty()).then_some(v)
+            })
+            .unwrap_or_default();
         assert_ne!(value, "");
         press(&mut a, KeyCode::Enter);
         assert!(tab_text(&a).contains(&value));
@@ -1366,5 +1361,87 @@ mod tests {
         assert!(a.markdown_preview.is_none() && a.markdown_toc.is_none());
         assert_eq!(a.status, "");
         assert_eq!(a.editor.active_tab().unwrap().editor.get_content(), before);
+    }
+
+    #[test]
+    fn k4_info_panels_edge_branches() {
+        let mut a = app();
+        // open_markdown_toc when markdown_preview is None
+        a.open_markdown_toc();
+        assert!(a.markdown_toc.is_none());
+
+        // jump_to_markdown_toc when markdown_toc is Some and markdown_preview is None
+        a.editor.new_tab_with_content("# H1\nbody\n");
+        a.open_markdown_preview();
+        a.open_markdown_toc();
+        a.markdown_preview = None;
+        a.jump_to_markdown_toc();
+        assert!(a.markdown_toc.is_none());
+
+        // Mouse clicks on out-of-bounds rows for file_info, text_info, system_info
+        a.open_file_info();
+        a.layout.file_info = Rect::new(0, 0, 40, 200);
+        let r = a.layout.file_info;
+        click(&mut a, r, 150);
+        a.info.file_info_mut().expect("file info").rows.clear();
+        a.insert_selected_file_info();
+
+        a.open_text_info();
+        a.layout.text_info = Rect::new(0, 0, 40, 200);
+        let r = a.layout.text_info;
+        click(&mut a, r, 150);
+        a.info.text_info_mut().expect("text info").rows.clear();
+        a.insert_selected_text_info();
+
+        a.open_system_info();
+        a.layout.system_info = Rect::new(0, 0, 40, 200);
+        let r = a.layout.system_info;
+        click(&mut a, r, 150);
+
+        // insert_selected_system_info / insert_selected_vcard_value / insert_snippet_body with no active tab
+        let mut vcard_a = app();
+        vcard_a.vcard = Some(VcardPanel::open(crate::vcard_parser::parse(
+            "BEGIN:VCARD\nFN:Ada\nEND:VCARD\n",
+        )));
+        vcard_a.vcard.as_mut().expect("vcard").select_index(0);
+        vcard_a.editor.tabs.clear();
+        vcard_a.insert_selected_vcard_value();
+        vcard_a.open_system_info();
+        let sys = vcard_a.info.system_info_mut().expect("sys info");
+        for i in 0..sys.rows.len() {
+            if sys.select_index(i) && !sys.selected_value().is_empty() {
+                break;
+            }
+        }
+        vcard_a.insert_selected_system_info();
+        vcard_a.insert_snippet_body("hello $1");
+
+        // snippet_goto out of bounds and with no active tab; snippet_tab out of bounds
+        vcard_a.snippet_session = Some(SnippetSession {
+            stops: vec![(0, 1)],
+            index: 5,
+        });
+        vcard_a.snippet_goto(5);
+        vcard_a.snippet_goto(0);
+        vcard_a.snippet_tab();
+
+        // expand_snippet_prefix with multi_caret_active() and with image tab
+        let mut b = app();
+        b.editor.new_tab_with_content("fn\nfn\n");
+        b.editor
+            .active_tab_mut()
+            .expect("tab")
+            .editor
+            .add_caret_at(3);
+        assert!(b.multi_caret_active());
+        assert!(!b.expand_snippet_prefix());
+        #[cfg(feature = "image")]
+        {
+            let picker = crate::app::ImagePicker::halfblocks();
+            let proto = picker.new_resize_protocol(image::DynamicImage::new_rgb8(4, 4));
+            b.editor
+                .open_image(&std::env::temp_dir().join("k4_info.png"), proto);
+            assert!(!b.expand_snippet_prefix());
+        }
     }
 }

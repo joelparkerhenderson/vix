@@ -479,5 +479,7 @@ mod tests {
             dirs[1],
             PathBuf::from("C:\\Users\\a\\AppData\\Roaming").join("jupyter")
         );
+        env.jupyter_path = None;
+        assert_eq!(data_dirs(&env).len(), 2);
     }
 }

@@ -421,6 +421,35 @@ pub fn diff(source: &Snapshot, target: &Snapshot) -> Vec<Change> {
     out
 }
 
+/// One entry from pairing two name-keyed lists (never absent on both sides).
+enum Paired<'a, T> {
+    Added(&'a T),
+    Removed(&'a T),
+    Both(&'a T, &'a T),
+}
+
+/// Pair two name-keyed lists into non-empty [`Paired`] entries, in source
+/// order then the target's extras.
+fn pair_entries<'a, T>(
+    source: &'a [T],
+    target: &'a [T],
+    key: impl Fn(&T) -> String,
+) -> Vec<Paired<'a, T>> {
+    let mut out: Vec<Paired<'a, T>> = source
+        .iter()
+        .map(|s| match target.iter().find(|t| key(t) == key(s)) {
+            Some(t) => Paired::Both(s, t),
+            None => Paired::Added(s),
+        })
+        .collect();
+    for t in target {
+        if !source.iter().any(|s| key(s) == key(t)) {
+            out.push(Paired::Removed(t));
+        }
+    }
+    out
+}
+
 /// Pair two name-keyed lists: `(source, target)` for every name in either,
 /// in source order then the target's extras.
 fn pair<'a, T>(
@@ -559,10 +588,10 @@ fn sequence_differs(s: &Sequence, t: &Sequence) -> bool {
 
 /// Tables and everything that belongs to them.
 fn diff_tables(sql: &Sql, source: &Snapshot, target: &Snapshot, out: &mut Vec<Change>) {
-    for (s, t) in pair(&source.tables, &target.tables, |t| t.name.clone()) {
-        match (s, t) {
-            (Some(s), None) => out.push(create_table(sql, s)),
-            (None, Some(t)) => {
+    for entry in pair_entries(&source.tables, &target.tables, |t| t.name.clone()) {
+        match entry {
+            Paired::Added(s) => out.push(create_table(sql, s)),
+            Paired::Removed(t) => {
                 let mut c = Change::new(Object::Table, Action::Removed, "", &t.name)
                     .defs("", table_summary(sql, t));
                 c.push(
@@ -573,8 +602,7 @@ fn diff_tables(sql: &Sql, source: &Snapshot, target: &Snapshot, out: &mut Vec<Ch
                 c.touches.push((t.name.clone(), String::new()));
                 out.push(c);
             }
-            (Some(s), Some(t)) => alter_table(sql, s, t, out),
-            (None, None) => {}
+            Paired::Both(s, t) => alter_table(sql, s, t, out),
         }
     }
 }
@@ -928,9 +956,9 @@ fn index_changes(
 
 /// Views, compared by their normalized definitions.
 fn diff_views(sql: &Sql, source: &Snapshot, target: &Snapshot, out: &mut Vec<Change>) {
-    for (s, t) in pair(&source.views, &target.views, |v| v.name.clone()) {
-        match (s, t) {
-            (Some(s), None) => {
+    for entry in pair_entries(&source.views, &target.views, |v| v.name.clone()) {
+        match entry {
+            Paired::Added(s) => {
                 let mut c = Change::new(Object::View, Action::Added, "", &s.name)
                     .defs(s.definition.trim(), "");
                 c.statements.push(Statement::on_view(
@@ -943,7 +971,7 @@ fn diff_views(sql: &Sql, source: &Snapshot, target: &Snapshot, out: &mut Vec<Cha
                 }
                 out.push(c);
             }
-            (None, Some(t)) => {
+            Paired::Removed(t) => {
                 let mut c = Change::new(Object::View, Action::Removed, "", &t.name)
                     .defs("", t.definition.trim());
                 c.statements.push(Statement::on_view(
@@ -954,7 +982,7 @@ fn diff_views(sql: &Sql, source: &Snapshot, target: &Snapshot, out: &mut Vec<Cha
                 c.touches.push((t.name.clone(), String::new()));
                 out.push(c);
             }
-            (Some(s), Some(t)) => {
+            Paired::Both(s, t) => {
                 let body_differs =
                     norm(&s.definition) != norm(&t.definition) || s.materialized != t.materialized;
                 if !body_differs && s.comment == t.comment {
@@ -980,7 +1008,6 @@ fn diff_views(sql: &Sql, source: &Snapshot, target: &Snapshot, out: &mut Vec<Cha
                 }
                 out.push(c);
             }
-            (None, None) => {}
         }
     }
 }
@@ -1116,7 +1143,7 @@ pub(crate) mod tests {
         changes
             .iter()
             .find(|c| c.object == object && c.name == name)
-            .unwrap_or_else(|| panic!("no {object:?} {name} in {changes:#?}"))
+            .expect("matching change")
     }
 
     #[test]
@@ -2357,5 +2384,38 @@ pub(crate) mod tests {
         let changes = diff(&source, &target);
         assert_eq!(changes[0].object, Object::Schema);
         assert!(sqls(&changes[0])[0].starts_with("CREATE SCHEMA"));
+    }
+
+    #[test]
+    fn identical_enums_and_sequences_blank_generated_column_and_constraint_word() {
+        let mut s = pg();
+        s.enums.push(EnumType {
+            name: "mood".into(),
+            values: vec!["ok".into()],
+        });
+        s.sequences.push(Sequence {
+            name: "seq".into(),
+            data_type: "bigint".into(),
+            start: "1".into(),
+            increment: "1".into(),
+            min: "1".into(),
+            max: "100".into(),
+            cache: "1".into(),
+            cycle: false,
+        });
+        let t = s.clone();
+        assert_eq!(diff(&s, &t), Vec::new());
+
+        let mut blank_gen = col("g", "text", true);
+        blank_gen.generated = true;
+        assert_eq!(
+            Sql {
+                kind: s.kind,
+                schema: &s.schema,
+            }
+            .column_def(&blank_gen),
+            "\"g\" text"
+        );
+        assert_eq!(object_word(Object::Unique), "a constraint");
     }
 }

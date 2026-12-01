@@ -587,3 +587,31 @@ impl App {
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod l1_roam_tests {
+    use crate::app::cov4::{app_at, temp};
+
+    #[test]
+    fn l1_roam_write_fail_and_no_tab_edges() {
+        let dir = temp("l1-roam");
+        let mut app = app_at(&dir);
+
+        // Block `dailies` directory with a regular file so roam_write_and_open returns false (L329, L355)
+        std::fs::write(dir.join(crate::roam::DAILIES_DIR), "blocker").expect("write blocker");
+        app.roam_open_daily("2026-01-01");
+        app.roam_daily_capture("hello");
+
+        // node_rename_by_title and refresh_backlinks_follow with no active tab (L510, L570)
+        let f = dir.join("note.org");
+        std::fs::write(&f, ":PROPERTIES:\n:ID: 1\n:END:\n#+title: T\n").expect("write");
+        app.open_path(&f, false);
+        app.editor.tabs.clear();
+        app.node_rename_by_title();
+        app.visible.insert(crate::app::Visible::BACKLINKS_FOLLOW);
+        app.backlinks_follow_key = Some((0, 999));
+        app.refresh_backlinks_follow();
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}

@@ -681,15 +681,17 @@ impl App {
     /// Move the subtree at the cursor into the sibling `<file>_archive` file
     /// (Org's default archive location), stamped with `:ARCHIVE_TIME:`.
     fn org_archive_subtree(&mut self) {
-        let Some(path) = self.editor.active_tab().and_then(|t| t.path.clone()) else {
+        let Some(tab) = self.editor.active_tab_mut() else {
+            self.status = t!("status.org_archive_unsaved").to_string();
+            return;
+        };
+        let Some(path) = tab.path.clone() else {
             self.status = t!("status.org_archive_unsaved").to_string();
             return;
         };
         let now = Self::org_timestamp();
-        let (line, text) = match self.editor.active_tab() {
-            Some(t) => (t.editor.cursor_line(), t.editor.get_content()),
-            None => return,
-        };
+        let line = tab.editor.cursor_line();
+        let text = tab.editor.get_content();
         let Some((rest, block)) = crate::org::archive_subtree(&text, line, &now) else {
             self.status = t!("status.org_not_headline").to_string();
             return;
@@ -710,12 +712,10 @@ impl App {
                 .error(t!("msg.save_failed", error = e).to_string());
             return;
         }
-        if let Some(tab) = self.editor.active_tab_mut() {
-            let target = line.min(rest.split('\n').count().minus(1));
-            tab.editor.set_content(&rest);
-            tab.editor.set_cursor_line(target);
-            tab.dirty = true;
-        }
+        let target = line.min(rest.split('\n').count().minus(1));
+        tab.editor.set_content(&rest);
+        tab.editor.set_cursor_line(target);
+        tab.dirty = true;
         self.status = t!("status.org_archived", path = archive.display()).to_string();
     }
 
@@ -1710,11 +1710,28 @@ impl App {
     /// caller lets Tab fall through to indentation everywhere else. A no-op (and
     /// `false`) when the buffer is not Org, a selection is active, or the cursor
     /// is not on a drawer header.
+    /// The active tab when its path has an `.org` extension.
+    fn active_org_tab(&self) -> Option<&crate::editor::Tab> {
+        self.editor.active_tab().filter(|t| {
+            t.path
+                .as_deref()
+                .and_then(Path::extension)
+                .is_some_and(|e| e.eq_ignore_ascii_case("org"))
+        })
+    }
+
+    /// Mutable active tab when its path has an `.org` extension.
+    fn active_org_tab_mut(&mut self) -> Option<&mut crate::editor::Tab> {
+        self.editor.active_tab_mut().filter(|t| {
+            t.path
+                .as_deref()
+                .and_then(Path::extension)
+                .is_some_and(|e| e.eq_ignore_ascii_case("org"))
+        })
+    }
+
     fn org_toggle_drawer_fold(&mut self) -> bool {
-        if !self.active_is_org() {
-            return false;
-        }
-        let Some(t) = self.editor.active_tab_mut() else {
+        let Some(t) = self.active_org_tab_mut() else {
             return false;
         };
         // With a selection, Tab means "indent"; leave folding for a plain
@@ -1755,23 +1772,20 @@ impl App {
     /// Org `S-Tab`: fold every headline and drawer (an overview), or unfold
     /// everything when something is folded. Returns `true` in an `.org` buffer.
     fn org_cycle_global(&mut self) -> bool {
-        if !self.active_is_org()
-            || self
-                .editor
-                .active_tab_mut()
-                .and_then(|t| t.editor.get_selection())
-                .is_some_and(|s| !s.is_empty())
-        {
+        let Some(t) = self.active_org_tab_mut() else {
+            return false;
+        };
+        if t.editor.get_selection().is_some_and(|s| !s.is_empty()) {
             // With a selection, S-Tab still outdents.
             return false;
         }
-        self.org_install_fold_ranges();
-        if let Some(t) = self.editor.active_tab_mut() {
-            if t.editor.has_folds() {
-                t.editor.unfold_all();
-            } else {
-                t.editor.fold_all();
-            }
+        let text = t.editor.code_ref().get_content();
+        let lines: Vec<&str> = text.split('\n').collect();
+        t.editor.set_fold_ranges(crate::org::fold_ranges(&lines));
+        if t.editor.has_folds() {
+            t.editor.unfold_all();
+        } else {
+            t.editor.fold_all();
         }
         true
     }
@@ -1779,14 +1793,12 @@ impl App {
     /// Give the active `.org` buffer its headline and drawer fold ranges
     /// (`vix_org::fold_ranges`), so folding works without a language server.
     pub(super) fn org_install_fold_ranges(&mut self) {
-        if !self.active_is_org() {
+        let Some(t) = self.active_org_tab_mut() else {
             return;
-        }
-        if let Some(t) = self.editor.active_tab_mut() {
-            let text = t.editor.code_ref().get_content();
-            let lines: Vec<&str> = text.split('\n').collect();
-            t.editor.set_fold_ranges(crate::org::fold_ranges(&lines));
-        }
+        };
+        let text = t.editor.code_ref().get_content();
+        let lines: Vec<&str> = text.split('\n').collect();
+        t.editor.set_fold_ranges(crate::org::fold_ranges(&lines));
     }
 
     /// When the cursor sits right after a freshly typed `[[mailto:` or
@@ -1798,13 +1810,7 @@ impl App {
         if self.completion.is_some() {
             return false;
         }
-        let Some(path) = self.active_path() else {
-            return false;
-        };
-        if path.extension().and_then(|e| e.to_str()) != Some("org") {
-            return false;
-        }
-        let Some(tab) = self.editor.active_tab() else {
+        let Some(tab) = self.active_org_tab() else {
             return false;
         };
         let code = tab.editor.code_ref();
@@ -1874,3 +1880,104 @@ impl App {
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod k4_org_tests {
+    use super::*;
+    use crate::app::cov4::{app_at, temp};
+
+    #[test]
+    fn k4_org_edge_branches() {
+        let dir = temp("k4-org");
+        let mut app = app_at(&dir);
+
+        // org.cycle_visibility on a non-org buffer falls back to editor.fold_toggle
+        app.editor.new_tab_with_content("plain text\n");
+        app.run_action("org.cycle_visibility");
+
+        // accept_refile_chooser with out-of-bounds selected
+        app.chooser = Some(crate::app::chooser::Chooser::Refile(
+            crate::app::RefileChooser {
+                targets: Vec::new(),
+                selected: 0,
+            },
+        ));
+        app.accept_refile_chooser();
+
+        // org_follow_id skipping non-org files and unreadable org files
+        app.file_index = vec![dir.join("notes.txt"), dir.join("missing.org")];
+        app.org_follow_id("no-such-id");
+
+        // maybe_complete_org_contact_link when completion popup is already open
+        app.open_completion(vec![crate::lsp_core::CompletionItem::new("a", "a")]);
+        assert!(!app.maybe_complete_org_contact_link());
+        app.completion = None;
+
+        // No-active-tab guards: org_refile_apply, org_sparse_match, org_apply_sparse, org_edit_src_finish
+        app.editor.tabs.clear();
+        app.org_refile_apply(0);
+        app.org_sparse_match("todo");
+        app.org_apply_sparse(&[(0, 1)]);
+        app.src_edit = Some(SrcEdit {
+            source: None,
+            source_index: 0,
+            begin_line: 0,
+        });
+        app.org_edit_src_finish();
+
+        // org_open_link with file target without line number
+        let target = dir.join("dest.txt");
+        std::fs::write(&target, "dest\n").expect("write");
+        let src = dir.join("src.org");
+        std::fs::write(&src, "[[file:dest.txt]]\n").expect("write");
+        app.open_path(&src, false);
+        app.run_action("org.open_link");
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn l1_org_drawer_fold_and_agenda_missing_file_error() {
+        let dir = temp("l1-org");
+        let mut app = app_at(&dir);
+
+        // org.fold_toggle when cursor is on a drawer header (org_toggle_drawer_fold == true -> L55)
+        let drawer_org = dir.join("drawer.org");
+        std::fs::write(&drawer_org, "* Task\n:PROPERTIES:\n:ID: abc\n:END:\n")
+            .expect("write drawer");
+        app.open_path(&drawer_org, false);
+        app.editor
+            .active_tab_mut()
+            .expect("org tab")
+            .editor
+            .set_cursor_line(1);
+        app.run_action("org.fold_toggle");
+
+        // org_view_key editing an agenda entry whose source file has been deleted (L1646-1647)
+        let task_org = dir.join("gone.org");
+        std::fs::write(&task_org, "* TODO Remove me\n").expect("write task");
+        app.file_index = vec![task_org.clone()];
+        app.open_view(&crate::app::AgendaKind::Todo);
+        std::fs::remove_file(&task_org).expect("remove task");
+        let row = app
+            .agenda
+            .as_ref()
+            .expect("agenda")
+            .line_map
+            .iter()
+            .position(Option::is_some)
+            .expect("item row");
+        app.editor
+            .active_tab_mut()
+            .expect("agenda tab")
+            .editor
+            .set_cursor_line(row);
+        app.org_view_key(KeyEvent::new(
+            KeyCode::Char('t'),
+            vix_input::KeyModifiers::NONE,
+        ));
+        assert_eq!(app.status, t!("status.org_agenda_error").to_string());
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}

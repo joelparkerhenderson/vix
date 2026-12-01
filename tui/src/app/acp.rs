@@ -335,12 +335,11 @@ impl App {
             self.status = t!("status.acp_untrusted").to_string();
             return;
         }
-        match self.settings.ai_agents.len() {
-            0 => self.status = t!("status.acp_no_agent").to_string(),
-            1 => {
-                if let Some(command) = self.settings.ai_agents.first().cloned() {
-                    self.acp_spawn(&command, None);
-                }
+        match self.settings.ai_agents.as_slice() {
+            [] => self.status = t!("status.acp_no_agent").to_string(),
+            [only] => {
+                let command = only.clone();
+                self.acp_spawn(&command, None);
             }
             _ => {
                 let list: Vec<String> = self
@@ -1090,47 +1089,43 @@ mod tests {
 
     #[test]
     fn agent_text_shown_to_the_user_carries_no_control_sequences() {
-        let Event::AgentText(t) = displayable(Event::AgentText(EVIL.into())) else {
-            panic!("kind changed");
-        };
-        assert!(clean(&t), "{t:?}");
-        assert!(t.starts_with("ok") && t.ends_with("red"), "{t:?}");
+        assert!(matches!(
+            displayable(Event::AgentText(EVIL.into())),
+            Event::AgentText(ref t) if clean(t) && t.starts_with("ok") && t.ends_with("red")
+        ));
 
-        let Event::ToolCall { id, title, status } = displayable(Event::ToolCall {
-            id: "1\u{1b}".into(),
-            title: EVIL.into(),
-            status: EVIL.into(),
-        }) else {
-            panic!("kind changed");
-        };
-        assert_eq!(id, "1\u{1b}", "protocol ids are left as they are");
-        assert!(clean(&title) && clean(&status));
+        assert!(matches!(
+            displayable(Event::ToolCall {
+                id: "1\u{1b}".into(),
+                title: EVIL.into(),
+                status: EVIL.into(),
+            }),
+            Event::ToolCall { ref id, ref title, ref status }
+                if id == "1\u{1b}" && clean(title) && clean(status)
+        ));
 
-        let Event::Plan(entries) = displayable(Event::Plan(vec![PlanEntry {
-            content: EVIL.into(),
-            status: EVIL.into(),
-        }])) else {
-            panic!("kind changed");
-        };
-        assert!(
-            entries
-                .iter()
-                .all(|e| clean(&e.content) && clean(&e.status))
-        );
+        assert!(matches!(
+            displayable(Event::Plan(vec![PlanEntry {
+                content: EVIL.into(),
+                status: EVIL.into(),
+            }])),
+            Event::Plan(ref entries)
+                if entries.iter().all(|e| clean(&e.content) && clean(&e.status))
+        ));
 
-        let Event::Permission { title, options, .. } = displayable(Event::Permission {
-            req_id: serde_json::Value::from(7),
-            title: EVIL.into(),
-            options: vec![PermOption {
-                id: "allow".into(),
-                name: EVIL.into(),
-                kind: OptionKind::AllowOnce,
-            }],
-        }) else {
-            panic!("kind changed");
-        };
-        assert!(clean(&title));
-        assert!(options.iter().all(|o| clean(&o.name) && o.id == "allow"));
+        assert!(matches!(
+            displayable(Event::Permission {
+                req_id: serde_json::Value::from(7),
+                title: EVIL.into(),
+                options: vec![PermOption {
+                    id: "allow".into(),
+                    name: EVIL.into(),
+                    kind: OptionKind::AllowOnce,
+                }],
+            }),
+            Event::Permission { ref title, ref options, .. }
+                if clean(title) && options.iter().all(|o| clean(&o.name) && o.id == "allow")
+        ));
     }
 
     #[test]
@@ -2072,5 +2067,101 @@ mod host_tests {
         term.draw(|f| crate::ui::draw(&mut a, f)).unwrap();
         a.ai_panel_key(k(KeyCode::Enter));
         assert_eq!(a.ai_panel.as_ref().unwrap().input, "");
+    }
+
+    #[test]
+    fn l1_acp_terminal_errors_panel_none_and_save_edges() {
+        let mut a = agent_app("l1-acp-edges", "sleep 30");
+        // Start ACP and park an existing AI panel, then stop to restore it.
+        a.run_action("ai.agent_start");
+        a.ai_panel = Some(crate::ai_panel::Panel::open());
+        a.acp_park_panel();
+        assert!(a.acp_parked_panel.is_some());
+
+        // start_terminal error (nonexistent binary) and MAX_TERMINALS cap.
+        let bad_run = super::TermRun {
+            argv: vec!["/nonexistent-vix-acp-term-bin".into()],
+            cwd: a.root.clone(),
+            env: Vec::new(),
+            limit: None,
+        };
+        let denied = a
+            .acp
+            .as_mut()
+            .unwrap()
+            .start_terminal(&serde_json::json!(1), &bad_run);
+        assert!(denied.get("error").is_some());
+
+        for i in 0..super::MAX_TERMINALS {
+            let t = super::Terminal::spawn(&["true".into()], &a.root, &[], None).unwrap();
+            a.acp
+                .as_mut()
+                .unwrap()
+                .terminals
+                .insert(format!("fill-{i}"), t);
+        }
+        let capped = a
+            .acp
+            .as_mut()
+            .unwrap()
+            .start_terminal(&serde_json::json!(2), &bad_run);
+        assert!(capped.get("error").is_some());
+        a.acp.as_mut().unwrap().terminals.clear();
+
+        // terminal_request ignores non-terminal events (L300).
+        a.acp
+            .as_mut()
+            .unwrap()
+            .terminal_request(Event::AgentText("ignored".into()));
+
+        // ReadFile on a missing file replies with Err(why).
+        let missing = a.root.join("missing.txt").to_string_lossy().into_owned();
+        feed(
+            &mut a,
+            Event::ReadFile {
+                req_id: serde_json::json!(3),
+                path: missing,
+                line: None,
+                limit: None,
+            },
+        );
+
+        // Complete the initialize + session/new handshake so prompts can be sent.
+        for msg in [
+            serde_json::json!({"jsonrpc": "2.0", "id": 1, "result": {}}),
+            serde_json::json!({"jsonrpc": "2.0", "id": 2, "result": {"sessionId": "s"}}),
+        ] {
+            let step = a.acp.as_mut().unwrap().client.handle(&msg);
+            for event in step.events {
+                feed(&mut a, event);
+            }
+        }
+
+        // acp_send_prompt and TurnEnded when both ai_panel and parked panel are None.
+        let parked = a.acp_parked_panel.take();
+        a.ai_panel = None;
+        assert!(a.acp_send_prompt("hi"));
+        feed(
+            &mut a,
+            Event::TurnEnded {
+                stop_reason: "end_turn".into(),
+            },
+        );
+        a.acp_parked_panel = parked;
+
+        // acp_save_refused with no active tab.
+        a.editor.tabs.clear();
+        assert!(!a.acp_save_refused());
+
+        // acp_write when target path is an existing directory -> refused.
+        let sub = a.root.join("a-dir");
+        std::fs::create_dir_all(&sub).unwrap();
+        let err = a.acp_write(&sub.to_string_lossy(), "hello");
+        assert!(err.is_some());
+
+        // acp_stop restores the parked AI panel.
+        a.acp_stop();
+        assert!(a.ai_panel.is_some());
+        assert!(a.acp_parked_panel.is_none());
     }
 }

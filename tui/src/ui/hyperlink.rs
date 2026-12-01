@@ -65,11 +65,8 @@ pub(super) fn find_urls(text: &str) -> Vec<Range<usize>> {
             .find(|c: char| !is_url_char(c))
             .unwrap_or(text.len().minus(start));
         let mut end = start.plus(len);
-        loop {
+        while let Some(last) = text.get(start..end).and_then(|u| u.chars().last()) {
             let url = text.get(start..end).unwrap_or_default();
-            let Some(last) = url.chars().last() else {
-                break;
-            };
             let unbalanced = |open: char, close: char| {
                 last == close && url.matches(close).count() > url.matches(open).count()
             };
@@ -99,10 +96,7 @@ pub(super) fn find_urls(text: &str) -> Vec<Range<usize>> {
 pub(super) fn urls_in<'a>(texts: impl IntoIterator<Item = &'a str>) -> Vec<String> {
     let mut urls: Vec<String> = Vec::new();
     for text in texts {
-        for range in find_urls(text) {
-            let Some(url) = text.get(range) else {
-                continue;
-            };
+        for url in find_urls(text).into_iter().filter_map(|r| text.get(r)) {
             if !urls.iter().any(|u| u == url) {
                 urls.push(url.to_string());
             }
@@ -144,11 +138,11 @@ pub(super) fn link_area(buf: &mut Buffer, area: Rect, urls: &[String]) {
             else {
                 continue;
             };
-            for offset in range {
-                let Ok(dx) = u16::try_from(offset) else {
-                    break;
-                };
-                let cell = &mut buf[(area.left().plus(dx), y)];
+            for x in (area.left()..area.right())
+                .skip(range.start)
+                .take(range.len())
+            {
+                let cell = &mut buf[(x, y)];
                 let symbol = wrap(cell.symbol(), url);
                 cell.set_symbol(&symbol).set_diff_option(one);
             }
@@ -241,6 +235,7 @@ mod tests {
         let all = buf.area;
         link_area(&mut buf, all, &["https://c.d".to_string()]);
         assert_eq!(buf[(0, 0)].symbol(), "h");
+        link_area(&mut buf, Rect::default(), &[]);
     }
 
     #[test]

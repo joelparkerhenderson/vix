@@ -143,10 +143,11 @@ impl App {
 
     /// `Enter`: check the list, then run the rebase.
     fn git_rebase_run(&mut self) {
-        let Some(todo) = self.git_rebase.as_ref() else {
+        let Some(todo) = self.git_rebase.take() else {
             return;
         };
         if let Err(problem) = crate::git::check_todo(&todo.commits) {
+            self.git_rebase = Some(todo);
             self.status = if problem == crate::git::TodoProblem::MeldsFirst {
                 t!("status.git_rebase_melds_first")
             } else {
@@ -156,11 +157,9 @@ impl App {
             return;
         }
         if self.commit_signing_blocked() {
+            self.git_rebase = Some(todo);
             return;
         }
-        let Some(todo) = self.git_rebase.take() else {
-            return;
-        };
         let result = crate::git::rebase_interactive(&self.root, &todo.base, &todo.commits);
         self.git_rebase_report(result);
     }
@@ -624,5 +623,36 @@ mod tests {
                 .starts_with(t!("msg.git_failed_reason", error = "").trim_end())
         );
         git(&d, &["cherry-pick", "--abort"]);
+    }
+
+    #[test]
+    fn k4_git_rebase_edge_branches() {
+        let (_d, mut app) = three_commits("k4-rebase");
+        app.git_rebase_begin("HEAD~3");
+        app.layout.chooser = ratatui::layout::Rect::new(0, 0, 60, 10);
+
+        // git_rebase_mouse clicking an in-bounds commit row
+        app.git_rebase_mouse(crate::app::cov4::click(2, 1));
+        assert_eq!(app.git_rebase.as_ref().expect("rebase").selected, 1);
+
+        // Empty todo list -> git_rebase_run hits status.git_rebase_cancelled
+        app.git_rebase.as_mut().expect("rebase").commits.clear();
+        app.git_rebase_run();
+        assert_eq!(app.status, t!("status.git_rebase_cancelled").to_string());
+
+        // git_rebase_abort when no rebase is in progress -> Err arm (L184-186)
+        app.git_rebase_abort();
+        assert!(!app.messages.items.is_empty());
+
+        // git_rebase_report with Err variant
+        app.git_rebase_report(Err(crate::git::GitError::NotInstalled));
+        assert!(!app.messages.items.is_empty());
+
+        // cherry_pick_selected_commit with empty git_log
+        app.git_log = Some(crate::git::LogPanel::new(
+            Vec::new(),
+            crate::git::LogScope::Repo,
+        ));
+        app.cherry_pick_selected_commit();
     }
 }

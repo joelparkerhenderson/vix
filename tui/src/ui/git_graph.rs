@@ -99,9 +99,9 @@ fn commit_line(
 /// Draw the commit-graph overlay (up to 120 columns wide, nearly full height).
 /// No-op when none is open.
 pub(super) fn draw_git_graph(app: &mut App, frame: &mut Frame, area: Rect) {
-    if app.git_graph.is_none() {
+    let Some(p) = app.git_graph.as_mut() else {
         return;
-    }
+    };
     let width = 120u16.min(area.width);
     let height = area.height.minus(2).max(6).min(area.height);
     let rect = Rect {
@@ -129,12 +129,7 @@ pub(super) fn draw_git_graph(app: &mut App, frame: &mut Frame, area: Rect) {
         .split(inner);
 
     let view_h = usize::from(chunk(&chunks, 1).height);
-    if let Some(p) = app.git_graph.as_mut() {
-        p.ensure_visible(view_h);
-    }
-    let Some(p) = app.git_graph.as_ref() else {
-        return;
-    };
+    p.ensure_visible(view_h);
 
     // Filter line: search text and the active branch/tag filter.
     let scope = p.reference.as_deref().map_or_else(

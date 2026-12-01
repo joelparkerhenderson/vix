@@ -418,9 +418,10 @@ pub fn tests_in_file(
         } else {
             i
         };
-        if let Some(m) = test_at_point(file_extension, project_relative_path, lines, i, hint) {
-            found.push((name_line, m));
-        }
+        found.extend(
+            test_at_point(file_extension, project_relative_path, lines, i, hint)
+                .map(|m| (name_line, m)),
+        );
     }
     found
 }

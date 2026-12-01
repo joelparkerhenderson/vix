@@ -858,14 +858,14 @@ mod tests {
     #[test]
     fn sqlite_compares_only_its_main_schema() {
         // Any other name used to read `main` and label it `main`.
-        let mut calls = 0;
-        let err = read(Kind::Sqlite, "public", &mut |_| {
-            calls += 1;
+        let calls = std::cell::Cell::new(0usize);
+        let mut run = |_: &str| {
+            calls.set(calls.get() + 1);
             Ok(Vec::new())
-        })
-        .unwrap_err();
+        };
+        let err = read(Kind::Sqlite, "public", &mut run).unwrap_err();
         assert!(matches!(&err, ReadError::SqliteMainOnly(n) if n == "public"));
-        assert_eq!(calls, 0, "no catalog query runs for another name");
+        assert_eq!(calls.get(), 0, "no catalog query runs for another name");
         assert_eq!(
             err.to_string(),
             t!("msg.db_compare_sqlite_main_only", schema = "public").to_string()
@@ -873,9 +873,10 @@ mod tests {
         assert!(std::error::Error::source(&err).is_none());
         // `main` itself, in any case, is read.
         for name in ["main", "MAIN", "Main"] {
-            let snapshot = read(Kind::Sqlite, name, &mut |_| Ok(Vec::new())).unwrap();
+            let snapshot = read(Kind::Sqlite, name, &mut run).unwrap();
             assert_eq!(snapshot.schema, "main");
         }
+        assert!(calls.get() > 0);
         // A live session says the same through `read_session`.
         let mut s = Session::connect("sqlite::memory:", &[]).unwrap();
         assert!(matches!(
@@ -941,5 +942,92 @@ mod tests {
                 .contains(&("v".to_string(), String::new()))
         );
         assert_eq!(snap.triggers.len(), 1);
+    }
+
+    #[test]
+    fn orphan_rows_unknown_constraint_kinds_hidden_cols_and_implicit_fk_target() {
+        let mut pg_idx = 0usize;
+        let pg_parts: Vec<Rows> = vec![
+            vec![vec!["1".into()]],                               // 0: schema exists
+            vec![vec!["t".into(), String::new()]],                // 1: tables
+            vec![vec!["ghost".into(), "c".into(), "int".into()]], // 2: orphan column
+            vec![
+                vec!["ghost".into(), "k".into(), "p".into(), "PK".into()], // 3: orphan constraint
+                vec!["t".into(), "weird".into(), "t".into(), "TRIG".into()], // unknown contype
+            ],
+            vec![vec!["ghost".into(), "idx".into(), "CREATE INDEX".into()]], // 4: orphan index
+            vec![],                                                          // 5: views
+            vec![vec!["ghost_v".into(), "t".into(), "c".into()]],            // 6: orphan view dep
+            vec![],                                                          // 7: routines
+            vec![],                                                          // 8: triggers
+            vec![],                                                          // 9: enums
+            vec![],                                                          // 10: sequences
+        ];
+        let pg_snap = read(Kind::Postgres, "public", &mut |_| {
+            let out = pg_parts.get(pg_idx).cloned().unwrap_or_default();
+            pg_idx += 1;
+            Ok(out)
+        })
+        .unwrap();
+        assert_eq!(pg_snap.tables.len(), 1);
+        assert_eq!(pg_snap.tables[0].columns.len(), 0);
+
+        let mut sq_idx = 0usize;
+        let sq_parts: Vec<Rows> = vec![
+            vec![vec!["t".into(), "CREATE TABLE t (id INT)".into()]], // 0: tables
+            vec![
+                vec![
+                    "ghost".into(),
+                    "c".into(),
+                    "INT".into(),
+                    "0".into(),
+                    String::new(),
+                    "0".into(),
+                ],
+                vec![
+                    "t".into(),
+                    "hid".into(),
+                    "INT".into(),
+                    "0".into(),
+                    String::new(),
+                    "1".into(),
+                ],
+            ], // 1: orphan + hidden column
+            vec![
+                vec![
+                    "ghost".into(),
+                    "0".into(),
+                    "p".into(),
+                    "pid".into(),
+                    "id".into(),
+                    "NO ACTION".into(),
+                    "NO ACTION".into(),
+                ],
+                vec![
+                    "t".into(),
+                    "0".into(),
+                    "p".into(),
+                    "pid".into(),
+                    String::new(),
+                    "NO ACTION".into(),
+                    "NO ACTION".into(),
+                ],
+            ], // 2: orphan fk + implicit target column
+            vec![vec!["ghost".into(), "i".into(), "CREATE INDEX i".into()]], // 3: orphan index
+            vec![],                                                   // 4: views
+            vec![],                                                   // 5: triggers
+        ];
+        let sq_snap = read(Kind::Sqlite, "main", &mut |_| {
+            let out = sq_parts.get(sq_idx).cloned().unwrap_or_default();
+            sq_idx += 1;
+            Ok(out)
+        })
+        .unwrap();
+        assert_eq!(sq_snap.tables[0].columns.len(), 0);
+        assert_eq!(sq_snap.tables[0].foreign_keys.len(), 1);
+        assert_eq!(
+            sq_snap.tables[0].foreign_keys[0].definition,
+            "FOREIGN KEY (\"pid\") REFERENCES \"p\""
+        );
     }
 }

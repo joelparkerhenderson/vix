@@ -56,3 +56,29 @@ impl App {
         self.status = t!("status.auto_saved").to_string();
     }
 }
+
+#[cfg(test)]
+mod l1_focus_tests {
+    use crate::app::cov4::{app_at, temp};
+
+    #[test]
+    fn l1_on_focus_lost_no_dirty_and_write_failure_edges() {
+        let dir = temp("l1-focus");
+        let mut app = app_at(&dir);
+        app.settings.editor_behavior.auto_save = crate::settings::AutoSave::FocusLost;
+
+        // No dirty tabs -> early return (L44)
+        app.on_focus_lost();
+
+        // Dirty tab whose path is a directory -> write_active_to_disk returns false (L52)
+        let blocked = dir.join("is-a-dir");
+        std::fs::create_dir_all(&blocked).expect("mkdir");
+        app.editor.new_tab_with_content("modified\n");
+        let tab = app.editor.active_tab_mut().expect("tab");
+        tab.path = Some(blocked);
+        tab.dirty = true;
+        app.on_focus_lost();
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}

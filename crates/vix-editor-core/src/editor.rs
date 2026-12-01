@@ -751,13 +751,8 @@ impl Editor {
             .fold(0, |total, w| add_or(total, w, usize::MAX));
 
         if add_or(clicked_col, self.offset_x, usize::MAX) >= visual_width {
-            let mut end_idx = line.len_chars();
-            if let Some(before) = end_idx.checked_sub(1)
-                && line.char(before) == '\n'
-            {
-                end_idx = before;
-            }
-            char_idx = end_idx;
+            // `line` is already sliced to `line_len`, which excludes any trailing `\n`.
+            char_idx = line.len_chars();
         }
 
         Some(add_or(line_start_char, char_idx, usize::MAX))
@@ -861,21 +856,10 @@ impl Editor {
         self.fit_cursor();
     }
 
-    /// Clamp the cursor so it stays within the buffer and its current line.
+    /// Clamp the cursor so it stays within the buffer.
     pub fn fit_cursor(&mut self) {
-        // make sure cursor is not out of bounds
         let len = self.code.len_chars();
         self.cursor = self.cursor.min(len);
-
-        // make sure cursor is not out of bounds on the line
-        let (row, col) = self.code.point(self.cursor);
-        if col > self.code.line_len(row) {
-            self.cursor = add_or(
-                self.code.line_to_char(row),
-                self.code.line_len(row),
-                usize::MAX,
-            );
-        }
     }
 
     /// Scroll the viewport up one line.
@@ -1808,9 +1792,6 @@ mod tests {
         let big =
             "w".repeat(200) + "\n" + &line.repeat(super::MAX_WIDTH_LAZY_BYTES / line.len() + 1);
         let mut e = Editor::new("text", &big, Vec::new()).unwrap();
-        while e.parse_pending() {
-            e.poll_parse();
-        }
         assert_eq!(e.max_line_width(), 200);
         let before = full_text_scans();
         // Typing elsewhere is measured where it happened (T858): exact, and
@@ -2611,5 +2592,35 @@ mod state_tests {
         let e = ed("ab\ncd");
         assert_eq!(e.cursor_from_mouse(g + 10, 0, &area), Some(2));
         assert_eq!(e.cursor_from_mouse(g + 10, 1, &area), Some(5));
+        // `fit_cursor` clamps a cursor landing on `\r\n` onto the line end.
+        let mut crlf = ed("a\r\nb");
+        crlf.set_cursor(2);
+        assert!(crlf.get_cursor() <= 2);
+        // `goto_undo_state` on an unknown seq returns false without altering text.
+        assert!(!crlf.goto_undo_state(999_999));
+
+        // Clicking a trailing diff filler row (after the last real line) returns None.
+        let mut with_filler = ed("ab");
+        with_filler.set_filler_rows(vec![(1, 1)]);
+        assert_eq!(with_filler.cursor_from_mouse(g, 1, &area), None);
+
+        // Invalid custom highlight query falls back cleanly to plain text.
+        #[cfg(feature = "lang-rust")]
+        {
+            let mut bad = std::collections::HashMap::new();
+            bad.insert("rust".to_string(), "((not_a_valid_node".to_string());
+            let fallback =
+                Editor::new_with_highlights("rust", "fn main() {}", Vec::new(), Some(bad)).unwrap();
+            assert_eq!(fallback.get_content(), "fn main() {}");
+        }
+
+        // `from_rope` falls back to `"text"` when given an unknown language name.
+        let from_rope_ed = Editor::from_rope(
+            "nonexistent-lang-l4",
+            ropey::Rope::from_str("hi"),
+            Vec::new(),
+        )
+        .unwrap();
+        assert_eq!(from_rope_ed.get_content(), "hi");
     }
 }

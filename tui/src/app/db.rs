@@ -23,16 +23,11 @@ impl App {
     pub(super) fn db_action(&mut self, action: &str) -> bool {
         match action {
             "db.connections" => {
-                self.open_db();
-                if let Some(b) = self.db.as_mut() {
-                    b.view = crate::db::View::Connections;
-                }
+                self.open_db().view = crate::db::View::Connections;
             }
             "db.query" => {
-                self.open_db();
-                if let Some(b) = self.db.as_mut()
-                    && b.conn.is_some()
-                {
+                let b = self.open_db();
+                if b.conn.is_some() {
                     b.view = crate::db::View::Workbench;
                 }
             }
@@ -69,37 +64,32 @@ impl App {
                 return;
             }
         };
-        self.open_db();
-        if let Some(b) = self.db.as_mut() {
-            if b.conn.is_some() {
-                b.run_script(&text);
-            } else {
-                b.view = crate::db::View::Connections;
-                b.message = Some(t!("msg.db_not_connected").to_string());
-            }
+        let b = self.open_db();
+        if b.conn.is_some() {
+            b.run_script(&text);
+        } else {
+            b.view = crate::db::View::Connections;
+            b.message = Some(t!("msg.db_not_connected").to_string());
         }
     }
 
     /// Open the DB overlay (if it is not already), keeping any live session.
     /// A fresh overlay also loads the persisted query history and saved
     /// queries.
-    pub(super) fn open_db(&mut self) {
-        if self.db.is_none() {
+    pub(super) fn open_db(&mut self) -> &mut crate::db::Browser {
+        self.db.get_or_insert_with(|| {
             let mut browser = crate::db::Browser::new(self.settings.db_connections.clone());
             browser.set_environments(self.settings.db_environments.clone());
             browser.set_mcp_shared(&self.settings.db_mcp_shared);
             browser.history = crate::db::store::load_history();
             browser.saved = crate::db::store::load_saved();
-            self.db = Some(browser);
-        }
+            browser
+        })
     }
 
     /// Apply `f` to the open DB workbench, opening the overlay when needed.
     pub(super) fn with_db(&mut self, f: impl FnOnce(&mut crate::db::Browser)) {
-        self.open_db();
-        if let Some(b) = self.db.as_mut() {
-            f(b);
-        }
+        f(self.open_db());
     }
 
     /// Offer a bracketed paste to the open DB workbench (a connection string

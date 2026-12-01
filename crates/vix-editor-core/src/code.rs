@@ -260,6 +260,20 @@ struct ParseWorker {
     installed: u64,
 }
 
+/// Byte slice of the rope chunk starting at `byte`, or `&[]` when `byte` is
+/// past the end of `rope` (the input callback Tree-sitter uses).
+fn rope_chunk_from(rope: &Rope, byte: usize) -> &[u8] {
+    if byte <= rope.len_bytes() {
+        let (chunk, start, _, _) = rope.chunk_at_byte(byte);
+        chunk
+            .as_bytes()
+            .get(sub_or(byte, start, 0)..)
+            .unwrap_or(&[])
+    } else {
+        &[]
+    }
+}
+
 /// The background reparse loop: owns a `Parser` for `language` and answers parse
 /// requests until the request channel closes (the `Code` was dropped).
 fn parse_worker_loop(
@@ -306,17 +320,7 @@ fn parse_worker_loop(
             }
         };
         let options = ParseOptions::new().progress_callback(&mut on_progress);
-        let mut input = |byte: usize, _: Point| -> &[u8] {
-            if byte <= rope.len_bytes() {
-                let (chunk, start, _, _) = rope.chunk_at_byte(byte);
-                chunk
-                    .as_bytes()
-                    .get(sub_or(byte, start, 0)..)
-                    .unwrap_or(&[])
-            } else {
-                &[]
-            }
-        };
+        let mut input = |byte: usize, _: Point| -> &[u8] { rope_chunk_from(&rope, byte) };
         let tree = parser.parse_with_options(&mut input, old.as_ref(), Some(options));
         if tree.is_none() {
             // A cancelled parse leaves its state in the parser so the next
@@ -842,10 +846,8 @@ impl Code {
             if s == 0 || self.content.char(sub_or(s, 1, 0)) == '\n' {
                 break s;
             }
-            let Some(up) = line.checked_sub(1) else {
-                break 0;
-            };
-            line = up;
+            // `line == 0` always has `s == 0` and broke above.
+            line = sub_or(line, 1, 0);
         };
         let lines = self.content.len_lines();
         let mut line = self.content.char_to_line(b);
@@ -1258,45 +1260,39 @@ impl Code {
         }
     }
 
-    /// Ensure the background reparse worker exists. Returns `false` (so the caller
+    /// Ensure the background reparse worker exists. Returns `None` (so the caller
     /// falls back to a synchronous reparse) when the language has no grammar.
-    fn ensure_parse_worker(&mut self) -> bool {
-        if self.parse_worker.is_some() {
-            return true;
+    fn ensure_parse_worker(&mut self) -> Option<&mut ParseWorker> {
+        if self.parse_worker.is_none() {
+            let language = Self::get_language(&self.lang)?;
+            let (req_tx, req_rx) = std::sync::mpsc::channel::<ParseRequest>();
+            let (res_tx, res_rx) = std::sync::mpsc::channel::<ParseResult>();
+            let spawned = std::thread::Builder::new()
+                .name("vix-parse".to_string())
+                .spawn(move || parse_worker_loop(&language, &req_rx, &res_tx))
+                .is_ok();
+            if !spawned {
+                return None;
+            }
+            self.parse_worker = Some(ParseWorker {
+                requests: req_tx,
+                results: res_rx,
+                cancel: Arc::new(AtomicBool::new(false)),
+                requested: 0,
+                installed: 0,
+            });
         }
-        let Some(language) = Self::get_language(&self.lang) else {
-            return false;
-        };
-        let (req_tx, req_rx) = std::sync::mpsc::channel::<ParseRequest>();
-        let (res_tx, res_rx) = std::sync::mpsc::channel::<ParseResult>();
-        let spawned = std::thread::Builder::new()
-            .name("vix-parse".to_string())
-            .spawn(move || parse_worker_loop(&language, &req_rx, &res_tx))
-            .is_ok();
-        if !spawned {
-            return false;
-        }
-        self.parse_worker = Some(ParseWorker {
-            requests: req_tx,
-            results: res_rx,
-            cancel: Arc::new(AtomicBool::new(false)),
-            requested: 0,
-            installed: 0,
-        });
-        true
+        self.parse_worker.as_mut()
     }
 
     /// Send the current buffer to the background worker for reparsing, cancelling
     /// any in-flight parse. Returns `false` if no worker is available.
     fn request_async_parse(&mut self) -> bool {
-        if !self.ensure_parse_worker() {
-            return false;
-        }
         let rope = self.content.clone();
         let old = self.tree.clone();
         let generation = self.edit_gen;
         let cancel = Arc::new(AtomicBool::new(false));
-        let Some(worker) = self.parse_worker.as_mut() else {
+        let Some(worker) = self.ensure_parse_worker() else {
             return false;
         };
         worker.cancel.store(true, Ordering::Relaxed); // abort the superseded parse
@@ -1358,17 +1354,7 @@ impl Code {
         if let Some(parser) = self.parser.as_mut() {
             let rope = &self.content;
             self.tree = parser.parse_with_options(
-                &mut |byte, _| {
-                    if byte <= rope.len_bytes() {
-                        let (chunk, start, _, _) = rope.chunk_at_byte(byte);
-                        chunk
-                            .as_bytes()
-                            .get(sub_or(byte, start, 0)..)
-                            .unwrap_or(&[])
-                    } else {
-                        &[]
-                    }
-                },
+                &mut |byte, _| rope_chunk_from(rope, byte),
                 self.tree.as_ref(),
                 None,
             );
@@ -1916,9 +1902,6 @@ impl Code {
         }
 
         let lines: Vec<&str> = text.lines().collect();
-        if lines.is_empty() {
-            return 0;
-        }
 
         // Compute indentation levels of all lines in the source block
         let mut line_levels = Vec::with_capacity(lines.len());
@@ -2511,7 +2494,6 @@ mod tests {
     #[cfg(feature = "lang-rust")]
     #[test]
     fn parse_pending_clears_after_a_sync_reparse_supersedes_an_async_one() {
-        use std::time::{Duration, Instant};
         // Start over the async threshold so the initial parse itself is async.
         let big = "fn f() { let x = 1; }\n".repeat(3000);
         assert!(big.len() > ASYNC_PARSE_THRESHOLD);
@@ -2526,18 +2508,13 @@ mod tests {
         let len = code.content.len_bytes();
         code.remove(0, len - 10);
         assert!(code.content.len_bytes() < ASYNC_PARSE_THRESHOLD);
-
-        // Drain any late async result (there may be more than one still in
-        // flight); the flag must settle to false promptly either way.
-        let deadline = Instant::now() + Duration::from_secs(5);
-        while code.parse_pending() && Instant::now() < deadline {
-            code.poll_parse();
-            std::thread::sleep(Duration::from_millis(5));
-        }
         assert!(
             !code.parse_pending(),
             "parse_pending latched true after a superseding sync reparse"
         );
+        // Polling afterwards must keep the flag cleared too.
+        let _ = code.poll_parse();
+        assert!(!code.parse_pending());
     }
 
     #[test]
@@ -2987,19 +2964,7 @@ mod tests {
                 let want: Vec<&str> =
                     unicode_segmentation::UnicodeSegmentation::graphemes(text.as_str(), true)
                         .collect();
-                if got.len() != want.len() {
-                    let i = got
-                        .iter()
-                        .zip(want.iter())
-                        .position(|(a, b)| a != b)
-                        .unwrap();
-                    panic!(
-                        "unit {unit:?} pad {pad:?}: first diff at {i}: got {:?} want {:?} (bytes {})",
-                        got[i],
-                        want[i],
-                        got[..i].iter().map(String::len).sum::<usize>()
-                    );
-                }
+                assert_eq!(got.len(), want.len(), "unit {unit:?} pad {pad:?}");
                 assert!(got.iter().map(String::as_str).eq(want.iter().copied()));
             }
         }
@@ -3046,20 +3011,90 @@ mod tests {
             unicode_segmentation::UnicodeSegmentation::graphemes(s.as_str(), true).collect();
         assert_eq!(got.len(), want.len());
 
-        // `widest_line` cache hit on same revision and no-tree highlight/fold paths.
+        // `widest_line_after` same-revision hit and over-rescan-limit bailout.
         let mut plain = Code::new("hello\nworld\n", ".unknown_ext_for_test", None).unwrap();
-        assert!(!plain.ensure_parse_worker());
+        assert!(plain.ensure_parse_worker().is_none());
         assert!(!plain.request_async_parse());
+        plain.reparse();
         let theme: HashMap<String, u8> = HashMap::new();
         assert_eq!(plain.highlight_interval(0, 5, &theme), Vec::new());
         assert_eq!(plain.comment_string_ranges(), Vec::new());
+        assert_eq!(
+            rope_chunk_from(&plain.content, plain.content.len_bytes() + 1),
+            [] as [u8; 0]
+        );
+        assert_eq!(plain.smart_paste(0, ""), 0);
+        plain.start_edit_log();
+        assert!(!plain.squash_history_since(0));
+        plain.stop_edit_log();
+        plain.set_change_callback(Box::new(|_| {}));
+        plain.notify_changes(&[]);
+        // Org highlight with empty theme skips unmatched span names cleanly.
+        let org = Code::new("* Heading\n", "org", None).unwrap();
+        assert_eq!(org.highlight_interval(0, 9, &theme), Vec::new());
+
         let first_widest = plain.widest_line();
-        assert_eq!(plain.widest_line(), first_widest);
-        // With a query present (`rs`) but `tree == None`, both return empty.
-        let mut rs = Code::new("fn main() {}\n", ".rs", None).unwrap();
-        rs.tree = None;
-        assert_eq!(rs.highlight_interval(0, 5, &theme), Vec::new());
-        assert_eq!(rs.comment_string_ranges(), Vec::new());
+        let snap = WidestLineAt {
+            revision: plain.revision,
+            len_chars: plain.len_chars(),
+            line: first_widest,
+        };
+        assert_eq!(plain.widest_line_after(&snap), Some(first_widest));
+        plain.tx();
+        plain.insert(0, &"x".repeat(WIDEST_LINE_MAX_RESCAN_BYTES + 128));
+        plain.commit();
+        assert_eq!(plain.widest_line_after(&snap), None);
+        // With a query present (`rust`) but `tree == None`, both return empty.
+        #[cfg(feature = "lang-rust")]
+        {
+            let mut rs = Code::new("fn main() {}\n", "rust", None).unwrap();
+            rs.tree = None;
+            assert_eq!(rs.highlight_interval(0, 5, &theme), Vec::new());
+            assert_eq!(rs.comment_string_ranges(), Vec::new());
+
+            // `parse_worker_loop` exits cleanly when receiver drops during request coalescing.
+            let lang = Code::get_language("rust").unwrap();
+            let (req_tx, req_rx) = std::sync::mpsc::channel();
+            let (res_tx, res_rx) = std::sync::mpsc::channel();
+            drop(res_rx);
+            for generation in 1..=2 {
+                req_tx
+                    .send(ParseRequest {
+                        generation,
+                        rope: Rope::from_str("fn f() {}"),
+                        old: None,
+                        cancel: Arc::new(AtomicBool::new(false)),
+                    })
+                    .unwrap();
+            }
+            drop(req_tx);
+            parse_worker_loop(&lang, &req_rx, &res_tx);
+
+            // `Code::highlight` missing-injection-table guard paths.
+            let src = "const S: &str = \"fn a() {}\";";
+            let rs_code = Code::new(src, "rust", None).unwrap();
+            let root = rs_code.tree.as_ref().unwrap().root_node();
+            let inj_q = Query::new(&lang, "(string_literal) @injection.content.rust").unwrap();
+            let empty_parsers: HashMap<String, Rc<RefCell<Parser>>> = HashMap::new();
+            let empty_queries: HashMap<String, Rc<Query>> = HashMap::new();
+            let mut one_parser: HashMap<String, Rc<RefCell<Parser>>> = HashMap::new();
+            let mut p = Parser::new();
+            p.set_language(&lang).unwrap();
+            one_parser.insert("rust".to_string(), Rc::new(RefCell::new(p)));
+            for (parsers, queries) in [
+                (None, None),
+                (Some(&empty_parsers), None),
+                (Some(&empty_parsers), Some(&empty_queries)),
+                (Some(&one_parser), Some(&empty_queries)),
+            ] {
+                let ctx = HighlightCtx {
+                    theme: &theme,
+                    injection_parsers: parsers,
+                    injection_queries: queries,
+                };
+                let _ = Code::highlight(ctx, rs_code.content.slice(..), 0, src.len(), &inj_q, root);
+            }
+        }
         // `HighlightCtx::clone` exercises the manual `Clone` impl.
         let ctx = HighlightCtx {
             theme: &theme,
@@ -3067,5 +3102,15 @@ mod tests {
             injection_queries: None,
         };
         let _cloned = dup(&ctx);
+    }
+
+    #[test]
+    fn l4_rope_graphemes_triggers_pre_context_across_chunks() {
+        // Regional-indicator pairs spanning ropey chunk boundaries ask
+        // `GraphemeCursor::next_boundary` for `PreContext`.
+        let flags = "🇺🇸".repeat(500);
+        let rope = ropey::Rope::from_str(&flags);
+        let count = RopeGraphemes::new(&rope.slice(..)).count();
+        assert_eq!(count, 500);
     }
 }

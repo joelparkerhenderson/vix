@@ -27,6 +27,10 @@ pub(super) fn draw_which_key(app: &App, frame: &mut Frame, area: Rect) {
     let Some((title, rows)) = app.which_key() else {
         return;
     };
+    render_which_key(&title, &rows, frame, area);
+}
+
+fn render_which_key(title: &str, rows: &[(String, String)], frame: &mut Frame, area: Rect) {
     if rows.is_empty() {
         return;
     }
@@ -91,5 +95,34 @@ pub(super) fn draw_jump_labels(app: &App, frame: &mut Frame) {
                 height: 1,
             },
         );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{draw_jump_labels, render_which_key};
+    use crate::app::cov4::{app_at, temp};
+    use ratatui::{Terminal, backend::TestBackend, layout::Rect};
+
+    #[test]
+    fn l2_which_key_empty_rows_and_jump_label_edge_cases() {
+        let mut app = app_at(&temp("l2-hints"));
+
+        let mut term = Terminal::new(TestBackend::new(60, 12)).unwrap();
+        term.draw(|f| render_which_key("SPC", &[], f, Rect::new(0, 0, 60, 12)))
+            .unwrap();
+
+        // Jump labels with an off-screen line and an empty height rect.
+        app.editor.new_tab_with_content("a\nb\nc\n");
+        app.layout.editor = Rect::new(0, 0, 40, 2);
+        app.jump = Some(crate::app::JumpMode {
+            labels: vec![("aa".into(), 999), ("bb".into(), 0)],
+            typed: String::new(),
+        });
+        term.draw(|f| draw_jump_labels(&app, f)).unwrap();
+
+        // No active tab -> early return.
+        app.editor.tabs.clear();
+        term.draw(|f| draw_jump_labels(&app, f)).unwrap();
     }
 }

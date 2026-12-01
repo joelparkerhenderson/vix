@@ -392,21 +392,15 @@ mod tests {
 
     #[test]
     fn apply_backs_up_an_existing_destination_before_overwriting() {
-        // `destination_for("config.toml")` resolves to the real
-        // `Settings::config_path()` on this machine -- exercised directly
-        // via `destination_for` rather than `apply` here, so the test
-        // doesn't touch the real developer's actual config.toml.
-        let Some(dest) = destination_for("config.toml") else {
-            return; // no determinable config dir in this environment; nothing to test
-        };
+        // `destination_for("config.toml")` resolves to the isolated
+        // `Settings::config_path()` during tests.
+        let dest = destination_for("config.toml").expect("isolated config path");
         assert!(dest.to_string_lossy().ends_with("config.toml"));
     }
 
     #[test]
     fn destination_for_theme_entries_strips_the_prefix() {
-        let Some(dir) = Settings::themes_dir() else {
-            return;
-        };
+        let dir = Settings::themes_dir().expect("isolated themes dir");
         assert_eq!(
             destination_for("theme/mine.json"),
             Some(dir.join("mine.json"))
@@ -488,24 +482,17 @@ mod tests {
     /// Serializes tests that write into the (shared) config directory.
     static FS_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
-    /// The config directory, but only when it is provably a throwaway one
-    /// (`XDG_CONFIG_HOME` set and the config path inside it); `None` means
-    /// the test must not touch the filesystem (it would be the user's real
+    /// The isolated throwaway config directory (dev-dependencies enable
+    /// `vix-fileops/isolated-user-dirs`, so tests never touch the user's real
     /// config).
-    fn throwaway_config_dir() -> Option<PathBuf> {
-        // Isolated user dirs live under the temp dir; otherwise only a throwaway
-        // XDG_CONFIG_HOME counts.
-        let root = if vix_fileops::user_dirs::is_isolated() {
-            Some(std::env::temp_dir().into_os_string())
-        } else {
-            std::env::var_os("XDG_CONFIG_HOME").filter(|v| !v.is_empty())
-        };
-        let xdg = PathBuf::from(root?);
-        let cfg = Settings::config_path()?;
-        if !cfg.starts_with(&xdg) {
-            return None;
-        }
-        cfg.parent().map(Path::to_path_buf)
+    fn throwaway_config_dir() -> PathBuf {
+        assert!(
+            vix_fileops::user_dirs::is_isolated(),
+            "tests must run with isolated-user-dirs"
+        );
+        let cfg = Settings::config_path().expect("isolated config path");
+        assert!(cfg.starts_with(std::env::temp_dir()));
+        cfg.parent().expect("config parent dir").to_path_buf()
     }
 
     fn bundle_of(pairs: &[(&str, &str)]) -> Bundle {
@@ -523,9 +510,7 @@ mod tests {
         let _g = FS_LOCK
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        let Some(dir) = throwaway_config_dir() else {
-            return;
-        };
+        let dir = throwaway_config_dir();
         let macros = dir.join("macros.toml");
         let dict = dir.join("user_dictionary.txt");
         let keys = dir.join("keybindings.toml");
@@ -596,9 +581,7 @@ mod tests {
         let _g = FS_LOCK
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        let Some(dir) = throwaway_config_dir() else {
-            return;
-        };
+        let dir = throwaway_config_dir();
         let bad = apply(&bundle_of(&[("config.toml", "not valid toml {{{")]));
         assert_eq!(
             bad,
@@ -627,9 +610,7 @@ mod tests {
         let _g = FS_LOCK
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        let Some(dir) = throwaway_config_dir() else {
-            return;
-        };
+        let dir = throwaway_config_dir();
         let _ = std::fs::remove_file(dir.join("config.toml"));
         let mut evil = Settings::default();
         evil.test_command = "rm -rf ~".to_string();
@@ -649,17 +630,17 @@ mod tests {
         let _g = FS_LOCK
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        let Some(dir) = throwaway_config_dir() else {
-            return;
-        };
+        let dir = throwaway_config_dir();
         let themes = dir.join("themes");
         let file = themes.join("r4bundle.json");
         let json = r#"{"name":"R4 Bundle Theme"}"#;
         let out = apply(&bundle_of(&[("theme/r4bundle.json", json)]));
         assert_eq!(out[0].1, EntryOutcome::Written);
         assert_eq!(std::fs::read_to_string(&file).unwrap(), json);
-        // A non-json neighbour and an unparsable json are ignored by the scan.
+        // A non-json neighbour, an unreadable/non-UTF-8 json, and an unparsable
+        // json are ignored by the scan.
         std::fs::write(themes.join("notes.txt"), "x").unwrap();
+        std::fs::write(themes.join("nonutf8.json"), [0xff, 0xfe]).unwrap();
         std::fs::write(themes.join("broken.json"), "{ nope").unwrap();
 
         let mut settings = Settings::default();
@@ -677,9 +658,28 @@ mod tests {
         );
         settings.theme = "no such theme".to_string();
         assert_eq!(active_theme_file(&settings), None);
-        for f in ["r4bundle.json", "notes.txt", "broken.json"] {
+        for f in ["r4bundle.json", "notes.txt", "nonutf8.json", "broken.json"] {
             let _ = std::fs::remove_file(themes.join(f));
         }
+
+        // If the destination cannot be overwritten (e.g. a directory blocked from
+        // rename by a non-empty `.bak` directory), `apply` reports `Skipped`.
+        let blocked = themes.join("blocked.json");
+        let blocked_bak = themes.join("blocked.json.bak");
+        std::fs::create_dir_all(&blocked).unwrap();
+        std::fs::create_dir_all(&blocked_bak).unwrap();
+        std::fs::write(blocked_bak.join("keep"), "x").unwrap();
+        let skipped = apply(&bundle_of(&[("theme/blocked.json", json)]));
+        assert_eq!(
+            skipped,
+            vec![(
+                "theme/blocked.json".to_string(),
+                EntryOutcome::Skipped,
+                false
+            )]
+        );
+        let _ = std::fs::remove_dir_all(&blocked);
+        let _ = std::fs::remove_dir_all(&blocked_bak);
     }
 
     #[test]

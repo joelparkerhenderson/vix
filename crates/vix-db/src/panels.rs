@@ -439,13 +439,14 @@ impl Browser {
     /// destination. The table name for SQL `INSERT` output is the last
     /// previewed table, or `vix_export` when the grid is an arbitrary query.
     fn run_export(&mut self) {
-        let Some(&format) = export::FORMATS.get(
-            self.export_format
-                .checked_rem(export::FORMATS.len())
-                .unwrap_or(0),
-        ) else {
-            return;
-        };
+        let format = export::FORMATS
+            .get(
+                self.export_format
+                    .checked_rem(export::FORMATS.len())
+                    .unwrap_or(0),
+            )
+            .copied()
+            .unwrap_or(export::Format::Csv);
         let order = self.grid.filtered();
         let rows: Vec<&Vec<String>> = order
             .iter()
@@ -1298,5 +1299,32 @@ mod tests {
         b.query = editor::Query::from_text("SELECT 1;");
         b.insert_statement("SELECT 2");
         assert_eq!(b.query.text(), "SELECT 1;\nSELECT 2");
+    }
+
+    #[test]
+    fn export_unclaimed_key_empty_popup_tab_and_empty_results_actions() {
+        let mut b = workbench(false, &[]);
+        b.view = View::Export;
+        press(&mut b, KeyCode::Home);
+        assert_eq!(b.view, View::Export);
+        b.view = View::Workbench;
+
+        // Tab with an out-of-bounds popup selection simply closes the popup.
+        b.focus = Pane::Editor;
+        b.popup = Some(crate::Popup {
+            start: 0,
+            items: Vec::new(),
+            sel: 0,
+        });
+        press(&mut b, KeyCode::Tab);
+        assert!(b.popup.is_none());
+
+        // y / Y / v on an empty results grid are no-ops.
+        b.focus = Pane::Results;
+        b.grid = crate::results::Grid::default();
+        for ch in ['y', 'Y', 'v'] {
+            press(&mut b, KeyCode::Char(ch));
+        }
+        assert_eq!(b.view, View::Workbench);
     }
 }

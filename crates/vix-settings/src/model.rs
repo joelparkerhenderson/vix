@@ -377,3 +377,27 @@ pub fn default_capture_templates() -> Vec<CaptureTemplate> {
         },
     ]
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn connection_summary_with_explicit_port_and_environment_ids() {
+        let conn = Connection {
+            kind: Kind::Postgres,
+            user: "alice".into(),
+            host: "db.local".into(),
+            port: "5433".into(),
+            database: "app".into(),
+            ..Connection::default()
+        };
+        assert_eq!(conn.target(), "alice@db.local:5433/app");
+
+        assert_eq!(Environment::Local.id(), "local");
+        assert_eq!(Environment::Development.id(), "development");
+        assert_eq!(Environment::Testing.id(), "testing");
+        assert_eq!(Environment::Staging.id(), "staging");
+        assert_eq!(Environment::Production.id(), "production");
+    }
+}

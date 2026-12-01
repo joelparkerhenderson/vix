@@ -210,3 +210,158 @@ pub(crate) fn accept_stream(
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::io::Write as _;
+    use std::net::TcpListener;
+
+    fn mint_invite(
+        invites: &InviteTable,
+        addr: std::net::SocketAddr,
+        host_key: [u8; 32],
+    ) -> Invite {
+        let (id, secret) = invites.mint(Duration::from_secs(30)).unwrap();
+        Invite {
+            addr: addr.to_string(),
+            id,
+            secret,
+            host_key,
+        }
+    }
+
+    #[test]
+    fn handshake_frame_limits_eof_and_timeouts() {
+        let kp = new_keypair().unwrap();
+        let mut pub_key = [0u8; 32];
+        pub_key.copy_from_slice(&kp.public);
+        let table = InviteTable::default();
+
+        // 1. Server sends an oversized handshake reply -> NetError::Protocol (line 101).
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        let invite = mint_invite(&table, addr, pub_key);
+        let srv = std::thread::spawn(move || {
+            let (mut s, _) = listener.accept().unwrap();
+            let mut pre = [0u8; 13];
+            std::io::Read::read_exact(&mut s, &mut pre).unwrap();
+            let _ = read_frame(&mut s).unwrap();
+            let huge = vec![0u8; MAX_HANDSHAKE_FRAME + 1];
+            write_frame(&mut s, &huge).unwrap();
+        });
+        assert!(matches!(
+            connect(&invite, Duration::from_secs(2)),
+            Err(NetError::Protocol)
+        ));
+        srv.join().unwrap();
+
+        // 2. Client connects and closes immediately -> UnexpectedEof (line 154).
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        let cli = std::thread::spawn(move || {
+            let _ = TcpStream::connect(addr).unwrap();
+        });
+        let (srv_stream, _) = listener.accept().unwrap();
+        assert!(matches!(
+            accept_stream(srv_stream, &kp, &table, Duration::from_secs(2)),
+            Err(NetError::Io(std::io::ErrorKind::UnexpectedEof))
+        ));
+        cli.join().unwrap();
+
+        // 3. Tiny timeout hits deadline / read timeout immediately -> TimedOut / WouldBlock.
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        let _cli = TcpStream::connect(addr).unwrap();
+        let (srv_stream, _) = listener.accept().unwrap();
+        assert!(matches!(
+            accept_stream(srv_stream, &kp, &table, Duration::from_nanos(1)),
+            Err(NetError::Io(
+                std::io::ErrorKind::TimedOut | std::io::ErrorKind::WouldBlock
+            ))
+        ));
+
+        // 4a. Duration::MAX overflows Instant::checked_add (line 143 fallback).
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        let cli = std::thread::spawn(move || {
+            let _ = TcpStream::connect(addr).unwrap();
+        });
+        let (srv_stream, _) = listener.accept().unwrap();
+        assert!(accept_stream(srv_stream, &kp, &table, Duration::MAX).is_err());
+        cli.join().unwrap();
+
+        // 4b. Oversized first frame triggers NetError::Protocol (line 184).
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        let oversized = mint_invite(&table, addr, pub_key);
+        let id = oversized.id;
+        let cli = std::thread::spawn(move || {
+            let mut s = TcpStream::connect(addr).unwrap();
+            let mut pre = Vec::with_capacity(15);
+            pre.extend_from_slice(MAGIC);
+            pre.push(WIRE_VERSION);
+            pre.extend_from_slice(&id);
+            let bad_len = u16::try_from(MAX_HANDSHAKE_FRAME + 1).unwrap();
+            pre.extend_from_slice(&bad_len.to_be_bytes());
+            s.write_all(&pre).unwrap();
+        });
+        let (srv_stream, _) = listener.accept().unwrap();
+        assert!(matches!(
+            accept_stream(srv_stream, &kp, &table, Duration::from_secs(2)),
+            Err(NetError::Protocol)
+        ));
+        cli.join().unwrap();
+    }
+
+    #[test]
+    fn handshake_rejects_invite_consumed_concurrently() {
+        let kp = new_keypair().unwrap();
+        let mut pub_key = [0u8; 32];
+        pub_key.copy_from_slice(&kp.public);
+        let table = std::sync::Arc::new(InviteTable::default());
+
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        let raced = mint_invite(&table, addr, pub_key);
+        let (pre_tx, pre_rx) = std::sync::mpsc::channel();
+        let (go_tx, go_rx) = std::sync::mpsc::channel();
+        let table_for_srv = std::sync::Arc::clone(&table);
+        let srv = std::thread::spawn(move || {
+            let (s, _) = listener.accept().unwrap();
+            accept_stream(s, &kp, &table_for_srv, Duration::from_secs(5))
+        });
+        let cli = std::thread::spawn(move || {
+            let mut s = TcpStream::connect(addr).unwrap();
+            let mut pre = Vec::with_capacity(13);
+            pre.extend_from_slice(MAGIC);
+            pre.push(WIRE_VERSION);
+            pre.extend_from_slice(&raced.id);
+            s.write_all(&pre).unwrap();
+            s.flush().unwrap();
+            let pro = prologue(raced.id);
+            let mut hs = builder()
+                .unwrap()
+                .remote_public_key(&raced.host_key)
+                .unwrap()
+                .psk(0, &raced.secret)
+                .unwrap()
+                .prologue(&pro)
+                .unwrap()
+                .build_initiator()
+                .unwrap();
+            let mut buf = [0u8; 1024];
+            let n = hs.write_message(&[], &mut buf).unwrap();
+            pre_tx.send(()).unwrap();
+            go_rx.recv().unwrap();
+            write_frame(&mut s, &buf[..n]).unwrap();
+            let _ = read_frame(&mut s);
+        });
+        pre_rx.recv().unwrap();
+        std::thread::sleep(Duration::from_millis(40));
+        assert!(table.consume(&raced.id));
+        go_tx.send(()).unwrap();
+        assert!(matches!(srv.join().unwrap(), Err(NetError::UnknownInvite)));
+        cli.join().unwrap();
+    }
+}

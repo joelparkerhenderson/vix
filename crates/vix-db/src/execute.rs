@@ -272,7 +272,7 @@ impl Browser {
     /// Keys on the bind-parameter prompt: each `Enter` records the value for the
     /// current placeholder; once all are filled the substituted statement runs.
     pub(super) fn key_params(&mut self, key: KeyEvent) -> Outcome {
-        let Some(prompt) = self.params.as_mut() else {
+        let Some(mut prompt) = self.params.take() else {
             self.view = View::Workbench;
             return Outcome::Consumed;
         };
@@ -285,9 +285,6 @@ impl Browser {
                 let value = std::mem::take(&mut prompt.input);
                 prompt.values.push(value);
                 if prompt.values.len() >= prompt.names.len() {
-                    let Some(prompt) = self.params.take() else {
-                        return Outcome::Consumed;
-                    };
                     let pairs: Vec<(String, String)> =
                         prompt.names.into_iter().zip(prompt.values).collect();
                     let sql = params::substitute(&prompt.sql, &pairs);
@@ -296,14 +293,16 @@ impl Browser {
                     self.history_override = Some(prompt.sql);
                     self.view = View::Workbench;
                     self.execute_sql(sql);
+                    return Outcome::Consumed;
                 }
             }
             KeyCode::Esc => {
-                self.params = None;
                 self.view = View::Workbench;
+                return Outcome::Consumed;
             }
             _ => {}
         }
+        self.params = Some(prompt);
         Outcome::Consumed
     }
 
@@ -501,9 +500,9 @@ impl Browser {
     /// Drain streamed result chunks into the grid, applying batches as they
     /// arrive. Called by the host each event-loop tick; cheap when idle.
     pub fn poll_query(&mut self) {
-        if self.pending_query.is_none() {
+        let Some(pending_sql) = self.pending_query.as_ref().map(|p| p.sql.clone()) else {
             return;
-        }
+        };
         if self.poll_server_cancel() {
             return;
         }
@@ -514,9 +513,7 @@ impl Browser {
             match chunk {
                 session::Chunk::Head(headers) => {
                     self.grid.set(headers, Vec::new());
-                    if let Some(p) = self.pending_query.as_ref() {
-                        self.grid_source = Some((p.sql.clone(), None));
-                    }
+                    self.grid_source = Some((pending_sql.clone(), None));
                     self.focus = Pane::Results;
                 }
                 session::Chunk::Rows(batch) => self.grid.append_rows(batch),
@@ -1864,6 +1861,31 @@ mod tests {
                 Some("1 × … CREATE TABLE x (a)")
             );
             assert_eq!(b.pending_statements(), ["CREATE TABLE x (a)"]);
+        }
+
+        #[test]
+        fn multi_param_prompt_advances_and_head_chunk_without_pending_query() {
+            let mut b = workbench(false, &[]);
+            b.query = editor::Query::from_text("SELECT :a, :b");
+            b.focus = Pane::Editor;
+            press(&mut b, KeyCode::F(5));
+            assert_eq!(b.view, View::Params);
+            crate::test_support::typed(&mut b, "1");
+            press(&mut b, KeyCode::Enter);
+            assert_eq!(b.view, View::Params, "still asking for :b");
+            crate::test_support::typed(&mut b, "2");
+            press(&mut b, KeyCode::Enter);
+            assert_eq!(b.view, View::Workbench);
+            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
+            while b.query_running() && std::time::Instant::now() < deadline {
+                b.poll_query();
+                std::thread::yield_now();
+            }
+            assert_eq!(b.grid.rows, vec![vec!["1", "2"]]);
+
+            // `anchor_for` returns None when the statement at cursor is only semicolons.
+            b.query = editor::Query::from_text(";;;");
+            assert!(b.anchor_for("SELECT 1").is_none());
         }
     }
 }

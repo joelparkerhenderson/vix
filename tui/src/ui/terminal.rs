@@ -117,34 +117,36 @@ pub(super) fn draw_terminal(app: &mut App, frame: &mut Frame, area: Rect) {
     if !app.terminals.is_visible() {
         return;
     }
-    let offset = app
-        .terminals
-        .active()
-        .map_or(0, crate::terminal::Terminal::scroll_offset);
+    let shared = app.cowork_shared_terminal();
+    let active_idx = app.terminals.active_index();
+    let tab_ids: Vec<_> = if app.terminals.len() > 1 {
+        app.terminals.iter().map(|(id, _)| id).collect()
+    } else {
+        Vec::new()
+    };
+    let Some(term) = app.terminals.active_mut() else {
+        return;
+    };
+    let offset = term.scroll_offset();
     let mut title = t!("ui.terminal").to_string();
     if offset > 0 {
         title = format!("{title} · {}", t!("ui.terminal_scrolled", n = offset));
     }
-    if let Some(term) = app.terminals.active() {
-        if !term.alive() {
-            title = format!("{title} · {}", t!("ui.terminal_exited"));
-        }
-        if !term.capture() {
-            title = format!("{title} · {}", t!("ui.terminal_capture_off"));
-        }
+    if !term.alive() {
+        title = format!("{title} · {}", t!("ui.terminal_exited"));
+    }
+    if !term.capture() {
+        title = format!("{title} · {}", t!("ui.terminal_capture_off"));
     }
     let mut inner = draw_frame(frame, area, &title);
-    if app.terminals.len() > 1 && inner.height > 1 {
+    if !tab_ids.is_empty() && inner.height > 1 {
         let strip = Rect { height: 1, ..inner };
-        draw_tab_strip(app, frame, strip);
+        draw_tab_strip(&tab_ids, shared, active_idx, frame, strip);
         inner.y = inner.y.plus(1);
         inner.height = inner.height.minus(1);
     }
     app.layout.terminal = inner;
     // Match the PTY grid to the visible area so the shell wraps correctly.
-    let Some(term) = app.terminals.active_mut() else {
-        return;
-    };
     term.resize(inner.height, inner.width);
     let selection = term.selection();
     let parser = term.lock();
@@ -154,11 +156,15 @@ pub(super) fn draw_terminal(app: &mut App, frame: &mut Frame, area: Rect) {
 
 /// One row of terminal tabs, `1`, `2`, …, the active one highlighted and
 /// the one shared with a Cowork session marked.
-fn draw_tab_strip(app: &App, frame: &mut Frame, strip: Rect) {
-    let shared = app.cowork_shared_terminal();
-    let active = app.terminals.active_index();
+fn draw_tab_strip(
+    tab_ids: &[u64],
+    shared: Option<u64>,
+    active: usize,
+    frame: &mut Frame,
+    strip: Rect,
+) {
     let mut spans: Vec<Span> = Vec::new();
-    for (i, (id, _)) in app.terminals.iter().enumerate() {
+    for (i, &id) in tab_ids.iter().enumerate() {
         let mut label = format!(" {} ", i.plus(1));
         if shared == Some(id) {
             label = format!(" {} ({}) ", i.plus(1), t!("ui.terminal_shared_tab"));
@@ -351,5 +357,25 @@ mod tests {
                 .collect();
             assert!(strip.contains('1') && strip.contains('2'), "{strip}");
         }
+    }
+
+    #[test]
+    fn l2_terminal_out_of_bounds_cells_and_shared_tab_strip() {
+        // Screen is 3x8, inner area is 10x5 -> screen.cell returns None for extra cells.
+        let p = screen_of(b"hi");
+        let term = render(&p, 10, 5, false, None);
+        assert_eq!(term.backend().buffer()[(9, 4)].symbol(), " ");
+
+        // Tab strip marks the Cowork-shared terminal tab.
+        let mut t = Terminal::new(TestBackend::new(40, 2)).unwrap();
+        t.draw(|f| draw_tab_strip(&[10, 20], Some(20), 0, f, Rect::new(0, 0, 40, 1)))
+            .unwrap();
+        let row: String = (0..40)
+            .map(|x| t.backend().buffer()[(x, 0)].symbol().to_string())
+            .collect();
+        assert!(
+            row.contains(&t!("ui.terminal_shared_tab").to_string()),
+            "{row}"
+        );
     }
 }

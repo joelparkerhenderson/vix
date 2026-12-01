@@ -234,3 +234,53 @@ fn draw_chooser(frame: &mut Frame, area: Rect, title: &str, titles: &[&str], sel
         .collect();
     frame.render_widget(Paragraph::new(rows), inner);
 }
+
+#[cfg(test)]
+mod tests {
+    use super::{cursor_screen_yx, draw_completion, draw_hover};
+    use crate::app::cov4::{app_at, temp};
+    use crate::app::{CompletionPopup, HoverPopup};
+    use ratatui::{Terminal, backend::TestBackend, layout::Rect};
+
+    #[test]
+    fn l2_lsp_popups_cover_empty_scroll_above_cursor_and_offscreen_fallback() {
+        let mut app = app_at(&temp("l2-lsp-popups"));
+        // Fill 30 lines and place cursor on the bottom line so popups render above the cursor.
+        let mut body = String::new();
+        for i in 0..30 {
+            let _ = std::fmt::Write::write_fmt(&mut body, format_args!("line {i}\n"));
+        }
+        app.editor.new_tab_with_content(&body);
+        app.layout.editor = Rect::new(0, 0, 60, 15);
+        app.editor.goto(14, Some(3), app.layout.editor);
+
+        let mut term = Terminal::new(TestBackend::new(60, 15)).unwrap();
+        // Empty visible items -> returns early.
+        app.completion = Some(CompletionPopup::new(Vec::new(), false, 0, ""));
+        term.draw(|f| draw_completion(&app, f)).unwrap();
+
+        // 15 items with selected = 12 (>= max_rows 10) -> scrolls list and places above cursor.
+        let items: Vec<_> = (0..15)
+            .map(|i| {
+                let mut item =
+                    crate::lsp_core::CompletionItem::new(format!("sym_{i}"), format!("sym_{i}"));
+                item.detail = Some("fn()".into());
+                item
+            })
+            .collect();
+        let mut popup = CompletionPopup::new(items, false, 0, "");
+        popup.selected = 12;
+        app.completion = Some(popup);
+        term.draw(|f| draw_completion(&app, f)).unwrap();
+
+        // Hover at bottom line renders above cursor.
+        app.hover = Some(HoverPopup {
+            text: "a\nb\nc\nd\ne\nf\ng\n".into(),
+        });
+        term.draw(|f| draw_hover(&app, f)).unwrap();
+
+        // Off-screen cursor line hits fallback in cursor_screen_yx.
+        app.layout.editor = Rect::new(0, 0, 60, 0);
+        assert!(cursor_screen_yx(&app).is_some());
+    }
+}

@@ -169,7 +169,7 @@ impl App {
 
     /// Fetch the current kind's list again.
     fn oc_reload(&mut self) {
-        let Some(p) = self.oc.as_ref() else {
+        let Some(p) = self.oc.as_mut() else {
             return;
         };
         let (engine, kind) = (p.engine, p.kind);
@@ -182,11 +182,7 @@ impl App {
             _ => parse::pods(&out).map(Rows::Pods),
         });
         match parsed {
-            Ok(rows) => {
-                if let Some(p) = self.oc.as_mut() {
-                    p.set_rows(rows);
-                }
-            }
+            Ok(rows) => p.set_rows(rows),
             Err(e) => self
                 .messages
                 .error(t!("msg.oc_failed", error = error_text(&e)).to_string()),
@@ -621,7 +617,8 @@ mod tests {
             );
             // Valid binary (`/bin/echo`) opens a terminal tab and closes the OC panel.
             #[cfg(unix)]
-            if std::path::Path::new("/bin/echo").is_file() {
+            {
+                assert!(std::path::Path::new("/bin/echo").is_file());
                 app.oc_open_shell_with(Some(std::path::Path::new("/bin/echo")), "abc123");
                 assert!(app.oc.is_none());
                 assert!(!app.terminals.is_empty());
@@ -629,5 +626,39 @@ mod tests {
         }
         app.oc = None;
         app.oc_mouse(click(1, 1));
+    }
+
+    #[test]
+    fn k4_oc_edge_branches() {
+        let dir = temp("k4-oc");
+        let mut app = app_at(&dir);
+        // Invalid engine setting makes oc_detect fail across detect/open_oc/oc_compose
+        app.settings.oc_engine = "definitely-not-an-oci-engine".into();
+        app.run_oc_action("oc.engine_detect");
+        app.open_oc(Kind::Container, None);
+        app.oc_compose(&ComposeOp::Up);
+        assert!(!app.messages.items.is_empty());
+
+        // oc_reload when self.oc is None
+        app.oc = None;
+        app.oc_reload();
+
+        // oc_shell with invalid container id (resolves binary path, then reports invalid)
+        app.oc = Some(crate::oci_panel::Panel::new(
+            Engine::Docker,
+            Kind::Container,
+            false,
+        ));
+        app.oc_shell("-bad");
+
+        // oc_compose with a compose file and invalid service name hits compose_pending Err (L210-211)
+        std::fs::write(dir.join("compose.yaml"), "services: {}\n").expect("write compose");
+        app.settings.oc_engine = "auto".into();
+        app.oc_compose(&ComposeOp::Logs {
+            service: Some("-bad".into()),
+            tail: 0,
+        });
+
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

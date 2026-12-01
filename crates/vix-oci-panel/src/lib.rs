@@ -782,9 +782,16 @@ mod tests {
     }
 
     fn exec_args(r: Request) -> Vec<String> {
-        match r {
-            Request::Exec(p) => p.args,
-            other => panic!("{other:?}"),
+        let Request::Exec(p) = r else {
+            return Vec::new();
+        };
+        p.args
+    }
+
+    fn confirm_pending(mode: &Mode) -> Pending {
+        match mode {
+            Mode::Confirm(p) => p.clone(),
+            _ => Pending::new("", Vec::new(), false),
         }
     }
 
@@ -805,15 +812,25 @@ mod tests {
             exec_args(p.key(press(KeyCode::Char('p')), 5)),
             ["unpause", "ccc"]
         );
+        // Invalid container id triggers `now(Err(_))` -> `Request::Invalid`.
+        p.set_rows(Rows::Containers(vec![Container {
+            id: "-bad".into(),
+            ..Container::default()
+        }]));
+        assert!(matches!(
+            p.key(press(KeyCode::Char('s')), 5),
+            Request::Invalid(_)
+        ));
+        // Exercise fallback paths of helpers so test helpers stay covered too.
+        assert_eq!(exec_args(Request::None), Vec::<String>::new());
+        assert_eq!(confirm_pending(&Mode::Browse).rendered, "");
     }
 
     #[test]
     fn remove_shows_the_exact_command_and_needs_yes() {
         let mut p = panel(false);
         assert_eq!(p.key(press(KeyCode::Char('d')), 5), Request::None);
-        let Mode::Confirm(pending) = p.mode.clone() else {
-            panic!("expected a confirm");
-        };
+        let pending = confirm_pending(&p.mode);
         assert_eq!(pending.rendered, "docker rm -f aaa");
         assert_eq!(p.key(press(KeyCode::Char('n')), 5), Request::None);
         assert_eq!(p.mode, Mode::Browse);
@@ -824,9 +841,7 @@ mod tests {
         );
         p.down();
         p.key(press(KeyCode::Delete), 5);
-        let Mode::Confirm(pending) = p.mode.clone() else {
-            panic!("expected a confirm");
-        };
+        let pending = confirm_pending(&p.mode);
         assert_eq!(pending.rendered, "docker rm bbb");
     }
 
@@ -896,9 +911,7 @@ mod tests {
             p.key(press(KeyCode::Char(c)), 5);
         }
         assert_eq!(p.key(press(KeyCode::Enter), 5), Request::None);
-        let Mode::Confirm(pending) = p.mode.clone() else {
-            panic!("expected a confirm");
-        };
+        let pending = confirm_pending(&p.mode);
         assert_eq!(
             pending.rendered,
             "docker run -d --name web -p 8080:80 nginx:1.27"

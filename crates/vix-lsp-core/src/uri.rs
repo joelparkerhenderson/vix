@@ -205,5 +205,9 @@ mod tests {
         assert!(split_file_uri("https://x/y").is_none());
         assert!(split_file_uri("file:///bad%zz").is_none());
         assert!(split_file_uri("file:///%FF").is_none());
+        assert_eq!(
+            split_file_uri("file://localhost"),
+            Some(("localhost", String::new()))
+        );
     }
 }

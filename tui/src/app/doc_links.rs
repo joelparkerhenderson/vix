@@ -140,15 +140,11 @@ impl App {
     /// `lsp.edit_color`: ask the server how it can write the color under the
     /// cursor (or the only one on its line); the answer opens a chooser.
     fn edit_color_at_cursor(&mut self) {
-        let Some(path) = self.active_path() else {
+        let Some((path, offset, line)) = self.editor.active_tab().and_then(|t| {
+            let path = t.path.clone()?;
+            Some((path, t.editor.get_cursor(), t.editor.cursor_line()))
+        }) else {
             self.status = t!("status.lsp_inactive").to_string();
-            return;
-        };
-        let Some((offset, line)) = self
-            .editor
-            .active_tab()
-            .map(|t| (t.editor.get_cursor(), t.editor.cursor_line()))
-        else {
             return;
         };
         let Some(color) = self.color_at(offset, line) else {
@@ -215,10 +211,11 @@ impl App {
     /// colors and links when due. Called from [`App::tick`] after the
     /// language server is synced.
     pub(crate) fn poll_doc_extras(&mut self) {
-        let Some(path) = self.active_path() else {
-            return;
-        };
-        let Some(rev) = self.editor.active_tab().map(|t| t.editor.revision()) else {
+        let Some((path, rev)) = self
+            .editor
+            .active_tab()
+            .and_then(|t| Some((t.path.clone()?, t.editor.revision())))
+        else {
             return;
         };
         let now = Instant::now();
@@ -382,3 +379,17 @@ impl App {
 #[cfg(test)]
 #[path = "doc_links_tests_r4.rs"]
 mod tests_r4;
+
+#[cfg(test)]
+mod k4_doc_links_tests {
+    use crate::app::cov4::{app_at, temp};
+
+    #[test]
+    fn k4_doc_links_no_tab() {
+        let dir = temp("k4-doc-links");
+        let mut app = app_at(&dir);
+        app.editor.tabs.clear();
+        app.open_link_at_cursor();
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}

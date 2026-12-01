@@ -82,6 +82,7 @@ mod tests {
         assert!(is_loopback("http://[::1]:80/"));
         assert!(!is_loopback("http://example.com/"));
         assert!(!is_loopback("http://localhost.evil.com/"));
+        assert!(!is_loopback("not-a-url"));
     }
 
     #[test]

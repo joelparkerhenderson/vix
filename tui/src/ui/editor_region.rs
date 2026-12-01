@@ -167,17 +167,13 @@ fn draw_pane(app: &mut App, frame: &mut Frame, area: Rect, tab_index: usize) -> 
         )
     };
 
-    if app
+    if let Some(proto) = app
         .editor
         .tabs
-        .get(tab_index)
-        .is_some_and(crate::editor::Tab::is_image)
+        .get_mut(tab_index)
+        .and_then(|t| t.image.as_mut())
     {
-        if let Some(tab) = app.editor.tabs.get_mut(tab_index)
-            && let Some(proto) = tab.image.as_mut()
-        {
-            render_image(frame, text, proto);
-        }
+        render_image(frame, text, proto);
         return text;
     }
     if draw_review_panes(app, frame, text, tab_index) {
@@ -227,9 +223,7 @@ fn tint_ruler(frame: &mut Frame, text: Rect, editor: &crate::editor::CodeEditor)
         return; // scrolled past the guide
     }
     let gutter = u16::try_from(editor.gutter_width()).unwrap_or(u16::MAX);
-    let Ok(rel) = u16::try_from(RULER_COLUMN.minus(off)) else {
-        return;
-    };
+    let rel = u16::try_from(RULER_COLUMN.minus(off)).unwrap_or(u16::MAX);
     let x = text.x.plus(gutter).plus(rel);
     if x < text.x || x >= text.x.plus(text.width) {
         return;
@@ -248,16 +242,8 @@ fn tint_ruler(frame: &mut Frame, text: Rect, editor: &crate::editor::CodeEditor)
 /// Draw the centre column's content: an image preview for image tabs,
 /// otherwise the text editor with its scrollbar.
 fn draw_center(app: &mut App, frame: &mut Frame, text: Rect, scrollbar: Rect) {
-    let is_image = app
-        .editor
-        .active_tab()
-        .is_some_and(crate::editor::Tab::is_image);
-    if is_image {
-        if let Some(tab) = app.editor.active_tab_mut()
-            && let Some(proto) = tab.image.as_mut()
-        {
-            render_image(frame, text, proto);
-        }
+    if let Some(proto) = app.editor.active_tab_mut().and_then(|t| t.image.as_mut()) {
+        render_image(frame, text, proto);
         return;
     }
     // The review's two-pane view replaces the text editor (T665).
@@ -441,5 +427,20 @@ mod tests {
         let buf = draw(&mut app, 100, 24);
         assert!(app.layout.editor.width > 0);
         assert_eq!(buf.area.width, 100);
+    }
+
+    #[test]
+    fn l2_draw_pane_missing_tab_and_oob_ruler_are_safe() {
+        let mut app = split_app("l2-pane-oob");
+        let mut terminal = Terminal::new(TestBackend::new(100, 10)).unwrap();
+        terminal
+            .draw(|f| {
+                // Out-of-bounds tab index in draw_pane.
+                let _ = draw_pane(&mut app, f, Rect::new(0, 0, 50, 10), 999);
+                // Ruler extending past buffer height hits cell_mut == None safely.
+                let tab = app.editor.active_tab().unwrap();
+                tint_ruler(f, Rect::new(0, 0, 100, 20), &tab.editor);
+            })
+            .unwrap();
     }
 }

@@ -290,6 +290,7 @@ mod tests {
     #[test]
     fn a_password_never_prints() {
         let p = Password::new("hunter2".to_string());
+        assert_eq!(p.expose(), "hunter2");
         assert_eq!(format!("{p:?}"), "Password(<redacted>)");
         let login = Request::Login {
             account: "a".into(),

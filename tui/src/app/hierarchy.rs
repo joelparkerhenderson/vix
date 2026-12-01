@@ -153,3 +153,35 @@ fn direction_label(direction: HierarchyDirection) -> String {
     }
     .to_string()
 }
+
+#[cfg(test)]
+mod l1_hierarchy_tests {
+    use super::*;
+    use crate::app::cov4::{app_at, temp};
+
+    #[test]
+    fn l1_hierarchy_none_guards() {
+        let dir = temp("l1-hier");
+        let f = dir.join("a.rs");
+        std::fs::write(&f, "fn main() {}\n").expect("write");
+        let mut app = app_at(&dir);
+
+        // flip_hierarchy with hierarchy == None (L119)
+        app.hierarchy = None;
+        app.flip_hierarchy();
+
+        // flip_hierarchy with hierarchy == Some but item == None (L122)
+        app.hierarchy = Some(super::HierarchyView {
+            item: None,
+            direction: HierarchyDirection::Incoming,
+        });
+        app.flip_hierarchy();
+
+        // on_hierarchy_results when self.hierarchy is None (L98)
+        app.hierarchy = None;
+        app.on_hierarchy_results(HierarchyDirection::Outgoing, &[(f, 0, 0)]);
+        assert!(app.workspace_search.is_some());
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}

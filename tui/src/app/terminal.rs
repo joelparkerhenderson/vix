@@ -456,3 +456,98 @@ fn open_terminal(
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod k4_terminal_tests {
+    use crate::app::cov4::{app_at, temp};
+    use ratatui::layout::Rect;
+    use vix_input::{KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
+
+    #[test]
+    fn k4_terminal_toggle_send_drag_and_error_edges() {
+        let dir = temp("k4-term");
+        let missing_dir = dir.join("does-not-exist-subdir");
+        let mut app = app_at(&missing_dir);
+
+        // open_new_terminal fails cleanly when cwd doesn't exist (hits Err arm)
+        app.open_new_terminal();
+        assert!(!app.messages.items.is_empty());
+
+        // terminal_send_selection with a real selection when open_new_terminal runs
+        app.editor.new_tab_with_content("echo hi\n");
+        app.editor
+            .active_tab_mut()
+            .expect("tab")
+            .editor
+            .set_selection_range(0, 4);
+        app.terminal_send_selection();
+        app.terminals.close_active();
+
+        // Now use existing dir and open a real terminal for visible toggle, drag without selection,
+        // send_selection when already open, wants_mouse, and terminal_open_at fallback.
+        let mut app = app_at(&dir);
+        let file = dir.join("note.txt");
+        std::fs::write(&file, "hello\nworld\n").expect("write");
+        app.open_new_terminal();
+        assert!(app.terminals.is_visible());
+        // toggle_terminal hides when visible
+        app.toggle_terminal();
+        assert!(!app.terminals.is_visible());
+        // toggle_terminal shows again
+        app.toggle_terminal();
+        assert!(app.terminals.is_visible());
+
+        // terminal_send_selection when terminal is already open (skips open_new_terminal)
+        app.editor.new_tab_with_content("true\n");
+        app.editor
+            .active_tab_mut()
+            .expect("tab")
+            .editor
+            .set_selection_range(0, 4);
+        app.terminal_send_selection();
+
+        // Drag without prior selection hits selection()==None branch
+        app.layout.terminal = Rect::new(0, 0, 80, 24);
+        app.terminals
+            .active_mut()
+            .expect("active term")
+            .set_selection(None);
+        let drag = MouseEvent {
+            kind: MouseEventKind::Drag(MouseButton::Left),
+            column: 2,
+            row: 1,
+            modifiers: KeyModifiers::NONE,
+        };
+        assert!(app.terminal_mouse(drag));
+
+        // Inject a rustc-style location line into the vt100 screen so word_at misses on "-->"
+        // and falls through to output_location -> terminal_open_at jumps to note.txt:1:2.
+        {
+            let term = app.terminals.active_mut().expect("active term");
+            term.lock().process(b"\x1b[2J\x1b[H--> note.txt:1:2\r\n");
+        }
+        assert!(app.terminal_open_at(0, 0));
+
+        // Enable xterm mouse reporting in the vt100 screen -> terminal_mouse forwards to PTY.
+        app.terminals.set_shown(true);
+        {
+            let term = app.terminals.active_mut().expect("active term");
+            term.lock().process(b"\x1b[?1000h");
+        }
+        let click = MouseEvent {
+            kind: MouseEventKind::Down(MouseButton::Left),
+            column: 1,
+            row: 1,
+            modifiers: KeyModifiers::NONE,
+        };
+        assert!(app.terminal_mouse(click));
+
+        // open_terminal exercises Raw args and returns Err on nonexistent binary.
+        let spec = crate::authority::ProcessSpec::new("/nonexistent-vix-test-shell").raw_arg("x");
+        let _ = super::open_terminal(&spec, 24, 80, 100);
+
+        // Cleanly close the terminal
+        app.terminals.close_active();
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}

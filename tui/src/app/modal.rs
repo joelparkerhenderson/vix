@@ -335,19 +335,19 @@ impl App {
         self.modal_pending_text_object = None;
         let count = self.modal_effective_count();
         self.modal_reset_counts();
-        let range = self.modal_text_object_range(ia, key.code, count);
-        let Some((start, end)) = range else {
+        let Some(text) = self
+            .editor
+            .active_tab()
+            .map(|t| t.editor.code_ref().rope().clone())
+        else {
+            self.modal_pending_operator = None;
+            return;
+        };
+        let Some((start, end)) = self.modal_text_object_range(ia, key.code, count) else {
             self.modal_pending_operator = None;
             return;
         };
         let Some(op) = self.modal_pending_operator.take() else {
-            return;
-        };
-        let Some(text) = self
-            .editor
-            .active_tab_mut()
-            .map(|t| t.editor.code_ref().rope().clone())
-        else {
             return;
         };
         // Text objects are always a plain character-wise range -- there's
@@ -553,26 +553,26 @@ impl App {
     ) {
         // The buffer's rope, shared in O(1) rather than copied out (T843):
         // the motion walks only the text it needs from the cursor.
-        let Some((pos, text)) = self
-            .editor
-            .active_tab_mut()
-            .map(|t| (t.editor.get_cursor(), t.editor.code_ref().rope().clone()))
-        else {
+        let Some(tab) = self.editor.active_tab_mut() else {
             return;
         };
+        let pos = tab.editor.get_cursor();
+        let text = tab.editor.code_ref().rope().clone();
         let result = f(&text, pos);
-        self.modal_reset_counts();
         let Some(new_pos) = result else {
+            self.modal_reset_counts();
             self.modal_pending_operator = None;
             return;
         };
         if let Some(op) = self.modal_pending_operator.take() {
+            self.modal_reset_counts();
             self.run_modal_operator(op, &text, pos, new_pos, kind);
-        } else if let Some(tab) = self.editor.active_tab_mut() {
+        } else {
             // A Normal-mode cursor rests on a grapheme, never on a line's
             // end; an operator's range may end there (T838).
             tab.editor
                 .set_cursor(vix_modal::motion::vi_normal_cursor(&text, new_pos));
+            self.modal_reset_counts();
         }
     }
 
@@ -771,20 +771,15 @@ impl App {
         let Some(value) = value else {
             return;
         };
-        let Some((pos, text)) = self
-            .editor
-            .active_tab_mut()
-            .map(|t| (t.editor.get_cursor(), t.editor.get_content()))
-        else {
+        let Some(tab) = self.editor.active_tab_mut() else {
             return;
         };
+        let pos = tab.editor.get_cursor();
+        let text = tab.editor.get_content();
         let Some((at, content, cursor)) =
             vix_modal::operator::paste_plan_counted(&text, pos, &value, before, count)
         else {
             self.messages.warn(t!("msg.vi_put_too_long").to_string());
-            return;
-        };
-        let Some(tab) = self.editor.active_tab_mut() else {
             return;
         };
         tab.editor.set_cursor(at);
@@ -1067,20 +1062,19 @@ impl App {
     /// selection already covers this one, so `vafaf` selects the outer
     /// function.
     fn modal_visual_text_object(&mut self, ia: char, code: KeyCode) {
-        let range = match code {
-            KeyCode::Char(c) if Self::textobject_kind(c).is_some() && c != 'm' => {
-                let Some(kind) = Self::textobject_kind(c) else {
-                    return;
-                };
-                match self.textobject_selection(kind, ia == 'i', 1) {
-                    Ok(r) => Some(r),
-                    Err(miss) => {
-                        self.report_textobject_miss(miss);
-                        None
-                    }
+        let range = if let KeyCode::Char(c) = code
+            && c != 'm'
+            && let Some(kind) = Self::textobject_kind(c)
+        {
+            match self.textobject_selection(kind, ia == 'i', 1) {
+                Ok(r) => Some(r),
+                Err(miss) => {
+                    self.report_textobject_miss(miss);
+                    None
                 }
             }
-            _ => self.modal_text_object_range(ia, code, 1),
+        } else {
+            self.modal_text_object_range(ia, code, 1)
         };
         if let Some((start, end)) = range {
             self.modal_mode = vix_modal::Mode::Visual;
@@ -1592,3 +1586,129 @@ mod r3_tests;
 #[cfg(test)]
 #[path = "tests_t838_modal.rs"]
 mod t838_tests;
+
+#[cfg(test)]
+mod k4_modal_tests {
+    use super::*;
+    use crate::settings::Settings;
+
+    fn vi_app_with_text(text: &str) -> App {
+        let mut settings = Settings::default();
+        settings.keymap = "vi".into();
+        let mut app = App::new(std::env::temp_dir().join("vix_k4_modal"), settings);
+        app.editor.new_tab();
+        let tab = app.editor.active_tab_mut().expect("tab");
+        tab.editor.set_content(text);
+        tab.editor.set_cursor(0);
+        app
+    }
+
+    fn empty_vi_app() -> App {
+        let mut settings = Settings::default();
+        settings.keymap = "vi".into();
+        let mut app = App::new(std::env::temp_dir().join("vix_k4_modal_empty"), settings);
+        app.editor.tabs.clear();
+        app
+    }
+
+    #[test]
+    fn k4_modal_no_tab_and_edge_branches() {
+        let mut app = empty_vi_app();
+        // V with no active tab
+        assert!(app.modal_normal_key(KeyEvent::new(KeyCode::Char('V'), KeyModifiers::NONE)));
+        // Visual Esc with RegisterSelect pending and no active tab
+        app.modal_pending = ModalPending::RegisterSelect;
+        assert!(app.modal_visual_key(KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE)));
+        assert_eq!(app.modal_pending, ModalPending::None);
+        // Visual RegisterSelect with non-a..=z key
+        app.modal_mode = vix_modal::Mode::Visual;
+        app.modal_pending = ModalPending::RegisterSelect;
+        assert!(app.modal_visual_key(KeyEvent::new(KeyCode::Char('1'), KeyModifiers::NONE)));
+        assert_eq!(app.modal_active_register, None);
+        // resolve text object with no tab
+        app.modal_pending_operator = Some('d');
+        app.modal_resolve_text_object('i', KeyEvent::new(KeyCode::Char('w'), KeyModifiers::NONE));
+        assert_eq!(app.modal_pending_operator, None);
+        // non-char text object range
+        assert!(app.modal_text_object_range('i', KeyCode::Esc, 1).is_none());
+        // apply_operator_to_range with no tab: 'y', 'd', and unknown op
+        let rope = Rope::from_str("hello world\n");
+        app.apply_operator_to_range('y', &rope, 0, 5, vix_modal::register::RegisterKind::Char);
+        app.apply_operator_to_range('d', &rope, 0, 5, vix_modal::register::RegisterKind::Char);
+        app.apply_operator_to_range('?', &rope, 0, 5, vix_modal::register::RegisterKind::Char);
+        // modal_paste with no active tab (named register set so value is Some)
+        app.modal_registers.set(
+            'a',
+            vix_modal::register::RegisterValue {
+                text: "hi".into(),
+                kind: vix_modal::register::RegisterKind::Char,
+            },
+        );
+        app.modal_active_register = Some('a');
+        app.modal_paste(false, 1);
+        // select_visual_lines / modal_visual_line_step / vi_undo_chronological / vi_land / join with no tab
+        app.select_visual_lines(0, 0);
+        app.modal_visual_line_step(KeyCode::Down);
+        app.vi_undo_chronological(false, 1);
+        app.vi_land_after_history(Some(0));
+        app.modal_join_lines(2);
+    }
+
+    #[test]
+    fn k4_modal_visual_step_join_undo_and_insert_watch() {
+        let mut app = vi_app_with_text("hello world\nsecond line");
+        // resolve text object with valid range but no pending operator
+        app.modal_pending_operator = None;
+        app.modal_resolve_text_object('i', KeyEvent::new(KeyCode::Char('w'), KeyModifiers::NONE));
+        // modal_find_char with unknown find_key
+        app.modal_find_char('x', 'h', 1);
+        // modal_visual_line_step with no selection + Left/Right
+        {
+            let tab = app.editor.active_tab_mut().expect("tab");
+            tab.editor.clear_selection();
+            tab.editor.set_cursor(2);
+        }
+        app.modal_visual_line_step(KeyCode::Left);
+        app.modal_visual_line_step(KeyCode::Right);
+        // modal_join_lines on last line (no-op)
+        {
+            let tab = app.editor.active_tab_mut().expect("tab");
+            let len = tab.editor.get_content().chars().count();
+            tab.editor.set_cursor(len);
+        }
+        app.modal_join_lines(2);
+        // vi_undo_chronological when at root (no earlier target)
+        app.vi_undo_chronological(false, 1);
+        // vi_undo_chronological on read-only tab
+        app.editor.active_tab_mut().expect("tab").read_only = true;
+        app.vi_undo_chronological(false, 1);
+        {
+            let tab = app.editor.active_tab_mut().expect("tab");
+            tab.read_only = false;
+            // walk_undo_tree with unknown target
+            let mut start = None;
+            assert!(!walk_undo_tree(tab.editor.code_mut(), 99_999, &mut start));
+        }
+        // modal_insert_key with non-typing KeyCode::Null + unwatch after external edit
+        app.vim_enter_insert();
+        app.modal_insert_record = Some(InsertRecord {
+            normal: vec![KeyEvent::new(KeyCode::Char('i'), KeyModifiers::NONE)],
+            typed: Vec::new(),
+            start_seq: app.modal_history_seq(),
+            replayable: true,
+            grouped: true,
+            noted: false,
+        });
+        assert!(!app.modal_insert_key(KeyEvent::new(KeyCode::Null, KeyModifiers::NONE)));
+        let before = app.modal_insert_watch();
+        app.editor
+            .active_tab_mut()
+            .expect("tab")
+            .editor
+            .apply(InsertText { text: "X".into() });
+        app.modal_insert_unwatch(before);
+        let rec = app.modal_insert_record.as_ref().expect("record active");
+        assert!(!rec.replayable);
+        assert!(!rec.grouped);
+    }
+}

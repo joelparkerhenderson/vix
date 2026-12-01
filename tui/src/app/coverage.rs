@@ -145,3 +145,38 @@ fn coverage_hex(hit: vix_coverage::Hit) -> &'static str {
         vix_coverage::Hit::Partial => "#d29922",
     }
 }
+
+#[cfg(test)]
+mod k4_coverage_tests {
+    use super::*;
+    use crate::app::cov4::{app_at, temp};
+
+    #[test]
+    fn k4_coverage_edge_branches() {
+        assert_eq!(coverage_hex(vix_coverage::Hit::Partial), "#d29922");
+
+        let dir = temp("k4-cov");
+        let mut app = app_at(&dir);
+
+        // refresh_coverage_gutter when COVERAGE is hidden -> L114
+        app.visible.remove(crate::app::Visible::COVERAGE);
+        app.refresh_coverage_gutter();
+
+        // refresh_coverage_gutter when COVERAGE is shown but report is None -> L118
+        app.visible.insert(crate::app::Visible::COVERAGE);
+        app.coverage = None;
+        app.refresh_coverage_gutter();
+
+        // refresh_coverage_gutter with a report and no active tab -> L134
+        app.coverage = Some(vix_coverage::Report::default());
+        app.editor.tabs.clear();
+        app.refresh_coverage_gutter();
+
+        // toggle_coverage_gutter turning OFF with no active tab -> L76
+        app.visible.insert(crate::app::Visible::COVERAGE);
+        app.toggle_coverage_gutter();
+        assert!(!app.visible.contains(crate::app::Visible::COVERAGE));
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}

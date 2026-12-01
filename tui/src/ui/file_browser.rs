@@ -25,9 +25,9 @@ use crate::theme::{self, icon};
 /// rows (name, size, modified date), and status + hint lines. Records the
 /// row-list rectangle for mouse hit-testing and paging.
 pub(super) fn draw_file_browser(app: &mut App, frame: &mut Frame, area: Rect) {
-    if app.file_browser.is_none() {
+    let Some(fb) = app.file_browser.as_mut() else {
         return;
-    }
+    };
     let width = 100u16.min(area.width);
     let height = (area.height.minus(4)).max(8).min(area.height);
     let rect = Rect {
@@ -57,37 +57,31 @@ pub(super) fn draw_file_browser(app: &mut App, frame: &mut Frame, area: Rect) {
         ])
         .split(inner);
 
-    let Some(fb) = app.file_browser.as_ref() else {
-        return;
-    };
     draw_file_browser_header(fb, frame, chunk(&chunks, 0), chunk(&chunks, 1));
 
     let view_h = usize::from(chunk(&chunks, 2).height);
-    if let Some(fb) = app.file_browser.as_mut() {
-        fb.ensure_visible(view_h);
-    }
-    let Some(fb) = app.file_browser.as_ref() else {
-        return;
-    };
+    fb.ensure_visible(view_h);
     let filtered = fb.matches();
     let total = filtered.len();
     // Fixed size (9) and date (16) columns; the path takes the rest.
     let path_w = usize::from(chunk(&chunks, 2).width)
         .minus(9 + 16 + 5)
         .max(8);
-    let mut lines: Vec<Line> = Vec::with_capacity(view_h);
-    for (row, &idx) in filtered.iter().enumerate().skip(fb.scroll).take(view_h) {
-        let Some(entry) = fb.entries.get(idx) else {
-            continue;
-        };
-        let text = file_browser_row(entry, path_w);
-        let line = if row == fb.selected {
-            Line::from(Span::styled(text, theme::selected()))
-        } else {
-            Line::from(Span::raw(text))
-        };
-        lines.push(line);
-    }
+    let lines: Vec<Line> = filtered
+        .iter()
+        .enumerate()
+        .skip(fb.scroll)
+        .take(view_h)
+        .filter_map(|(row, &idx)| {
+            let entry = fb.entries.get(idx)?;
+            let text = file_browser_row(entry, path_w);
+            Some(if row == fb.selected {
+                Line::from(Span::styled(text, theme::selected()))
+            } else {
+                Line::from(Span::raw(text))
+            })
+        })
+        .collect();
     let show_bar = total > view_h && chunk(&chunks, 2).width > 1;
     let row_area = if show_bar {
         Rect {
@@ -194,4 +188,42 @@ fn file_browser_status(fb: &crate::file_browser_panel::Panel, total: usize) -> S
         parts.push(t!("ui.file_browser_truncated").to_string());
     }
     parts.join(" · ")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::draw_file_browser;
+    use crate::app::cov4::{app_at, temp};
+    use crate::file_browser_panel::{Entry, Panel};
+    use ratatui::{Terminal, backend::TestBackend, layout::Rect};
+
+    #[test]
+    fn l2_file_browser_draws_scrollbar_and_truncated_status() {
+        let dir = temp("l2-fb-scroll");
+        let mut app = app_at(&dir);
+        let mut panel = Panel::open(&dir);
+        panel.entries = (0..25)
+            .map(|i| Entry {
+                path: dir.join(format!("file_{i:02}.rs")),
+                rel: format!("file_{i:02}.rs"),
+                name: format!("file_{i:02}.rs"),
+                is_dir: false,
+                size: 42,
+                created: None,
+                modified: Some(1_700_000_000),
+            })
+            .collect();
+        panel.truncated = true;
+        panel.selected = 10;
+        app.file_browser = Some(panel);
+
+        let mut term = Terminal::new(TestBackend::new(80, 12)).unwrap();
+        term.draw(|f| draw_file_browser(&mut app, f, Rect::new(0, 0, 80, 12)))
+            .unwrap();
+        let buf = term.backend().buffer();
+        let all: String = (0..12)
+            .flat_map(|y| (0..80).map(move |x| buf[(x, y)].symbol().to_string()))
+            .collect();
+        assert!(all.contains(&t!("ui.file_browser_truncated").to_string()));
+    }
 }

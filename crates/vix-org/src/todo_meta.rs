@@ -396,12 +396,9 @@ fn update_checkboxes(lines: &mut [String]) {
     }
     // Parent of each item = nearest preceding item with smaller indent, with the
     // nesting stack reset whenever a headline separates two items.
-    let mut parent: Vec<Option<usize>> = vec![None; items.len()];
+    let mut parent: Vec<Option<usize>> = Vec::with_capacity(items.len());
     let mut stack: Vec<usize> = Vec::new();
-    for k in 0..items.len() {
-        let Some(item) = items.get(k) else {
-            continue;
-        };
+    for (k, item) in items.iter().enumerate() {
         if let Some(prev) = k.checked_sub(1).and_then(|p| items.get(p))
             && (next(prev.line)..item.line).any(|li| headline_level(owned_at(lines, li)).is_some())
         {
@@ -413,9 +410,7 @@ fn update_checkboxes(lines: &mut [String]) {
         {
             stack.pop();
         }
-        if let Some(slot) = parent.get_mut(k) {
-            *slot = stack.last().copied();
-        }
+        parent.push(stack.last().copied());
         stack.push(k);
     }
     let mut children: Vec<Vec<usize>> = vec![Vec::new(); items.len()];
@@ -425,12 +420,9 @@ fn update_checkboxes(lines: &mut [String]) {
         }
     }
     // Process deepest items first so a parent sees its children's final marks.
-    let mut order: Vec<usize> = (0..items.len()).collect();
-    order.sort_by_key(|&k| std::cmp::Reverse(items.get(k).map_or(0, |it| it.indent)));
-    for k in order {
-        let Some(kids) = children.get(k) else {
-            continue;
-        };
+    let mut order: Vec<(usize, Vec<usize>)> = children.into_iter().enumerate().collect();
+    order.sort_by_key(|(k, _)| std::cmp::Reverse(items.get(*k).map_or(0, |it| it.indent)));
+    for (k, kids) in order {
         if kids.is_empty() {
             continue;
         }
@@ -449,15 +441,13 @@ fn update_checkboxes(lines: &mut [String]) {
         } else {
             '-'
         };
-        let Some(item) = items.get_mut(k) else {
-            continue;
-        };
-        item.mark = new_mark;
-        let Some(slot) = lines.get_mut(item.line) else {
-            continue;
-        };
-        let marked = set_checkbox_mark(slot, new_mark);
-        *slot = set_cookie(&marked, done, total);
+        if let Some(item) = items.get_mut(k) {
+            item.mark = new_mark;
+            if let Some(slot) = lines.get_mut(item.line) {
+                let marked = set_checkbox_mark(slot, new_mark);
+                *slot = set_cookie(&marked, done, total);
+            }
+        }
     }
 }
 
@@ -465,72 +455,71 @@ fn update_checkboxes(lines: &mut [String]) {
 fn update_headline_cookies(lines: &mut [String]) {
     let levels: Vec<Option<usize>> = lines.iter().map(|l| headline_level(l)).collect();
     let level_at = |j: usize| levels.get(j).copied().flatten();
-    for h in 0..lines.len() {
-        let Some(level) = level_at(h) else { continue };
-        if !COOKIE.is_match(owned_at(lines, h)) {
-            continue;
-        }
-        // The subtree runs until the next headline of the same or higher level.
-        let mut end = next(h);
-        while end < lines.len() && level_at(end).is_none_or(|l| l > level) {
-            end = next(end);
-        }
-        let drawer: Vec<String> = lines.get(next(h)..end).unwrap_or(&[]).to_vec();
-        let body_end = (next(h)..end)
-            .find(|&j| level_at(j).is_some())
-            .unwrap_or(end);
-        let has_checkboxes = (next(h)..body_end).any(|j| CHECKBOX.is_match(owned_at(lines, j)));
-        let (count_todo, recursive) = cookie_data(&drawer).unwrap_or((!has_checkboxes, false));
-        let (done, total) = if count_todo {
-            let mut d = 0usize;
-            let mut t = 0usize;
-            for j in next(h)..end {
-                let direct = level_at(j) == Some(next(level));
-                let counted = if recursive {
-                    level_at(j).is_some()
-                } else {
-                    direct
-                };
-                if counted && let Some(is_done) = headline_todo(owned_at(lines, j)) {
-                    t = next(t);
-                    if is_done {
-                        d = next(d);
+    let mut tail = lines;
+    let mut h = 0usize;
+    while let Some((slot, rest)) = tail.split_first_mut() {
+        if let Some(level) = level_at(h)
+            && COOKIE.is_match(slot)
+        {
+            // The subtree runs until the next headline of the same or higher level.
+            let mut end = next(h);
+            while end < levels.len() && level_at(end).is_none_or(|l| l > level) {
+                end = next(end);
+            }
+            let sub_len = sub_or(end, next(h), 0);
+            let subtree = rest.get(..sub_len).unwrap_or(&[]);
+            let body_end = (next(h)..end)
+                .find(|&j| level_at(j).is_some())
+                .unwrap_or(end);
+            let body = rest.get(..sub_or(body_end, next(h), 0)).unwrap_or(&[]);
+            let has_checkboxes = body.iter().any(|l| CHECKBOX.is_match(l));
+            let (count_todo, recursive) = cookie_data(subtree).unwrap_or((!has_checkboxes, false));
+            let (done, total) = if count_todo {
+                let mut d = 0usize;
+                let mut t = 0usize;
+                for (offset, line) in subtree.iter().enumerate() {
+                    let j = add_or(next(h), offset, usize::MAX);
+                    let direct = level_at(j) == Some(next(level));
+                    let counted = if recursive {
+                        level_at(j).is_some()
+                    } else {
+                        direct
+                    };
+                    if counted && let Some(is_done) = headline_todo(line) {
+                        t = next(t);
+                        if is_done {
+                            d = next(d);
+                        }
                     }
                 }
-            }
-            (d, t)
-        } else {
-            // Top-level checkboxes in the body (the shallowest indent).
-            let cbs: Vec<(usize, char)> = (next(h)..body_end)
-                .filter_map(|j| {
-                    CHECKBOX
-                        .captures(owned_at(lines, j))
-                        .and_then(|c| c.get(2))
-                        .map(|g| {
-                            (
-                                indent_of(owned_at(lines, j)),
-                                g.as_str().chars().next().unwrap_or(' '),
-                            )
+                (d, t)
+            } else {
+                // Top-level checkboxes in the body (the shallowest indent).
+                let cbs: Vec<(usize, char)> =
+                    body.iter()
+                        .filter_map(|line| {
+                            CHECKBOX.captures(line).and_then(|c| c.get(2)).map(|g| {
+                                (indent_of(line), g.as_str().chars().next().unwrap_or(' '))
+                            })
                         })
-                })
-                .collect();
-            cbs.iter()
-                .map(|(i, _)| *i)
-                .min()
-                .map_or((0, 0), |min_indent| {
-                    let top: Vec<char> = cbs
-                        .iter()
-                        .filter(|(i, _)| *i == min_indent)
-                        .map(|(_, m)| *m)
                         .collect();
-                    let d = top.iter().filter(|m| matches!(m, 'x' | 'X')).count();
-                    (d, top.len())
-                })
-        };
-        let rewritten = set_cookie(owned_at(lines, h), done, total);
-        if let Some(slot) = lines.get_mut(h) {
-            *slot = rewritten;
+                cbs.iter()
+                    .map(|(i, _)| *i)
+                    .min()
+                    .map_or((0, 0), |min_indent| {
+                        let top: Vec<char> = cbs
+                            .iter()
+                            .filter(|(i, _)| *i == min_indent)
+                            .map(|(_, m)| *m)
+                            .collect();
+                        let d = top.iter().filter(|m| matches!(m, 'x' | 'X')).count();
+                        (d, top.len())
+                    })
+            };
+            *slot = set_cookie(slot, done, total);
         }
+        tail = rest;
+        h = next(h);
     }
 }
 
@@ -582,4 +571,17 @@ pub fn move_subtree_up(text: &str, line: usize) -> Option<(String, usize)> {
     out.extend_from_slice(lines.get(prev..start)?); // then the previous sibling
     out.extend_from_slice(lines.get(end..)?);
     Some((out.join("\n"), prev))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn checkbox_mark_plain_line_and_move_up_past_nested_sibling() {
+        assert_eq!(set_checkbox_mark("plain line", 'X'), "plain line");
+        let (moved, line) = move_subtree_up("* First\n** Child\n* Second", 2).unwrap();
+        assert_eq!(moved, "* Second\n* First\n** Child");
+        assert_eq!(line, 0);
+    }
 }

@@ -350,15 +350,15 @@ fn walk(value: &Value, depth: usize, parent: Option<usize>, out: &mut Vec<Node>)
 
 /// Fill in exclusive times, shares, and the slowest marks.
 fn account_time(plan: &mut Plan) {
-    for i in 0..plan.nodes.len() {
-        let children: f64 = plan
-            .children(i)
-            .iter()
-            .filter_map(|&c| plan.nodes.get(c).and_then(|n| n.inclusive_ms))
-            .fold(0.0, |total, t| total + t);
-        let Some(node) = plan.nodes.get_mut(i) else {
-            continue;
-        };
+    let child_sums: Vec<f64> = (0..plan.nodes.len())
+        .map(|i| {
+            plan.children(i)
+                .iter()
+                .filter_map(|&c| plan.nodes.get(c).and_then(|n| n.inclusive_ms))
+                .fold(0.0, |total, t| total + t)
+        })
+        .collect();
+    for (node, children) in plan.nodes.iter_mut().zip(child_sums) {
         node.exclusive_ms = node.inclusive_ms.map(|t| (t - children).max(0.0));
     }
     let total: f64 = plan
@@ -591,7 +591,7 @@ fn yaml_block(lines: &mut [YamlLine], i: &mut usize, indent: usize) -> Value {
 /// rewritten in place as an ordinary entry at the item's content column.
 fn yaml_seq(lines: &mut [YamlLine], i: &mut usize, indent: usize) -> Value {
     let mut items = Vec::new();
-    while let Some(line) = lines.get(*i) {
+    while let Some(line) = lines.get_mut(*i) {
         if line.indent != indent || !is_item(&line.text) {
             break;
         }
@@ -604,12 +604,10 @@ fn yaml_seq(lines: &mut [YamlLine], i: &mut usize, indent: usize) -> Value {
                 _ => items.push(Value::Null),
             }
         } else if split_key(&rest).is_some() {
-            if let Some(slot) = lines.get_mut(*i) {
-                *slot = YamlLine {
-                    indent: column,
-                    text: rest,
-                };
-            }
+            *line = YamlLine {
+                indent: column,
+                text: rest,
+            };
             items.push(yaml_map(lines, i, column));
         } else {
             items.push(yaml_scalar(&rest));
@@ -1167,5 +1165,29 @@ mod tests {
                 Value::Array(vec![Value::String("b".into()), Value::String("c".into())]),
             ])
         );
+    }
+
+    #[test]
+    fn tiny_share_node_is_not_marked_slowest_and_null_text_is_none() {
+        let doc: Value = serde_json::from_str(
+            r#"[{"Plan": {
+                "Node Type": "Limit",
+                "Actual Loops": 1,
+                "Actual Total Time": 100.1,
+                "Actual Rows": 1,
+                "Plans": [{
+                    "Node Type": "Seq Scan",
+                    "Actual Loops": 1,
+                    "Actual Total Time": 100.0,
+                    "Actual Rows": 1
+                }]
+            }}]"#,
+        )
+        .unwrap();
+        let plan = from_value(&doc).unwrap();
+        assert!(!plan.nodes[0].slowest);
+        assert!(plan.nodes[1].slowest);
+        assert_eq!(text(Some(&Value::Null)), None);
+        assert_eq!(text(Some(&Value::Array(Vec::new()))), None);
     }
 }

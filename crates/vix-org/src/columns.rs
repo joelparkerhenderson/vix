@@ -239,13 +239,14 @@ pub fn resolve_columns_spec(text: &str, line: usize) -> ColumnsSpec {
 fn ancestor_columns_spec(lines: &[&str], line: usize) -> Option<ColumnsSpec> {
     let mut cur = crate::headline_nav::governing(lines, line);
     while let Some(h) = cur {
-        if let Some(val) = property_value_opt(lines, h, "COLUMNS")
-            && let Some(mut spec) = parse_columns_spec(&val)
-        {
-            if let Some((start, end)) = own_property_drawer(lines, h) {
-                spec.allowed_values = parse_all_values(lines.get(next(start)..end).unwrap_or(&[]));
+        if let Some((start, end)) = own_property_drawer(lines, h) {
+            let drawer = lines.get(next(start)..end).unwrap_or(&[]);
+            if let Some(val) = property_value_in_drawer(drawer, "COLUMNS")
+                && let Some(mut spec) = parse_columns_spec(&val)
+            {
+                spec.allowed_values = parse_all_values(drawer);
+                return Some(spec);
             }
-            return Some(spec);
         }
         cur = parent_headline(lines, h);
     }
@@ -319,11 +320,10 @@ fn own_property_drawer(lines: &[&str], h: usize) -> Option<(usize, usize)> {
     }
 }
 
-/// The value of property `key` (case-insensitive) in headline `h`'s own
-/// drawer, only if present and non-empty.
-fn property_value_opt(lines: &[&str], h: usize, key: &str) -> Option<String> {
-    let (start, end) = own_property_drawer(lines, h)?;
-    for line in lines.get(next(start)..end).unwrap_or(&[]) {
+/// The value of property `key` (case-insensitive) inside `drawer` lines, only
+/// if present and non-empty.
+fn property_value_in_drawer(drawer: &[&str], key: &str) -> Option<String> {
+    for line in drawer {
         let t = line.trim();
         let Some(rest) = t.strip_prefix(':') else {
             continue;
@@ -338,6 +338,13 @@ fn property_value_opt(lines: &[&str], h: usize, key: &str) -> Option<String> {
         }
     }
     None
+}
+
+/// The value of property `key` (case-insensitive) in headline `h`'s own
+/// drawer, only if present and non-empty.
+fn property_value_opt(lines: &[&str], h: usize, key: &str) -> Option<String> {
+    let (start, end) = own_property_drawer(lines, h)?;
+    property_value_in_drawer(lines.get(next(start)..end).unwrap_or(&[]), key)
 }
 
 /// The value of property `key` in headline `h`'s own drawer (not inherited),
@@ -423,14 +430,7 @@ fn item_priority(lines: &[&str], h: usize) -> String {
 /// A headline's own trailing `:tag:tag:` group, colon-wrapped (`""` if none).
 fn item_tags(lines: &[&str], h: usize) -> String {
     match crate::properties_and_dates::TAGS.captures(line_at(lines, h)) {
-        Some(c) => {
-            let inner = c[1].trim_matches(':').replace("::", ":");
-            if inner.is_empty() {
-                String::new()
-            } else {
-                format!(":{inner}:")
-            }
-        }
+        Some(c) => format!(":{}:", c[1].trim_matches(':').replace("::", ":")),
         None => String::new(),
     }
 }
@@ -1179,9 +1179,7 @@ fn compute_table_in_scope(
     pending.sort_by_key(|p| std::cmp::Reverse(p.0));
     let mut out_text = text.to_string();
     for (line_no, prop, val) in pending {
-        if let Some(updated) = crate::set_property(&out_text, line_no, &prop, &val) {
-            out_text = updated;
-        }
+        out_text = crate::set_property(&out_text, line_no, &prop, &val).unwrap_or(out_text);
     }
 
     let rows: Vec<ColumnRow> = heads
@@ -2621,5 +2619,63 @@ mod cov_tests {
                 .unwrap();
         let rendered = render_columnview_dblock(secs, 9, &params, (2026, 1, 1), None);
         assert!(rendered.contains("Parent"), "{rendered}");
+
+        // Edge helpers: non-headline inputs, tagless headline, plain headline title edit.
+        assert_eq!(direct_children(&["plain"], 0), Vec::<usize>::new());
+        assert_eq!(
+            parse_headline_parts("plain"),
+            (String::new(), String::new(), String::new())
+        );
+        assert_eq!(item_alltags(&["* Bare"], 0), "");
+        assert_eq!(clocksum_value(&["plain"], 0, None), "");
+        assert_eq!(
+            set_item_text("* Plain", 0, "Renamed").as_deref(),
+            Some("* Renamed")
+        );
+    }
+
+    #[test]
+    fn drawer_malformed_lines_tag_dedup_clock_duration_and_dblock_edges() {
+        assert!(parse_all_values(&[":UNCLOSED_KEY"]).is_empty());
+
+        let top_drawer = ":PROPERTIES:\nnot a property\n:unclosed\n:COLUMNS: %ITEM %FOO\n:END:\n* H\n:PROPERTIES:\nplain line\n:FOO:\n:END:\n";
+        let spec = resolve_columns_spec(top_drawer, 5);
+        assert_eq!(spec.columns.len(), 2);
+        let lines: Vec<&str> = top_drawer.split('\n').collect();
+        assert_eq!(property_value_opt(&lines, 5, "FOO"), None);
+
+        // Duplicate tag between child and parent is not repeated.
+        let dup_tags = vec!["* Parent :work:", "** Child :work:home:"];
+        assert_eq!(item_alltags(&dup_tags, 1), ":work:home:");
+
+        // Angle-bracket text that does not start with a digit is skipped.
+        let non_ts = vec!["* H", "see <note> for details"];
+        assert_eq!(entry_timestamp(&non_ts, 0, true), "");
+
+        // Short clock start timestamp (< 10 bytes) is skipped under today filter.
+        let short_clock = vec!["* H", "CLOCK: [2026]--[2026-01-01 Thu 10:00] =>  0:10"];
+        assert_eq!(clocksum_value(&short_clock, 0, Some((2026, 1, 1))), "0:00");
+
+        // Trailing bare number without a unit fails duration parsing.
+        assert_eq!(parse_duration_minutes("1h 30"), None);
+
+        // Overflowing @mean age sum returns blank instead of wrapping.
+        assert_eq!(
+            age_reduce(
+                &["9000000000000000000s", "9000000000000000000s"],
+                &AgeOp::Mean
+            ),
+            ""
+        );
+
+        // Dblock maxlevel filtering and format without an ITEM column.
+        let doc = "* Top\n** Mid\n*** Deep\n";
+        let params = parse_dblock_params(
+            "#+BEGIN: columnview :id global :maxlevel 2 :format \"%TODO %TAGS\"",
+        )
+        .unwrap();
+        let rendered = render_columnview_dblock(doc, 0, &params, (2026, 1, 1), None);
+        assert!(rendered.contains("| TODO | TAGS |"), "{rendered}");
+        assert_eq!(rendered.lines().filter(|l| l.starts_with("| ")).count(), 3);
     }
 }

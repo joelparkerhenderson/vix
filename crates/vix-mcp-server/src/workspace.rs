@@ -536,6 +536,23 @@ mod tests {
         let big = vec![b'a'; usize::try_from(MAX_FILE_BYTES).unwrap() + 1];
         fs::write(root.join("big.txt"), big).unwrap();
         assert!(read_text(&root, "big.txt").is_err());
+        // Reading an unreadable file hits `WorkspaceError::Io` on `File::open`.
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let locked = root.join("locked.txt");
+            fs::write(&locked, "secret").unwrap();
+            fs::set_permissions(&locked, fs::Permissions::from_mode(0o000)).unwrap();
+            if fs::File::open(&locked).is_err() {
+                assert!(matches!(
+                    read_text(&root, "locked.txt"),
+                    Err(WorkspaceError::Io { .. })
+                ));
+            }
+            fs::set_permissions(&locked, fs::Permissions::from_mode(0o644)).unwrap();
+        }
+        // Empty path has no file_name (`is_secret` returns false).
+        assert!(!is_secret(Path::new("")));
     }
 
     #[test]
@@ -548,6 +565,7 @@ mod tests {
         fs::create_dir_all(root.join("target")).unwrap();
         fs::write(root.join("data/app.db"), &header).unwrap();
         fs::write(root.join("data/notes.sqlite3"), &header).unwrap();
+        fs::write(root.join("data/credentials.db"), &header).unwrap();
         fs::write(root.join("data/fake.db"), b"not a database at all").unwrap();
         fs::write(root.join("data/app.txt"), &header).unwrap();
         fs::write(root.join(".hidden/x.db"), &header).unwrap();
@@ -556,6 +574,31 @@ mod tests {
             find_sqlite(&root),
             vec![root.join("data/app.db"), root.join("data/notes.sqlite3")]
         );
+        // Nonexistent root returns empty without failing.
+        assert_eq!(
+            find_sqlite(&root.join("does-not-exist")),
+            Vec::<PathBuf>::new()
+        );
+    }
+
+    #[test]
+    fn find_sqlite_enforces_depth_and_count_limits() {
+        let root = scratch("sqlite-limits");
+        let mut header = SQLITE_HEADER.to_vec();
+        header.extend_from_slice(&[0; 84]);
+        // Nest deeper than MAX_DB_DEPTH: the deepest database is ignored.
+        let mut deep = root.clone();
+        for i in 0..=MAX_DB_DEPTH {
+            deep.push(format!("d{i}"));
+        }
+        fs::create_dir_all(&deep).unwrap();
+        fs::write(deep.join("too_deep.db"), &header).unwrap();
+        assert_eq!(find_sqlite(&root), Vec::<PathBuf>::new());
+        // More than MAX_DATABASES in one directory stops at MAX_DATABASES.
+        for i in 0..=(MAX_DATABASES + 2) {
+            fs::write(root.join(format!("db_{i:02}.db")), &header).unwrap();
+        }
+        assert_eq!(find_sqlite(&root).len(), MAX_DATABASES);
     }
 
     #[test]

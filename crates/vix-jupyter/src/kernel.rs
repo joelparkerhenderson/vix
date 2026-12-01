@@ -450,6 +450,13 @@ mod tests {
         let s = spec(r#"{"argv": ["vix-no-such-kernel-binary"]}"#);
         let err = spawn_kernel(&s, Path::new("/c.json"), None).err().unwrap();
         assert_eq!(err.kind(), io::ErrorKind::NotFound);
+
+        let mut empty = spec(r#"{"argv": ["true"]}"#);
+        empty.argv.clear();
+        let err = spawn_kernel(&empty, Path::new("/c.json"), None)
+            .err()
+            .unwrap();
+        assert_eq!(err.kind(), io::ErrorKind::InvalidInput);
     }
 
     #[test]

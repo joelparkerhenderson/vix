@@ -288,5 +288,6 @@ mod tests {
         assert!(tail.ends_with("end"), "{tail}");
         assert_eq!(beautify(""), "");
         assert_eq!(beautify("   "), "");
+        assert!(!needs_space("a", ""));
     }
 }

@@ -450,10 +450,15 @@ impl App {
             self.status = t!("status.read_only_blocked").to_string();
             return;
         }
-        let Some(current) = self.active_text_of(file) else {
+        let Some(tab) = self
+            .editor
+            .active_tab_mut()
+            .filter(|t| t.path.as_deref() == Some(file))
+        else {
             self.status = t!("status.local_history_stale").to_string();
             return;
         };
+        let current = tab.text();
         let new = match lines {
             None => snapshot.to_string(),
             Some((s, e)) => match local_history::revert_range(&current, snapshot, s, e) {
@@ -469,14 +474,12 @@ impl App {
             self.status = t!("status.local_history_same").to_string();
             return;
         }
-        if let Some(tab) = self.editor.active_tab_mut() {
-            let caret = tab.editor.get_cursor().min(new.chars().count());
-            tab.editor.set_content(&new);
-            tab.editor.set_selection(None);
-            tab.editor.set_cursor(caret);
-            tab.dirty = true;
-            tab.preview = false;
-        }
+        let caret = tab.editor.get_cursor().min(new.chars().count());
+        tab.editor.set_content(&new);
+        tab.editor.set_selection(None);
+        tab.editor.set_cursor(caret);
+        tab.dirty = true;
+        tab.preview = false;
         self.status = t!("status.local_history_restored").to_string();
     }
 
@@ -1613,6 +1616,114 @@ mod tests {
         assert!(!app.messages.items.is_empty());
         assert_eq!(app.editor.tabs.len(), tabs, "nothing was opened");
         assert!(!dir.join(".vix").join("run.toml").exists());
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn k4_ide_parity_edge_branches() {
+        use ratatui::layout::Rect;
+        use vix_input::{MouseButton, MouseEvent, MouseEventKind};
+
+        let (mut app, dir) = app_in("k4-ide-parity");
+
+        // choice_list_mouse when choice_list is None, and when click row is out of bounds
+        app.layout.choice_list = Rect::new(0, 0, 40, 20);
+        let click = MouseEvent {
+            kind: MouseEventKind::Down(MouseButton::Left),
+            column: 2,
+            row: 15,
+            modifiers: KeyModifiers::NONE,
+        };
+        app.choice_list = None;
+        app.choice_list_mouse(click);
+        app.choice_list = Some(list(
+            ChoicePurpose::RunConfig { names: Vec::new() },
+            &["one"],
+        ));
+        app.choice_list_mouse(click);
+
+        // activate_choice with non-Primary action hits false branches on Cmake/Color/RecentRemote/RemotePick
+        app.choice_list = Some(list(
+            ChoicePurpose::Cmake {
+                pick: crate::app::cmake::CmakePick::BuildTarget,
+                values: vec![Some("all".into())],
+            },
+            &["all"],
+        ));
+        app.activate_choice(ChoiceAction::RestoreFile);
+        app.choice_list = Some(list(
+            ChoicePurpose::ColorPresentation {
+                path: dir.join("a.css"),
+                edits: Vec::new(),
+            },
+            &["#fff"],
+        ));
+        app.activate_choice(ChoiceAction::RestoreFile);
+        app.choice_list = Some(list(
+            ChoicePurpose::RecentRemote {
+                pickers: Vec::new(),
+                names: Vec::new(),
+            },
+            &["ssh://h/p"],
+        ));
+        app.activate_choice(ChoiceAction::RestoreFile);
+        #[cfg(feature = "tasks")]
+        {
+            app.choice_list = Some(list(
+                ChoicePurpose::RemotePick {
+                    targets: Vec::new(),
+                },
+                &["target"],
+            ));
+            app.activate_choice(ChoiceAction::RestoreFile);
+        }
+        // CodeLens primary dispatch with an actual lens item
+        app.choice_list = Some(list(
+            ChoicePurpose::CodeLens {
+                lenses: vec![crate::app::code_lens::Lens {
+                    line: 0,
+                    title: "Run".into(),
+                    action: crate::app::code_lens::LensAction::Lsp {
+                        command: "cmd.run".into(),
+                        arguments: serde_json::Value::Null,
+                    },
+                }],
+            },
+            &["Run"],
+        ));
+        app.activate_choice(ChoiceAction::Primary);
+
+        // selected_line_range and local_history_label with no active tab
+        app.editor.tabs.clear();
+        assert_eq!(app.selected_line_range(), (0, 1));
+        app.local_history_label("lbl");
+
+        // restore_snapshot error path from revert_range (overflowing start -> L467-469)
+        open(&mut app, &dir, "hist.txt", "a\nb\n");
+        let canon = app.active_path().expect("active path");
+        app.restore_snapshot(&canon, "x\n", Some((usize::MAX, usize::MAX)));
+        assert!(!app.messages.items.is_empty());
+
+        // local_history_label error path when history dir is blocked by a regular file
+        let blocked = dir.join("blocked-hist");
+        std::fs::write(&blocked, "not a dir").unwrap();
+        app.local_history_root = Some(blocked);
+        app.local_history_label("blocked");
+
+        // cleanup_code on read-only tab
+        app.editor.active_tab_mut().expect("tab").read_only = true;
+        app.cleanup_code();
+
+        // cleanup_code & expand_postfix on an image tab (using `.rs` path so Family matches -> L869)
+        #[cfg(feature = "image")]
+        {
+            let picker = crate::app::ImagePicker::halfblocks();
+            let proto = picker.new_resize_protocol(image::DynamicImage::new_rgb8(4, 4));
+            app.editor.open_image(&dir.join("pic.rs"), proto);
+            app.cleanup_code();
+            assert!(!app.expand_postfix());
+        }
+
         std::fs::remove_dir_all(&dir).ok();
     }
 }

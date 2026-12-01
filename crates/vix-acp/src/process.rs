@@ -288,3 +288,59 @@ impl Drop for AgentProcess {
         let _ = self.child.wait();
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn isolated_writer_reports_broken_pipe_and_dropped_channel() {
+        let dir = std::env::temp_dir();
+        let argv = |s: &[&str]| s.iter().map(|x| (*x).to_string()).collect::<Vec<_>>();
+        let mut proc = AgentProcess::spawn_isolated(&argv(&["sh", "-c", "exit 0"]), &dir).unwrap();
+        // Wait for the child to exit so its stdin pipe breaks.
+        for _ in 0..100 {
+            if proc.try_wait().unwrap().is_some() {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        // Keep sending until the writer thread observes the broken pipe and sets `failed`.
+        let mut saw_err = false;
+        for _ in 0..100 {
+            if proc.send(&json!({"n": 1})).is_err() {
+                saw_err = true;
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        assert!(saw_err, "isolated writer should surface broken pipe");
+        assert!(proc.is_closed());
+
+        // A Writer::Thread whose receiver is gone returns BrokenPipe via tx.send error.
+        let (tx, rx) = mpsc::channel();
+        drop(rx);
+        proc.stdin = Writer::Thread(tx, Arc::new(AtomicBool::new(false)));
+        let err = proc.send(&json!({"n": 2})).unwrap_err();
+        assert_eq!(err.kind(), io::ErrorKind::BrokenPipe);
+    }
+
+    #[test]
+    fn dropping_process_while_child_streams_stops_reader_cleanly() {
+        let dir = std::env::temp_dir();
+        let argv: Vec<String> = [
+            "sh",
+            "-c",
+            "i=0; while [ $i -lt 5000 ]; do echo '{}'; i=$((i+1)); done",
+        ]
+        .into_iter()
+        .map(str::to_string)
+        .collect();
+        let proc = AgentProcess::spawn(&argv, &dir).unwrap();
+        // Wait until the reader thread is actively streaming before dropping the receiver.
+        let _ = proc.rx.recv_timeout(std::time::Duration::from_secs(2));
+        drop(proc);
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+}

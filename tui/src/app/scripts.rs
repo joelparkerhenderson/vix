@@ -977,4 +977,33 @@ mod tests {
         app.chooser = None;
         app.toggle_selected_plugin();
     }
+
+    #[test]
+    fn l1_scripts_missing_handler_and_host_state_edges() {
+        let dir = temp("l1-scripts");
+        let mut app = app_at(&dir);
+
+        // Out-of-bounds script_idx returns early (L419)
+        app.invoke_script_handler(999, "on_run", Vec::new());
+
+        // run_action with unknown script stem (L342-343)
+        app.run_action("script:no_such_stem:cmd");
+
+        // build_script_host_state with no active tab (L445)
+        app.editor.tabs.clear();
+        let empty = app.build_script_host_state();
+        assert_eq!(empty.buffer_text, "");
+
+        // build_script_host_state on an image tab (L448)
+        #[cfg(feature = "image")]
+        {
+            let picker = crate::app::ImagePicker::halfblocks();
+            let proto = picker.new_resize_protocol(image::DynamicImage::new_rgb8(4, 4));
+            app.editor.open_image(&dir.join("pic.png"), proto);
+            let img = app.build_script_host_state();
+            assert_eq!(img.buffer_text, "");
+        }
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }

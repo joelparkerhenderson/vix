@@ -366,5 +366,8 @@ mod tests {
             assert_eq!(style(Tok::Num).fg, Some(Color::Rgb(7, 8, 9)));
             assert_eq!(style(Tok::Comment).fg, Some(Color::Rgb(10, 11, 12)));
         });
+        let mut spans = Vec::new();
+        push(&mut spans, Tok::Plain, String::new());
+        assert_eq!(spans, Vec::new());
     }
 }

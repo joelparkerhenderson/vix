@@ -27,7 +27,7 @@ pub(super) struct TutorSession {
     /// The `vix-tutor-<pid>-<n>` working directory holding every chapter's
     /// working copy, canonicalized (matching how `vix_editor::Editor::open`
     /// stores every `Tab::path`, so the two can be compared directly).
-    dir: PathBuf,
+    pub(super) dir: PathBuf,
     /// 0-based index into `vix_tutor::CHAPTERS`.
     active: usize,
 }
@@ -165,5 +165,37 @@ impl App {
             total = progress.total
         )
         .to_string();
+    }
+}
+
+#[cfg(test)]
+mod k4_tutor_tests {
+    use crate::app::cov4::{app_at, temp};
+
+    #[test]
+    fn k4_tutor_reopen_invalid_ordinal_and_no_tab() {
+        let dir = temp("k4-tutor");
+        let mut app = app_at(&dir);
+
+        // Open tutor twice: second call skips session creation -> L71
+        app.open_tutor();
+        let tutor_dir = app.tutor.as_ref().map(|s| s.dir.clone());
+        app.open_tutor();
+
+        // Out-of-range chapter ordinal -> L82
+        app.open_tutor_chapter(999);
+
+        // tutor_restart_chapter with no active tab -> L138
+        app.editor.tabs.clear();
+        app.tutor_restart_chapter();
+
+        // Out-of-range active chapter on restart & status -> L125, L155
+        app.editor.new_tab_with_content("x");
+        app.tutor.as_mut().expect("tutor").active = 999;
+        app.tutor_restart_chapter();
+        app.update_tutor_status();
+
+        let _ = std::fs::remove_dir_all(tutor_dir.expect("tutor dir"));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

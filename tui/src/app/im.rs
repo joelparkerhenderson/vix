@@ -1059,3 +1059,224 @@ impl App {
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod k4_im_tests {
+    use super::*;
+    use crate::app::cov4::{app_at, temp};
+
+    #[test]
+    fn k4_im_history_dialog_and_edge_branches() {
+        let dir = temp("k4-im");
+        let mut app = app_at(&dir);
+
+        // write_history failing when target is a directory
+        let as_dir = dir.join("is-a-dir");
+        std::fs::create_dir_all(&as_dir).expect("mkdir");
+        write_history(&as_dir, &[Message::text("me", 1, "hi")]);
+
+        // load_history for a conversation not in inbox
+        let ghost = ConversationId::new("ghost-conv");
+        app.im.history_dir = Some(dir.clone());
+        let ghost_path = app.im.history_path(&ghost).expect("ghost path");
+        write_history(&ghost_path, &[Message::text("me", 1, "hi")]);
+        app.im.load_history(&ghost, 30);
+
+        // append_history failing when file path is an existing directory
+        let notes = ConversationId::new(NOTES);
+        let notes_path = app.im.history_path(&notes).expect("notes path");
+        let _ = std::fs::remove_file(&notes_path);
+        std::fs::create_dir_all(&notes_path).expect("mkdir notes history");
+        app.im_deliver(&notes, Message::text("me", 2, "note"));
+        app.im.append_history(&notes);
+
+        // im_clear for an unknown conversation id
+        app.im_clear(&ghost);
+
+        // im_dialog_key Enter on ImDialog::Accounts
+        app.im_dialog = Some(ImDialog::Accounts {
+            names: vec!["acc0".into(), "acc1".into()],
+            selected: 0,
+        });
+        app.im_dialog_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE));
+
+        // im_share_selection with an empty selection on a file tab
+        let f = dir.join("a.rs");
+        std::fs::write(&f, "fn main() {}\n").expect("write");
+        app.open_path(&f, false);
+        app.editor
+            .active_tab_mut()
+            .expect("active tab")
+            .editor
+            .set_selection_range(2, 2);
+        app.im_share_selection();
+
+        // Disconnected route on im_send_snippet and im_share_location
+        let room = ConversationId::new("irc:fake:#dev");
+        app.im.inbox.add(Conversation::new(
+            room.clone(),
+            ConversationKind::Room,
+            "#dev",
+        ));
+        app.im.routes.insert(
+            room.clone(),
+            Route {
+                account: "fake".into(),
+                target: Some("#dev".into()),
+            },
+        );
+        app.im.panel.select(&mut app.im.inbox, &room);
+        let mut msg = Message::text("me", 3, "a.rs:1");
+        msg.kind = MessageKind::Snippet {
+            language: "rust".into(),
+            path: "a.rs".into(),
+            start_line: 1,
+            end_line: 1,
+            code: "fn main() {}".into(),
+        };
+        app.im_send_snippet(&room, msg);
+        app.im_share_location();
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn l1_im_empty_inbox_image_and_disk_history() {
+        let dir = temp("l1-im-empty");
+        let mut settings = crate::settings::Settings::default();
+        settings.im.history = "disk".into();
+        let disk_state = ImState::new(&settings);
+        assert!(disk_state.notes_pending.is_some() || disk_state.history_dir.is_none());
+
+        // write_history with empty path (no parent dir)
+        write_history(Path::new(""), &[Message::text("me", 1, "hi")]);
+
+        let mut app = app_at(&dir);
+        let f = dir.join("code.rs");
+        std::fs::write(&f, "fn main() {}\n").expect("write");
+        app.open_path(&f, false);
+        app.editor
+            .active_tab_mut()
+            .expect("tab")
+            .editor
+            .set_selection_range(0, 7);
+
+        // Empty inbox: selected_id() is None across all helpers.
+        app.im.inbox = Inbox::new("me", vix_im::CaseMapping::Rfc1459);
+        app.im.panel.clamp(&app.im.inbox);
+        app.im_show_panel();
+        app.im_send_text("hello", false);
+        app.im_command(Command::Clear);
+        app.im_share_selection();
+        app.im_share_location();
+        app.im_ask_clear();
+
+        // Image tab with a non-empty editor selection still refuses im_share_selection.
+        #[cfg(feature = "image")]
+        {
+            let img = dir.join("pic.png");
+            let picker = crate::app::ImagePicker::halfblocks();
+            let proto = picker.new_resize_protocol(image::DynamicImage::new_rgb8(4, 4));
+            app.editor.open_image(&img, proto);
+            let tab = app.editor.active_tab_mut().expect("image tab");
+            tab.editor.set_content("abc");
+            tab.editor.set_selection_range(0, 2);
+            app.im_share_selection();
+            assert_eq!(app.status, t!("status.im_no_selection").to_string());
+        }
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn l1_im_connected_and_disconnected_irc_routes() {
+        let dir = temp("l1-im-irc");
+        let mut app = app_at(&dir);
+        let f = dir.join("code.rs");
+        std::fs::write(&f, "fn main() {}\n").expect("write");
+        app.open_path(&f, false);
+
+        // Route for an account that has no live link: hits disconnected branches.
+        let ghost_room = ConversationId::new("irc:ghost:#ops");
+        app.im.inbox.add(Conversation::new(
+            ghost_room.clone(),
+            ConversationKind::Room,
+            "#ops",
+        ));
+        app.im.routes.insert(
+            ghost_room.clone(),
+            Route {
+                account: "ghost".into(),
+                target: Some("#ops".into()),
+            },
+        );
+        app.im.panel.select(&mut app.im.inbox, &ghost_room);
+        app.im_leave(None, None);
+        assert_eq!(app.status, t!("status.im_not_connected").to_string());
+        app.im_join("#ops");
+        app.im_nick("newname");
+        app.im_topic(Some("topic".into()));
+        app.im_disconnect();
+        assert_eq!(app.status, t!("status.im_not_connected").to_string());
+
+        // Live loopback TCP listener so im_send returns true for IRC commands.
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("bind");
+        let port = listener.local_addr().expect("addr").port();
+        let mut acc_plain = crate::settings::ImAccount::default();
+        acc_plain.name = "local".into();
+        acc_plain.protocol = "irc".into();
+        acc_plain.server = "127.0.0.1".into();
+        acc_plain.port = port;
+        acc_plain.tls = false;
+        app.settings.im.accounts.push(acc_plain);
+        let mut acc_tls = crate::settings::ImAccount::default();
+        acc_tls.name = "local-tls".into();
+        acc_tls.protocol = "irc".into();
+        acc_tls.server = "127.0.0.1".into();
+        acc_tls.port = port;
+        acc_tls.tls = true;
+        app.settings.im.accounts.push(acc_tls);
+        app.im_connect_account(0);
+        // Select Notes (no route) while one link is open -> im_active_account returns [only].
+        let notes = ConversationId::new(NOTES);
+        app.im.panel.select(&mut app.im.inbox, &notes);
+        assert_eq!(app.im_active_account().as_deref(), Some("local"));
+
+        // Send commands through the live link.
+        app.im_join("#live");
+        app.im_nick("liveuser");
+        let live_room = irc_id("local", Some("#live"));
+        app.im.inbox.add(Conversation::new(
+            live_room.clone(),
+            ConversationKind::Room,
+            "#live",
+        ));
+        app.im.routes.insert(
+            live_room.clone(),
+            Route {
+                account: "local".into(),
+                target: Some("#live".into()),
+            },
+        );
+        app.im.panel.select(&mut app.im.inbox, &live_room);
+        app.im_topic(Some("hello".into()));
+        let mut snippet = Message::text("me", 4, "code.rs:1");
+        snippet.kind = MessageKind::Snippet {
+            language: "rust".into(),
+            path: "code.rs".into(),
+            start_line: 1,
+            end_line: 1,
+            code: "fn main() {}".into(),
+        };
+        app.im_send_snippet(&live_room, snippet);
+        app.im_share_location();
+        app.im_leave(None, None);
+        app.im_disconnect();
+
+        // Also exercise TLS connect path (account.tls == true) and immediately disconnect.
+        app.im_connect_account(1);
+        app.im_disconnect();
+        drop(listener);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}
