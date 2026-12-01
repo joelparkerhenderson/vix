@@ -13,11 +13,16 @@ vix-i18n = { workspace = true }
 vix-textops = { workspace = true }
 
 [dev-dependencies]
+criterion = { workspace = true }
 proptest = { workspace = true }
 
 # `t!` expands to `rust_i18n` paths that machete cannot see.
 [package.metadata.cargo-machete]
 ignored = ["rust-i18n"]
+
+[[bench]]
+name = "fuzzy"
+harness = false
 
 [lints]
 workspace = true

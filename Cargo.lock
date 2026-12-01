@@ -6440,6 +6440,7 @@ dependencies = [
 name = "vix-diff-view"
 version = "3.1.0"
 dependencies = [
+ "criterion",
  "similar 3.2.1",
 ]
 
@@ -6531,6 +6532,7 @@ version = "3.1.0"
 dependencies = [
  "anyhow",
  "bitflags 2.13.2",
+ "criterion",
  "getrandom 0.4.3",
  "proptest",
  "ratatui-core",
@@ -6637,6 +6639,7 @@ name = "vix-find-panel"
 version = "3.1.0"
 dependencies = [
  "bitflags 2.13.2",
+ "criterion",
  "proptest",
  "regex",
 ]
@@ -6674,6 +6677,9 @@ dependencies = [
 [[package]]
 name = "vix-greedy-wrap"
 version = "3.1.0"
+dependencies = [
+ "criterion",
+]
 
 [[package]]
 name = "vix-hex-rgb"
@@ -6962,6 +6968,7 @@ name = "vix-org"
 version = "3.1.0"
 dependencies = [
  "bitflags 2.13.2",
+ "criterion",
  "proptest",
  "regex",
  "vix-civil-date",
@@ -7002,6 +7009,7 @@ dependencies = [
 name = "vix-palette"
 version = "3.1.0"
 dependencies = [
+ "criterion",
  "proptest",
  "rust-i18n",
  "vix-i18n",
@@ -7040,6 +7048,7 @@ dependencies = [
 name = "vix-review"
 version = "3.1.0"
 dependencies = [
+ "criterion",
  "serde",
  "serde_json",
  "unicode-width",
@@ -7193,6 +7202,7 @@ dependencies = [
 name = "vix-textops"
 version = "3.1.0"
 dependencies = [
+ "criterion",
  "proptest",
  "regex",
 ]
