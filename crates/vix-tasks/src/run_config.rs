@@ -278,17 +278,31 @@ pub(crate) fn posix_quote(s: &str) -> String {
     format!("'{}'", s.replace('\'', "'\\''"))
 }
 
+/// `name` reduced to characters `cmd.exe` prints literally in an `echo`
+/// inside a parenthesized block: anything else (`^ & | < > ( ) % ! "` and
+/// the like) becomes `_`.
+fn cmd_echo_safe(name: &str) -> String {
+    name.chars()
+        .map(|c| {
+            if c.is_alphanumeric() || " -_.:/\\@+=,#~".contains(c) {
+                c
+            } else {
+                '_'
+            }
+        })
+        .collect()
+}
+
 impl Step {
-    /// This step as one shell command (cwd and env applied).
+    /// This step as one shell command (cwd and env applied). A `cwd` is
+    /// scoped to the step, so the steps and stages after it still run in
+    /// the project root: a POSIX subshell, `pushd`/`popd` on `cmd.exe`.
     #[must_use]
     pub fn shell_command(&self, shell: Shell) -> String {
         use std::fmt::Write as _;
         match shell {
             Shell::Posix => {
                 let mut s = String::new();
-                if let Some(cwd) = &self.cwd {
-                    let _ = write!(s, "cd {} && ", posix_quote(cwd));
-                }
                 if !self.env.is_empty() {
                     s.push_str("env ");
                     for (k, v) in &self.env {
@@ -296,17 +310,23 @@ impl Step {
                     }
                 }
                 s.push_str(&self.command);
-                s
+                match &self.cwd {
+                    Some(cwd) => format!("( cd {} && {s} )", posix_quote(cwd)),
+                    None => s,
+                }
             }
             Shell::Cmd => {
                 let mut s = String::new();
                 if let Some(cwd) = &self.cwd {
-                    let _ = write!(s, "cd /d \"{cwd}\" && ");
+                    let _ = write!(s, "pushd \"{cwd}\" && ");
                 }
                 for (k, v) in &self.env {
                     let _ = write!(s, "set \"{k}={v}\" && ");
                 }
                 s.push_str(&self.command);
+                if self.cwd.is_some() {
+                    s.push_str(" && popd");
+                }
                 s
             }
         }
@@ -314,9 +334,17 @@ impl Step {
 }
 
 impl Plan {
-    /// The whole plan as one shell line: stages joined with `&&` (so a failed
-    /// stage stops the rest); the steps of a stage run together on POSIX
-    /// shells (`cmd.exe` has no job control, so they run in order there).
+    /// The whole plan as one shell line: stages joined with `&&`, so a stage
+    /// starts only when the one before it succeeded.
+    ///
+    /// The steps of a stage run together on POSIX shells: each is a
+    /// background job whose pid is kept, every one is waited for with
+    /// `wait <pid>` (a bare `wait` would discard their statuses), and a
+    /// step that failed is named on stderr as `vix: <name> failed (<status>):
+    /// <command>`; the stage fails when any step did. `cmd.exe` has no job
+    /// control, so there they run in order: a failed step prints `vix: <name>
+    /// failed` on stderr and ends the line with exit status 1, so neither the
+    /// rest of its stage nor the next stage runs (T817).
     #[must_use]
     pub fn shell_command(&self, shell: Shell) -> String {
         let stages: Vec<String> = self
@@ -335,12 +363,14 @@ impl Plan {
                             .enumerate()
                             .map(|(i, c)| format!("( {c} ) & p{i}=$!;"))
                             .collect();
-                        let waits: Vec<String> = cmds
+                        let waits: Vec<String> = stage
                             .iter()
+                            .zip(&cmds)
                             .enumerate()
-                            .map(|(i, c)| {
+                            .map(|(i, (step, c))| {
                                 format!(
-                                    "wait $p{i} || {{ s=$?; echo \"vix: failed ($s): \"{} >&2; }};",
+                                    "wait $p{i} || {{ s=$?; echo \"vix: \"{}\" failed ($s): \"{} >&2; }};",
+                                    posix_quote(&step.name),
                                     posix_quote(c)
                                 )
                             })
@@ -351,7 +381,17 @@ impl Plan {
                             waits.join(" ")
                         )
                     }
-                    (Shell::Cmd, _) => cmds.join(" && "),
+                    (Shell::Cmd, _) => stage
+                        .iter()
+                        .zip(&cmds)
+                        .map(|(step, c)| {
+                            format!(
+                                "({c}) || (echo vix: {} failed 1>&2 & exit 1)",
+                                cmd_echo_safe(&step.name)
+                            )
+                        })
+                        .collect::<Vec<_>>()
+                        .join(" && "),
                 }
             })
             .collect();
@@ -415,7 +455,7 @@ mod tests {
         assert_eq!(p.stages[1][0].name, "api");
         assert_eq!(
             p.shell_command(Shell::Posix),
-            "cargo build && cd 'services/api' && env PORT='8080' cargo run -p api"
+            "cargo build && ( cd 'services/api' && env PORT='8080' cargo run -p api )"
         );
     }
 
@@ -427,10 +467,14 @@ mod tests {
         assert_eq!(p.stages.len(), 2);
         assert_eq!(p.stages[1].len(), 2);
         let sh = p.shell_command(Shell::Posix);
-        assert!(sh.starts_with("cargo build && { s=0; ( cd 'services/api'"));
+        assert!(sh.starts_with("cargo build && { s=0; ( ( cd 'services/api'"));
+        assert!(
+            sh.contains("echo \"vix: \"'api'\" failed ($s): \"'( cd"),
+            "{sh}"
+        );
         assert!(sh.ends_with("[ \"$s\" -eq 0 ]; }"));
         let cmd = p.shell_command(Shell::Cmd);
-        assert!(cmd.contains("set \"PORT=8080\" && cargo run -p api && npm run dev"));
+        assert!(cmd.starts_with("cargo build && (pushd \"services/api\" && set \"PORT=8080\" && cargo run -p api && popd) || (echo vix: api failed 1>&2 & exit 1) && (npm run dev) || (echo vix: web failed 1>&2 & exit 1)"), "{cmd}");
     }
 
     #[test]
@@ -447,7 +491,10 @@ mod tests {
             matcher: None,
         }];
         let p = plan(&c, &tasks, "ab").unwrap();
-        assert_eq!(p.shell_command(Shell::Cmd), "make lint && A && B");
+        assert_eq!(
+            p.shell_command(Shell::Cmd),
+            "make lint && (A) || (echo vix: a failed 1>&2 & exit 1) && (B) || (echo vix: b failed 1>&2 & exit 1)"
+        );
     }
 
     #[test]
@@ -481,6 +528,30 @@ mod tests {
             env: BTreeMap::from([("K".into(), "it's".into())]),
         };
         assert_eq!(s.shell_command(Shell::Posix), "env K='it'\\''s' run");
+    }
+
+    #[test]
+    fn a_step_cwd_does_not_leak_into_later_steps() {
+        let s = Step {
+            name: "x".into(),
+            command: "run".into(),
+            cwd: Some("sub dir".into()),
+            env: BTreeMap::new(),
+        };
+        assert_eq!(s.shell_command(Shell::Posix), "( cd 'sub dir' && run )");
+        assert_eq!(
+            s.shell_command(Shell::Cmd),
+            "pushd \"sub dir\" && run && popd"
+        );
+    }
+
+    #[test]
+    fn cmd_echo_names_lose_metacharacters() {
+        assert_eq!(
+            cmd_echo_safe("web (dev) & <api>|50%!"),
+            "web _dev_ _ _api__50__"
+        );
+        assert_eq!(cmd_echo_safe("api-v2.1"), "api-v2.1");
     }
 
     #[test]

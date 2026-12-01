@@ -391,6 +391,8 @@ impl App {
             run: ws.project_history_run,
         };
         self.project_last_command = ws.project_last_command;
+        // Only the command string is stored: it runs at the root (T817).
+        self.project_last_run = None;
     }
 
     /// Write this run's in-memory project cache/history/last-command into
