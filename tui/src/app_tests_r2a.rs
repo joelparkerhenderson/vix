@@ -2543,16 +2543,16 @@ test result: FAILED. 1 passed; 1 failed; 1 ignored;
     .collect();
     a.finish_test_run(101);
     assert!(!a.flags.contains(AppFlags::TEST_CAPTURE));
-    assert_eq!(a.test_results.len(), 3);
+    assert_eq!(a.test_cases().len(), 3);
     assert_eq!(
         a.status,
         t!("status.tests_done", pass = 1, fail = 1, ignore = 1).to_string()
     );
     assert!(a.messages.items.iter().any(|m| m.text == a.status));
     let idx = a
-        .test_results
+        .test_cases()
         .iter()
-        .position(|r| r.name == "mod_b::breaks")
+        .position(|r| r.label == "mod_b::breaks")
         .unwrap();
     a.jump_to_test(idx);
     assert_eq!(a.test_selected, idx);
@@ -2562,7 +2562,7 @@ test result: FAILED. 1 passed; 1 failed; 1 ignored;
     let tabs = a.editor.tabs.len();
     a.jump_to_test(0);
     assert_eq!(a.editor.tabs.len(), tabs);
-    a.test_results[idx].location = Some(("nope.rs".to_string(), 1));
+    a.test_suite.as_mut().unwrap().cases[idx].location = Some(("nope.rs".to_string(), 1));
     a.jump_to_test(idx);
     assert_eq!(a.editor.tabs.len(), tabs);
     // An all-passing run reports through an info message.
@@ -3754,10 +3754,12 @@ fn test_panel_and_outline_dock_clicks_jump_to_their_targets() {
     a.visible.set(Visible::TEST_PANEL, true);
     a.layout.editor = Rect::new(0, 3, 50, 10);
     a.layout.test_panel = Rect::new(0, 20, 40, 4);
-    a.test_results = crate::test_runner::parse(
+    a.test_suite = Some(crate::test_runner::parse_suite(
         "test t::a ... FAILED\n\nfailures:\n\n---- t::a stdout ----\nthread 't::a' panicked at t.rs:3:1:\nboom\n",
-    );
-    assert_eq!(a.test_results.len(), 1);
+        101,
+        false,
+    ));
+    assert_eq!(a.test_cases().len(), 1);
     a.on_mouse(left_click(2, 20));
     assert_eq!(a.test_selected, 0);
     assert_eq!(a.editor.cursor_line(), 2);

@@ -50,6 +50,7 @@ mod ghost;
 mod git_refresh;
 #[cfg(feature = "ai-agents")]
 mod native_agents;
+mod test_panel;
 use crate::geo::{Geo, later};
 #[cfg(feature = "cowork")]
 use cowork as cowork_state;
@@ -2166,6 +2167,9 @@ bitflags::bitflags! {
         /// drag keeps extending the selection and autoscrolling even when
         /// the pointer leaves the editor rectangle.
         const EDITOR_DRAG = 1 << 14;
+        /// The running test command was cancelled: its suite's outcome is
+        /// "cancelled" whatever it printed (T818).
+        const TEST_CANCELLED = 1 << 15;
     }
 }
 
@@ -2541,8 +2545,14 @@ pub struct App {
     dap_edit: debug_panel::DebugEdit,
     /// Buffered output of the running test command, parsed on completion.
     test_buffer: Vec<String>,
-    /// Parsed results of the last test run.
-    pub(crate) test_results: Vec<crate::test_runner::TestResult>,
+    /// The Test panel's suite: the last run's outcome and cases, with any
+    /// reruns folded in (T818); `None` before the first run.
+    pub(crate) test_suite: Option<crate::test_runner::Suite>,
+    /// The raw output the suite's `output_line`s index: the last full run's,
+    /// with each rerun's appended.
+    pub(crate) test_output: Vec<String>,
+    /// How the running test command's results reach the panel.
+    test_mode: test_panel::TestRunMode,
     /// Highlighted row in the test panel.
     pub(crate) test_selected: usize,
     /// LSP hover tooltip overlay, when shown.
@@ -3238,7 +3248,9 @@ impl App {
                 AppFlags::empty()
             },
             test_buffer: Vec::new(),
-            test_results: Vec::new(),
+            test_suite: None,
+            test_output: Vec::new(),
+            test_mode: test_panel::TestRunMode::Fresh,
             test_selected: 0,
             hover: None,
             completion: None,
@@ -3746,6 +3758,9 @@ impl App {
             "keybindings.editor" => self.open_keybinding_editor(),
             "tools.test" => self.run_tests(),
             "tools.test_panel" => self.visible.toggle(Visible::TEST_PANEL),
+            "tools.test_next_failure" => self.test_next_failure(),
+            "tools.test_rerun" => self.test_rerun_selected(),
+            "tools.test_output" => self.show_test_output(),
             a if self.run_terminal_action(a) => {}
             "tools.diff" => self.open_compare_prompt(),
             "tools.palette" => self.open_palette(),
@@ -7103,7 +7118,7 @@ impl App {
             cursor_line,
             crate::tasks::test_at_point::TestFrameworkHint::Unknown,
         ) {
-            Some(m) => self.run_command(&m.command),
+            Some(m) => self.start_test_run(&m.command, test_panel::TestRunMode::Merge),
             None => self.status = t!("status.project_no_test_at_point").to_string(),
         }
     }
@@ -10227,7 +10242,7 @@ impl App {
         {
             let r = self.layout.test_panel;
             let idx = usize::from(row.minus(r.y));
-            if idx < self.test_results.len() {
+            if idx < self.test_cases().len() {
                 self.jump_to_test(idx);
             }
             return;
@@ -14708,66 +14723,6 @@ impl App {
         }
     }
 
-    /// Run the configured test command, capturing its output to parse into a
-    /// pass/fail tree when it finishes.
-    fn run_tests(&mut self) {
-        if self.running_command.is_some() {
-            self.status = t!("status.command_busy").to_string();
-            return;
-        }
-        self.flags.insert(AppFlags::TEST_CAPTURE);
-        self.test_buffer.clear();
-        self.visible.set(Visible::TEST_PANEL, true);
-        let cmd = self.settings.test_command.clone();
-        self.run_command(&cmd);
-    }
-
-    /// Parse the captured test output, populate the panel, and report a summary.
-    fn finish_test_run(&mut self, exit_code: i32) {
-        self.flags.remove(AppFlags::TEST_CAPTURE);
-        self.test_results = crate::test_runner::parse(&self.test_buffer.join("\n"));
-        self.test_buffer.clear();
-        self.test_selected = 0;
-        let (pass, fail, ignore) = crate::test_runner::tally(&self.test_results);
-        // A nonzero exit with no parsed failure (compile error, aborted or
-        // unrecognised run) is still a failed suite, never a quiet info line.
-        let failed = fail > 0 || exit_code != 0;
-        let note = if fail == 0 && exit_code != 0 {
-            t!("status.tests_run_failed", code = exit_code, pass = pass).to_string()
-        } else {
-            t!(
-                "status.tests_done",
-                pass = pass,
-                fail = fail,
-                ignore = ignore
-            )
-            .to_string()
-        };
-        if failed {
-            self.messages.error(note.clone());
-        } else {
-            self.messages.info(note.clone());
-        }
-        self.status = note;
-    }
-
-    /// Jump to the highlighted failing test's source location, if known.
-    fn jump_to_test(&mut self, idx: usize) {
-        self.test_selected = idx;
-        let Some((file, line)) = self.test_results.get(idx).and_then(|r| r.location.clone()) else {
-            return;
-        };
-        let path = self.resolve(&file);
-        if crate::authority::current().is_file(&path) {
-            self.with_jump(|s| {
-                s.open_path(&path, false);
-                let area = s.editor_view();
-                s.editor.goto(line, None, area);
-                s.focus = Focus::Editor;
-            });
-        }
-    }
-
     /// Whether a command is currently running (the loop polls faster then).
     #[must_use]
     pub fn command_running(&self) -> bool {
@@ -14787,6 +14742,9 @@ impl App {
                 .unwrap_or_else(std::sync::PoisonError::into_inner)
                 .kill();
             self.bottom_dock.push("[cancelled]".to_string());
+            if self.flags.contains(AppFlags::TEST_CAPTURE) {
+                self.flags.insert(AppFlags::TEST_CANCELLED);
+            }
         }
     }
 

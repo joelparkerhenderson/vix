@@ -527,6 +527,13 @@ pub const COMMANDS: &[(&str, &str)] = &[
     ("cmd.qrcode", "tools.qrcode"),
     ("cmd.run_command", "tools.run_command"),
     ("cmd.cancel_command", "tools.cancel_command"),
+    // The Test panel's keyboard path (T818): failed row → source → rerun → output.
+    (
+        "menu.item.tools.test_next_failure",
+        "tools.test_next_failure",
+    ),
+    ("menu.item.tools.test_rerun", "tools.test_rerun"),
+    ("menu.item.tools.test_output", "tools.test_output"),
     ("cmd.insert_uuid_v4", "tools.insert.uuid.v4"),
     ("cmd.insert_uuid_v7", "tools.insert.uuid.v7"),
     ("cmd.insert_zid", "tools.insert.zid.256"),

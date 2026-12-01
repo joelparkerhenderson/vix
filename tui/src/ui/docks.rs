@@ -27,14 +27,20 @@ use crate::theme::{self, icon};
 /// pass/fail/ignored tally.
 pub(super) fn draw_test_panel(app: &mut App, frame: &mut Frame, area: Rect) {
     use crate::test_runner::Status;
-    let (pass, fail, ignore) = crate::test_runner::tally(&app.test_results);
+    let (pass, fail, ignore) = app
+        .test_suite
+        .as_ref()
+        .map_or((0, 0, 0), crate::test_runner::Suite::tally);
+    let outcome = app
+        .test_outcome_label()
+        .map_or_default(|o| format!("\u{b7} {o} "));
     let block = Block::default()
         .style(theme::region_base(theme::Region::RightDock))
         .borders(Borders::TOP | Borders::LEFT)
         .border_type(BorderType::Rounded)
         .border_style(theme::region_title(theme::Region::RightDock, false))
         .title(format!(
-            " {} {} {pass}/{fail}/{ignore} ",
+            " {} {} {pass}/{fail}/{ignore} {outcome}",
             icon::CODE,
             t!("ui.tests")
         ));
@@ -42,8 +48,8 @@ pub(super) fn draw_test_panel(app: &mut App, frame: &mut Frame, area: Rect) {
     frame.render_widget(block, area);
     app.layout.test_panel = inner;
 
-    if app.test_results.is_empty() {
-        let hint = Paragraph::new(t!("ui.tests_idle").to_string())
+    if app.test_cases().is_empty() {
+        let hint = Paragraph::new(app.test_panel_hint())
             .style(theme::dim())
             .wrap(Wrap { trim: true });
         frame.render_widget(hint, inner);
@@ -51,7 +57,7 @@ pub(super) fn draw_test_panel(app: &mut App, frame: &mut Frame, area: Rect) {
     }
     let view_h = usize::from(inner.height);
     let lines: Vec<Line> = app
-        .test_results
+        .test_cases()
         .iter()
         .enumerate()
         .take(view_h)
@@ -61,7 +67,7 @@ pub(super) fn draw_test_panel(app: &mut App, frame: &mut Frame, area: Rect) {
                 Status::Fail => ("\u{2717} ", Style::default().fg(Color::Red)),
                 Status::Ignore => ("\u{25cb} ", theme::dim()),
             };
-            let row = Line::from(vec![Span::styled(icon, style), Span::raw(r.name.clone())]);
+            let row = Line::from(vec![Span::styled(icon, style), Span::raw(r.label.clone())]);
             if i == app.test_selected {
                 row.style(theme::selected())
             } else {

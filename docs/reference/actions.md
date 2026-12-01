@@ -955,7 +955,10 @@ A handful of ids are dynamically suffixed (`view.theme:Dark`, `script:my_script`
 | `tools.tasks` | Tasks… | Menu |
 | `tools.terminal` | Show/Hide Terminal | Menu |
 | `tools.test` | Run Tests | Menu |
+| `tools.test_next_failure` | Next Failed Test | Menu |
+| `tools.test_output` | Show Test Output | Menu |
 | `tools.test_panel` | Toggle Test Panel | Menu |
+| `tools.test_rerun` | Rerun Selected Test | Menu |
 | `tools.text_info` | Text… | Menu |
 | `tools.todo_finder` | Find TODOs… | Menu |
 | `tools.todo_tree` | Todo Tree | Menu |
@@ -1030,4 +1033,4 @@ A handful of ids are dynamically suffixed (`view.theme:Dark`, `script:my_script`
 | `workspace.open` | Open Workspace from File… | Menu |
 | `workspace.save` | Save Workspace into File… | Menu |
 
-**1023 actions.**
+**1026 actions.**

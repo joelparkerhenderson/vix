@@ -220,11 +220,19 @@ understand real block nesting. Supported: Rust, Python, Go,
 JavaScript/TypeScript, Ruby (RSpec and Minitest), and Elixir. Not
 implemented: Java, Erlang, F#.
 
+The command runs with its output captured for the Test panel and its results
+merged into the panel's suite (T818, `crates/vix-test-runner/spec`), so the
+row it produces has the same identity as one from a full run and can be
+rerun from the panel. The Python command passes `-v`
+(`python -m pytest -v FILE::NAME`) so pytest prints the per-test line the
+panel parses.
+
 `vix_tasks::test_at_point::tests_in_file` (T726) applies the same rules to a
 whole file and lists every test in file order as `(line, TestMatch)`, the line
 being the one that names the test (Rust: the `fn` line after `#[test]`). The
 host draws a local **Run test** code lens on each of those lines where the
-language server put no lens of its own (see `spec/ide-parity`).
+language server put no lens of its own (see `spec/ide-parity`); running one
+goes through the same Test panel capture as test-at-point.
 `knows_tests_in(ext)` says whether either function knows a test syntax for a
 file extension, so the host skips copying a buffer's text for a file in which
 they would find nothing — a 100 MB log, say (T749).

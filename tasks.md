@@ -10777,7 +10777,7 @@ were not exercised.
   child's pid/status, name the failed child on stderr and block dependents,
   tested by running the rendered plan under `sh`. Still open: Repeat Last Task
   cwd/matcher, and the Windows renderer's acceptance case.
-- [ ] **T818 — Stable test identity and suite outcome.** Verified: two Cargo
+- [x] **T818 — Stable test identity and suite outcome.** Verified: two Cargo
   targets both emitting `tests::round_trip` (one fail, one pass) collapse to a
   single passing row because results key on display name; a pytest line ending
   `PASSED [100%]` yields no row; a nonzero exit with zero parsed failures can
@@ -10790,11 +10790,14 @@ were not exercised.
   target+case; pytest progress suffix; collection/compile failure; a runner
   that discovers zero tests; keyboard path from failed row to source to rerun.
   `crates/vix-test-runner/src/lib.rs`, `crates/vix-tasks/src/test_at_point.rs`
-  **Partly done (branch `fix/t811-test-identity`):** results keyed by
-  (target, name) from cargo's `Running`/`Doc-tests` headers, pytest progress
-  suffix stripped, nonzero exit with no parsed failure is a failed suite. Still
-  open: stable ids for rerun-only-that-case, raw-output link, test-at-point and
-  code-lens integration, cancelled/unrecognized outcomes.
+  (Done: `vix-test-runner` keys cases by `TestId` {runner, target, package,
+  case} and gives the run a `SuiteOutcome` (passed, failed, no tests, process
+  failed, unrecognized, cancelled); each case links to its raw-output line and
+  builds a rerun of only that target+case (cargo selectors, pytest node ids);
+  reruns, test-at-point and the Run-test lens merge into the panel; Tools →
+  Next Failed Test / Rerun Selected Test / Show Test Output give the keyboard
+  path. Unit tests in the crate and `tui/src/app/test_panel.rs`, e2e in
+  `tui/tests/integration/editing.rs`.)
 - [ ] **T819 — Report the real outcome of a previewed multi-file edit.**
   The refactor preview diff clears the code-action chooser; applying a
   workspace edit separately writes closed files in a loop and may skip an
