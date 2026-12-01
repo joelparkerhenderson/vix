@@ -28,7 +28,10 @@ pub(crate) mod target;
 mod transport;
 
 #[cfg(feature = "ssh")]
-pub use agent_boot::{AgentMode, AgentStatus, same_platform};
+pub use agent_boot::{
+    AgentMode, AgentSource, AgentStatus, Libc, LocalPlatform, RemotePlatform, agent_sources,
+    default_static_agents, pinned_agent_sha256, same_platform, static_agent_target,
+};
 #[cfg(feature = "ssh")]
 pub use authority::{ShellAuthority, SshAuthority, SshOptions, SshTransport};
 pub use target::{SshTarget, TargetError};

@@ -31,6 +31,8 @@ fuzz_target!(|data: &[u8]| {
             for (l, e) in lazy.entries.iter().zip(&bundle.entries) {
                 assert_eq!(l.reference(), e.reference());
                 assert_eq!(l.summary, e.summary);
+                // T815: names, identifiers and source read the same both ways.
+                assert_eq!(l.context(), e.context());
                 assert!(l.resource.is_null());
             }
         }

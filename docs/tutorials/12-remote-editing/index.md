@@ -325,9 +325,13 @@ remote_agent = "installed"   # default: use one that is already there
 # remote_agent = "off"       # shell commands only
 ```
 
-With `"upload"`, and only when the remote machine runs the same operating
-system on the same processor architecture, Vix copies its own binary into
-that cache folder. The remote side checks the copy's SHA-256 before it is
+With `"upload"`, Vix copies its own binary into that cache folder when the
+remote machine runs the same operating system on the same processor
+architecture; a Linux machine it cannot run on (Alpine and other musl
+systems, another architecture, or any Linux from a Mac or Windows) gets the
+statically linked musl build of the same version instead, if you put it in
+`~/.local/share/vix/agents/<version>/<target>/vix` (Vix never downloads it).
+The status bar ends the host's name with `· agent` or `· shell`. The remote side checks the copy's SHA-256 before it is
 made executable; on any mismatch the copy is deleted. Upload is off by
 default because it writes a large executable into your remote home over
 what may be a slow link. The setting applies to containers too.

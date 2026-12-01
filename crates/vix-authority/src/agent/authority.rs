@@ -104,6 +104,10 @@ impl Authority for AgentAuthority {
         "agent"
     }
 
+    fn access_mode(&self) -> crate::AccessMode {
+        crate::AccessMode::Agent
+    }
+
     fn read(&self, path: &Path) -> io::Result<Vec<u8>> {
         io(self.client.read_all(path))
     }

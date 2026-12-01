@@ -135,8 +135,11 @@ pub struct Settings {
     /// this version already on the remote machine, on its `PATH` or in
     /// `~/.cache/vix/agent/<version>/`, and never upload one), `"upload"`
     /// (also copy this `vix` there when it has none and the remote
-    /// operating system and machine match; the copy's SHA-256 is checked on
-    /// the remote side before it is made executable) or `"off"` (shell
+    /// operating system and machine match, or, for a Linux machine this
+    /// build cannot run on, the static musl build from the local agent
+    /// store `~/.local/share/vix/agents/<version>/<target>/vix` (T801); the
+    /// copy's SHA-256 is checked on the remote side before it is made
+    /// executable) or `"off"` (shell
     /// commands only). Any other value behaves as `"installed"`.
     pub remote_agent: String,
     /// What the editor's change gutter compares against (T664): `"head"`

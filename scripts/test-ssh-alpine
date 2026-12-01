@@ -1,0 +1,118 @@
+#!/bin/sh
+# Run the T801 musl check against a real sshd in a throwaway Alpine container:
+# the SSH authority's shell scripts on BusyBox (login shell `ash`), then the
+# remote agent uploaded from a local agent store and used
+# (crates/vix-authority/spec/agent/index.md, "Which binary is sent").
+#
+#     scripts/test-ssh-alpine path/to/static/vix
+#
+# The argument is this version's statically linked musl build for this
+# machine's architecture (for x86_64:
+# `cargo build --profile dist -p vix-tui --target x86_64-unknown-linux-musl`;
+# scripts/check-static-binary checks it). Needs `docker` (or a docker CLI
+# that talks to podman) and the OpenSSH client. The GitHub-only `alpine-sshd`
+# job of .github/workflows/ssh.yml runs exactly this script.
+#
+# Everything lives in one private temporary directory, removed on exit, and
+# one container, removed on exit: it never reads or writes ~/.ssh, the SSH
+# agent or a system sshd. The container's sshd listens on 127.0.0.1 only,
+# on $VIX_TEST_SSH_PORT (default 22023), takes only the generated key, and
+# the client checks its generated host key (StrictHostKeyChecking=yes).
+set -eu
+
+bin=${1:?usage: scripts/test-ssh-alpine path/to/static/vix}
+port=${VIX_TEST_SSH_PORT:-22023}
+root=$(cd "$(dirname "$0")/.." && pwd)
+[ -x "$bin" ] || {
+	echo "test-ssh-alpine: $bin is not an executable" >&2
+	exit 1
+}
+real_ssh=$(command -v ssh) || {
+	echo "test-ssh-alpine: no ssh client on PATH" >&2
+	exit 1
+}
+case $(uname -m) in
+x86_64 | amd64) triple=x86_64-unknown-linux-musl ;;
+aarch64 | arm64) triple=aarch64-unknown-linux-musl ;;
+*)
+	echo "test-ssh-alpine: no static Vix target for $(uname -m)" >&2
+	exit 1
+	;;
+esac
+
+umask 077
+dir=$(mktemp -d "${TMPDIR:-/tmp}/vix-alpine.XXXXXX")
+dir=$(cd "$dir" && pwd -P)
+ctr=
+# shellcheck disable=SC2329 # invoked by the EXIT trap
+cleanup() {
+	[ -n "$ctr" ] && docker rm -f "$ctr" >/dev/null 2>&1 || true
+	rm -rf "$dir"
+}
+trap cleanup EXIT
+trap 'exit 130' INT TERM
+
+mkdir -p "$dir/store/$triple" "$dir/bin"
+cp "$bin" "$dir/store/$triple/vix"
+ssh-keygen -q -t ed25519 -N '' -C vix-test-client -f "$dir/id_ed25519"
+
+# An unprivileged user `vix` whose login shell is BusyBox ash; its locked
+# password is replaced by `*` (no password, but not locked), which sshd
+# requires for a key login.
+ctr=$(docker run -d -p "127.0.0.1:$port:22" alpine:3 sh -c '
+	apk add --no-cache openssh >/dev/null &&
+	ssh-keygen -A >/dev/null &&
+	adduser -D -s /bin/sh vix &&
+	sed -i "s/^vix:!/vix:*/" /etc/shadow &&
+	mkdir -p -m 700 /home/vix/.ssh &&
+	touch /tmp/ready &&
+	while [ ! -s /home/vix/.ssh/authorized_keys ]; do sleep 0.2; done &&
+	exec /usr/sbin/sshd -D -e -o PasswordAuthentication=no -o AllowTcpForwarding=no')
+tries=0
+until docker exec "$ctr" test -e /tmp/ready 2>/dev/null; do
+	tries=$((tries + 1))
+	[ "$tries" -lt 300 ] || {
+		docker logs "$ctr" >&2
+		exit 1
+	}
+	sleep 0.2
+done
+docker exec -i "$ctr" sh -c 'cat > /home/vix/.ssh/authorized_keys && chmod 600 /home/vix/.ssh/authorized_keys && chown -R vix:vix /home/vix/.ssh' <"$dir/id_ed25519.pub"
+printf 'vix-test-alpine %s\n' "$(docker exec "$ctr" cut -d' ' -f1,2 /etc/ssh/ssh_host_ed25519_key.pub)" >"$dir/known_hosts"
+
+cat >"$dir/ssh_config" <<EOF
+Host vix-test-alpine
+	HostName 127.0.0.1
+	Port $port
+	User vix
+	HostKeyAlias vix-test-alpine
+	UserKnownHostsFile $dir/known_hosts
+	GlobalKnownHostsFile /dev/null
+	StrictHostKeyChecking yes
+	UpdateHostKeys no
+	CheckHostIP no
+	IdentityFile $dir/id_ed25519
+	IdentitiesOnly yes
+	IdentityAgent none
+	PasswordAuthentication no
+	KbdInteractiveAuthentication no
+EOF
+printf '#!/bin/sh\nexec %s -F %s "$@"\n' "$real_ssh" "$dir/ssh_config" >"$dir/bin/ssh"
+chmod 700 "$dir/bin/ssh"
+
+tries=0
+until "$dir/bin/ssh" -o BatchMode=yes -o ConnectTimeout=2 vix-test-alpine true 2>"$dir/probe.log"; do
+	tries=$((tries + 1))
+	if [ "$tries" -ge 40 ]; then
+		echo "test-ssh-alpine: could not log in to the Alpine sshd on 127.0.0.1:$port" >&2
+		cat "$dir/probe.log" >&2
+		docker logs "$ctr" >&2
+		exit 1
+	fi
+	sleep 0.5
+done
+echo "test-ssh-alpine: Alpine sshd up on 127.0.0.1:$port"
+
+cd "$root"
+PATH="$dir/bin:$PATH" VIX_TEST_SSH_ALPINE_HOST=vix-test-alpine VIX_TEST_STATIC_AGENTS="$dir/store" \
+	cargo test -p vix-authority --features ssh --test ssh -- --exact a_real_musl_host_takes_the_agent --nocapture

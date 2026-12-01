@@ -54,7 +54,9 @@ mod url;
 #[cfg(feature = "net")]
 pub mod net;
 
-pub use bundle::{Bundle, Entry, parse_bundle, parse_bundle_lazy};
+pub use bundle::{
+    Bundle, Entry, EntryContext, Identifier, PersonName, parse_bundle, parse_bundle_lazy,
+};
 pub use outcome::{Issue, OperationOutcome, parse_operation_outcome};
 pub use panel::BundlePanel;
 pub use profile::{Auth, Profile, TokenRequest, parse_token_response};

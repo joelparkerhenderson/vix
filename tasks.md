@@ -10540,7 +10540,7 @@ every task does; none is started.
   owners. A pure parser with unit tests and a fuzz target (it reads repository
   text), and an integration test on a nested match.
 
-- [ ] **T801 — Remote SSH on Alpine and other musl hosts: give them the agent.**
+- [x] **T801 — Remote SSH on Alpine and other musl hosts: give them the agent.** (Done: `agent_sources` picks this binary or the static musl build per the agent spec's table, from the find round trip's new C-library field; the static build comes from the local agent store `<data dir>/vix/agents/<version>/<target>/vix`, trusted by path, or refused when the build pins another SHA-256 (`VIX_AGENT_SHA256_<TARGET>`, none set yet); remote SHA-256 and version checks kept; status bar `· agent`/`· shell` via `Authority::access_mode`; BusyBox sweep in `spec/ssh` (`stat %W` prints `W`); tests: unit table, four fake-`ssh` musl/glibc cases, `remote_agent.rs` status bar, opt-in `VIX_TEST_STATIC_AGENTS` docker run and `a_real_musl_host_takes_the_agent` with `scripts/test-ssh-alpine` + GitHub `alpine-sshd` job. Left, needing release decisions: Vix does not fetch the release asset (the release ships it only as `.tar.xz`, and needs pinned hashes or a signing key so the checksum cannot come from the asset's own page); no `aarch64-unknown-linux-musl` release build.)
   The shell-script layer already runs on BusyBox and Alpine (the conformance
   suite passes against an `alpine` container and an `alpine:3` pod,
   [`crates/vix-authority/spec/container`](crates/vix-authority/spec/container/index.md)).
@@ -10731,7 +10731,8 @@ evaluation and a site safety assessment). FHIR R4 is the comparison point.
   Bundles of increasing size on a named machine, then choose paging, lazy row
   formatting or a size cap. Treat a partial or unreadable response as its own
   result state.
-- [ ] **T815 — Bundle summaries for worldwide names and same-name records.**
+- [x] **T815 — Bundle summaries for worldwide names and same-name records.**
+  (Done: `vix_fhir::Entry::context()` gives an `EntryContext` {`PersonName` (supplied text from any current name, else unordered `Parts`), labelled `Identifier`s with system, `meta.source`}; `summary` prefers text from any current name; the viewer labels name parts (`García (family), Lucía (given)`), shows the first identifier per row and a detail area with every identifier + system and reference/status/`fullUrl`/`meta.source` together; columns narrow and cut by screen width; two-space gaps keep the right-to-left pass per field. Tests: `crates/vix-fhir/src/bundle.rs` unit, `tui/src/ui/fhir.rs` unit, e2e `tui/tests/integration/fhir.rs` (same-name records from two sources, a single-part name, an Arabic supplied name, keyboard selection at 40 columns).)
   The summary prefers the first supplied name, else "family, given" (one
   imposed ordering). Prefer supplied display text, label identifier systems,
   show resource reference and source context together. Test same-name
