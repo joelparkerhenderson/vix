@@ -58,6 +58,22 @@ impl App {
         debug_assert!(self.git_branch.is_none());
     }
 
+    /// No fetching git command ever runs (T800f).
+    pub fn poll_git_fetch(&mut self) {
+        debug_assert!(self.git_branch.is_none());
+    }
+
+    /// No fetching git command ever runs (T800f).
+    #[must_use]
+    pub fn git_fetch_busy(&self) -> bool {
+        false
+    }
+
+    /// No fetching git command to wait for (T800f).
+    pub fn wait_for_git_fetch(&mut self) {
+        debug_assert!(self.git_branch.is_none());
+    }
+
     /// Nothing is ever dirty.
     #[must_use]
     pub fn git_dirty(&self) -> bool {

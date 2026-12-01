@@ -164,6 +164,8 @@ impl App {
         self.poll_file_index();
         // Install the background git refresh `start` began (T830).
         self.poll_git_refresh();
+        // A blame, file history or revision fetched in a partial clone (T800f).
+        self.poll_git_fetch();
         // Hits of the background workspace search (T869).
         self.poll_workspace_search();
         // Screen-reader mode: keep the status message just shown.
@@ -204,6 +206,7 @@ impl App {
             || self.file_index_busy()
             || self.git_refresh_busy()
             || self.inline_blame_busy()
+            || self.git_fetch_busy()
             || self.workspace_search_busy()
         {
             Duration::from_millis(50)
