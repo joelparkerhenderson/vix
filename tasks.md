@@ -10694,7 +10694,7 @@ evaluation and a site safety assessment). FHIR R4 is the comparison point.
   cases: matching, missing and differing `MSA-2`, a negative acknowledgment, a
   timeout; label commit and application outcomes separately in the reply
   summary tab (status line is done).
-- [ ] **T809 — HL7 character sets and wire fidelity.** Outgoing text is UTF-8
+- [x] **T809 — HL7 character sets and wire fidelity.** (Done: `vix_hl7::charset` encodes and decodes `ASCII`, `UNICODE UTF-8`, `8859/1` and `8859/15` by `MSH-18`; an unsupported declaration or unencodable character is refused before sending, naming the set (and line/column); the reply tab names its set, counts undecodable bytes and keeps the original bytes as a hex dump; `tests/wire_fixtures.rs` checks hand-written fixtures against the crate and an independent reference codec plus a proptest; App tests in `tui/tests/integration/hl7.rs`. Not done: multi-byte sets (`ISO IR87`, `GB 18030-2000`, UTF-16, …) are refused, `\Xhh\` escapes still decode as UTF-8, and editor files are read as UTF-8.) Outgoing text is UTF-8
   and the reply view uses lossy UTF-8; a site declaring another `MSH-18` could
   see altered names. Test UTF-8, a supported legacy encoding with a synthetic
   accented name, and an unsupported declaration (explicit diagnostic); preserve

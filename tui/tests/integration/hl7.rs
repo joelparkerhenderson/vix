@@ -141,6 +141,121 @@ mod send {
         assert!(app.status.contains("AA"), "{}", app.status);
     }
 
+    /// Serve one MLLP exchange on 127.0.0.1: return the port and a handle
+    /// yielding the received payload; the reply is written back framed.
+    fn serve_once(reply: Vec<u8>) -> (u16, std::thread::JoinHandle<Vec<u8>>) {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let server = std::thread::spawn(move || {
+            let (mut conn, _) = listener.accept().unwrap();
+            let mut deframer = vix::hl7::mllp::Deframer::new(1 << 16);
+            let mut buf = [0u8; 1024];
+            let payload = loop {
+                let n = conn.read(&mut buf).unwrap();
+                assert!(n > 0);
+                if let Some(p) = deframer.push(&buf[..n]).unwrap().into_iter().next() {
+                    break p;
+                }
+            };
+            conn.write_all(&vix::hl7::mllp::frame(&reply)).unwrap();
+            payload
+        });
+        (port, server)
+    }
+
+    /// Tools → HL7 Send… to 127.0.0.1:port and wait for the outcome.
+    fn send_to(app: &mut App, port: u16) {
+        app.run_action("tools.hl7_send");
+        for c in format!("127.0.0.1:{port}").chars() {
+            app.on_key(key(c));
+        }
+        app.on_key(enter());
+        wait_until(
+            app,
+            App::poll_hl7,
+            |a| !a.hl7_running(),
+            Duration::from_secs(10),
+        );
+    }
+
+    const LATIN1: &str = "MSH|^~\\&|SEND|FAC|RECV|FAC|202401011200||ADT^A01|MSG0002|P|2.5||||||8859/1\nPID|1||12345^^^HOSP^MR||MÜLLER^JOSÉ";
+
+    #[test]
+    fn hl7_send_writes_and_reads_a_declared_legacy_charset() {
+        // The ACK is itself in 8859/1: "Reçu" has c, cedilla (0xE7).
+        let ack: &[u8] =
+            b"MSH|^~\\&|RECV|FAC|SEND|FAC|2024||ACK|9|P|2.5||||||8859/1\rMSA|AA|MSG0002|Re\xe7u M\xdcLLER";
+        let (port, server) = serve_once(ack.to_vec());
+        let mut app = app_at(Path::new("."));
+        app.editor.new_tab_with_content(LATIN1);
+        send_to(&mut app, port);
+        let sent = server.join().unwrap();
+        assert!(
+            sent.ends_with(b"||M\xdcLLER^JOS\xc9\r"),
+            "the accented name goes out in 8859/1, one byte per letter: {sent:x?}"
+        );
+        let text = app.editor.active_tab().unwrap().text();
+        assert!(
+            text.contains("Reçu MÜLLER"),
+            "decoded by its own MSH-18: {text}"
+        );
+        assert!(text.contains("8859/1"), "the tab names the set: {text}");
+        assert!(
+            text.contains(&vix::hl7::hex_dump(ack)),
+            "the original bytes are kept for inspection: {text}"
+        );
+        assert!(!text.contains('\u{FFFD}'), "{text}");
+        assert!(app.status.contains("AA"), "{}", app.status);
+    }
+
+    #[test]
+    fn hl7_send_refuses_an_unsupported_charset_by_name() {
+        let mut app = app_at(Path::new("."));
+        app.editor
+            .new_tab_with_content(&LATIN1.replace("8859/1", "ISO IR87"));
+        app.run_action("tools.hl7_send");
+        for c in "127.0.0.1:9".chars() {
+            app.on_key(key(c));
+        }
+        app.on_key(enter());
+        assert!(!app.hl7_running(), "nothing is sent");
+        assert!(
+            app.status.contains("ISO IR87") && app.status.contains("8859/15"),
+            "the diagnostic names the set and what is supported: {}",
+            app.status
+        );
+    }
+
+    #[test]
+    fn hl7_send_refuses_a_character_the_declared_set_cannot_write() {
+        let mut app = app_at(Path::new("."));
+        app.editor
+            .new_tab_with_content(&LATIN1.replace("8859/1", "ASCII"));
+        app.run_action("tools.hl7_send");
+        for c in "127.0.0.1:9".chars() {
+            app.on_key(key(c));
+        }
+        app.on_key(enter());
+        assert!(!app.hl7_running(), "nothing is sent");
+        assert!(app.status.contains("ASCII"), "{}", app.status);
+        assert_eq!(app.editor.cursor_line(), 1, "the cursor is put on it");
+    }
+
+    #[test]
+    fn hl7_reply_in_an_unsupported_charset_keeps_its_bytes() {
+        let (port, server) = serve_once(
+            b"MSH|^~\\&|RECV|FAC|SEND|FAC|2024||ACK|9|P|2.5||||||BIG-5\rMSA|AA|MSG0001|\xa4\xa4"
+                .to_vec(),
+        );
+        let mut app = app_at(Path::new("."));
+        app.editor.new_tab_with_content(MESSAGE);
+        send_to(&mut app, port);
+        server.join().unwrap();
+        let text = app.editor.active_tab().unwrap().text();
+        assert!(text.contains("BIG-5"), "{text}");
+        assert!(text.contains("a4 a4"), "original bytes shown: {text}");
+    }
+
     #[test]
     fn hl7_send_reports_a_refused_connection() {
         let port = {

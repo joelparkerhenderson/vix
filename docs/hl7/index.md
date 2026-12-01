@@ -54,6 +54,22 @@ used by most HL7 v2 interfaces).
    `Acknowledgement AA for message MSG0001`, then the reply's numbered view. The
    status line shows the code (`AA`/`CA` accepted; `AE`/`AR`/`CE`/`CR` rejected).
 
+### Character sets
+
+Vix writes the message in the character set its `MSH-18` field declares and
+reads the reply in the set the reply declares. Supported: `ASCII`,
+`UNICODE UTF-8`, `8859/1` (Latin-1) and `8859/15` (Latin-9). A message that
+declares nothing is sent as UTF-8.
+
+- If `MSH-18` names another set (for example `ISO IR87`), nothing is sent and
+  the status line names it.
+- If a character cannot be written in the declared set (a `€` under `8859/1`,
+  an `É` under `ASCII`), nothing is sent, the status line gives its line and
+  column, and the cursor moves onto it.
+- The reply tab says which set the reply was read in, how many bytes (if any)
+  could not be decoded, and ends with the reply's original bytes as a hex dump,
+  so nothing is lost when a reply declares a set Vix does not support.
+
 Timeouts apply to connecting, writing and waiting for the reply, and a failure
 (host not found, refused, timed out, closed early, malformed reply) is shown as
 a message without opening a tab.

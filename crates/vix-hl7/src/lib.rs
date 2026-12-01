@@ -23,6 +23,7 @@
 )]
 
 mod ack;
+pub mod charset;
 mod escape;
 mod message;
 pub mod mllp;
@@ -33,6 +34,10 @@ mod path;
 mod view;
 
 pub use ack::{Ack, AckCode, control_id_of};
+pub use charset::{
+    Charset, Declared, Decoded, Reply, Unencodable, WireError, decode_message, encode_message,
+    hex_dump,
+};
 pub use escape::{escape, unescape};
 pub use message::{Component, Delimiters, Field, Message, Repetition, Segment};
 pub use panel::Panel;
