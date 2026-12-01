@@ -256,6 +256,135 @@ mod send {
         assert!(text.contains("a4 a4"), "original bytes shown: {text}");
     }
 
+    /// The acknowledgement outcome matrix through the real App (T808): each
+    /// reply comes back over a loopback socket, and the reply tab labels the
+    /// `MSA-2` check, the commit stage and the application stage on separate
+    /// lines while the status line says the one thing that matters most.
+    #[test]
+    fn hl7_reply_tab_labels_the_ack_outcome_matrix() {
+        let accepted = t!("ui.hl7_stage_accepted").to_string();
+        let error = t!("ui.hl7_stage_error").to_string();
+        let rejected = t!("ui.hl7_stage_rejected").to_string();
+        let commit_none = t!("ui.hl7_stage_commit_not_reported").to_string();
+        let app_none = t!("ui.hl7_stage_application_not_reported").to_string();
+        let id_match = t!("ui.hl7_ack_id_match", id = "MSG0001").to_string();
+        let id_missing = t!("ui.hl7_ack_id_missing", expected = "MSG0001").to_string();
+        let id_differs = t!(
+            "ui.hl7_ack_id_differs",
+            got = "MSG9999",
+            expected = "MSG0001"
+        )
+        .to_string();
+        let accept = |c: &str| t!("status.hl7_reply_accept", code = c).to_string();
+        let nak = |c: &str| t!("status.hl7_reply_nak", code = c).to_string();
+        let cases: Vec<(&str, &str, &str, &str, String)> = vec![
+            // (MSA, MSA-2 line, commit, application, status)
+            (
+                "MSA|AA|MSG0001",
+                &id_match,
+                &commit_none,
+                &accepted,
+                accept("AA"),
+            ),
+            (
+                "MSA|AA",
+                &id_missing,
+                &commit_none,
+                &accepted,
+                t!("status.hl7_reply_unnamed", expected = "MSG0001").to_string(),
+            ),
+            (
+                "MSA|AA|MSG9999",
+                &id_differs,
+                &commit_none,
+                &accepted,
+                t!(
+                    "status.hl7_reply_mismatch",
+                    expected = "MSG0001",
+                    got = "MSG9999"
+                )
+                .to_string(),
+            ),
+            (
+                "MSA|AE|MSG0001|bad",
+                &id_match,
+                &commit_none,
+                &error,
+                nak("AE"),
+            ),
+            (
+                "MSA|AR|MSG0001",
+                &id_match,
+                &commit_none,
+                &rejected,
+                nak("AR"),
+            ),
+            (
+                "MSA|CA|MSG0001",
+                &id_match,
+                &accepted,
+                &app_none,
+                t!("status.hl7_reply_commit", code = "CA").to_string(),
+            ),
+            ("MSA|CE|MSG0001", &id_match, &error, &app_none, nak("CE")),
+            ("MSA|CR|MSG0001", &id_match, &rejected, &app_none, nak("CR")),
+        ];
+        for (msa, id_line, commit, application, status) in cases {
+            let (port, server) = serve_once(
+                format!("MSH|^~\\&|RECV|FAC|SEND|FAC|2024||ACK|9|P|2.5\r{msa}").into_bytes(),
+            );
+            let mut app = app_at(Path::new("."));
+            app.editor.new_tab_with_content(MESSAGE);
+            send_to(&mut app, port);
+            server.join().unwrap();
+            let text = app.editor.active_tab().unwrap().text();
+            let lines: Vec<&str> = text.lines().collect();
+            assert_eq!(lines.get(1).copied(), Some(id_line), "{msa}: {text}");
+            assert_eq!(
+                lines.get(2).copied(),
+                Some(t!("ui.hl7_ack_commit", outcome = commit).as_ref()),
+                "{msa}: {text}"
+            );
+            assert_eq!(
+                lines.get(3).copied(),
+                Some(t!("ui.hl7_ack_application", outcome = application).as_ref()),
+                "{msa}: {text}"
+            );
+            assert_eq!(app.status, status, "{msa}");
+        }
+    }
+
+    /// A peer that takes the message and never answers: the send gives up
+    /// after the reply timeout, says so, and opens no tab (T808).
+    #[test]
+    fn hl7_send_times_out_on_a_silent_peer() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let (done_tx, done_rx) = std::sync::mpsc::channel::<()>();
+        let holder = std::thread::spawn(move || {
+            let (conn, _) = listener.accept().unwrap();
+            // Hold the connection open, silent, until the test has its answer.
+            let _ = done_rx.recv_timeout(Duration::from_secs(20));
+            drop(conn);
+        });
+        let mut app = app_at(Path::new("."));
+        app.hl7_send_options.reply_timeout = Duration::from_millis(300);
+        app.hl7_send_options.io_timeout = Duration::from_millis(300);
+        app.editor.new_tab_with_content(MESSAGE);
+        let tabs_before = app.editor.tabs.len();
+        send_to(&mut app, port);
+        let _ = done_tx.send(());
+        holder.join().unwrap();
+        assert!(!app.hl7_running());
+        assert_eq!(app.editor.tabs.len(), tabs_before, "no reply tab");
+        let last = app.messages.items.last().map(|m| m.text.clone());
+        assert_eq!(
+            last,
+            Some(t!("msg.hl7_error", error = t!("msg.hl7_err_timeout")).to_string()),
+        );
+        assert!(!last.unwrap_or_default().contains("DOE"), "no PHI echoed");
+    }
+
     #[test]
     fn hl7_send_reports_a_refused_connection() {
         let port = {

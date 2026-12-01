@@ -51,8 +51,23 @@ used by most HL7 v2 interfaces).
    there is no default and nothing is sent anywhere you did not type.
 3. Press **Enter**. The send runs in the background; the editor stays usable.
 4. The reply opens in a new **read-only** tab: a line such as
-   `Acknowledgement AA for message MSG0001`, then the reply's numbered view. The
-   status line shows the code (`AA`/`CA` accepted; `AE`/`AR`/`CE`/`CR` rejected).
+   `Acknowledgement AA for message MSG0001`, then three outcome lines, then the
+   reply's numbered view. The status line shows the code (`AA`/`CA` accepted;
+   `AE`/`AR`/`CE`/`CR` rejected).
+
+### Reading the acknowledgement
+
+The three outcome lines keep apart what the reply does and does not say:
+
+- **Message id (MSA-2)**: whether the reply names the message you sent (its
+  `MSH-10`), is missing the id, or names another message. A missing or
+  different id is never reported as success, whatever the code.
+- **Commit stage**: whether the receiving system accepted the message for
+  safe keeping (`CA` accepted, `CE` error, `CR` rejected). An original-mode
+  code (`AA`/`AE`/`AR`) does not report this stage separately.
+- **Application stage**: whether the receiving application processed it
+  (`AA` accepted, `AE` error, `AR` rejected). A commit-only `CA`/`CE`/`CR`
+  does not report it: the application's answer, if any, comes separately.
 
 ### Character sets
 
