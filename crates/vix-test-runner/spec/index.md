@@ -49,14 +49,15 @@ A case is keyed by a `TestId`, never by its label:
 | Field     | cargo                                                                 | pytest                       |
 | --------- | --------------------------------------------------------------------- | ---------------------------- |
 | `runner`  | `Cargo`                                                               | `Pytest`                     |
-| `target`  | the `Running …` / `Doc-tests …` header in force (`unittests src/lib.rs`, `tests/it.rs`, `doc-tests my_crate`) | the node id's file           |
+| `target`  | the `Running …` / `Doc-tests …` header in force: the unit tests of a source file, an integration-test file, or `doc-tests my_crate` | the node id's file           |
 | `package` | from the test binary path (below); empty when it does not say         | empty                        |
 | `case`    | the libtest path (`tests::round_trip`)                                | the node id after the file (`TestA::test_x[1]`) |
 
 Any other runner's `NAME VERDICT` line is `Runner::Other` with only a case.
-So `tests::round_trip` failing in `src/lib.rs` and passing in `tests/it.rs` is
+So `tests::round_trip` failing in the library's unit tests and passing in an
+integration test is
 two rows; only rows whose case name repeats across targets show the target
-in their label (`tests::round_trip [unittests src/lib.rs]`). The same id
+in their label (the case, then the target in brackets). The same id
 drives the row, its source location, its raw-output link and its rerun.
 
 The package comes from cargo's per-package build directory
@@ -69,8 +70,8 @@ its file, so its package stays unknown and the rerun omits `-p`.
 **Rerun** (`TestId::rerun_command`) builds one command for exactly that case:
 
 - cargo: `cargo test [-p PACKAGE] SELECTOR -- --exact CASE`, the selector from
-  the target: `--lib`, `--bins` (`src/main.rs`), `--bin NAME`
-  (`src/bin/NAME.rs`), `--test NAME`, `--bench NAME`, `--example NAME`, `--doc`;
+  the target: `--lib`, `--bins` (the package's main binary), `--bin NAME` (a
+  binary under the bin directory), `--test NAME`, `--bench NAME`, `--example NAME`, `--doc`;
 - pytest: `python -m pytest -v FILE::CASE`;
 - another runner: none (the action says it cannot rerun that row).
 
@@ -93,7 +94,7 @@ this order:
 | `ProcessFailed` | nonzero exit after a compile/collection error line (`error:`, `error[…]`, pytest `ERROR …`, `= ERRORS =`) | error, with the exit code         |
 | `NoTests`       | no cases, and a line saying none ran (`running 0 tests`, `collected 0 items`, `no tests ran`) | warning                           |
 | `ProcessFailed` | any other nonzero exit (a crash after some passes)                    | error, with the exit code         |
-| `Unrecognized`  | exit 0 but no recognised result line                                  | warning                           |
+| `Unrecognized`  | exit 0 but no recognized result line                                  | warning                           |
 | `Passed`        | otherwise                                                             | info, with the tally              |
 
 cargo's own `error: test failed, to rerun …` note after failing tests is not
