@@ -103,6 +103,12 @@ fn item_right(it: &crate::menu::Item) -> String {
     }
 }
 
+/// Screen cells `s` takes as the terminal draws it (a wide CJK character is
+/// two), so a translated dropdown is sized and padded as it is drawn.
+fn cells(s: &str) -> usize {
+    unicode_width::UnicodeWidthStr::width(s)
+}
+
 /// Width budget for a dropdown holding `items`: 2 borders + leading + trailing
 /// space (= 4), plus a 1-column gap so the label and the right indicator never
 /// touch. Minimum 14.
@@ -113,9 +119,9 @@ pub(super) fn dropdown_width(items: &[crate::menu::Item]) -> u16 {
             if it.is_separator() {
                 return 0;
             }
-            let right = item_right(it).chars().count();
+            let right = cells(&item_right(it));
             let gap = usize::from(it.has_submenu() || !it.shortcut.is_empty());
-            it.label().chars().count().plus(right).plus(4).plus(gap)
+            cells(&it.label()).plus(right).plus(4).plus(gap)
         })
         .max()
         .unwrap_or(12)
@@ -156,7 +162,7 @@ fn render_dropdown(
             }
             let label = it.label();
             let right = item_right(it);
-            let pad = text_w.minus(label.chars().count().plus(right.chars().count()).plus(2));
+            let pad = text_w.minus(cells(&label).plus(cells(&right)).plus(2));
             let style = if selected == Some(offset.plus(vis)) {
                 theme::selected()
             } else {
