@@ -755,19 +755,7 @@ impl App {
         {
             return shared.to_string();
         }
-        let relative = path
-            .strip_prefix(&self.root)
-            .ok()
-            .map(Path::to_path_buf)
-            .or_else(|| {
-                let auth = crate::authority::current();
-                let (file, root) = (
-                    auth.canonicalize(path).ok()?,
-                    auth.canonicalize(&self.root).ok()?,
-                );
-                file.strip_prefix(root).ok().map(Path::to_path_buf)
-            });
-        relative
+        self.path_under_root(path)
             .as_deref()
             .unwrap_or(path)
             .to_string_lossy()

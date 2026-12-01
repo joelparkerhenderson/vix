@@ -43,15 +43,6 @@ updates:
       # evaluator.
       - dependency-name: "evalexpr"
         versions: [">=12.0.0"]
-      # A breaking API change past this version, hit and reverted while
-      # triaging a grouped update — not a policy block like evalexpr's, just
-      # unmigrated. Lift once someone updates the call sites: 0.18's
-      # Parser::new/set_size take NonZeroU16 and Screen's *_formatted/*_diff
-      # return String (vix-terminal, the Cowork terminal mirror in
-      # tui/src/app/cowork.rs). getrandom (0.4, ::fill) and ureq (3.x) had
-      # the same kind of ignore until their call sites were migrated.
-      - dependency-name: "vt100"
-        versions: [">=0.16.0"]
     groups:
       cargo-minor-and-patch:
         applies-to: version-updates
@@ -78,15 +69,6 @@ updates:
       # evaluator.
       - dependency-name: "evalexpr"
         versions: [">=12.0.0"]
-      # A breaking API change past this version, hit and reverted while
-      # triaging a grouped update — not a policy block like evalexpr's, just
-      # unmigrated. Lift once someone updates the call sites: 0.18's
-      # Parser::new/set_size take NonZeroU16 and Screen's *_formatted/*_diff
-      # return String (vix-terminal, the Cowork terminal mirror in
-      # tui/src/app/cowork.rs). getrandom (0.4, ::fill) and ureq (3.x) had
-      # the same kind of ignore until their call sites were migrated.
-      - dependency-name: "vt100"
-        versions: [">=0.16.0"]
     groups:
       gui-cargo-minor-and-patch:
         applies-to: version-updates
@@ -111,15 +93,6 @@ updates:
       # evaluator.
       - dependency-name: "evalexpr"
         versions: [">=12.0.0"]
-      # A breaking API change past this version, hit and reverted while
-      # triaging a grouped update — not a policy block like evalexpr's, just
-      # unmigrated. Lift once someone updates the call sites: 0.18's
-      # Parser::new/set_size take NonZeroU16 and Screen's *_formatted/*_diff
-      # return String (vix-terminal, the Cowork terminal mirror in
-      # tui/src/app/cowork.rs). getrandom (0.4, ::fill) and ureq (3.x) had
-      # the same kind of ignore until their call sites were migrated.
-      - dependency-name: "vt100"
-        versions: [">=0.16.0"]
     groups:
       matrix-cargo-minor-and-patch:
         applies-to: version-updates

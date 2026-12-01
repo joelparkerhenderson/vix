@@ -158,7 +158,12 @@ impl App {
         // The workspace folder holding the file, else the workspace root.
         let folder = path
             .as_ref()
-            .and_then(|p| folders.iter().find(|f| p.starts_with(f)).cloned())
+            .and_then(|p| {
+                folders
+                    .iter()
+                    .find(|f| super::relative_under(f, p).is_some())
+                    .cloned()
+            })
             .unwrap_or(root);
         set("WORKSPACE_FOLDER", path_text(&folder));
         set("WORKSPACE_NAME", name_text(&folder));
@@ -172,7 +177,7 @@ impl App {
             set("TM_DIRECTORY", p.parent().and_then(path_text));
             set(
                 "RELATIVE_FILEPATH",
-                path_text(p.strip_prefix(&folder).unwrap_or(p)),
+                path_text(super::relative_under(&folder, p).as_deref().unwrap_or(p)),
             );
         }
         let ed = &mut tab.editor;
@@ -340,5 +345,28 @@ mod tests {
             .set_selection_range(0, 4);
         a.insert_snippet_body("{ $TM_SELECTED_TEXT }");
         assert_eq!(a.editor.active_tab().unwrap().text(), "{ body }");
+    }
+
+    /// A workspace root given through a symlink: the tab holds the file's
+    /// canonical path, yet `RELATIVE_FILEPATH` is still relative to the
+    /// workspace folder, which is named as the workspace gave it.
+    #[cfg(unix)]
+    #[test]
+    fn relative_filepath_is_relative_under_a_symlinked_root() {
+        let target = temp("snippet-vars-real");
+        std::fs::create_dir_all(target.join("src")).unwrap();
+        std::fs::write(target.join("src/main.rs"), "fn main() {}\n").unwrap();
+        let holder = temp("snippet-vars-link");
+        let link = holder.join("ws");
+        std::os::unix::fs::symlink(&target, &link).unwrap();
+        let mut a = app_at(&link);
+        a.editor.open(&link.join("src/main.rs"), false).unwrap();
+        let v = a.snippet_variables_at(&fixed_now());
+        let get = |n: &str| v.variable(n).unwrap_or_default();
+        let rel = Path::new("src").join("main.rs");
+        assert_eq!(get("RELATIVE_FILEPATH"), rel.to_str().unwrap());
+        assert_eq!(get("WORKSPACE_FOLDER"), link.to_str().unwrap());
+        let _ = std::fs::remove_dir_all(&holder);
+        let _ = std::fs::remove_dir_all(&target);
     }
 }
