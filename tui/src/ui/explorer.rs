@@ -30,8 +30,12 @@ fn explorer_rows(app: &App, top: usize, end: usize) -> Vec<Vec<Span<'static>>> {
         .get(top..end)
         .unwrap_or(&[])
         .iter()
-        .map(|n| {
+        .zip(top..)
+        .map(|(n, row)| {
             let indent = "  ".repeat(n.depth);
+            if let Some(hidden) = app.explorer.hidden_at(row) {
+                return vec![Span::raw(indent), more_row(hidden)];
+            }
             let glyph = if n.is_symlink {
                 icon::LINK
             } else if n.is_dir {
@@ -68,6 +72,20 @@ fn explorer_rows(app: &App, top: usize, end: usize) -> Vec<Vec<Span<'static>>> {
             spans
         })
         .collect()
+}
+
+/// The dimmed "… N more not shown" text of a directory's row past its row
+/// cap (`crates/vix-left-dock/spec`, "Large directories").
+fn more_row(hidden: crate::left_dock::Hidden) -> Span<'static> {
+    let text = if hidden.at_least {
+        t!("ui.explorer_more_at_least", n = hidden.count)
+    } else {
+        t!("ui.explorer_more", n = hidden.count)
+    };
+    Span::styled(
+        text.to_string(),
+        Style::default().add_modifier(Modifier::DIM),
+    )
 }
 
 /// Draw the file explorer in the left dock. The left dock keeps only its top
@@ -160,4 +178,55 @@ pub(super) fn draw_explorer(app: &mut App, frame: &mut Frame, area: Rect) {
     } else {
         Rect::default()
     };
+}
+
+#[cfg(test)]
+mod tests {
+    use ratatui::{Terminal, backend::TestBackend};
+
+    use crate::settings::Settings;
+    use crate::test_scratch::ScratchApp;
+
+    /// The text of a drawn frame, one line per row.
+    fn screen(app: &mut crate::app::App) -> String {
+        let mut term = Terminal::new(TestBackend::new(100, 40)).unwrap();
+        term.draw(|f| crate::ui::draw(app, f)).unwrap();
+        let buf = term.backend().buffer();
+        (0..buf.area.height)
+            .map(|y| {
+                (0..buf.area.width)
+                    .map(|x| buf[(x, y)].symbol())
+                    .collect::<String>()
+            })
+            .collect::<Vec<_>>()
+            .join("\n")
+    }
+
+    #[test]
+    fn a_crowded_workspace_shows_a_more_row_not_every_entry() {
+        let mut app = ScratchApp::new(Settings::default());
+        let ws = app.workspace().to_path_buf();
+        for i in 0..3_000 {
+            std::fs::write(ws.join(format!("f{i:04}.txt")), "").unwrap();
+        }
+        app.explorer.set_dir_caps(50, 10_000);
+        assert_eq!(app.explorer.nodes.len(), 51);
+        app.explorer.last();
+        let text = screen(&mut app);
+        let more = t!("ui.explorer_more", n = 2_950).to_string();
+        // The dock is narrow: its row shows the message's start.
+        let head: String = more.chars().take(14).collect();
+        assert!(text.contains(&head), "{text}");
+        // The selected more-row is no file: nothing opens from it.
+        assert!(app.explorer.selected_node().is_none());
+
+        // Cut at the scan cap, the count is a lower bound.
+        app.explorer.set_dir_caps(50, 1_000);
+        app.explorer.last();
+        let text = screen(&mut app);
+        let more = t!("ui.explorer_more_at_least", n = 950).to_string();
+        // The dock is narrow: its row shows the message's start.
+        let head: String = more.chars().take(14).collect();
+        assert!(text.contains(&head), "{text}");
+    }
 }

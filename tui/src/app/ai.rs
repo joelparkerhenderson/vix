@@ -381,11 +381,14 @@ impl App {
         // A private, unpredictable temp file (0600, O_EXCL) so a local attacker
         // can't pre-plant a symlink at the name and redirect the write, nor read
         // the buffer contents left behind in a shared /tmp.
-        let Ok(tmp) = crate::fileops::write_private_temp("vix-ai", text.as_bytes()) else {
+        // The guard deletes the file when the reader thread is done with it,
+        // when the spawn below fails, or (`App::on_exit`) on quit.
+        let Ok(tmp) = crate::fileops::PrivateTempFile::create("vix-ai", text.as_bytes()) else {
             self.status = t!("status.ai_no_input").to_string();
             return None;
         };
-        let path = tmp.display().to_string();
+        let tmp = std::sync::Arc::new(tmp);
+        let path = tmp.path().display().to_string();
         let cmd = self.settings.ai_command_line(prompt, &path);
         // `ai_command_line` always redirects the shell's own stdin from
         // `path` (`< "…"`) unless the template uses `{file}` instead, so
@@ -414,12 +417,13 @@ impl App {
         let stdout = child.stdout.take().expect("piped stdout");
         let child = std::sync::Arc::new(std::sync::Mutex::new(child));
         self.ai_cli_child = Some(std::sync::Arc::clone(&child));
+        self.ai_cli_temp = std::sync::Arc::downgrade(&tmp);
         let (tx, rx) = std::sync::mpsc::channel();
         let reader_child = child;
         std::thread::spawn(move || {
             let (out, status) = read_capped_and_reap(stdout, &reader_child, MAX_AI_CLI_OUTPUT);
             // The input file is no longer needed once the CLI has exited.
-            let _ = std::fs::remove_file(&tmp);
+            drop(tmp);
             let success = status.and_then(|s| s.code()) == Some(0);
             // Normalize CRLF to LF unconditionally, not `cfg(windows)`-gated:
             // a Windows console command's text-mode output can be
@@ -1667,6 +1671,42 @@ mod tests {
             .recv_timeout(std::time::Duration::from_secs(20))
             .expect("the killed child is reaped");
         assert_ne!(status.and_then(|s| s.code()), Some(0));
+    }
+
+    /// An AI command that waits for `stop` to exist, then prints its input.
+    #[cfg(all(unix, feature = "tasks"))]
+    fn ai_waiting_on(app: &mut App, stop: &std::path::Path) {
+        let stop = stop.display().to_string().replace('\'', "'\\''");
+        app.settings.ai_command =
+            format!("while [ ! -e '{stop}' ]; do sleep 0.05; done; cat {{file}}");
+    }
+
+    #[cfg(all(unix, feature = "tasks"))]
+    #[test]
+    fn the_ai_prompt_file_goes_when_the_cli_ends_and_on_exit() {
+        let dir = temp("ai-temp");
+        let stop = dir.join("stop");
+        let mut app = app_at(&dir);
+        ai_waiting_on(&mut app, &stop);
+        let rx = app.spawn_ai_cli("p", "hello").expect("the CLI starts");
+        let path = app.ai_cli_temp.upgrade().unwrap().path().to_path_buf();
+        assert!(path.exists(), "the CLI reads it while it runs");
+        std::fs::write(&stop, "").unwrap();
+        let msg = rx
+            .recv_timeout(std::time::Duration::from_secs(30))
+            .expect("the CLI finishes");
+        assert!(matches!(msg, AiMsg::Done(ref s) if s == "hello"));
+        assert!(!path.exists(), "removed once the CLI has exited");
+        assert!(app.ai_cli_temp.upgrade().is_none());
+
+        // Quitting while the CLI still runs removes it too.
+        std::fs::remove_file(&stop).unwrap();
+        let _rx = app.spawn_ai_cli("p", "again").expect("the CLI starts");
+        let path = app.ai_cli_temp.upgrade().unwrap().path().to_path_buf();
+        assert!(path.exists());
+        app.on_exit();
+        assert!(!path.exists(), "removed on exit");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

@@ -29,7 +29,9 @@ the same dialog, and the OC menu.
   and only `LocalAuthority` streams), `read_to_string_guarded`, `write` (plain, truncating),
   `write_atomic`, `write_text_in_file_encoding`, `metadata`,
   `symlink_metadata`, `exists`/`is_dir`/`is_file`, `canonicalize`,
-  `read_dir`, `create_dir_all`, `rename`, `remove_file`, `remove_path`,
+  `read_dir`, `read_dir_limited` (at most `limit` entries and whether there
+  are more; the default lists everything and keeps the first `limit`,
+  `LocalAuthority` stops reading at the limit), `create_dir_all`, `rename`, `remove_file`, `remove_path`,
   `move_path`, `copy_recursive`, `trash`, `is_unwritable`, `walk_files`,
   `which`, and `command`; and `write_atomic_if_unchanged` (T712), an atomic
   write that refuses with a `WriteConflict` (`WriteConflict::is`) when the

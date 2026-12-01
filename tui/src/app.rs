@@ -775,6 +775,9 @@ struct RunningCommand {
     child: std::sync::Arc<std::sync::Mutex<std::process::Child>>,
     /// The command line, for the completion notification.
     label: String,
+    /// A private temp file the command reads, deleted when the command is
+    /// done with (this is dropped) or on quit.
+    temp: Option<crate::fileops::PrivateTempFile>,
 }
 
 #[cfg(feature = "ai")]
@@ -2862,6 +2865,10 @@ pub struct App {
     /// terminate it cleanly instead of orphaning it on quit.
     #[cfg(feature = "ai")]
     ai_cli_child: Option<std::sync::Arc<std::sync::Mutex<std::process::Child>>>,
+    /// The latest AI CLI's prompt file, owned by its reader thread (which
+    /// deletes it when the CLI exits); `App::on_exit` deletes one still in use.
+    #[cfg(feature = "ai")]
+    ai_cli_temp: std::sync::Weak<crate::fileops::PrivateTempFile>,
     /// The theme name currently applied as a menu hover/keyboard preview (reverted
     /// to the committed theme when the menu closes or the pointer leaves it).
     theme_preview: Option<String>,
@@ -3342,6 +3349,8 @@ impl App {
             ai_replace: None,
             #[cfg(feature = "ai")]
             ai_cli_child: None,
+            #[cfg(feature = "ai")]
+            ai_cli_temp: std::sync::Weak::new(),
             ai_panel: None,
             terminals: crate::terminal::Tabs::default(),
             ai_diff: None,
@@ -14617,6 +14626,7 @@ impl App {
             rx,
             child,
             label: label.to_string(),
+            temp: None,
         });
     }
 
@@ -14803,12 +14813,25 @@ impl App {
         self.lsp.shutdown();
         self.dap.stop();
         self.cancel_command();
+        // The killed command's temp file goes now: its reader thread may not
+        // get to finish before the process ends.
+        if let Some(t) = self
+            .running_command
+            .as_ref()
+            .and_then(|rc| rc.temp.as_ref())
+        {
+            t.remove();
+        }
         #[cfg(feature = "ai")]
         if let Some(child) = self.ai_cli_child.take() {
             let _ = child
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner)
                 .kill();
+        }
+        #[cfg(feature = "ai")]
+        if let Some(t) = self.ai_cli_temp.upgrade() {
+            t.remove();
         }
         // A native agent's turn is interrupted, and it and its tools stopped.
         #[cfg(feature = "ai-agents")]

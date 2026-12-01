@@ -1036,6 +1036,52 @@ pub fn write_private_temp(prefix: &str, data: &[u8]) -> io::Result<PathBuf> {
     })
 }
 
+/// A [`write_private_temp`] file that deletes itself: on
+/// [`PrivateTempFile::remove`], or when the last owner drops it. Hold it for
+/// as long as something reads the file (a child process given its path), so
+/// the file goes away when that ends, fails, or is cancelled.
+#[derive(Debug)]
+pub struct PrivateTempFile {
+    /// The file's path.
+    path: PathBuf,
+    /// Set once the file has been removed, so it is removed at most once.
+    removed: std::sync::atomic::AtomicBool,
+}
+
+impl PrivateTempFile {
+    /// Write `data` to a new private temp file, as [`write_private_temp`] does.
+    ///
+    /// # Errors
+    ///
+    /// As [`write_private_temp`].
+    pub fn create(prefix: &str, data: &[u8]) -> io::Result<Self> {
+        write_private_temp(prefix, data).map(|path| Self {
+            path,
+            removed: std::sync::atomic::AtomicBool::new(false),
+        })
+    }
+
+    /// The file's path.
+    #[must_use]
+    pub fn path(&self) -> &Path {
+        &self.path
+    }
+
+    /// Delete the file now. Only the first call (or the drop, if none came
+    /// first) deletes; a file already gone is not an error.
+    pub fn remove(&self) {
+        if !self.removed.swap(true, Ordering::SeqCst) {
+            let _ = fs::remove_file(&self.path);
+        }
+    }
+}
+
+impl Drop for PrivateTempFile {
+    fn drop(&mut self) {
+        self.remove();
+    }
+}
+
 /// Core of [`write_private_temp`] with explicit directory, retry budget, and
 /// sequence generator.
 fn write_private_temp_in(
@@ -2298,6 +2344,27 @@ mod tests {
         assert_eq!(fs::read(&b).unwrap(), b"two");
         let _ = fs::remove_file(&a);
         let _ = fs::remove_file(&b);
+    }
+
+    #[test]
+    fn a_private_temp_file_is_removed_once_on_remove_or_drop() {
+        let t = PrivateTempFile::create("vix-guard", b"data").unwrap();
+        let path = t.path().to_path_buf();
+        assert_eq!(fs::read(&path).unwrap(), b"data");
+        t.remove();
+        assert!(!path.exists());
+        // A second removal (and the drop) touches nothing, even a new file
+        // that took the name.
+        fs::write(&path, b"other").unwrap();
+        t.remove();
+        drop(t);
+        assert!(path.exists());
+        fs::remove_file(&path).unwrap();
+
+        let t = PrivateTempFile::create("vix-guard", b"x").unwrap();
+        let path = t.path().to_path_buf();
+        drop(t);
+        assert!(!path.exists(), "dropping it removes the file");
     }
 
     #[test]
