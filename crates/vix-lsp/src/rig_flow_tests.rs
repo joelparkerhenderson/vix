@@ -331,17 +331,34 @@ fn server_requests_are_answered_so_the_server_never_stalls() {
 }
 
 #[test]
-fn apply_edit_is_surfaced_and_acknowledged_as_applied() {
+fn apply_edit_is_surfaced_and_answered_with_the_hosts_outcome() {
     let mut rig = Rig::open();
-    let events = rig.deliver(
+    let mut events = rig.deliver(
         json!({"jsonrpc": "2.0", "id": 8, "method": "workspace/applyEdit",
-                                    "params": {"edit": edit_a("zz")}}),
+                                    "params": {"edit": edit_a("zz"), "label": "Rename"}}),
     );
-    assert!(matches!(events.as_slice(), [LspEvent::WorkspaceEdit(f)] if f[0].0 == file()));
+    // T819: nothing is acknowledged before the host has tried the edit.
+    rig.quiet("an apply-edit request before the host answers");
+    let Some(LspEvent::ApplyEditRequest {
+        ticket,
+        label,
+        edits,
+    }) = events.pop()
+    else {
+        panic!("an apply-edit request");
+    };
+    assert_eq!(edits[0].0, file());
+    assert_eq!(label.as_deref(), Some("Rename"));
+    assert_eq!(ticket.language(), LANG);
+    rig.lsp
+        .answer_apply_edit(&ticket, false, Some("b.rs: permission denied"));
     assert_eq!(
         rig.sent()[0],
-        json!({"jsonrpc": "2.0", "id": 8, "result": {"applied": true}})
+        json!({"jsonrpc": "2.0", "id": 8,
+               "result": {"applied": false, "failureReason": "b.rs: permission denied"}})
     );
+    rig.lsp.answer_apply_edit(&ticket, true, None);
+    assert_eq!(rig.sent()[0]["result"], json!({"applied": true}));
     // An empty edit is acknowledged without an event.
     let events = rig.deliver(
         json!({"jsonrpc": "2.0", "id": 9, "method": "workspace/applyEdit",

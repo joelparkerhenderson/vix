@@ -171,6 +171,7 @@ mod trust;
 mod tutor;
 mod undo_tree;
 mod whats_new;
+mod workspace_edit;
 
 use std::collections::VecDeque;
 use std::ops::ControlFlow;
@@ -2584,6 +2585,12 @@ pub struct App {
     pub(crate) regex_tester: Option<crate::regex_tool::Tester>,
     /// Code-action chooser (LSP quick fixes / refactors), when open.
     pub(crate) code_actions: Option<CodeActionMenu>,
+    /// A previewed code action's edit, waiting behind its diff tab to be
+    /// applied or cancelled (T819).
+    pub(crate) pending_preview: Option<workspace_edit::PendingPreview>,
+    /// The files the last multi-file edit changed, with their state before
+    /// it, for `lsp.revert_workspace_edit` (T819).
+    last_workspace_edit: Option<Vec<workspace_edit::Changed>>,
     /// Code lenses per file (T726): server and local lenses, refresh
     /// debounce and pending resolves. See `app/code_lens.rs`.
     pub(crate) code_lenses: code_lens::LensMap,
@@ -3270,6 +3277,8 @@ impl App {
             calculator: None,
             regex_tester: None,
             code_actions: None,
+            pending_preview: None,
+            last_workspace_edit: None,
             code_lenses: code_lens::LensMap::new(),
             doc_extras: doc_links::DocExtrasMap::new(),
             pomodoro: None,
@@ -4327,6 +4336,9 @@ impl App {
             "edit.shrink_selection" | "lsp.shrink_selection" => self.request_selection_range(false),
             "lsp.highlight" => self.request_document_highlight(),
             "lsp.linked_edit" => self.request_linked_editing(),
+            "lsp.apply_previewed_edit" => self.apply_previewed_edit(),
+            "lsp.cancel_previewed_edit" => self.cancel_previewed_edit(),
+            "lsp.revert_workspace_edit" => self.revert_workspace_edit(),
             "view.inlay_hints" => self.toggle_inlay_hints(),
             "editor.fold_toggle" => {
                 self.org_install_fold_ranges();
@@ -8342,7 +8354,12 @@ impl App {
             } => self.on_hierarchy_results(direction, &locations),
             crate::lsp::LspEvent::DocumentSymbols(syms) => self.show_document_symbols(&syms),
             crate::lsp::LspEvent::WorkspaceSymbols(syms) => self.show_workspace_symbols(&syms),
-            crate::lsp::LspEvent::WorkspaceEdit(edits) => self.apply_workspace_edit(&edits),
+            crate::lsp::LspEvent::WorkspaceEdit(edits) => {
+                self.apply_workspace_edit(&edits);
+            }
+            crate::lsp::LspEvent::ApplyEditRequest { ticket, edits, .. } => {
+                self.on_server_apply_edit(&ticket, &edits);
+            }
             crate::lsp::LspEvent::WillFileOperations { edits, last } => {
                 self.on_will_file_ops_reply(&edits, last);
             }
