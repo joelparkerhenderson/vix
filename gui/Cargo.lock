@@ -12817,6 +12817,7 @@ name = "vix-large-file"
 version = "3.1.0"
 dependencies = [
  "memchr",
+ "unicode-width",
  "vix-input",
 ]
 
