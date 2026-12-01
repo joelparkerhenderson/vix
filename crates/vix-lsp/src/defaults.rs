@@ -83,13 +83,9 @@ pub const BUILTINS: &[Builtin] = &[
 /// program `on_path` finds.
 #[must_use]
 pub fn available(user: &[LspServer], on_path: impl Fn(&str) -> bool) -> Vec<LspServer> {
-    let covered = |ext: &str| {
-        user.iter()
-            .any(|s| s.extensions.iter().any(|e| e.eq_ignore_ascii_case(ext)))
-    };
     BUILTINS
         .iter()
-        .filter(|b| !b.extensions.iter().any(|e| covered(e)))
+        .filter(|b| !covered_by(user, b))
         .filter_map(|b| {
             let command = b
                 .candidates
@@ -104,18 +100,38 @@ pub fn available(user: &[LspServer], on_path: impl Fn(&str) -> bool) -> Vec<LspS
         .collect()
 }
 
+/// Whether any of `user`'s servers handles one of `builtin`'s extensions,
+/// in which case the built-in is never added.
+fn covered_by(user: &[LspServer], builtin: &Builtin) -> bool {
+    builtin.extensions.iter().any(|ext| {
+        user.iter()
+            .any(|s| s.extensions.iter().any(|e| e.eq_ignore_ascii_case(ext)))
+    })
+}
+
 /// The built-in server [`available`] would start for a file with extension
 /// `ext`, by program name, if any.
+///
+/// Only the candidates of the built-ins that handle `ext` are looked up on
+/// `PATH` (none for an extension no built-in handles, such as `.log`):
+/// this runs every time a file opens in a workspace with no trust decision
+/// yet, and each lookup is a `stat` per `PATH` entry (T830).
 #[must_use]
 pub fn program_for(
     user: &[LspServer],
     ext: &str,
     on_path: impl Fn(&str) -> bool,
 ) -> Option<String> {
-    available(user, on_path)
-        .into_iter()
-        .find(|s| s.extensions.iter().any(|e| e.eq_ignore_ascii_case(ext)))
-        .and_then(|s| s.command.into_iter().next())
+    BUILTINS
+        .iter()
+        .filter(|b| b.extensions.iter().any(|e| e.eq_ignore_ascii_case(ext)))
+        .filter(|b| !covered_by(user, b))
+        .find_map(|b| {
+            b.candidates
+                .iter()
+                .find_map(|c| c.first().filter(|program| on_path(program)))
+        })
+        .map(|program| (*program).to_string())
 }
 
 #[cfg(test)]
@@ -176,6 +192,74 @@ mod tests {
         assert_eq!(program_for(&[], "txt", |_| true), None);
         let user = [server("rust", &["rs"], &["mine"])];
         assert_eq!(program_for(&user, "rs", |_| true), None);
+    }
+
+    /// The old `program_for`: everything [`available`] finds, then the one
+    /// for `ext`.
+    fn program_for_oracle(
+        user: &[LspServer],
+        ext: &str,
+        on_path: impl Fn(&str) -> bool,
+    ) -> Option<String> {
+        available(user, on_path)
+            .into_iter()
+            .find(|s| s.extensions.iter().any(|e| e.eq_ignore_ascii_case(ext)))
+            .and_then(|s| s.command.into_iter().next())
+    }
+
+    #[test]
+    fn program_for_agrees_with_available_for_every_extension() {
+        let programs: Vec<&str> = BUILTINS
+            .iter()
+            .flat_map(|b| b.candidates.iter().filter_map(|c| c.first().copied()))
+            .collect();
+        let users = [
+            Vec::new(),
+            vec![server("rust", &["rs"], &["mine"])],
+            vec![
+                server("js", &["JS"], &["mine"]),
+                server("y", &["yml"], &["y"]),
+            ],
+        ];
+        let mut exts: Vec<&str> = BUILTINS
+            .iter()
+            .flat_map(|b| b.extensions.iter().copied())
+            .collect();
+        exts.extend(["RS", "Py", "txt", "log", ""]);
+        // Every program installed, none, and each one alone or missing alone.
+        let mut installs: Vec<Vec<&str>> = vec![programs.clone(), Vec::new()];
+        for p in &programs {
+            installs.push(vec![p]);
+            installs.push(programs.iter().copied().filter(|q| q != p).collect());
+        }
+        for user in &users {
+            for installed in &installs {
+                let on_path = |p: &str| installed.contains(&p);
+                for ext in &exts {
+                    assert_eq!(
+                        program_for(user, ext, on_path),
+                        program_for_oracle(user, ext, on_path),
+                        "{ext} with {installed:?} and {user:?}"
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn program_for_looks_up_only_the_extensions_own_candidates() {
+        let asked = std::cell::RefCell::new(Vec::new());
+        let on_path = |p: &str| {
+            asked.borrow_mut().push(p.to_string());
+            false
+        };
+        assert_eq!(program_for(&[], "log", on_path), None);
+        assert!(asked.borrow().is_empty(), "{:?}", asked.borrow());
+        assert_eq!(program_for(&[], "py", on_path), None);
+        assert_eq!(
+            *asked.borrow(),
+            ["pyright-langserver", "basedpyright-langserver", "pylsp"]
+        );
     }
 
     #[test]
