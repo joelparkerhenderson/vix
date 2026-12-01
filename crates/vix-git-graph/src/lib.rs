@@ -1032,11 +1032,14 @@ mod tests {
             CheckoutTarget::Branch("topic".to_string())
         );
         // Invalid commit SHA fails validation before running git.
-        let bad = c("--bad", &[]);
-        assert!(matches!(
-            checkout(std::path::Path::new("."), &bad),
-            Err(GraphError::InvalidArgument(_))
-        ));
+        #[cfg(feature = "process")]
+        {
+            let bad = c("--bad", &[]);
+            assert!(matches!(
+                checkout(std::path::Path::new("."), &bad),
+                Err(GraphError::InvalidArgument(_))
+            ));
+        }
     }
 
     #[test]

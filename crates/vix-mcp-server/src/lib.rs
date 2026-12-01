@@ -449,7 +449,7 @@ const MAX_LINE_BYTES: usize = 16 * 1024 * 1024;
 /// # Errors
 ///
 /// Returns the first read or write error, including `InvalidData` when a line
-/// exceeds [`MAX_LINE_BYTES`].
+/// exceeds 16 MiB.
 pub fn serve<H: Host, R: BufRead, W: Write>(
     server: &mut Server<H>,
     mut input: R,

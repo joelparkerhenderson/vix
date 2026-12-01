@@ -2237,16 +2237,8 @@ mod tests {
         }
     }
 
-    /// A throwaway repository: `f` and `sub/f` at the top level and in a
-    /// subdirectory, with distinct contents, committed. Returns the top level.
-    ///
-    /// The fixture's own git commands never read the developer's global or
-    /// system config, and the repo's local config turns signing off, so a
-    /// global `commit.gpgsign=true` neither signs nor waits for a
-    /// passphrase (T792).
-    #[cfg(feature = "process")]
     /// A repository's `diff.external` never runs, and diffs still work.
-    #[cfg(unix)]
+    #[cfg(all(unix, feature = "process"))]
     #[test]
     fn a_repo_configured_external_diff_never_runs() {
         use std::os::unix::fs::PermissionsExt as _;
@@ -2276,6 +2268,14 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    /// A throwaway repository: `f` and `sub/f` at the top level and in a
+    /// subdirectory, with distinct contents, committed. Returns the top level.
+    ///
+    /// The fixture's own git commands never read the developer's global or
+    /// system config, and the repo's local config turns signing off, so a
+    /// global `commit.gpgsign=true` neither signs nor waits for a
+    /// passphrase (T792).
+    #[cfg(feature = "process")]
     fn scratch_repo(tag: &str) -> PathBuf {
         let dir = std::env::temp_dir().join(format!("vix-git-{tag}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);

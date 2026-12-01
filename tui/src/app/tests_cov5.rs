@@ -1175,7 +1175,7 @@ fn ui_popups_calendar_preview_beyond_and_lsp_events_cover_remaining_branches() {
     app.palette = None;
 
     // 4. `app/git.rs`: `git_generate_commit_message` busy + empty staged diff branches.
-    #[cfg(feature = "ai")]
+    #[cfg(all(feature = "ai", feature = "git"))]
     {
         let repo = temp("cov5-git-commit-msg");
         crate::git::run(&repo, &["init"]).unwrap();
