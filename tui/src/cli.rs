@@ -45,7 +45,7 @@ pub struct Cli {
     /// opening a file (e.g. `git show HEAD:path | vix -`). A single
     /// `ssh://[user@]host[:port]/path` (or `/ssh:host:/path`) works on that
     /// folder over SSH (experimental); `docker://[user@]container/path`,
-    /// `podman://…`, `k8s://namespace/pod/container/path` and
+    /// `podman://…`, `nerdctl://…`, `k8s://namespace/pod/container/path` and
     /// `wsl://distro/path` work inside a running container, pod or WSL
     /// distribution. A single folder (`vix .`, `vix ~/src/app`) is opened as
     /// the workspace instead ([`Cli::take_workspace_dir`]).

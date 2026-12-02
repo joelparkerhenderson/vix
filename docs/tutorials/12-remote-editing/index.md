@@ -244,6 +244,7 @@ The other container forms:
 
 ```sh
 vix podman://node@api/~/src     # Podman, as user node, under its home
+vix nerdctl://web/srv/app       # a containerd container, through nerdctl
 vix k8s://dev/web-7f9c/app/srv   # namespace/pod/container in Kubernetes
 vix wsl://Ubuntu/home/me/src     # a WSL distribution (from Windows)
 ```
@@ -268,9 +269,9 @@ docker rm -f vix-demo
 
 You can also start from the container list. Open **OC → Open Workspace in
 Container…** (`oc.open_workspace`). The status line says *Select a running
-container and press w to open a workspace in it*. Highlight a running Docker
-or Podman container and press `w`: the Open Remote prompt opens, filled in
-with `docker://<name>/` (or `podman://…`). Finish the path inside the
+container and press w to open a workspace in it*. Highlight a running Docker,
+Podman or nerdctl container and press `w`: the Open Remote prompt opens,
+filled in with `docker://<name>/` (or `podman://…`, `nerdctl://…`). Finish the path inside the
 container and press Enter.
 
 ## Step 12: Reopen a project in its dev container
@@ -358,7 +359,8 @@ Remote editing is experimental. Today:
 - Stopping a task or closing the terminal ends the local `ssh`; a remote
   program that ignores the closed connection may keep running there.
 - A container without `/bin/sh` (a "distroless" image) can't be opened.
-  nerdctl containers can't be opened by name yet. Kubernetes has been run
+  In a nerdctl container a failing task reports exit status 1 rather than
+  its own. Kubernetes has been run
   against one local cluster; WSL has been tested only against a stand-in
   for `wsl.exe`.
 

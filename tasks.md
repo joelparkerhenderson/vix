@@ -9029,7 +9029,7 @@ so, and the first task of each plan re-checks the facts it depends on.
     status for a missing distribution (assumed -1), and decide whether
     environment values should travel through `WSLENV` instead of argv.
     **Medium.**
-  - [ ] **T718c — nerdctl and pickers.** A `nerdctl://` form once its `exec
+  - [x] **T718c — nerdctl and pickers.** A `nerdctl://` form once its `exec
     -e NAME` behavior is verified (the OC panel refuses it today); a
     Kubernetes pod/container picker (`kubectl get pods -o json`) and a WSL
     distribution picker (`wsl.exe -l -q`) in **File → Open Remote…**, so
@@ -9044,6 +9044,22 @@ so, and the first task of each plan re-checks the facts it depends on.
       Verified against fakes and the real `kubectl`'s template output, not a
       live cluster or Windows. **Left:** nerdctl (not installed here, so
       `exec -e NAME` is still unverified).
+    - **Done 2026-12-02** (`task/t718c`): `nerdctl://[user@]container/path`
+      (`ExecKind::Nerdctl`), the Docker command line, `-e NAME` by name;
+      the OC panel's `w` opens it. Verified against nerdctl 2.3.1 /
+      containerd 2.3.1 in a `colima --runtime containerd` VM: `-e NAME`
+      reads the value from nerdctl's environment (an unset name stays
+      unset), but **`nerdctl exec` always exits 1 for a failed command**,
+      naming the status only on a last `level=fatal msg="exec failed with
+      exit code N"` line; new `Transport::script_status` reads it back
+      (without it the real-engine conformance run fails its three
+      write-conflict checks). nerdctl's own failures (missing, never
+      started, stopped container; no containerd socket) recorded in
+      `crates/vix-authority/spec/container` and matched by `lost`.
+      `VIX_TEST_NERDCTL` (+ `VIX_TEST_NERDCTL_PROGRAM`) runs the suite
+      against a real container; it passed. Not covered: `ssh+nerdctl://`,
+      dev containers on nerdctl, and a process's own exit status in a
+      nerdctl container (`command()` reports nerdctl's 1).
 - [x] **T719 — Optional opt-in CI job against a real local `sshd`.**
   **Small.**
   - **Done 2026-10-30** (`feat/t719-sshd-ci`): `scripts/test-ssh-local`

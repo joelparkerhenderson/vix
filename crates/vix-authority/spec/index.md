@@ -14,8 +14,9 @@ side is in [`spec/remote-editing`](../../../spec/remote-editing/index.md)).
 The remote agent (`vix --remote-agent`, T717, [`spec/agent`](agent/index.md))
 speeds it up when a `vix` of the same version is on the remote machine.
 `ContainerAuthority` (T718, [`spec/container`](container/index.md)) is the
-same shell authority over `docker exec`, `podman exec`, `kubectl exec` or
-`wsl.exe`, installed by `vix docker://…` (`podman://`, `k8s://`, `wsl://`),
+same shell authority over `docker exec`, `podman exec`, `nerdctl exec`,
+`kubectl exec` or `wsl.exe`, installed by `vix docker://…` (`podman://`,
+`nerdctl://`, `k8s://`, `wsl://`),
 the same dialog, and the OC menu.
 
 ## API
@@ -115,7 +116,7 @@ the same dialog, and the OC menu.
   `ShellAuthority<ExecTransport>`. `ssh::quote::sh_argv` is the encoded
   script as an argument vector for a transport that runs no shell first.
 - `container` (T718): `ContainerTarget` and `ExecKind` (always built) parse
-  `docker://`, `podman://`, `k8s://` and `wsl://` names; `ContainerAuthority`,
+  `docker://`, `podman://`, `nerdctl://` (T718c), `k8s://` and `wsl://` names; `ContainerAuthority`,
   `ExecTransport` and `ExecOptions` need the `ssh` feature. See
   [`spec/container`](container/index.md).
 - `remote` (T718): `RemoteTarget`, any remote name (`Ssh` or `Container`),

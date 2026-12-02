@@ -51,6 +51,7 @@ fn every_exec_kind_names_its_scheme_program_and_label() {
     let table = [
         (ExecKind::Docker, "docker", "docker", "docker"),
         (ExecKind::Podman, "podman", "podman", "podman"),
+        (ExecKind::Nerdctl, "nerdctl", "nerdctl", "nerdctl"),
         (ExecKind::Kubernetes, "k8s", "kubectl", "kubernetes"),
         (ExecKind::Wsl, "wsl", "wsl.exe", "wsl"),
     ];

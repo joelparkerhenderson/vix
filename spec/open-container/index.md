@@ -63,8 +63,9 @@ Registries ▸ (Login, Push, Pull), Prune…, **Open Workspace in Container…**
 and **Reopen in Dev Container** (T718).
 
 **Open Workspace in Container…** (`oc.open_workspace`) opens the container
-list; `w` on a running container (Docker or Podman) fills **File → Open
-Remote…**'s prompt with `docker://name/` (or `podman://`) for the path inside.
+list; `w` on a running container (Docker, Podman or nerdctl, T718c) fills
+**File → Open Remote…**'s prompt with `docker://name/` (or `podman://`,
+`nerdctl://`) for the path inside.
 **Reopen in Dev Container** (`oc.devcontainer_reopen`) needs a
 `devcontainer.json` and the `devcontainer` CLI, asks first (it runs the
 project's Dockerfile and lifecycle commands), runs `devcontainer up`, and

@@ -36,6 +36,16 @@ pub trait Transport: Send + Sync + Debug {
     /// statuses are 100–112.
     fn lost(&self, status: i32, stderr: &str) -> bool;
 
+    /// The script's own exit status and stderr, from the `status` and
+    /// `stderr` the transport's command ended with, for a transport that
+    /// reports a failed command its own way (`nerdctl exec` exits 1 and
+    /// names the real status on its last stderr line, T718c). Asked before
+    /// [`Transport::lost`], for a non-zero status only. The default passes
+    /// both through.
+    fn script_status<'a>(&self, status: i32, stderr: &'a str) -> (i32, &'a str) {
+        (status, stderr)
+    }
+
     /// Which hop failed, for a status and message [`Transport::lost`] said
     /// is a loss (T798). A single-hop transport names its own: `ssh` the
     /// host, an engine's `exec` the container; a chained one decides by the
