@@ -415,6 +415,30 @@ checks what the contributor docs say about the workspace against it:
 Adding or removing a crate therefore fails this test until the counts are
 updated, which is the moment to place the crate in the crate map.
 
+### The cookbook's recipes are real (T828)
+
+`docs/cookbook.md` tells readers which menu item, action id and key does each
+job, in fixed forms that `tui/tests/cookbook.rs` checks against the source:
+
+- **A bold menu path** (`**File → Save**`) is a real menu, submenu or item
+  by its English label in `vix_menu::all_menus`; an action id in parentheses
+  after it is the one that item runs. A bold span holding a menu path must not
+  wrap across lines, so none goes unchecked.
+- **A key followed by an action id** (`` `C-s` (`file.save`) ``) is bound to
+  it in the generated `docs/reference/keybindings-apple.md`, or in the keymap
+  named after a comma (`` `C-x C-s` (`file.save`, Emacs) ``); a chord's last
+  key is looked up under its prefix's section. The shared bindings count for
+  every keymap.
+- **Every action id in parentheses** is in `docs/reference/actions.md`, or
+  starts with a dynamic prefix (`view.keymap:`, `view.locale:`, …).
+- The page keeps at least 80 recipes, and the test fails if it finds fewer
+  than 150 menu paths, 25 keys or 150 action ids, so a change in how recipes
+  are written cannot make the checks silently match nothing.
+
+Keys that belong to one panel or dialog (the Git Changes panel, the DB
+workbench, the terminal) are written in bold, not in that form, and are not
+checked.
+
 ### Crate layering rules (T833)
 
 `tui/tests/crate_layering.rs` enforces the five layering rules of

@@ -1,654 +1,871 @@
 # Vix Cookbook
 
-This cookbook contains recipes for common workflows and tasks in Vix. Each
-recipe provides step-by-step instructions to accomplish specific goals.
+Short recipes for everyday jobs in Vix. Each one names the menu item that does
+the job, the action id behind it, and a default key when there is one, then
+links to the page that explains the feature in full.
 
-## Table of Contents
+## How to read a recipe
 
-- [Editing Workflows](#editing-workflows)
-- [Navigation Workflows](#navigation-workflows)
-- [Git Workflows](#git-workflows)
-- [LSP and Code Intelligence](#lsp-and-code-intelligence)
-- [Multi-Cursor Editing](#multi-cursor-editing)
-- [File Management](#file-management)
-- [Search and Replace](#search-and-replace)
-- [Database Workflows](#database-workflows)
-- [Terminal Integration](#terminal-integration)
-- [Org Mode](#org-mode)
+- **Menu paths** such as **File → Save** (`file.save`) are the menu bar's own
+  labels, followed by the action id that item runs. Open the menu bar with
+  `F10` (`view.toggle_menu`) or a click.
+- **Action ids** are the names the command palette, `keybindings.toml` and scripts
+  use. Every one is listed in the [Action Reference](reference/actions.md).
+  Every menu item is also in the command palette: press `C-p` (`tools.palette`),
+  type `>` and part of the item's name.
+- **Keys** are written the way the generated
+  [keybinding references](reference/keybindings-shared.md) write them: `C-` is
+  Ctrl, `A-` is Alt, `S-` is Shift, and a space separates the keys of a chord.
+  A key is for the default **Apple** keymap unless the recipe names another
+  keymap, as in `C-x C-s` (`file.save`, Emacs). Keys shown inside a panel or
+  dialog (the Git Changes panel, the DB workbench, the terminal) belong to that
+  panel and work in every keymap.
 
----
+The menu paths, action ids and keymap keys on this page are checked against
+the menus and keymaps in the source by `tui/tests/cookbook.rs`, so a renamed menu
+item or a moved key fails the build instead of leaving a stale recipe.
 
-## Editing Workflows
+## Contents
 
-### Format code automatically
-
-Vix supports automatic formatting using external formatters.
-
-**Recipe:**
-1. Install a formatter for your language (e.g., `rustfmt`, `prettier`, `black`)
-2. Set the formatter in your config:
-   ```toml
-   [format]
-   command = "prettier --write {file}"
-   ```
-3. Press `Alt+Shift+F` to format the current buffer
-4. Or enable format-on-save:
-   ```toml
-   [format]
-   on_save = true
-   ```
-
-**Languages:** Works with any formatter that reads from stdin or accepts a file path.
-
----
-
-### Toggle between insert and command mode (Vi keymap)
-
-**Recipe:**
-1. Switch to Vi keymap: `View → Keymap → Vi`
-2. Press `i` to enter insert mode
-3. Press `Esc` to return to normal mode
-4. Use `h`, `j`, `k`, `l` for navigation
-5. Use `dd` to delete a line, `yy` to yank (copy)
-
-**Tip:** The Vi keymap provides modal editing for those familiar with Vim.
+- [Getting around](#getting-around)
+- [Editing text](#editing-text)
+- [Transforming text](#transforming-text)
+- [Multiple cursors](#multiple-cursors)
+- [Find and replace](#find-and-replace)
+- [Files, tabs and layout](#files-tabs-and-layout)
+- [Git](#git)
+- [Language servers](#language-servers)
+- [Running, testing and debugging](#running-testing-and-debugging)
+- [Databases](#databases)
+- [HTTP requests](#http-requests)
+- [Org mode](#org-mode)
+- [Making Vix yours](#making-vix-yours)
+- [Remote work and AI](#remote-work-and-ai)
 
 ---
 
-### Use Emacs-style keybindings
+## Getting around
 
-**Recipe:**
-1. Switch to Emacs keymap: `View → Keymap → Emacs`
-2. Use `Ctrl+A` to move to beginning of line
-3. Use `Ctrl+E` to move to end of line
-4. Use `Ctrl+K` to kill (cut) to end of line
-5. Use `Ctrl+Y` to yank (paste)
-6. Use `Alt+F`/`Alt+B` to move forward/backward by word
+### Run any command by name
 
-**Tip:** The Emacs keymap is ideal for users coming from Emacs or other
-readline-based editors.
+1. Press `C-p` (`tools.palette`), or choose **Tools → Command Palette** (`tools.palette`).
+2. Type `>` and a few letters of the command, for example `>stage hunk`.
+3. Press **Enter** to run the highlighted command.
 
----
+Every menu item is listed by its menu path, so typing any part of the path
+finds it. Under the Emacs keymap `A-x` (`tools.palette`, Emacs) opens the same
+palette. See [Command Palette](command-palette/index.md).
 
-## Navigation Workflows
+### Open a file by name
 
-### Navigate to definition
+1. Press `C-p` (`tools.palette`) and type part of the file's path. Space-separated
+   words match independently, so `app git` finds `tui/src/app/git.rs`.
+2. Add `:line` or `:line:column` to land on a position, for example
+   `main.rs:42:10`.
+3. Press **Enter**.
 
-**Recipe:**
-1. Place cursor on a symbol (variable, function, class)
-2. Press `F12` to jump to definition
-3. Press `Alt+Left` to go back to where you were
-4. Or use `Ctrl+Click` on the symbol (if mouse support is enabled)
+See [Command Palette](command-palette/index.md#file-finder).
 
-**Requirements:** LSP server for your language must be installed and running.
+### Go to a line
 
----
+- **Go → Line → Number** (`nav.goto_line`) asks for a line number.
+- Or press `C-p` (`tools.palette`) and type `:` and the number. The cursor previews
+  the line as you type; **Esc** puts it back.
 
-### Navigate to references
+The **Go** menu also jumps by word, sentence, paragraph and section, and
+**Go → Go to Percent…** (`nav.goto_percent`) jumps to a point in a long file.
 
-**Recipe:**
-1. Place cursor on a symbol
-2. Press `Shift+F12` to show all references in a list
-3. Use arrow keys to select a reference
-4. Press `Enter` to jump to it
+### Jump to a symbol
 
-**Tip:** Use `Ctrl+Shift+F12` to show references in a sidebar panel.
+- In this file: **Go → Go to Symbol** (`nav.goto_symbol`), or the palette with an
+  `@` prefix. This works without a language server.
+- In the whole workspace: `C-t` (`nav.goto_workspace_symbol`), or
+  **Tools → Language Server → Workspace Symbols…** (`lsp.workspace_symbols`) when a
+  language server is running.
 
----
+### Go to a definition and back
 
-### Navigate between files in a project
+1. Put the cursor on a name and press `F12` (`nav.goto_definition`), or choose
+   **Tools → Language Server → Go to Definition** (`nav.goto_definition`).
+2. Press `A-Left` (`nav.back`) to return, and `A-Right` (`nav.forward`) to go
+   forward again.
 
-**Recipe:**
-1. Press `Ctrl+P` to open the command palette
-2. Start typing the filename
-3. Use arrow keys to select from matches
-4. Press `Enter` to open the file
-5. Press `Esc` to cancel
+**Tools → Language Server → Peek Definition** (`nav.peek_definition`) shows the
+definition without leaving your place. See
+[Language Server Protocol](language-server-protocol/index.md).
 
-**Tip:** This is a fuzzy finder - you don't need to type the full filename.
-Matching is case-insensitive and can match any part of the path.
+### List every reference to a symbol
 
----
+Put the cursor on the symbol and choose **Go → Go to References**
+(`lsp.references`). Pick a row and press **Enter** to jump to it. This needs a
+running language server.
 
-### Navigate to a specific line number
+### Return to where you were a minute ago
 
-**Recipe:**
-1. Press `Ctrl+G` (Go to Line)
-2. Type the line number
-3. Press `Enter`
+Press `A-j` (`nav.recent_locations`), or choose **Go → Recent Locations…**
+(`nav.recent_locations`), and pick a place from the list of recent cursor
+positions.
 
-**Alternative:** `:` then line number (Vi keymap)
+### Bookmark a line and come back to it
 
----
+1. **Go → Bookmarks → Toggle Bookmark** (`bookmark.toggle`) marks the cursor's line.
+2. **Go → Bookmarks → Next Bookmark** (`bookmark.next`) and
+   **Go → Bookmarks → Previous Bookmark** (`bookmark.prev`) cycle through them.
+3. **Go → Bookmarks → Bookmarks…** (`bookmark.list`) lists them all.
 
-### Navigate to symbol in file
+### Jump anywhere on screen with labels
 
-**Recipe:**
-1. Press `Ctrl+Shift+O` (Go to Symbol)
-2. Start typing the symbol name
-3. Use arrow keys to select from matches
-4. Press `Enter` to jump to the symbol
+Choose **Go → Jump to Line (labels)** (`nav.jump`). Each visible line gets a short
+label; type a label to move the cursor there.
 
-**Tip:** This works with LSP symbols (functions, classes, methods, etc.).
+### Switch to another open file
 
----
+- `C-Tab` (`tab.next`) and `C-BackTab` (`tab.prev`) step through the tabs.
+- Or press `C-p` (`tools.palette`), type `#` and part of the buffer's name.
 
-### Navigate to symbol in workspace
+### Find the key for a command
 
-**Recipe:**
-1. Press `Ctrl+T` (Go to Workspace Symbol)
-2. Start typing the symbol name
-3. Use arrow keys to select from matches across all files
-4. Press `Enter` to open the file and jump to the symbol
-
----
-
-## Git Workflows
-
-### Stage a hunk (partial commit)
-
-**Recipe:**
-1. Open the Git panel: `Alt+G`
-2. Navigate to the file with changes using arrow keys
-3. Press `Enter` to expand the file and see hunks
-4. Navigate to the hunk you want to stage
-5. Press `S` to stage the hunk
-6. Press `Enter` on the file to collapse it
-7. Commit the staged changes: `C` then type commit message, then `Enter`
-
-**Tip:** Use `U` to unstage a hunk, `Shift+S` to stage all changes in a file.
+Press `F1` (`help.shortcuts`), or choose **Help → Keyboard Shortcuts**
+(`help.shortcuts`), for the keys of the keymap you are using. The menus also
+show each item's key on the right. The full tables are in the
+[keybinding references](reference/keybindings-apple.md).
 
 ---
 
-### Review changes before committing
+## Editing text
 
-**Recipe:**
-1. Open the Git panel: `Alt+G`
-2. Press `D` to show the diff for the current file
-3. Review the changes in the diff viewer
-4. Press `Esc` to close the diff
-5. Stage changes with `S` or `Shift+S`
-6. Commit with `C`
+### Comment out lines
 
-**Tip:** Use `Ctrl+D` to cycle through diff views.
+Select the lines (or leave the cursor on one) and press `C-/`
+(`edit.toggle_comment`), or choose **Edit → Comment** (`edit.toggle_comment`). Run it
+again to uncomment. **Edit → Comment Banner** (`edit.comment_banner`) turns the line
+into a boxed banner comment.
 
----
+### Move or duplicate a line
 
-### Create a new branch
+- **Edit → Lines → Move Up** (`edit.move_line_up`) and **Edit → Lines → Move Down**
+  (`edit.move_line_down`) move the line, or every selected line, past its neighbor.
+- **Edit → Lines → Duplicate Line** (`edit.duplicate_line`) copies it below.
+- **Edit → Lines → Join Lines** (`edit.join_lines`) joins the next line onto this one.
 
-**Recipe:**
-1. Open the Git panel: `Alt+G`
-2. Press `B` to create a new branch
-3. Type the branch name
-4. Press `Enter`
+### Wrap a paragraph at a column
 
-**Alternative:** `Git → Branches…` from the menu bar.
+Put the cursor in the paragraph (or select several) and choose **Edit → Wrap**
+(`edit.wrap`). It hard-wraps at the `wrap_column` setting (80 by default). For
+wrapping on screen only, use **View → Editor → Show/Hide Soft Wrap**
+(`view.soft_wrap`).
 
----
+### Surround a selection with brackets or quotes
 
-### Resolve merge conflicts
+Select the text, then choose an item under **Edit → Surround**, for example
+**Edit → Surround → ( Parentheses )** (`edit.surround.paren`) or
+**Edit → Surround → " Double Quotes "** (`edit.surround.double_quote`).
 
-**Recipe:**
-1. When you have merge conflicts, open the Git panel: `Alt+G`
-2. Press `M` to show merge conflicts
-3. Files with conflicts will be listed
-4. Open a file with conflicts
-5. Use the conflict resolver:
-   - `A` to accept the current change
-   - `B` to accept the incoming change
-   - `C` to accept both changes
-   - `E` to edit the conflict manually
-6. Save the file
-7. Mark the conflict as resolved
-8. Commit the resolved changes
+### Bump a number
 
-**Tip:** Use `Ctrl+D` to jump to the next conflict in the file.
+Put the cursor on a number and choose **Edit → Increment Number**
+(`edit.increment_number`) or **Edit → Decrement Number** (`edit.decrement_number`).
+**Edit → Toggle Value** (`edit.toggle_value`) flips a word such as `true` to its
+opposite.
 
----
+### Get back text you copied earlier
 
-### View commit history
+Choose **Edit → Paste from History…** (`edit.paste_from_history`). It lists your last
+30 copies and cuts, newest first; pick one to paste it. See
+[Clipboard](clipboard/index.md#clipboard-history).
 
-**Recipe:**
-1. Open the Git panel: `Alt+G`
-2. Press `L` to open the commit log
-3. Navigate through commits with arrow keys
-4. Press `Enter` to view the diff for a commit
-5. Press `Esc` to return to the log
+### Go back to any earlier version of the buffer
 
-**Tip:** Use `/` to search the commit log by message, author, or hash.
+Choose **Edit → Undo Tree…** (`edit.undo_tree`). Every state of the buffer is listed,
+including the branches you undid away from. Move with **↑**/**↓** to preview a
+state, **Enter** to keep it, **Esc** to go back. Undo history survives a
+restart while `persistent_undo` is on (the default). See [Undo Tree](undo-tree/index.md).
 
----
+### Record and replay a macro
 
-### Interactive rebase
+1. **Edit → Macro → Record** (`macro.record`) starts recording.
+2. Type the edits, then run **Edit → Macro → Record** (`macro.record`) again to stop.
+3. **Edit → Macro → Play** (`macro.play`) replays it at the cursor.
+4. To keep it, **Edit → Macro → Save…** (`macro.save`) names it, and
+   **Edit → Macro → Play Saved…** (`macro.play_saved`) replays it in a later session.
 
-**Recipe:**
-1. Open the Git panel: `Alt+G`
-2. Press `R` to start an interactive rebase
-3. Select the base commit for the rebase
-4. Use the interactive rebase editor to:
-   - `p` to pick (keep) a commit
-   - `r` to reword (edit message) a commit
-   - `e` to edit (amend) a commit
-   - `s` to squash a commit into the previous one
-   - `d` to drop (remove) a commit
-5. Save and close the editor to start the rebase
+See [Macros](macros/index.md).
 
-**Tip:** See the [interactive rebase documentation](interactive-rebase/index.md)
-for more details.
+### Insert a snippet
 
----
+- Type a snippet's prefix (for example `fn`) and press **Tab**.
+- Or choose **Tools → Snippets…** (`tools.snippets`) and pick one from the list.
+- To make a new one, select the text and choose
+  **Tools → New Snippet from Selection…** (`tools.snippet_new_from_selection`).
 
-## LSP and Code Intelligence
+See [Snippets](snippets/index.md).
 
-### Get code completion
+### Insert a UUID, a date or placeholder text
 
-**Recipe:**
-1. Open a file in a supported language
-2. Start typing
-3. Completions will appear automatically
-4. Use `Tab` to accept the selected completion
-5. Use arrow keys to navigate between suggestions
-6. Use `Esc` to dismiss the completion popup
+- **Tools → Insert → UUID → 4 = Random** (`tools.insert.uuid.v4`) or
+  **Tools → Insert → UUID → 7 = Time + Random** (`tools.insert.uuid.v7`).
+- **Tools → Insert → Date/Time → ISO 8601** (`tools.insert.datetime.iso8601`).
+- **Tools → Insert → Lorem ipsum → Paragraph** (`tools.insert.lorem.paragraph`).
 
-**Tip:** Manually trigger completion with `Ctrl+Space`.
+See [Insert](insert/index.md).
+
+### Format a file, once or on every save
+
+1. Make sure the file has a formatter: a language server (see
+   [Set up a language server](#set-up-a-language-server)) or, for
+   JavaScript, TypeScript, CSS, Markdown and friends, your own Prettier listed in
+   `prettier_languages`.
+2. Choose **Tools → Language Server → Format Document** (`lsp.format`).
+3. To format on every save, turn on **View → Editor → Format on Save**
+   (`view.format_on_save`), or set `format_on_save = true` in `config.toml`.
+
+See [Format with Prettier](prettier/index.md) and
+[Configuration](configuration/index.md).
 
 ---
 
-### Rename a symbol
+## Transforming text
 
-**Recipe:**
-1. Place cursor on a symbol
-2. Press `F2` (Rename)
-3. Type the new name
-4. Press `Enter` to apply the rename to all occurrences
-5. All references will be updated automatically
+### Sort lines and drop duplicates
 
-**Requirements:** LSP server with rename support.
+Select the lines and choose **Edit → Lines → Sort** (`edit.sort_lines`),
+**Edit → Lines → Sort Unique** (`edit.sort_unique`), or
+**Edit → Lines → Remove Duplicate Lines** (`edit.remove_duplicate_lines`) to keep the
+order. **Edit → Lines → Reverse Lines** (`edit.reverse_lines`) and
+**Edit → Lines → Shuffle** (`edit.shuffle`) are beside them.
 
----
+### Line up assignments
 
-### View symbol documentation
+Select the lines and choose **Edit → Align → On = (equals)** (`edit.align.equals`).
+The same submenu aligns on `:`, `,` and `|`.
 
-**Recipe:**
-1. Place cursor on a symbol
-2. Press `F1` or `Ctrl+Shift+I` to show hover information
-3. The documentation will appear in a popup
+### Change case: snake, camel, kebab and more
 
-**Alternative:** Press `Ctrl+K` then `I` (Documentation)
+Select the words and pick a case under **Tools → Convert → Case**, for example
+**Tools → Convert → Case → Snake (foo_bar)** (`edit.case_snake`) or
+**Tools → Convert → Case → Camel (fooBar)** (`edit.case_camel`).
 
----
+### Run a selection through a shell command
 
-### Find all references to a symbol
+Select the text and choose **Edit → Lines → Pipe Through Command…**
+(`edit.pipe_selection`). Type a command such as `sort -n` or `jq .`; its output
+replaces the selection. **Edit → Lines → Insert Command Output…**
+(`edit.insert_command_output`) inserts a command's output at the cursor instead.
 
-**Recipe:**
-1. Place cursor on a symbol
-2. Press `Shift+F12` to show all references
-3. Use arrow keys to navigate the list
-4. Press `Enter` to jump to a reference
+### Clean up whitespace and line endings
 
----
+- **Edit → Lines → Trim Trailing Whitespace** (`edit.trim_trailing_whitespace`).
+- **Edit → Lines → Squeeze Blank Lines** (`edit.squeeze_blank_lines`) collapses runs of
+  blank lines.
+- **Edit → Lines → Line Endings → To LF (Unix)** (`edit.eol_lf`) or
+  **Edit → Lines → Line Endings → To CRLF (Windows)** (`edit.eol_crlf`).
 
-### Apply code actions
+Trailing whitespace and a final newline are also fixed on every save while
+`trim_trailing_whitespace` and `ensure_final_newline` are on (both are by default).
 
-**Recipe:**
-1. Place cursor on a line with a diagnostic (warning or error)
-2. Press `Ctrl+.` (period) to show available code actions
-3. Use arrow keys to select an action
-4. Press `Enter` to apply it
+### Convert JSON, YAML, TOML and CSV
 
-**Common actions:**
-- Fix lint errors
-- Import missing symbols
-- Extract function/variable
-- Inline variable
+Select the data (or nothing, for the whole buffer) and choose a conversion, for
+example **Tools → Convert → JSON → YAML** (`tools.convert.json.yaml`) or
+**Tools → Convert → CSV → JSON** (`tools.convert.csv.json`). To tidy JSON in place, use
+**Tools → Format → JSON Pretty** (`tools.format.json_pretty`). See [Convert](convert/index.md).
 
----
+### Encode and decode Base64, URLs and JWTs
 
-## Multi-Cursor Editing
+- **Tools → Convert → Base64 → Encode** (`tools.convert.base64.encode`) and
+  **Tools → Convert → Base64 → Decode** (`tools.convert.base64.decode`).
+- **Tools → Convert → URL → Decode** (`tools.convert.url.decode`).
+- **Tools → Convert → JWT Decode** (`tools.convert.jwt`) shows a token's header and claims.
 
-### Select all occurrences of a word
+### Edit a CSV file as a table
 
-**Recipe:**
-1. Place cursor on a word
-2. Press `Ctrl+D` repeatedly to select each occurrence
-3. All instances will be selected with cursors
-4. Type to edit all occurrences at once
-
-**Tip:** Use `Ctrl+K` then `Ctrl+D` to skip the current occurrence.
+Open the file and choose **Edit → Mode → Table…** (`tools.edit_table`). The same
+submenu opens JSON, YAML, outline and hex (**Edit → Mode → Bytes…**,
+`tools.edit_bytes`) editors. See [Edit Table](edit-table/index.md).
 
 ---
 
-### Column/rectangular selection
+## Multiple cursors
 
-**Recipe:**
-1. Place cursor at the start of the column
-2. Press `Ctrl+Shift+Down` to add cursors down the column
-3. Or press `Ctrl+Shift+Up` to add cursors up the column
-4. Edit to modify all lines at once
+### Change every occurrence of a word
 
-**Alternative:**
-1. Press `Ctrl+Shift+A` to start rectangular selection
-2. Drag to select a rectangle
-3. Release to create cursors at each corner
+1. Put the cursor on the word (or select some text).
+2. Choose **Edit → Select → Select All Occurrences** (`edit.select_all_occurrences`).
+3. Type: every occurrence changes at once. **Esc** returns to one cursor.
 
----
+See [Multiple Cursors](multiple-cursors/index.md).
 
-### Edit multiple lines simultaneously
+### Edit a column of text
 
-**Recipe:**
-1. Select multiple lines (with `Shift+Arrow` or mouse)
-2. Press `Alt+I` to add cursors at the end of each line
-3. Type to edit all lines at once
+Choose **Edit → Select → Column Select Down** (`edit.column_select_down`) or
+**Edit → Select → Column Select Up** (`edit.column_select_up`) repeatedly to add a
+caret on each line over the same columns, then type or delete.
 
-**Tip:** Works great for adding semicolons, commas, or other ending characters.
+### Append to the end of many lines
 
----
+1. Select the lines.
+2. Choose **Edit → Select → Split Selection into Lines**
+   (`edit.split_selection_into_lines`).
+3. Press **End** and type.
 
-### Select lines matching a pattern
+### Put a cursor on every regex match in a selection
 
-**Recipe:**
-1. Press `Ctrl+Shift+L` to select all occurrences of the current selection
-2. Or press `Ctrl+Alt+Down` to select the current line and the next matching line
-3. Edit all selected lines at once
+Select a region and choose **Edit → Select → Select Regex Matches in Selection**
+(`edit.select_regex_in_selection`), then type a regular expression. Each match
+becomes a selection you can edit together.
 
 ---
 
-## File Management
+## Find and replace
 
-### Open multiple files in tabs
+### Find in the current file
 
-**Recipe:**
-1. Press `Ctrl+P` to open the command palette
-2. Select or type a filename
-3. Press `Enter` to open in the current tab
-4. Press `Ctrl+T` to create a new tab
-5. Use `Ctrl+PageUp`/`Ctrl+PageDown` to switch between tabs
-6. Use `Ctrl+W` to close the current tab
+1. Press `C-f` (`edit.find`), or choose **Edit → Find → Find…** (`edit.find`). Under
+   the Vi keymap, `/` (`edit.find`, Vi) opens the same box.
+2. Type the text and press **Enter**.
+3. `C-g` (`edit.find_next`) or `F3` (`edit.find_next`) finds the next match, and
+   `S-F3` (`edit.find_prev`) the previous one, even after the box has closed.
 
-**Tip:** Use `Ctrl+N` to create a new empty file in a new tab.
+See [Find Panel](find/index.md).
+
+### Replace in the current file
+
+1. Press `C-r` (`edit.replace`).
+2. Type the search text, **Tab** to the replacement field, and type the
+   replacement.
+3. **Enter** in the replacement field replaces every match.
+
+The toolbar toggles case, whole-word and regular-expression matching; `$1`
+in the replacement inserts a capture group.
+
+### Search and replace across the workspace
+
+1. Press `C-S-f` (`search.workspace`).
+2. Type the search text. Results appear as `path:line: text` as you type.
+3. **Tab** on to the **Include path** and **Exclude path** fields to narrow the
+   files by regular expression, for example `\.rs$`.
+4. Choose a result and press **Enter** to open it.
+
+For a replacement, start from **Search and Replace in Workspace** in the palette
+(`search.workspace_replace`). Nothing is written until you confirm the preview.
+
+### Edit search results in place
+
+In workspace search, press **Alt+E** to turn the results into an editable
+buffer, one line per match. Change the lines you want, delete the ones to
+leave alone, and save: Vix writes each edit back to its file after a summary
+asks you to confirm. See [Find Panel](find/index.md#editing-results-directly-wgrep-style).
+
+### Rewrite code by its shape
+
+Choose **Edit → Structural Replace…** (`edit.structural_replace`) and give a
+pattern such as `if $COND { $$BODY }` and a replacement that reuses the holes.
+Whitespace and formatting in the source do not matter. For every file at once,
+use **Edit → Structural Replace in Workspace…**
+(`edit.structural_replace_workspace`). See
+[Find Panel](find/index.md#structural-search--replace).
+
+### List every TODO in the project
+
+Choose **Tools → Todo Tree** (`tools.todo_tree`). It gathers every `TODO`, `FIXME`,
+`HACK`, `XXX`, `BUG` and `NOTE` comment, grouped by tag or by file. See
+[Todo Tree](todo-tree/index.md).
 
 ---
 
-### Split the editor into panes
+## Files, tabs and layout
 
-**Recipe:**
-1. Press `Ctrl+\` to split the editor horizontally
-2. Press `Ctrl+Shift+5` (or `Ctrl+Shift+\`) to split vertically
-3. Use `Ctrl+H`/`Ctrl+J`/`Ctrl+K`/`Ctrl+L` to move focus between panes
-4. Use `Ctrl+Shift+H`/`Ctrl+Shift+J`/`Ctrl+Shift+K`/`Ctrl+Shift+L` to move the current pane
-5. Press `Ctrl+W` to close the current pane
+### Open a file you had open recently
 
-**Tip:** Use `Ctrl+[Number]` to jump to a specific pane (1-9).
+- `C-S-o` (`file.open_recent`), or **File → Open Recent…** (`file.open_recent`).
+- `C-S-t` (`file.reopen_closed`) reopens the tab you just closed.
 
----
+### Open files from the command line
 
-### Save all files
-
-**Recipe:**
-1. Press `Ctrl+Shift+S` to save all open files
-2. Or use the menu: `File → Save All`
-
----
-
-### Open a file from the command line
-
-**Recipe:**
 ```sh
-# Open a single file
-vix path/to/file.txt
-
-# Open a directory
-vix path/to/directory
-
-# Open multiple files in tabs
-vix file1.txt file2.txt file3.txt
-
-# Open at a specific line
-vix path/to/file.txt:42
-
-# Open and go to a specific line and column
-vix path/to/file.txt:42:10
+vix src/main.rs            # one file
+vix .                      # a folder as the workspace
+vix a.rs b.rs              # several files, one tab each
+vix src/main.rs:42:5       # at line 42, column 5
+vix --diff old.txt new.txt # compare two files
 ```
 
----
+See [CLI](cli/index.md).
 
-## Search and Replace
+### Split the editor
 
-### Search in current file
+Choose **View → Split → Vertical** (`view.split_vertical`) or
+**View → Split → Horizontal** (`view.split_horizontal`). Press `F6`
+(`view.focus_other_pane`) to move between the panes, and choose
+**View → Split → Unsplit** (`view.unsplit`) to go back to one. Under the Emacs keymap
+`C-x 3` (`view.split_vertical`, Emacs) and `C-x o` (`view.focus_other_pane`, Emacs) do the
+same.
 
-**Recipe:**
-1. Press `Ctrl+F` to open the search bar
-2. Type your search query
-3. Press `Enter` to search
-4. Use `F3` to find next occurrence
-5. Use `Shift+F3` to find previous occurrence
-6. Use `Alt+Enter` to select all occurrences
+### Show or hide the file explorer
 
-**Tip:** Press `Esc` to close the search bar.
+`C-b` (`view.explorer`) shows or hides it and `C-e` (`view.toggle_explorer_focus`)
+moves the focus between it and the editor. See [File Explorer](file-explorer/index.md).
 
----
+### Save everything, or let Vix save for you
 
-### Search and replace in current file
+- `C-s` (`file.save`) saves this file; under Emacs, `C-x C-s` (`file.save`, Emacs).
+- **File → Save All** (`file.save_all`) saves every modified tab.
+- **View → Editor → Auto Save** (`view.auto_save`) saves on its own. In
+  `config.toml`, `auto_save = "interval"` saves the active buffer every few seconds
+  and `auto_save = "focus_lost"` saves when the terminal loses focus.
 
-**Recipe:**
-1. Press `Ctrl+H` to open the search and replace bar
-2. Type your search query
-3. Press `Tab` to move to the replace field
-4. Type your replacement text
-5. Press `Enter` to replace the current occurrence
-6. Press `Alt+Enter` to replace all occurrences
+Unsaved work is also backed up while you are idle (`hot_exit`, on by default)
+and offered back the next time you open the file.
 
-**Tip:** Use `Ctrl+Alt+Enter` to replace all occurrences and move to the next file.
+### Get back a version from an earlier save
 
----
+Choose **File → Local History…** (`file.local_history`). Vix keeps a snapshot each
+time a save changes the file (50 per file by default, the `local_history_keep`
+setting); compare one with the buffer or restore it.
+**File → Label Local History Snapshot…** (`file.local_history_label`) names the
+current version so it is easy to find. See [IDE parity](ide-parity/index.md).
 
-### Search across the entire workspace
+### Rename, create and delete files by editing a listing
 
-**Recipe:**
-1. Press `Ctrl+Shift+F` to open workspace search
-2. Type your search query
-3. Press `Enter` to search
-4. Results will appear in a panel
-5. Press `Enter` on a result to open the file at that location
-6. Use `Alt+Enter` to open all results in tabs
+Choose **File → Edit Directory…** (`explorer.edit_directory`). The directory opens as
+text, one entry per line, each starting with an id such as `/002` that you leave
+alone:
 
-**Tip:** Use `Ctrl+Shift+R` to search with regular expressions.
+- change the name after the id to rename the entry;
+- add a line without an id to create an entry: `notes.md` makes an empty file
+  and `drafts/` a directory;
+- delete a line to delete the entry (to the OS trash by default).
 
----
+Save with `C-s` (`file.save`) to see the list of changes, and press **y** to apply
+them. See [File Explorer](file-explorer/index.md).
 
-### Search in files by name
+### Compare two files
 
-**Recipe:**
-1. Press `Ctrl+P` to open the command palette
-2. Type `>` to switch to command mode
-3. Type `find` or `file` to search by filename
-4. Or just start typing in the command palette - it searches filenames by default
+Choose **Tools → Compare → Compare With File…** (`tools.diff`) and type the other
+file's path. **Tools → Compare → Next Difference** (`diff.next`) moves between
+changes and **Tools → Compare → Copy Change to Left** (`diff.copy_to_left`) moves a
+change across. See [Compare Files](diff-view/index.md).
 
----
+### Open a multi-gigabyte log
 
-## Database Workflows
+Choose **File → Open in Large File Viewer…** (`file.open_large`). The file is read a
+screen at a time and never loaded whole; **/** searches, **:** goes to a line,
+a percentage or a byte offset. Files over 1 GiB open there on their own. See
+[Large File Viewer](large-file-viewer/index.md).
 
-### Connect to a SQLite database
+### Write without distractions
 
-**Recipe:**
-1. Press `Alt+D` to open the DB menu
-2. Select **Connections…**
-3. Press `A` to add a new connection
-4. Set the engine to `sqlite`
-5. Set the file path to your SQLite database
-6. Press `Enter` to save
-7. Select the connection and press `Enter` to connect
-
----
-
-### Run a SQL query
-
-**Recipe:**
-1. Connect to a database (see above)
-2. In the query editor, type your SQL query
-3. Press `F5` or `Ctrl+Enter` to execute the query at cursor
-4. Press `F9` to execute all queries in the editor
-5. Results will appear in the results grid below
-
-**Tip:** Use `Ctrl+Space` for SQL autocomplete (tables, columns, keywords).
+Choose **View → Layout → Zen Mode** (`view.zen`). The docks and the status bar hide
+until you choose it again. See [Zen Mode](zen-mode/index.md).
 
 ---
 
-### Export query results
+## Git
 
-**Recipe:**
-1. Run a query to get results
-2. In the results grid, press `E` to export
-3. Select the format: CSV, TSV, JSON, NDJSON, Markdown, or SQL INSERTs
-4. Choose to save to a file or copy to clipboard
-5. Press `Enter` to export
+### Commit the files you changed
 
-**Tip:** The export respects any sorting and filtering applied to the results.
+1. Choose **Git → Changes…** (`git.changes`), or click the branch name in the status
+   bar.
+2. Press **Space** on each file to stage or unstage it (**s** stages, **u**
+   unstages). **Enter** shows the file's diff.
+3. Press **c**, type the message (**Alt+Enter** starts a new line) and press
+   **Enter** to commit.
 
----
+See [Git](git-panel/index.md#changes-panel).
 
-### Browse the database schema
+### Stage only part of a file
 
-**Recipe:**
-1. Connect to a database
-2. In the schema tree (left panel), navigate through schemas, tables, views, and functions
-3. Press `Enter` on a table to view its columns
-4. Press `P` to preview the table's data
-5. Press `I` to view indexes
-6. Press `F` to view foreign keys
-7. Press `D` to view the CREATE statement (DDL)
+1. Move to a change with **Git → Next Change** (`git.diff_next`) or
+   **Git → Previous Change** (`git.diff_prev`).
+2. Choose **Git → Stage Hunk** (`git.stage_hunk`). Only that hunk is staged; the
+   buffer and the file on disk do not change.
+3. **Git → Unstage Hunk** (`git.unstage_hunk`) takes it back out, and
+   **Git → Revert Hunk** (`git.revert_hunk`) puts the committed text back in the buffer.
+4. **Git → Diff with Staged** (`git.diff_index`) shows what you staged.
 
----
+See [Hunk Staging and Merge Conflicts](git-hunks-and-conflicts/index.md).
 
-### Edit table data
+### Resolve a merge conflict
 
-**Recipe:**
-1. Connect to a database with write permissions
-2. In the schema tree, press `P` on a table to preview it
-3. If the table has a primary key, the preview is editable
-4. Navigate to a cell and press `I` to edit it
-5. Press `A` to add a new row
-6. Press `D` to mark a row for deletion
-7. Press `W` to commit all changes
+1. **Git → Next Conflict** (`git.conflict_next`) moves to the next conflict block, or
+   **Git → List Conflicts…** (`git.conflict_list`) lists them all.
+2. Choose **Git → Resolve → Keep Ours** (`git.conflict_ours`),
+   **Git → Resolve → Keep Theirs** (`git.conflict_theirs`) or
+   **Git → Resolve → Keep Both** (`git.conflict_both`), or edit the block by hand.
+3. Save, stage the file in **Git → Changes…** (`git.changes`) and commit.
 
-**Tip:** You can use `=` prefix for SQL expressions (e.g., `=now()`, `=NULL`).
+See [Hunk Staging and Merge Conflicts](git-hunks-and-conflicts/index.md#resolving-one-conflict-at-a-time).
 
----
+### Create or switch a branch
 
-## Terminal Integration
+- **Git → Branch → New…** (`git.new_branch`) creates a branch.
+- **Git → Branch → Switch…** (`git.switch_branch`) lists local branches; **Enter**
+  checks one out.
+- **Git → Branch → Merge…** (`git.merge_branch`) merges another branch into this one.
 
-### Open an integrated terminal
+### Browse history
 
-**Recipe:**
-1. Press `Ctrl+J` or `` Ctrl+` `` to open the terminal panel
-2. The terminal opens at the bottom of the editor
-3. Type commands as you would in a regular terminal
-4. Press `Esc` or `Ctrl+D` to close the terminal
+- **Git → Log → Graph…** (`git.graph`) draws the commit graph; see
+  [Git Graph](git-graph/index.md).
+- **Git → Log → File History** (`git.file_history`) lists the commits that touched
+  this file.
+- **Git → Log → Open File at Revision…** (`git.open_at_revision`) opens an old version
+  read-only.
 
-**Tip:** The terminal inherits the current working directory from the file explorer.
+### See who changed a line
 
----
+**Git → Blame Line** (`git.blame`) shows the commit, author and date of the cursor's
+line. **Git → Toggle Inline Blame** (`git.blame_inline`) keeps that information
+dimmed at the end of the line as you move.
 
-### Send command to terminal
+### Review a branch before merging
 
-**Recipe:**
-1. Select text in the editor
-2. Press `Ctrl+Shift+E` to send the selection to the terminal
-3. The text will be typed into the terminal
+1. Choose **Git → Review Range…** (`git.review`) and type a range such as
+   `main..feature`.
+2. Move with **Git → Next Review Hunk** (`git.review_next`).
+3. **Git → Comment on Review Line…** (`git.review_comment`) leaves a note, and
+   **Git → Export Review Comments** (`git.review_export`) writes them all as Markdown.
 
-**Tip:** This works with any selected text, including multiple lines.
+See [Branch Review](branch-review/index.md).
 
----
+### Squash, reorder or reword recent commits
 
-### Run a shell command
+1. Choose **Git → Rebase → Interactive Rebase…** (`git.rebase_interactive`) and type a
+   base such as `HEAD~3`.
+2. In the list, press **p**, **r**, **e**, **s**, **f** or **d** to pick,
+   reword, edit, squash, fixup or drop, and **Alt+↑**/**Alt+↓** to reorder.
+3. Press **Enter** to run it. **Git → Rebase → Abort Rebase**
+   (`git.rebase_abort`) gives up.
 
-**Recipe:**
-1. Press `Ctrl+Shift+P` to open the command palette
-2. Type `>` to switch to command mode
-3. Type `shell` to find shell-related commands
-4. Select **Shell: Run Command**
-5. Type the command to run
-6. Press `Enter`
+See [Interactive Rebase and Cherry-Pick](interactive-rebase/index.md).
 
----
+### Put work aside for a moment
 
-## Org Mode
-
-### Create a new Org file
-
-**Recipe:**
-1. Press `Ctrl+N` to create a new file
-2. Save it with a `.org` extension
-3. Start typing with Org syntax:
-   ```org
-   * Top level heading
-   ** Sub heading
-   - TODO item
-   - DONE completed item
-   ```
+**Git → Stash** (`git.stash`) stashes your changes, **Git → Stash Pop**
+(`git.stash_pop`) brings the latest back, and **Git → Stash List…**
+(`git.stash_list`) shows them all.
 
 ---
 
-### Cycle TODO states
+## Language servers
 
-**Recipe:**
-1. Place cursor on a TODO item (line starting with `- TODO`)
-2. Press `Ctrl+Enter` to cycle through states: TODO → DONE → (back to TODO)
+### Set up a language server
 
-**Tip:** Customize TODO keywords in your config:
-```toml
-[org]
-todo_keywords = ["TODO", "INPROGRESS", "WAITING", "DONE"]
-```
+1. Install the server, for example `rust-analyzer` or `pyright-langserver`.
+2. Add it to `config.toml`:
 
----
-
-### Create a table
-
-**Recipe:**
-1. Type a line with table separators:
-   ```org
-   | Name | Age | Occupation |
-   |------+-----+------------|
-   | Alice | 30 | Engineer |
-   | Bob | 25 | Designer |
-   ```
-2. Press `Tab` to align the table
-3. Press `Enter` at the end of a row to add a new row
-4. Use `Ctrl+Enter` to add a new row below
-
-**Tip:** Tables support formulas. Type `=SUM($1..$3)` in a cell to sum a range.
-
----
-
-### Use Org-roam
-
-**Recipe:**
-1. Enable Org-roam in your config:
    ```toml
-   [org]
-   roam_directory = "~/org/roam"
+   [[lsp_servers]]
+   language_id = "rust"
+   extensions = ["rs"]
+   command = ["rust-analyzer"]
    ```
-2. Create a note with a link to another note:
-   ```org
-   [[id:2024-01-01][My Daily Note]]
-   [[file:another-note.org][Another Note]]
-   ```
-3. Press `Ctrl+C` then `L` to follow the link
-4. Press `Ctrl+C` then `B` to create a backlink
 
-**Tip:** Use `Ctrl+C` then `G` to view the graph of connected notes.
+3. Open a file with one of those extensions. **View → LSP Status…**
+   (`lsp.status`) shows whether the server started, and
+   **Tools → Language Server → Show Server Log** (`lsp.show_log`) shows what it said.
+
+See [Language Server Protocol](language-server-protocol/index.md) and
+[Tutorial 5: Setting Up LSP](tutorials/05-setting-up-lsp/index.md).
+
+### Complete, rename and fix
+
+- `C-Space` (`lsp.complete`) asks for completions (they also appear as you type).
+- `F2` (`lsp.rename`) renames the symbol everywhere the server knows of it.
+- **Tools → Language Server → Code Action…** (`lsp.code_action`) lists the server's
+  fixes and refactors for the cursor's line.
+- **Tools → Language Server → Organize Imports** (`lsp.organize_imports`).
+
+### Work through the errors in a file
+
+- **Go → Next Issue** (`nav.next_issue`) and **Go → Previous Issue**
+  (`nav.prev_issue`) move between diagnostics.
+- **Tools → Language Server → Diagnostics…** (`lsp.diagnostics`) lists them all.
+- **Tools → Language Server → Hover** (`lsp.hover`) shows the type and documentation
+  under the cursor.
 
 ---
 
-## Still Need Help?
+## Running, testing and debugging
 
-If you can't find what you're looking for in this cookbook:
+### Run your tests and jump to a failure
 
-- Check the [FAQ](faq.md) for troubleshooting
-- Check the [Documentation](https://vixide.github.io/vix/)
-- Ask in [GitHub Discussions](https://github.com/vixide/vix/discussions)
-- Check existing [GitHub Issues](https://github.com/vixide/vix/issues)
+1. Set the command once in `config.toml`, for example `test_command = "pytest -v"`
+   (the default is `cargo test`).
+2. Choose **Tools → Run Tests** (`tools.test`). The Test panel fills with each test's
+   result.
+3. **Tools → Next Failed Test** (`tools.test_next_failure`) jumps to the line that
+   failed, and **Tools → Rerun Selected Test** (`tools.test_rerun`) runs just one again.
+
+See [Test Runner](test-runner/index.md).
+
+### Give your project's commands names
+
+Write a `tasks.toml` at the workspace root:
+
+```toml
+[[task]]
+name = "build"
+command = "cargo build"
+
+[[task]]
+name = "serve docs"
+command = "python3 -m http.server -d docs"
+```
+
+Then choose **Tools → Tasks…** (`tools.tasks`) and pick one. Output streams to the
+bottom dock, and **Go → Next Error** (`go.next_error`) steps through the compiler
+errors and failing tests found in it. The **Project**
+menu runs the project's build tool directly, for example **Project → Test**
+(`project.test`), also `C-c p c t` (`project.test`, Emacs). See [Tasks](tasks/index.md).
+
+### Use a terminal without leaving Vix
+
+1. Choose **Tools → Terminal → Show/Hide Terminal** (`tools.terminal`).
+2. Type as in any terminal; full-screen programs work.
+3. Press **Ctrl+]** to hide it again; it keeps running.
+4. **Tools → Terminal → New Terminal** (`terminal.new`) opens another one.
+
+**Ctrl+click** a `path:line` in the output to open it in the editor. See
+[Integrated Terminal](terminal/index.md).
+
+### Send code from the editor to a shell
+
+Select the lines (or leave the cursor on one) and choose
+**Tools → Terminal → Send Selection to Terminal** (`terminal.send_selection`). It
+runs them in the active terminal, opening one if needed.
+
+### Debug a program
+
+1. Add your debug adapter to `config.toml` as a `[[debug_adapters]]` entry.
+2. Put the cursor on a line and choose **Run → Toggle Breakpoint**
+   (`run.toggle_breakpoint`).
+3. Choose **Run → Start** (`run.start`).
+4. Step with **Run → Step Over** (`run.step_over`), **Run → Step Into**
+   (`run.step_into`) and **Run → Continue** (`run.continue`); **Run → Evaluate…**
+   (`run.repl`) runs an expression in the paused program.
+
+See [Debugger](debugger/index.md) and
+[Tutorial 10: Debugging with DAP](tutorials/10-debugging-with-dap/index.md).
+
+---
+
+## Databases
+
+### Open a SQLite database
+
+1. Choose **DB → Connections…** (`db.connections`).
+2. Press **a** to add a connection. Press **Space** on the engine row until it
+   says `sqlite`, and type the file's path in the *File* field.
+3. Press **Enter** to save, then **Enter** on the connection to connect.
+
+Connections open read-only; **F8** turns on writes for the session. A
+PostgreSQL or MySQL connection string pasted into the form fills it in. See
+[DB](db/index.md#connections).
+
+### Run a query
+
+In the workbench's query editor, type the SQL and press **F5** (or
+**Ctrl+Enter**) to run the statement at the cursor, or **F9** to run them all.
+Results appear in the grid below. These keys work only inside the workbench;
+from a `.sql` buffer, **DB → Run Buffer in Workbench** (`db.run_buffer`) sends it
+there.
+
+### Export results or a whole table
+
+With results in the grid, choose **DB → Export Results…** (`db.export`), or press
+**e** in the grid. **←**/**→** pick CSV, TSV, JSON, NDJSON, Markdown or SQL
+`INSERT`s, **Tab** switches between a file and the clipboard, and **Enter**
+exports what the grid shows (its filter and sort applied). To export whole
+tables, press **e** in the schema tree instead. See
+[DB](db/index.md#exporting-whole-tables).
+
+### Compare two schemas
+
+While connected, choose **DB → Schema Compare…** (`db.schema_compare`) and pick
+another saved connection of the same engine (PostgreSQL or SQLite) as the
+target. Vix lists every difference with a checkbox and writes the migration
+that makes the target match: **y** copies it, **s** saves it as a `.sql` file and
+**r** runs it on the target in one transaction. See [DB](db/index.md#schema-compare).
+
+---
+
+## HTTP requests
+
+### Send a request from a text file
+
+1. In any buffer (a `.http` file is easiest), write:
+
+   ```http
+   POST https://api.example.com/things
+   Content-Type: application/json
+
+   {"name": "widget"}
+   ```
+
+2. Choose **Tools → Send HTTP Request** (`tools.http_send`). The response opens in a
+   new tab.
+3. Separate several requests with a `###` line; the one under the cursor is
+   sent.
+
+**Tools → Copy HTTP Request as curl** (`tools.http_copy_curl`) copies it as a
+`curl` command, and **Tools → HTTP Environment…** (`tools.http_environment`) switches
+between sets of variables. See [HTTP / REST Client](http-client/index.md).
+
+---
+
+## Org mode
+
+### Keep a task list
+
+1. In a `.org` file, write headlines such as `* TODO Write the report`.
+2. With the cursor on one, choose **Org → Cycle TODO** (`org.cycle_todo`) to step it
+   through `TODO`, `DONE` and none. Under Emacs it is `C-c C-t` (`org.cycle_todo`, Emacs).
+3. **Tab** on a headline folds its subtree.
+
+See [Org](org/index.md) and [Tutorial 6: Org Mode & Roam](tutorials/06-org-mode-and-roam/index.md).
+
+### Capture a task without losing your place
+
+Choose **Org → Capture → Task…** (`org.capture.task`), type the task in the review
+buffer and press **Enter** to file it. **Org → Capture → Choose Template…**
+(`org.capture.select`) offers the other templates. See [Org](org/index.md#capture).
+
+### See this week's agenda
+
+Choose **Org → Agenda → Weekly/Daily Agenda** (`org.agenda`), or `C-c a` (`org.agenda`,
+Emacs). It reads every `.org` file in the project unless you add files to
+**Org → Agenda → File List for Agenda**.
+
+### Make and align a table
+
+1. Type the rows separated by `|`, or select comma- or tab-separated lines and
+   choose **Org → Table → Create Table from Selection** (`org.table.create_from_region`).
+2. **Tab** moves to the next field and realigns the table.
+3. **Org → Table → Sum Column** (`org.table.sum_column`) adds up the column under the
+   cursor.
+
+### Link your notes together
+
+- **Org → Roam → Find Node…** (`roam.node_find`) opens or creates a note by title.
+- **Org → Roam → Insert Node Link…** (`roam.node_insert`) links to another note.
+- **Org → Roam → Backlinks** (`roam.backlinks`) lists the notes that link here.
+- **Org → Roam → Dailies → Today** (`roam.dailies_today`) opens today's journal.
+
+See [Org-Roam](roam/index.md).
+
+### Export Org to HTML or Markdown
+
+Choose **Org → Export → HTML** (`org.export_html`) or **Org → Export → Markdown**
+(`org.export_markdown`). The result opens in a new tab for you to save. See
+[Org](org/index.md#export).
+
+---
+
+## Making Vix yours
+
+### Switch keymap
+
+Choose a keymap under **View → Keymap**, for example **View → Keymap → Vi**
+(`view.keymap:vi`) or **View → Keymap → Emacs** (`view.keymap:emacs`). The choice is
+saved. See [Keymaps](keymaps/index.md).
+
+### Rebind a key
+
+Add a binding to `keybindings.toml` next to `config.toml`:
+
+```toml
+[[binding]]
+key_token = "C-S-k"
+action_id = "edit.duplicate_line"
+```
+
+then choose **Tools → Reload Keybindings** (`keybindings.reload`). **Vix → Keybindings…**
+(`keybindings.editor`) edits the same file without opening it. See
+[Keybindings](keybindings/index.md#overrides).
+
+### Pick or make a theme
+
+- **View → Theme** lists the built-in and installed themes, previewing each as
+  you move.
+- **View → Edit Theme…** (`view.theme_edit`) adjusts the current theme's colors.
+- A JSON file in the `themes` directory beside `config.toml` adds your own; see
+  [Themes](themes/index.md#writing-your-own).
+
+### Use different settings for one project or one language
+
+Put the keys that differ in `.vix/settings.toml` at the project root, and
+per-language values under `[languages.<id>]`:
+
+```toml
+tab_width = 2
+format_on_save = true
+
+[languages.python]
+tab_width = 4
+```
+
+A `.editorconfig` file and Vim or Emacs modelines are read too. See
+[Configuration](configuration/index.md#project-and-language-settings).
+
+### Add your own command with a script
+
+Save this as `scripts/upper.rhai` in Vix's config directory:
+
+```rhai
+register_command("upper", "Uppercase Selection", "on_upper");
+
+fn on_upper() {
+    set_selection_text(selection_text().to_upper());
+}
+```
+
+Choose **Tools → Scripts → Reload** (`script.reload`), then find *Uppercase Selection*
+under **Tools → Scripts → Run…** (`script.run`) or in the palette. See
+[Scripting](scripting/index.md) and
+[Tutorial 13: Scripting with Rhai](tutorials/13-scripting-with-rhai/index.md).
+
+### Change the interface language
+
+Choose a language under **View → Locale**, for example
+**View → Locale → Español** (`view.locale:es`), or start once with
+`vix --locale fr`. See [Locales](locales/index.md).
+
+---
+
+## Remote work and AI
+
+### Edit files on another machine over SSH
+
+- From a shell: `vix ssh://me@build-box/srv/app`.
+- From inside Vix: **File → Open Remote…** (`file.open_remote`), then choose a recent
+  host or *New connection…*.
+
+The dialog cannot ask for a password, so load your key with `ssh-add` first or
+start Vix from the shell. See [Remote editing](remote-editing/index.md).
+
+### Work inside a container
+
+Choose **OC → Open Workspace in Container…** (`oc.open_workspace`), or
+**OC → Reopen in Dev Container** (`oc.devcontainer_reopen`) for a project with a
+`.devcontainer` folder. See [OC](oc/index.md).
+
+### Ask an AI about the code
+
+Select the code (or nothing, for the whole file) and choose **AI → Explain**
+(`ai.explain`). The answer opens in a new tab. **AI → Chat…** (`ai.chat`) opens a
+conversation instead. AI is optional: `ai = "off"` in `config.toml` hides the
+AI menu. See [AI panel](agent-panel/index.md).
+
+---
+
+## Still need help?
+
+- [FAQ](faq.md)
+- [Tutorials](tutorials/index.md)
+- [Keybinding references](reference/keybindings-apple.md) and the
+  [Action Reference](reference/actions.md)
+- [Issues on GitHub](https://github.com/vixide/vix/issues)
 
 ---
 
