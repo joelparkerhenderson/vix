@@ -3885,6 +3885,7 @@ impl App {
             "view.outline_dock" => self.toggle_outline_dock(),
             "view.grow_panel" => self.resize_focused_panel(true),
             "view.shrink_panel" => self.resize_focused_panel(false),
+            a if self.run_accessibility_action(a) => {}
             a if self.run_view_settings_toggle(a) => {}
             "view.menu_tooltips" => self.toggle_menu_tooltips(),
             "view.scrollbar" => self.toggle_scrollbar(),

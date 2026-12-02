@@ -6,6 +6,24 @@ which T203's WCAG-AA `high-contrast` [theme](../themes/index.md) already
 covers. A high-contrast theme helps a low-vision sighted user; it does
 nothing for someone who can't see the screen at all.
 
+## Where to find the settings
+
+**View → Accessibility** changes the accessibility settings in place, without
+editing `config.toml`; the command palette (`Ctrl+P`, then `>`) finds the
+same items as "View › Accessibility › …":
+
+- **Screen Reader Mode** (a check item, `[x]` when on): the
+  `screen_reader` setting, described below.
+- **Terminal Cursor ▸ Follow / Steady / Hidden** (radio items, `(•)` on the
+  current one): the `terminal_cursor` setting. Steady stops the cursor
+  blinking; leaving Steady gives back your terminal's own cursor shape.
+- **High Contrast Theme**: switches to the bundled High Contrast theme
+  (WCAG AAA). To switch back, pick another theme under **View → Theme**.
+
+Each change shows at once and is confirmed on the status line. Like View's
+other toggles, it is saved to your `config.toml` when Vix exits. The rules are
+in [`spec/accessibility`](../../spec/accessibility/index.md) §7.
+
 ## What a terminal can actually signal outside the visible screen
 
 Two channels, and only two, reach a screen reader (or anyone else not

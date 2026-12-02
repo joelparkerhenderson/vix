@@ -103,6 +103,27 @@ fn item_right(it: &crate::menu::Item) -> String {
     }
 }
 
+/// The on/off mark drawn before a dropdown item's label (`[x] `, `( ) `, …),
+/// or blank padding of the same width for an unmarked item in a dropdown
+/// that has marked ones (`marked`), so labels stay aligned. Empty when the
+/// dropdown has no marked items. `on` is whether the item's setting is on.
+fn item_mark(it: &crate::menu::Item, marked: bool, on: bool) -> &'static str {
+    use crate::menu::Mark;
+    match it.mark() {
+        Some(Mark::Check) if on => "[x] ",
+        Some(Mark::Check) => "[ ] ",
+        Some(Mark::Radio) if on => "(\u{2022}) ",
+        Some(Mark::Radio) => "( ) ",
+        _ if marked => "    ",
+        _ => "",
+    }
+}
+
+/// Whether any item of a dropdown draws an on/off mark.
+fn has_marks(items: &[crate::menu::Item]) -> bool {
+    items.iter().any(|it| it.mark().is_some())
+}
+
 /// Screen cells `s` takes as the terminal draws it (a wide CJK character is
 /// two), so a translated dropdown is sized and padded as it is drawn.
 fn cells(s: &str) -> usize {
@@ -113,6 +134,7 @@ fn cells(s: &str) -> usize {
 /// space (= 4), plus a 1-column gap so the label and the right indicator never
 /// touch. Minimum 14.
 pub(super) fn dropdown_width(items: &[crate::menu::Item]) -> u16 {
+    let marked = has_marks(items);
     let w = items
         .iter()
         .map(|it| {
@@ -121,7 +143,11 @@ pub(super) fn dropdown_width(items: &[crate::menu::Item]) -> u16 {
             }
             let right = cells(&item_right(it));
             let gap = usize::from(it.has_submenu() || !it.shortcut.is_empty());
-            cells(&it.label()).plus(right).plus(4).plus(gap)
+            cells(item_mark(it, marked, false))
+                .plus(cells(&it.label()))
+                .plus(right)
+                .plus(4)
+                .plus(gap)
         })
         .max()
         .unwrap_or(12)
@@ -131,13 +157,16 @@ pub(super) fn dropdown_width(items: &[crate::menu::Item]) -> u16 {
 
 /// Render one dropdown (Clear + bordered list) at `area`, highlighting `selected`
 /// and scrolling so it stays visible. A `●` scrollbar marks the right edge when
-/// the items overflow.
+/// the items overflow. A check or radio item shows whether its setting is on
+/// (`App::menu_item_checked`).
 fn render_dropdown(
     frame: &mut Frame,
+    app: &App,
     area: Rect,
     items: &[crate::menu::Item],
     selected: Option<usize>,
 ) {
+    let marked = has_marks(items);
     frame.render_widget(Clear, area);
     let block = Block::default()
         .style(theme::base())
@@ -160,7 +189,8 @@ fn render_dropdown(
             if it.is_separator() {
                 return Line::from(Span::styled("─".repeat(text_w), theme::dim()));
             }
-            let label = it.label();
+            let mark = item_mark(it, marked, app.menu_item_checked(it.action));
+            let label = format!("{mark}{}", it.label());
             let right = item_right(it);
             let pad = text_w.minus(cells(&label).plus(cells(&right)).plus(2));
             let style = if selected == Some(offset.plus(vis)) {
@@ -205,7 +235,7 @@ pub(super) fn draw_menu_dropdown(app: &mut App, frame: &mut Frame) {
     let Some(def) = app.menu.defs().get(i) else {
         return;
     };
-    render_dropdown(frame, area, def.items, app.menu.item);
+    render_dropdown(frame, app, area, def.items, app.menu.item);
 
     // An open submenu is drawn to the right of its parent item. It may be open
     // with nothing highlighted yet (`app.menu.sub == None`).
@@ -230,7 +260,7 @@ pub(super) fn draw_menu_dropdown(app: &mut App, frame: &mut Frame) {
             height: sub_h.min(fa.height.minus(sub_y)),
         };
         app.layout.submenu_dropdown = sub_area;
-        render_dropdown(frame, sub_area, subitems, app.menu.sub);
+        render_dropdown(frame, app, sub_area, subitems, app.menu.sub);
 
         // A third-level submenu is drawn to the right of its parent row.
         if app.menu.subsubmenu_open()
@@ -252,7 +282,7 @@ pub(super) fn draw_menu_dropdown(app: &mut App, frame: &mut Frame) {
                 height: ss_h.min(fa.height.minus(ss_y)),
             };
             app.layout.subsubmenu_dropdown = ss_area;
-            render_dropdown(frame, ss_area, ssitems, app.menu.subsub);
+            render_dropdown(frame, app, ss_area, ssitems, app.menu.subsub);
         }
     }
     draw_menu_tooltip(app, frame);

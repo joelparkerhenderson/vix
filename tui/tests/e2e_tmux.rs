@@ -236,6 +236,32 @@ fn an_80_column_terminal_keeps_every_menu_and_the_palette_hint() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// View → Accessibility's Screen Reader Mode, run from the command palette
+/// in the real binary, is confirmed on the status line (`spec/accessibility` §7;
+/// that it is saved on exit is checked in-process, in
+/// `integration::accessibility`, since a test build keeps its config in a
+/// per-process directory).
+#[test]
+fn screen_reader_mode_from_the_palette_is_confirmed() {
+    let dir = workspace("a11y");
+    std::fs::write(dir.join("a11y.txt"), "x\n").unwrap();
+    let Some(s) = Session::start("a11y", &dir, &["a11y.txt"]) else {
+        return;
+    };
+    s.wait_for("a11y.txt");
+    s.keys(&["Escape"]);
+    // Let the Escape land on its own before the next chord (see `quit`).
+    std::thread::sleep(Duration::from_millis(300));
+    s.keys(&["C-p"]);
+    s.wait_for("Esc close");
+    s.type_text(">screen reader mode");
+    s.wait_for("Accessibility");
+    s.keys(&["Enter"]);
+    s.wait_for("Screen-reader mode on");
+    s.quit();
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// A 4 × 4 red PNG.
 const DOT_PNG: &[u8] = &[
     0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d, 0x49, 0x48, 0x44, 0x52,

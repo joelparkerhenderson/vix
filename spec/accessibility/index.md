@@ -95,6 +95,35 @@ The status line shows only its latest message and never times out. In
 screen-reader mode each new status message is also kept in the Messages dock,
 once, so one replaced before it was read can still be found there.
 
+## 7. Where to change them
+
+Every accessibility setting above can be changed from inside Vix, as well as
+in `config.toml`: **View → Accessibility** (and the command palette, as
+"View › Accessibility › …").
+
+| Item | Action id | Setting |
+| ---- | --------- | ------- |
+| Screen Reader Mode (check item) | `view.screen_reader_toggle` | `screen_reader` on/off |
+| Terminal Cursor ▸ Follow / Steady / Hidden (radio items) | `view.terminal_cursor_follow`, `view.terminal_cursor_steady`, `view.terminal_cursor_hidden` | `terminal_cursor` |
+| High Contrast Theme | `view.theme_high_contrast` | `theme = "High Contrast"` |
+
+Each takes effect at once and says so on the status line (translated):
+
+- Screen-reader mode adds its words to the status bar on the next frame, and
+  the confirmation itself is the first message kept in Messages.
+- A terminal-cursor mode applies on the next frame: `hidden` hides the
+  cursor, `follow` and `steady` place it at the focus. Choosing `steady`
+  asks the terminal for a steady block (`DECSCUSR`) and leaving `steady`
+  gives back the user's own cursor shape (`tui/src/entry.rs`).
+- High Contrast Theme applies the bundled High Contrast theme through the
+  same path View → Theme uses, and the status line says how to switch back
+  (View → Theme).
+
+These are menu-driven setting changes like View's other toggles: the new
+value is kept in the in-memory settings and written to the user's
+`config.toml` with the rest of the settings when Vix exits (never to a
+project's `.vix/settings.toml`).
+
 ## Open decisions
 
 - Whether `screen_reader` should switch to a linear rendering (no box
