@@ -40,8 +40,8 @@ numeric ids and ports. `launch` values stay strings.
   `.vix/run.toml` (`[[debug]]`: adapter id, prerequisite, program, args,
   working directory, environment); its prerequisite runs first and must exit
   0, then its adapter starts with `Dap::start_launch_with`, whatever file is
-  active. **Start or Continue** (`run.start_or_continue`, `F5` in the VS Code
-  keymaps) continues a paused session or starts the last, the only or a picked
+  active. **Start or Continue** (`run.start_or_continue`, `F5` in every keymap
+  but `IntelliJ`'s, which uses `Shift+F9`) continues a paused session or starts the last, the only or a picked
   target, falling back to **Start**. See
   [`crates/vix-tasks/spec`](../../vix-tasks/spec/index.md) "Debug targets".
 - **rust-analyzer Debug lens** (`rust-analyzer.debugSingle` /

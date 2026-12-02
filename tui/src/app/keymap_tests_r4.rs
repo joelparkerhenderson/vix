@@ -204,3 +204,60 @@ fn hover_is_dismissed_by_the_next_key_and_releases_are_ignored() {
         "the key still types"
     );
 }
+
+/// An app on keymap `id`, with no file open and no debug targets.
+fn on_keymap(id: &str) -> App {
+    let mut s = crate::settings::Settings::default();
+    s.keymap = id.to_string();
+    crate::app::cov4::app_with(&temp(&format!("r4-km-f5-{id}")), s)
+}
+
+/// The status line after pressing `code` with `mods` on a fresh line.
+fn status_after(a: &mut App, code: KeyCode, mods: KeyModifiers) -> String {
+    a.status.clear();
+    a.on_key(KeyEvent::new(code, mods));
+    a.status.clone()
+}
+
+/// F5 is Start or Continue and Shift+F5 Stop in every keymap but
+/// `IntelliJ`'s, which debug with Shift+F9, resume with F9 and stop with
+/// Ctrl+F2; and the keys every keymap shares (F1, F3, F12, …) still do what
+/// they did.
+#[test]
+fn debugger_function_keys_dispatch_in_every_keymap() {
+    // With no file open and no debug targets, Start or Continue falls back to
+    // Run → Start, which reports there is no file; Stop and Continue without
+    // a session report the debugger is idle.
+    // Without the debugger built in, the run actions do nothing to observe
+    // here; the tables themselves are tested in `vix-keybindings`.
+    if !crate::capability::Capability::Dap.enabled() {
+        return;
+    }
+    let no_file = t!("status.debug_no_file").to_string();
+    let idle = t!("ui.debug_idle").to_string();
+    for keymap in crate::keymap_model::KEYMAPS {
+        let mut a = on_keymap(keymap.id);
+        let jetbrains = keymap.id.starts_with("intellij");
+        let f5 = status_after(&mut a, KeyCode::F(5), KeyModifiers::NONE);
+        let shift_f5 = status_after(&mut a, KeyCode::F(5), KeyModifiers::SHIFT);
+        let shift_f9 = status_after(&mut a, KeyCode::F(9), KeyModifiers::SHIFT);
+        let f9 = status_after(&mut a, KeyCode::F(9), KeyModifiers::NONE);
+        let ctrl_f2 = status_after(&mut a, KeyCode::F(2), KeyModifiers::CONTROL);
+        if jetbrains {
+            assert_ne!(f5, no_file, "{}: F5", keymap.id);
+            assert_ne!(shift_f5, idle, "{}: Shift+F5", keymap.id);
+            assert_eq!(shift_f9, no_file, "{}: Shift+F9", keymap.id);
+            assert_eq!(f9, idle, "{}: F9", keymap.id);
+            assert_eq!(ctrl_f2, idle, "{}: Ctrl+F2", keymap.id);
+        } else {
+            assert_eq!(f5, no_file, "{}: F5", keymap.id);
+            assert_eq!(shift_f5, idle, "{}: Shift+F5", keymap.id);
+            assert_ne!(shift_f9, no_file, "{}: Shift+F9", keymap.id);
+            assert_ne!(f9, idle, "{}: F9", keymap.id);
+            assert_ne!(ctrl_f2, idle, "{}: Ctrl+F2", keymap.id);
+        }
+        // The shared function keys are not displaced.
+        a.on_key(code(KeyCode::F(1)));
+        assert!(a.help.is_some(), "{}: F1", keymap.id);
+    }
+}

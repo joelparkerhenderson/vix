@@ -299,42 +299,42 @@ impl App {
                 }
             }
             Keymap::Emacs => {
-                if self.emacs_key(key) || self.global_shared_key(key) {
+                if self.emacs_key(key) || self.function_or_shared_key(key) {
                     return;
                 }
             }
             Keymap::Vi => {
-                if self.vim_key(key) || self.global_shared_key(key) {
+                if self.vim_key(key) || self.function_or_shared_key(key) {
                     return;
                 }
             }
             Keymap::Spacemacs => {
-                if self.spacemacs_key(key) || self.global_shared_key(key) {
+                if self.spacemacs_key(key) || self.function_or_shared_key(key) {
                     return;
                 }
             }
             Keymap::IntelliJMacOS => {
-                if self.intellij_key(key, false) || self.global_shared_key(key) {
+                if self.intellij_key(key, false) || self.function_or_shared_key(key) {
                     return;
                 }
             }
             Keymap::IntelliJWindows => {
-                if self.intellij_key(key, true) || self.global_shared_key(key) {
+                if self.intellij_key(key, true) || self.function_or_shared_key(key) {
                     return;
                 }
             }
             Keymap::Eclipse => {
-                if self.eclipse_key(key) || self.global_shared_key(key) {
+                if self.eclipse_key(key) || self.function_or_shared_key(key) {
                     return;
                 }
             }
             table @ (Keymap::Sublime | Keymap::Zed | Keymap::Fresh | Keymap::Ttt) => {
-                if self.table_ctrl_key(table.id(), key) || self.global_shared_key(key) {
+                if self.table_ctrl_key(table.id(), key) || self.function_or_shared_key(key) {
                     return;
                 }
             }
             Keymap::Helix => {
-                if self.helix_key(key) || self.global_shared_key(key) {
+                if self.helix_key(key) || self.function_or_shared_key(key) {
                     return;
                 }
             }
@@ -632,7 +632,7 @@ impl App {
     /// Global shortcuts available when no modal is active (Apple keymap). Returns
     /// true if the key was consumed.
     fn global_key(&mut self, key: KeyEvent) -> bool {
-        self.apple_ctrl_key(key) || self.global_shared_key(key)
+        self.apple_ctrl_key(key) || self.function_or_shared_key(key)
     }
 
     /// The `vix-macros` token for a `Ctrl`-chord lookup shared by every
@@ -719,20 +719,22 @@ impl App {
     /// chords, then the shared menu mnemonics and function keys. Returns true if
     /// the key was consumed.
     fn vscode_key(&mut self, key: KeyEvent) -> bool {
-        self.vscode_ctrl_key(key) || self.vscode_function_key(key) || self.global_shared_key(key)
+        self.vscode_ctrl_key(key) || self.function_or_shared_key(key)
     }
 
-    /// The VS Code keymap's own function keys (T821: `F5` Start or
-    /// Continue, `Shift+F5` Stop), from the same `vix-keybindings` table,
-    /// ahead of the shared function keys. Returns true if consumed.
-    fn vscode_function_key(&mut self, key: KeyEvent) -> bool {
+    /// The active keymap's own function keys, from its `vix-keybindings`
+    /// table (`vix_keybindings::lookup_function_key`), ahead of the shared
+    /// function keys: `F5` Start or Continue and `Shift+F5` Stop in every
+    /// keymap but `IntelliJ`'s (T821 for VS Code), whose `Shift+F9`/`F9`/
+    /// `Ctrl+F2` debug, resume and stop instead. Returns true if consumed.
+    fn keymap_function_key(&mut self, key: KeyEvent) -> bool {
         if !matches!(key.code, KeyCode::F(_)) {
             return false;
         }
         let Some(token) = Self::shared_token(&key) else {
             return false;
         };
-        if let Some(action) = vix_keybindings::lookup(&self.settings.keymap, "", &token) {
+        if let Some(action) = vix_keybindings::lookup_function_key(&self.settings.keymap, &token) {
             self.run_action(action);
             return true;
         }
@@ -877,6 +879,13 @@ impl App {
             return true;
         }
         false
+    }
+
+    /// The active keymap's own function keys ([`Self::keymap_function_key`]),
+    /// then the keys every keymap shares ([`Self::global_shared_key`]).
+    /// Returns true if consumed.
+    fn function_or_shared_key(&mut self, key: KeyEvent) -> bool {
+        self.keymap_function_key(key) || self.global_shared_key(key)
     }
 
     /// Keys shared by every keymap: menu-bar mnemonics and function keys,

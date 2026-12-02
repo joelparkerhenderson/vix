@@ -129,6 +129,21 @@ const MACOS: &[Binding] = &[
         key_token: "C-g",
         action_id: "edit.find_next",
     },
+    // JetBrains' debugger keys instead of F5/Shift+F5: Shift+F9 debugs
+    // (the last, only or picked target), F9 resumes a paused session and
+    // Ctrl+F2 (Cmd+F2 on macOS) stops (looked up by `App::keymap_function_key`).
+    Binding {
+        key_token: "S-F9",
+        action_id: "run.start_or_continue",
+    },
+    Binding {
+        key_token: "F9",
+        action_id: "run.continue",
+    },
+    Binding {
+        key_token: "C-F2",
+        action_id: "run.stop",
+    },
 ];
 
 /// `IntelliJ` Windows-keymap bindings (top-level context only); differs from the macOS table in the "go to" family.
@@ -218,6 +233,21 @@ const WINDOWS: &[Binding] = &[
     Binding {
         key_token: "C-S-g",
         action_id: "nav.goto_line",
+    },
+    // JetBrains' debugger keys instead of F5/Shift+F5: Shift+F9 debugs
+    // (the last, only or picked target), F9 resumes a paused session and
+    // Ctrl+F2 (Cmd+F2 on macOS) stops (looked up by `App::keymap_function_key`).
+    Binding {
+        key_token: "S-F9",
+        action_id: "run.start_or_continue",
+    },
+    Binding {
+        key_token: "F9",
+        action_id: "run.continue",
+    },
+    Binding {
+        key_token: "C-F2",
+        action_id: "run.stop",
     },
 ];
 

@@ -161,8 +161,10 @@ To check if LSP is working:
 
 ### How do I debug my code?
 
-Vix has a built-in DAP debugger. Set breakpoints with `F9`, start debugging
-with `F5`, and use `F10`/`F11` to step through code.
+Vix has a built-in DAP debugger. Set breakpoints and step from the **Run**
+menu; `F5` starts debugging (or continues a paused session) and `Shift+F5`
+stops, in every keymap but IntelliJ's, which uses `Shift+F9`, `F9` and
+`Ctrl+F2`.
 
 See the [debugging tutorial](tutorials/10-debugging-with-dap/index.md).
 

@@ -192,6 +192,17 @@ const NORMAL: &[Binding] = &[
         key_token: "C",
         action_id: "spawn_multi_cursor_down",
     },
+    // F5 starts the debug target or continues a paused session and
+    // Shift+F5 stops it, as in VS Code (looked up by `App::keymap_function_key`
+    // via `crate::lookup_function_key`).
+    Binding {
+        key_token: "F5",
+        action_id: "run.start_or_continue",
+    },
+    Binding {
+        key_token: "S-F5",
+        action_id: "run.stop",
+    },
 ];
 
 /// The second key after `g` (goto mode).

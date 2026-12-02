@@ -31,6 +31,7 @@ Switch via **View → Keymap…**; the choice persists. See [Keymaps](#keymaps).
 | `Ctrl+E`         | Toggle focus between explorer and editor             |
 | `Alt+Left` / `Alt+Right` | Position history: jump back / forward        |
 | `F12`            | Go to definition of the symbol under the cursor      |
+| `F5` / `Shift+F5` | Debug: start or continue / stop (IntelliJ: `Shift+F9` / `Ctrl+F2`, and `F9` continues) |
 | `F10`            | Open / close the menu bar                            |
 | `Alt+F/E/V/T/H`  | Open the File / Edit / View / Tools / Help menu      |
 | `F1`             | Open the searchable keyboard-shortcut browser (type to filter) |
@@ -194,7 +195,9 @@ The date/time area always shows the present; only the month grid navigates.
 
 A *keymap* is the keyboard navigation style. Exactly one is active at a time;
 choose it in **View → Keymap…**. Menu mnemonics (`Alt+F/E/V/T/H`) and function
-keys (`F1`, `F3`, `F10`, `F12`) work in every keymap.
+keys (`F1`, `F3`, `F10`, `F12`) work in every keymap, and so do the debugger's
+`F5` (start or continue) and `Shift+F5` (stop), except in the IntelliJ keymaps,
+which use `Shift+F9`, `F9` (continue) and `Ctrl+F2` instead.
 
 ### Apple (default)
 
