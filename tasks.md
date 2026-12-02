@@ -11353,7 +11353,7 @@ Ranked there by value over effort; the order below follows the ranking.
   stays open, then the branch and commits.) Vix runs many worktree agents and
   each brief was improvised; a fixed contract makes every report checkable.
   Lesson 4.
-- [ ] **T890 — A VS Code migration ledger.** One table, in the style of
+- [x] **T890 — A VS Code migration ledger.** (Done, branch `task/claims`: `spec/vscode-migration/index.md` has 97 rows: 53 VS Code default keys by command (macOS and Windows key, Vix key and action), 17 `tasks.json`/`launch.json` import fields and variables, 19 first-day settings and 8 rows for Run Z's VS Code audit (T817–T822); statuses same 68, different key 6, left out by decision 8, missing 15. `tui/tests/vscode_ledger.rs` fails on an unknown status, a cited test that does not exist (`module::name` or `<path>.rs::name`), a "same" row with no test, a "left out by decision" row with no link, a non-"same" row with no note, an unknown Vix action or setting, a missing audit task, or a stale summary; `a_planted_citation_of_a_missing_test_fails`. The summary sits between `vscode-ledger` markers in `docs/vix-for-visual-studio-code-users/index.md`, written by `list_commands --write`. Keys every keymap shares in the editor (undo, clipboard, select all) are not rows.)) One table, in the style of
   [`spec/acceptance`](spec/acceptance/index.md), of what a VS Code user relies
   on: each default keybinding of the `vscode-macos` and `vscode-windows`
   keymaps by command, `project.import_vscode`'s `tasks.json` and
@@ -11403,7 +11403,7 @@ Ranked there by value over effort; the order below follows the ranking.
   sleep) and fails above what the rule allows. Acceptance: the test fails on a
   planted unconditional redraw; `scripts/bench-editors` idle CPU stays 0.
   Lesson 8.
-- [ ] **T894 — Docs cite code as path plus symbol, checked.** Extend
+- [x] **T894 — Docs cite code as path plus symbol, checked.** (Done, branch `task/claims`: `scripts/check-docs` check 7: a `<path>.rs::<symbol>` code span fails when the file is gone or no longer declares each `::` name (`fn`, `struct`, `enum`, `trait`, `const`, `static`, `type`, `mod`, `union`, `macro_rules!` or an `impl` of it), and a code span citing Vix code by line (`tui/src/app.rs:2519`, `…:32-37`) fails; `path:line:col` examples pass. A self-test on files in memory (a renamed symbol, a missing file, a line citation) runs first on every run and fails the gate if the checker regresses. Converted: the 15 line citations in `crates/vix-keybindings/spec/index.md`'s audit and the 2 in `plan.md`; `AGENTS.md` ("Source of truth") and `agents/workflow.md` ("Writing a spec") say to cite symbols, not line numbers.)) Extend
   `scripts/check-docs` so a code span of the form `<path>::<symbol>` (for
   example a Rust file and a function in it) fails when the file is gone or no
   longer defines the symbol (`fn`, `struct`, `enum`, `trait`, `const`,
@@ -11492,7 +11492,7 @@ shared machine is not a gate).
   install hint; the fixtures reuse or extend the demo workspace rather than
   duplicating it where one fits. Spec: [`crates/vix-dap/spec`](crates/vix-dap/spec/index.md),
   [`crates/vix-tasks/spec`](crates/vix-tasks/spec/index.md).
-- [ ] **T904 — Keymap parity against upstream definitions.** A test table of
+- [x] **T904 — Keymap parity against upstream definitions.** (Done, branch `task/claims`: `crates/vix-keymap-model/spec/upstream/index.md` holds 72 rows (36 IntelliJ actions in each IntelliJ keymap) read from intellij-community `dbf3592016dc` (`$default.xml`, `Mac OS X 10.5+.xml`, with `MacOSDefaultKeymap.kt`'s control/meta swap for inherited keys), each with the Vix key, the Vix action, a status (same, different key, not bound) and a reason for every deviation; the VS Code half is the key rows of the T890 ledger, checked against the vendored VS Code 1.144.0 lists in `keymaps/`. `tui/tests/keymap_upstream.rs` fails when a Vix key does not run its action, a "same" row's upstream key does not, a deviation's upstream key does, a reason is missing, a VS Code key is not in VS Code's own list, or a Vix IntelliJ/VS Code binding has no row (aliases listed with reasons); `a_changed_binding_fails_its_row` plants a changed binding. `docs/vix-for-intellij-users` names the commit; `spec/comparisons` now allows naming the upstream version a key table was checked against. Left: the IntelliJ upstream columns are facts copied by hand, not re-read at test time (the Apache-2.0 XML is not vendored); refresh from a newer commit by hand. T926 (an IntelliJ keymap ledger for the most-used actions) overlaps; this table may cover it.)) A test table of
   IntelliJ macOS and Windows bindings checked against the action ids and
   shortcuts in IntelliJ's own keymap files (Apache-2.0; cite the
   intellij-community commit), and the VS Code keymaps against VS Code's
@@ -11538,7 +11538,7 @@ copy no IntelliJ code, XML or text (Apache-2.0 cannot join Vix's
 `GPL-2.0-only` option). Order: T920 and T922 first (cheap guards), then T921
 and T925, then T924, T926, T927 and T928; T923 and T929 last.
 
-- [ ] **T920 — Every test a spec names exists.** IntelliJ's plugin specs put
+- [x] **T920 — Every test a spec names exists.** (Done, branch `task/claims`: `tui/tests/spec_test_names.rs` reads every `spec/**`, `crates/*/spec/**` and `gui/**/spec/**` page (README twins skipped) and checks each `module::name` span (a file stem under a `tests/` directory, a lower-case name of three or more words) and each `<path>/tests/….rs::name` span against the `#[test]`/`#[tokio::test]` functions; `NOT_TESTS` lists the 4 spans of that shape that are functions, with reasons, and an entry no spec uses fails; an `Untested:` line must say what has no test and is counted in `docs/reference/quality-metrics.md` (0 today); `a_planted_broken_test_name_fails` plants a renamed test, a missing file and a bare marker; the link and test readers moved to `tui/tests/support/spec_refs.rs`, shared with `acceptance_links.rs`; `spec/test` "Every test a spec names exists (T920)" documents it. The first run found no broken test name in the specs.)) IntelliJ's plugin specs put
   `[@test]` links next to each requirement and a test fails when a link
   breaks; a requirement with no test says `Untested:`. Vix checks this only
   for [`spec/acceptance`](spec/acceptance/index.md). Acceptance: a repository

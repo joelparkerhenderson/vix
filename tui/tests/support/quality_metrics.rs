@@ -566,6 +566,61 @@ fn totals(packages: &[Package]) -> (FileCounts, FileCounts, FileCounts, FileCoun
     (all, src, tests, other, benches)
 }
 
+/// Every markdown spec page: under `spec/`, each `crates/*/spec/` and every
+/// `spec/` directory under `gui/`, `README.md` twins left out (each is a
+/// copy or a symlink of its `index.md`), in a stable order.
+pub fn spec_pages(root: &Path) -> Vec<PathBuf> {
+    fn walk(dir: &Path, in_spec: bool, out: &mut Vec<PathBuf>) {
+        let Ok(entries) = std::fs::read_dir(dir) else {
+            return;
+        };
+        for entry in entries.flatten() {
+            let path = entry.path();
+            let name = entry.file_name();
+            if path.is_dir() {
+                if name == "target" || name == "node_modules" || name == ".git" {
+                    continue;
+                }
+                walk(&path, in_spec || name == "spec", out);
+            } else if in_spec && name != "README.md" && path.extension().is_some_and(|e| e == "md")
+            {
+                out.push(path);
+            }
+        }
+    }
+    let mut out = Vec::new();
+    walk(&root.join("spec"), true, &mut out);
+    walk(&root.join("crates"), false, &mut out);
+    walk(&root.join("gui"), false, &mut out);
+    out.sort();
+    out
+}
+
+/// What an `Untested:` line (T920) says has no test, when `line` is one: the
+/// text after the marker, which may be empty (a mistake the spec check
+/// reports). A list marker or blockquote before the marker is allowed.
+pub fn untested_reason(line: &str) -> Option<&str> {
+    let mut t = line.trim_start();
+    for prefix in ["> ", "- ", "* "] {
+        t = t.strip_prefix(prefix).unwrap_or(t);
+    }
+    t.strip_prefix("Untested:").map(str::trim)
+}
+
+/// The number of `Untested:` lines in the spec pages.
+pub fn untested_markers(root: &Path) -> usize {
+    spec_pages(root)
+        .iter()
+        .map(|page| {
+            std::fs::read_to_string(page)
+                .unwrap_or_default()
+                .lines()
+                .filter(|l| untested_reason(l).is_some())
+                .count()
+        })
+        .sum()
+}
+
 /// The page's "Summary" section.
 fn write_summary(
     out: &mut String,
@@ -604,7 +659,8 @@ fn write_summary(
          | Criterion benchmark files (`benches/`) | {} |\n\
          | Ignored tests (`#[ignore]`) | {} ({ignored_note}) |\n\
          | Lint suppressions in `src/` (`allow`/`expect` attributes) | {} |\n\
-         | Translation keys (`crates/vix-i18n/locales/`) | {} in {} files |\n\n",
+         | Translation keys (`crates/vix-i18n/locales/`) | {} in {} files |\n\
+         | Requirements marked `Untested:` in specs (T920) | {} |\n\n",
         workspace.len(),
         gui.len(),
         rounded_lines(src.lines, TOTAL_LINES_STEP),
@@ -619,6 +675,7 @@ fn write_summary(
         src.suppressions,
         thousands(cat.keys),
         cat.files,
+        untested_markers(root),
     );
 }
 
