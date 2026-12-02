@@ -257,6 +257,46 @@ mod net {
         assert!(lines[1].contains("_getpages=p2"), "{lines:?}");
     }
 
+    /// T812: the App reads a shared-secret OAuth profile under its name,
+    /// `oauth_client_secret`, and under the earlier `smart_backend`: both get
+    /// as far as reading the client id (unset here, so nothing is sent), and
+    /// neither is an invalid profile.
+    #[test]
+    fn shared_secret_oauth_profiles_load_under_both_names() {
+        for kind in ["oauth_client_secret", "smart_backend"] {
+            let dir = unique_dir(&format!("fhir-oauth-{kind}"));
+            fs::create_dir_all(dir.join(".vix")).unwrap();
+            fs::write(
+                dir.join(".vix/fhir.json"),
+                format!(
+                    r#"{{"base_url":"http://127.0.0.1:9/fhir","auth":{{"type":"{kind}",
+                    "token_url":"http://127.0.0.1:9/token",
+                    "client_id_env":"FHIR_T812_NEVER_SET_ID",
+                    "client_secret_env":"FHIR_T812_NEVER_SET_SECRET"}}}}"#
+                ),
+            )
+            .unwrap();
+            let mut app = app_at(&dir);
+            let before = app.messages.items.len();
+            app.run_action("tools.http_fhir_request");
+            type_str(&mut app, "read Patient/1\n");
+            finish(&mut app);
+            let new: Vec<&str> = app.messages.items[before..]
+                .iter()
+                .map(|m| m.text.as_str())
+                .collect();
+            assert!(
+                new.iter()
+                    .any(|m| m.contains("FHIR_T812_NEVER_SET_ID is not set")),
+                "{kind}: {new:?}"
+            );
+            assert!(
+                !new.iter().any(|m| m.contains("invalid FHIR profile")),
+                "{kind}: {new:?}"
+            );
+        }
+    }
+
     /// Two pages served from one listener whose port the first page's `next`
     /// link must name.
     fn serve_pages() -> (String, std::thread::JoinHandle<Vec<String>>) {

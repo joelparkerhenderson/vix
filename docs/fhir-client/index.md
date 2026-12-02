@@ -20,11 +20,11 @@ Create `.vix/fhir.json` in the workspace root:
 
 `auth` is optional (default: no authentication) and is one of:
 
-| `type`          | Fields                                                        | Behavior                                                                                     |
-| --------------- | ------------------------------------------------------------- | -------------------------------------------------------------------------------------------- |
-| `none`          | —                                                             | No `Authorization` header.                                                                   |
-| `bearer`        | `token_env`                                                   | Sends the token in that environment variable.                                                |
-| `smart_backend` | `token_url`, `client_id_env`, `client_secret_env`, `scope`    | SMART-on-FHIR backend services: fetches a token with the OAuth2 client-credentials grant (HTTP Basic client authentication) before each request. |
+| `type`                | Fields                                                     | Behavior |
+| --------------------- | ---------------------------------------------------------- | -------- |
+| `none`                | —                                                          | No `Authorization` header. |
+| `bearer`              | `token_env`                                                | Sends the token in that environment variable. |
+| `oauth_client_secret` | `token_url`, `client_id_env`, `client_secret_env`, `scope` | Shared-secret OAuth: fetches a token with the OAuth 2.0 client-credentials grant, sending the client id and secret with HTTP Basic (`client_secret_basic`), before each request. Earlier versions called this `smart_backend`; that name still works. |
 
 **Secrets never live in the file.** The `*_env` fields name environment
 variables, and each must look like `FHIR_[A-Z0-9_]+`. A literal `"token"` is
@@ -38,8 +38,16 @@ development). Start Vix from a shell that has the variables set:
 FHIR_TOKEN=… vix .
 ```
 
-Not supported: `private_key_jwt` (signed client assertion) authentication; only
-`client_secret_basic`.
+**This is not SMART Backend Services.** [SMART Backend Services
+2.2](https://hl7.org/fhir/smart-app-launch/STU2.2/backend-services.html)
+requires asymmetric client authentication: a registered public key and a signed
+JWT client assertion (`private_key_jwt`), with the token endpoint found
+through `.well-known/smart-configuration`. Vix sends a shared secret instead,
+which any OAuth 2.0 server that issued you a client id and secret accepts, but
+a server that accepts only signed assertions cannot be used yet. A profile
+written with `"type": "smart_backend"` keeps working and means exactly
+`oauth_client_secret`; new profiles should use the new name. See the
+[FHIR spec](../../crates/vix-fhir/spec/index.md#shared-secret-oauth-t812).
 
 ## 2. Tools → FHIR Request
 

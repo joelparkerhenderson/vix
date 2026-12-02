@@ -10710,7 +10710,7 @@ evaluation and a site safety assessment). FHIR R4 is the comparison point.
   independently, gate remote paging separately, keep the old action id for
   saved keybindings, test both in minimal and HTTP builds.
   `tui/Cargo.toml`, `tui/src/capability.rs`, `tui/src/app/fhir.rs`
-- [ ] **T812 — Name `smart_backend` precisely.** It is OAuth
+- [x] **T812 — Name `smart_backend` precisely.** (Done: the scheme is now `"type": "oauth_client_secret"` (shared-secret OAuth, `client_secret_basic`) in `.vix/fhir.json`, with `smart_backend` still read as the same scheme via a serde alias; the Rust variant stays `Auth::SmartBackend` (renaming a public variant breaks semver; rename at the next major). Spec § Shared-secret OAuth, guide, unit tests in `profile.rs`, loopback tests under both names, e2e `shared_secret_oauth_profiles_load_under_both_names` in `tui/tests/integration/fhir.rs`. **Not done, by the task's own condition:** SMART discovery and signed `private_key_jwt` client assertions wait until a partner server needs them, then get verified against an independent test server.) It is OAuth
   client-credentials with HTTP Basic client auth; SMART Backend Services 2.2
   needs asymmetric client authentication. Document it as shared-secret OAuth,
   keep old config readable; prioritize SMART discovery and signed client
