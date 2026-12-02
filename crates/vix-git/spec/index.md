@@ -180,7 +180,7 @@ overlay and the cherry-pick list end to end).
 
 ## Gutter diff budget (T574)
 
-`diff_marks` runs on the UI thread. It returns no marks when either side
+`diff_marks` runs on the UI thread ([inventory of blocking work](../../../spec/test/index.md#blocking-work-on-the-input-thread-t922)). It returns no marks when either side
 exceeds 50,000 lines, and gives Myers a 40 ms deadline, after which the
 diff degrades to a coarser (still valid) result rather than stalling a frame.
 

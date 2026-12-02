@@ -12,6 +12,10 @@
 //!   unchanged screen (caches hot, what an idle tick or a cursor blink costs);
 //!   `after_keystroke` types and deletes a character before each draw, so the
 //!   buffer revision changes and the frame's caches miss.
+//! - `stall/quiet_frame` is the always-on stall watch's own cost for one input
+//!   and the frame after it when nothing stalls (T921): the clock reads, the
+//!   additions and the comparison the event loop adds. Compare it with
+//!   `render/frame/after_keystroke`; it must stay under 1% of a frame.
 #![allow(
     clippy::unwrap_used,
     clippy::expect_used,
@@ -167,5 +171,33 @@ fn bench_frame(c: &mut Criterion) {
     group.finish();
 }
 
-criterion_group!(benches, bench_highlight_viewport, bench_frame);
+/// The stall watch's bookkeeping for one input and its frame, with nothing
+/// slow (T921): what every keystroke pays for the always-on record.
+fn bench_stall_watch(c: &mut Criterion) {
+    use std::time::Instant;
+    use vix::stall::StallWatch;
+    let mut group = c.benchmark_group("stall");
+    let threshold = Duration::from_millis(500);
+    group.bench_function("quiet_frame", |b| {
+        let mut watch = StallWatch::new();
+        b.iter(|| {
+            // What the event loop adds per input: two clock reads it did not
+            // take before (the read and the frame's end) and the phase sums.
+            // Nothing is named or allocated unless the input stalled.
+            watch.input_read(Instant::now(), vix::stall::Seen::Paste);
+            watch.handled(black_box(Duration::from_micros(80)));
+            watch.ticked(black_box(Duration::from_micros(20)));
+            watch.drawn(black_box(Duration::from_micros(900)));
+            black_box(watch.frame_drawn(Instant::now(), threshold, None))
+        });
+    });
+    group.finish();
+}
+
+criterion_group!(
+    benches,
+    bench_highlight_viewport,
+    bench_frame,
+    bench_stall_watch
+);
 criterion_main!(benches);

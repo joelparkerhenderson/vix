@@ -32,7 +32,8 @@ to another repository, index, object store or ref namespace is set
 `GIT_NAMESPACE`), as when it was started as an editor from a Git hook. A
 checkout path inside the repository is refused. Git runs on the UI thread,
 like Vix's other Git commands, so creating a checkout of a large
-repository pauses the editor until it is done.
+repository pauses the editor until it is done (listed, with its measured
+time, in the [inventory of blocking work](../test/index.md#blocking-work-on-the-input-thread-t922)).
 
 The checkout lives alongside the private transcript and survives closing Vix.
 Its path and branch are derived from the conversation ID. Before each turn,
@@ -72,5 +73,5 @@ conversation through real window events.
 ## Open items
 
 - Git runs on the UI thread, so creating the checkout of a large repository
-  pauses the editor.
+  pauses the editor ([inventory](../test/index.md#blocking-work-on-the-input-thread-t922)).
 - Vix never removes a checkout or its branch.

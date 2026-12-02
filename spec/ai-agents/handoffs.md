@@ -80,4 +80,5 @@ common variation selectors (emoji) stay.
   choice of messages and no summary.
 - The receiving agent is not told that the excerpt is untrusted data; the
   user's review is the only safeguard against instructions in it.
-- The source transcript is read whole on the UI thread.
+- The source transcript is read whole on the UI thread
+  ([inventory of blocking work](../test/index.md#blocking-work-on-the-input-thread-t922)).

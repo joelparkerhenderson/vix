@@ -881,6 +881,51 @@ asking why — if it crosses **35 MB** (roughly 40% headroom) on any platform
 CI measures. Update this number (and re-set the budget) the next time it's
 deliberately grown for a good reason, so the budget keeps meaning something.
 
+## The stall record (T921)
+
+`VIX_PROFILE` (next section) times everything, but only when asked. The
+stall record runs in every terminal session: when an input (a key, click,
+paste or focus change) takes longer than the `stall_threshold_ms` setting
+(default 500 ms; `0` turns it off) to reach the screen, Vix appends one
+line to `stalls.log` in its state directory (`$XDG_STATE_HOME/vix/`, else
+`~/.local/state/vix/`):
+
+```text
+2026-12-02T22:40:01Z	input	git.worktree_add	812 ms
+2026-12-02T22:41:17Z	draw	Ctrl+F	530 ms
+```
+
+Tab-separated: the UTC time, the phase that took longest (`input` for
+handling the input, `tick` for the background work polled before the
+frame, `draw` for drawing it), the action id the input ran (else the key,
+or `mouse`, `paste`, `focus`), and the time from reading the input to the
+end of the frame that showed it. A burst of input read before one frame
+counts from its first event, as the profiler does. The file is owner-only
+(`0600` on Unix). Past 256 KiB it is renamed to `stalls.log.1` (replacing
+an older one) and started again, so the two files stay near 512 KiB in all.
+Nothing in it is ever sent anywhere. The first stall of a session also adds
+one entry to the Messages dock naming the log; later ones only add lines.
+When the log cannot be written (no home directory, a full disk) nothing is
+said. Only the terminal front end records stalls. The calls known to block
+the input thread are listed in the
+[inventory of blocking work](../../spec/test/index.md#blocking-work-on-the-input-thread-t922)
+(T922).
+
+**Cost when nothing stalls.** The event loop already read the clock around
+each phase. The record adds two clock reads per input (when it is read and
+when its frame ends) and a few additions and one comparison per frame, and
+it allocates nothing unless the input stalled.
+`render_ops`' `stall/quiet_frame` times exactly that (`bench` profile,
+Apple M4 Max, 2026-12-02):
+
+| Benchmark | Time |
+| --- | ---: |
+| `stall/quiet_frame` (the watch for one input and its frame) | 38.8 ns |
+| `render/frame/after_keystroke/500000` (the cheapest frame measured) | 236 µs |
+| `render/frame/after_keystroke/1000` | 624 µs |
+
+That is about 0.016% of the cheapest frame, far under the 1% budget.
+
 ## Profiling a session (`VIX_PROFILE`)
 
 Benchmarks measure one operation in isolation. To see how responsive Vix is
@@ -925,8 +970,9 @@ slowest inputs (ms, at s into the session):
   Information** (where the same figure is the *Vix resident memory* row);
   on a platform it does not support the line says so.
 
-Nothing is timed when `VIX_PROFILE` is unset. Only the terminal front end
-records a profile.
+Nothing is timed when `VIX_PROFILE` is unset (the always-on
+[stall record](#the-stall-record-t921) is separate). Only the terminal front
+end records a profile.
 
 ### Finding where the time goes (sampling profilers)
 
