@@ -304,6 +304,226 @@ pub fn write_atomic(path: &Path, data: &[u8]) -> io::Result<()> {
     write_with_fallback(path, &mut |w| w.write_all(data), false)
 }
 
+/// [`write_atomic`] for a file that must stay inside `root` (T832): an
+/// edit an ACP agent proposed, saved later by the user. An agent with its
+/// own write access to the workspace could swap the file, or a directory on
+/// its way, for a symlink out of it after the containment check, so the
+/// check and the write must not be two separate looks at the path.
+///
+/// The path is resolved (symlinks inside the root are followed, as
+/// [`write_atomic`] does; a dangling link is refused) and must land under
+/// the canonical `root`. On Unix the write then walks from the root to the
+/// target's directory one component at a time with `openat` and
+/// `O_NOFOLLOW | O_DIRECTORY`, holding each directory open, so a link
+/// swapped in for any of them since the check is refused (`ELOOP` /
+/// `ENOTDIR`) rather than followed. In that pinned directory a symlink now
+/// at the file's name is refused too; otherwise the temp file is created
+/// with `O_CREAT | O_EXCL | O_NOFOLLOW` and `renameat` puts it in place,
+/// which replaces a name and never follows one. Modes are kept as
+/// [`write_atomic`] keeps them.
+///
+/// When the atomic route is not available (the directory is not writable,
+/// the rename is refused, or a rename would split a hard link or change the
+/// owner), the path is checked again and [`write_atomic`]'s in-place
+/// fallback writes it: there, as on other platforms, what is left is the
+/// window of a few system calls between that check and the write.
+///
+/// # Errors
+///
+/// `PermissionDenied` when the path leads out of `root` (at the check or
+/// at the write), `InvalidInput` when the name is not a regular file, or
+/// the write's own error, as [`write_atomic`].
+pub fn write_atomic_within(root: &Path, path: &Path, data: &[u8]) -> io::Result<()> {
+    let real_root = fs::canonicalize(root)?;
+    let target = resolve_within(&real_root, path)?;
+    fault::before_pinned_write();
+    #[cfg(unix)]
+    {
+        match pinned::write(&real_root, &target, path, data)? {
+            pinned::Wrote::Yes => Ok(()),
+            pinned::Wrote::Unavailable => fallback_within(&real_root, &target, path, data),
+        }
+    }
+    #[cfg(not(unix))]
+    {
+        fallback_within(&real_root, &target, path, data)
+    }
+}
+
+/// The path-based write [`write_atomic_within`] falls back to, after
+/// checking once more that `path` still resolves to `target`.
+fn fallback_within(real_root: &Path, target: &Path, path: &Path, data: &[u8]) -> io::Result<()> {
+    if resolve_within(real_root, path)? != target {
+        return Err(outside_root(path));
+    }
+    write_atomic(target, data)
+}
+
+/// `path` with its symlinks resolved, which must name something strictly
+/// inside `real_root` (canonical). A file that does not exist yet is
+/// resolved through its parent; a name that exists but cannot be resolved
+/// (a dangling link, a loop) is refused, since where a write through it
+/// would land cannot be checked.
+fn resolve_within(real_root: &Path, path: &Path) -> io::Result<PathBuf> {
+    let target = match fs::canonicalize(path) {
+        Ok(real) => real,
+        Err(e) => {
+            if fs::symlink_metadata(path).is_ok() {
+                return Err(outside_root(path));
+            }
+            let (Some(parent), Some(name)) = (path.parent(), path.file_name()) else {
+                return Err(e);
+            };
+            fs::canonicalize(parent)?.join(name)
+        }
+    };
+    if target.starts_with(real_root) && target != real_root {
+        Ok(target)
+    } else {
+        Err(outside_root(path))
+    }
+}
+
+/// The error for a path that leads out of the root it must stay in.
+fn outside_root(path: &Path) -> io::Error {
+    io::Error::new(
+        io::ErrorKind::PermissionDenied,
+        format!(
+            "{} leads out of the workspace; not writing through it",
+            path.display()
+        ),
+    )
+}
+
+/// The Unix half of [`write_atomic_within`]: a write through directory
+/// descriptors that never follows a symlink.
+#[cfg(unix)]
+mod pinned {
+    use super::{SaveFault, TMP_SEQ, WRITE_BUFFER_BYTES, fault, outside_root};
+    use nix::errno::Errno;
+    use nix::fcntl::{AtFlags, OFlag, open, openat, renameat};
+    use nix::sys::stat::{Mode, SFlag, fchmod, fstat, fstatat};
+    use nix::unistd::{UnlinkatFlags, unlinkat};
+    use std::fs;
+    use std::io::{self, Write as _};
+    use std::os::fd::OwnedFd;
+    use std::path::{Component, Path};
+    use std::sync::atomic::Ordering;
+
+    /// Whether the pinned write put the file in place.
+    pub(super) enum Wrote {
+        /// The file is written.
+        Yes,
+        /// The atomic route is not available here; nothing was changed.
+        Unavailable,
+    }
+
+    /// A walk error: a symlink where a directory was (`ELOOP`, or
+    /// `ENOTDIR` on some systems) is the path leading out; anything else is
+    /// the I/O error it is.
+    fn walk_error(e: Errno, path: &Path) -> io::Error {
+        if matches!(e, Errno::ELOOP | Errno::ENOTDIR) {
+            outside_root(path)
+        } else {
+            e.into()
+        }
+    }
+
+    /// Write `data` to `target` (canonical, under `real_root`) through
+    /// pinned directory descriptors. `path` is the name the caller gave, for
+    /// errors.
+    pub(super) fn write(
+        real_root: &Path,
+        target: &Path,
+        path: &Path,
+        data: &[u8],
+    ) -> io::Result<Wrote> {
+        let rel = target
+            .strip_prefix(real_root)
+            .map_err(|_| outside_root(path))?;
+        let name = rel.file_name().ok_or_else(|| outside_root(path))?;
+        let dir_flags = OFlag::O_RDONLY | OFlag::O_DIRECTORY | OFlag::O_NOFOLLOW | OFlag::O_CLOEXEC;
+        let mut dir: OwnedFd =
+            open(real_root, dir_flags, Mode::empty()).map_err(|e| walk_error(e, path))?;
+        for comp in rel.parent().map(Path::components).into_iter().flatten() {
+            let Component::Normal(c) = comp else {
+                return Err(outside_root(path));
+            };
+            dir = openat(&dir, c, dir_flags, Mode::empty()).map_err(|e| walk_error(e, path))?;
+        }
+        let existing = match fstatat(&dir, name, AtFlags::AT_SYMLINK_NOFOLLOW) {
+            Ok(st) => {
+                let kind = SFlag::from_bits_truncate(st.st_mode) & SFlag::S_IFMT;
+                if kind == SFlag::S_IFLNK {
+                    // Resolved to a file a moment ago; a link now was swapped in.
+                    return Err(outside_root(path));
+                }
+                if kind != SFlag::S_IFREG {
+                    return Err(io::Error::new(
+                        io::ErrorKind::InvalidInput,
+                        format!("{} is not a regular file", path.display()),
+                    ));
+                }
+                Some(st)
+            }
+            Err(Errno::ENOENT) => None,
+            Err(e) => return Err(e.into()),
+        };
+        let base = name.to_str().unwrap_or("out");
+        let seq = TMP_SEQ.fetch_add(1, Ordering::Relaxed);
+        let tmp = format!(".{base}.vixtmp-{}-{seq}", std::process::id());
+        // An existing file's data is never readable by others in the temp:
+        // created 0600, its own mode restored below. A new file gets the
+        // umask default, like a plain create.
+        let mode = if existing.is_some() {
+            Mode::S_IRUSR | Mode::S_IWUSR
+        } else {
+            Mode::from_bits_truncate(0o666)
+        };
+        let create =
+            OFlag::O_WRONLY | OFlag::O_CREAT | OFlag::O_EXCL | OFlag::O_NOFOLLOW | OFlag::O_CLOEXEC;
+        let Ok(fd) = openat(&dir, tmp.as_str(), create, mode) else {
+            return Ok(Wrote::Unavailable);
+        };
+        let mut f = fs::File::from(fd);
+        let discard = |dir: &OwnedFd| {
+            let _ = unlinkat(dir, tmp.as_str(), UnlinkatFlags::NoRemoveDir);
+        };
+        // T663: a rename would split a hard link or change the owner/group.
+        if let (Some(old), Ok(new)) = (existing, fstat(&f))
+            && (old.st_nlink > 1 || old.st_uid != new.st_uid || old.st_gid != new.st_gid)
+        {
+            drop(f);
+            discard(&dir);
+            return Ok(Wrote::Unavailable);
+        }
+        let written = {
+            let mut buffered = io::BufWriter::with_capacity(WRITE_BUFFER_BYTES, &mut f);
+            fault::hit(SaveFault::TempWrite)
+                .and_then(|()| buffered.write_all(data))
+                .and_then(|()| buffered.flush())
+        }
+        .and_then(|()| fault::hit(SaveFault::TempSync))
+        .and_then(|()| f.sync_all());
+        if let Err(e) = written {
+            drop(f);
+            discard(&dir);
+            return Err(e);
+        }
+        if let Some(old) = existing {
+            let _ = fchmod(&f, Mode::from_bits_truncate(old.st_mode));
+        }
+        drop(f);
+        let renamed = fault::hit(SaveFault::Rename)
+            .and_then(|()| renameat(&dir, tmp.as_str(), &dir, name).map_err(io::Error::from));
+        if renamed.is_err() {
+            discard(&dir);
+            return Ok(Wrote::Unavailable);
+        }
+        Ok(Wrote::Yes)
+    }
+}
+
 /// The shared body of the `write_atomic*` writers: the atomic attempt, and
 /// the in-place fallback when (and only when) the atomic route itself was
 /// unavailable. `private` narrows a file this call creates to `0600`.
@@ -1911,6 +2131,124 @@ mod tests {
             Some(TextReadError::NotRegular)
         );
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    /// A per-test scratch directory under the isolated temp root (T832).
+    #[cfg(unix)]
+    fn within_scratch(tag: &str) -> (PathBuf, PathBuf, PathBuf) {
+        let seq = TMP_SEQ.fetch_add(1, Ordering::Relaxed);
+        let base =
+            user_dirs::temp_dir().join(format!("vix-within-{tag}-{}-{seq}", std::process::id()));
+        let _ = fs::remove_dir_all(&base);
+        let (root, outside) = (base.join("root"), base.join("outside"));
+        fs::create_dir_all(root.join("sub")).unwrap();
+        fs::create_dir_all(&outside).unwrap();
+        (base, root, outside)
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn write_atomic_within_writes_inside_and_refuses_links_out() {
+        use std::os::unix::fs::{PermissionsExt as _, symlink};
+        let (base, root, outside) = within_scratch("basic");
+        let victim = outside.join("victim.txt");
+        fs::write(&victim, "precious").unwrap();
+        // A new file, and an existing one whose mode is kept.
+        write_atomic_within(&root, &root.join("sub/new.txt"), b"new").unwrap();
+        assert_eq!(fs::read_to_string(root.join("sub/new.txt")).unwrap(), "new");
+        fs::write(root.join("a.txt"), "old").unwrap();
+        fs::set_permissions(root.join("a.txt"), fs::Permissions::from_mode(0o640)).unwrap();
+        write_atomic_within(&root, &root.join("a.txt"), b"saved").unwrap();
+        assert_eq!(fs::read_to_string(root.join("a.txt")).unwrap(), "saved");
+        let mode = fs::metadata(root.join("a.txt"))
+            .unwrap()
+            .permissions()
+            .mode();
+        assert_eq!(mode & 0o777, 0o640);
+        // A link that stays inside is written through, as `write_atomic` does.
+        symlink(root.join("a.txt"), root.join("alias.txt")).unwrap();
+        write_atomic_within(&root, &root.join("alias.txt"), b"via alias").unwrap();
+        assert!(
+            fs::symlink_metadata(root.join("alias.txt"))
+                .unwrap()
+                .is_symlink()
+        );
+        assert_eq!(fs::read_to_string(root.join("a.txt")).unwrap(), "via alias");
+        // Links out, to a file, a directory, or nothing, are refused.
+        symlink(&victim, root.join("out.txt")).unwrap();
+        symlink(&outside, root.join("outdir")).unwrap();
+        symlink(outside.join("planted.txt"), root.join("dangling.txt")).unwrap();
+        for p in ["out.txt", "outdir/x.txt", "dangling.txt"] {
+            let e = write_atomic_within(&root, &root.join(p), b"evil").unwrap_err();
+            assert_eq!(e.kind(), io::ErrorKind::PermissionDenied, "{p}");
+        }
+        assert_eq!(fs::read_to_string(&victim).unwrap(), "precious");
+        assert!(!outside.join("x.txt").exists());
+        assert!(!outside.join("planted.txt").exists());
+        // The root itself, and a path outside it, are refused.
+        assert!(write_atomic_within(&root, &root, b"x").is_err());
+        assert!(write_atomic_within(&root, &outside.join("y.txt"), b"x").is_err());
+        assert!(!outside.join("y.txt").exists());
+        let _ = fs::remove_dir_all(&base);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn write_atomic_within_refuses_a_file_swapped_for_a_link_after_the_check() {
+        // T832: the ACP save checked the path, then wrote it by name; a link
+        // swapped in between those two was followed out of the workspace.
+        let (base, root, outside) = within_scratch("swap-file");
+        let victim = outside.join("victim.txt");
+        fs::write(&victim, "precious").unwrap();
+        let file = root.join("a.txt");
+        fs::write(&file, "old").unwrap();
+        let (f, v) = (file.clone(), victim.clone());
+        fault::between_check_and_write(move || {
+            fs::remove_file(&f).unwrap();
+            std::os::unix::fs::symlink(&v, &f).unwrap();
+        });
+        let e = write_atomic_within(&root, &file, b"evil").unwrap_err();
+        assert_eq!(e.kind(), io::ErrorKind::PermissionDenied);
+        assert_eq!(fs::read_to_string(&victim).unwrap(), "precious");
+        // A new file, where a dangling link out appears.
+        let fresh = root.join("fresh.txt");
+        let (f, p) = (fresh.clone(), outside.join("planted.txt"));
+        fault::between_check_and_write(move || std::os::unix::fs::symlink(&p, &f).unwrap());
+        assert!(write_atomic_within(&root, &fresh, b"evil").is_err());
+        assert!(!outside.join("planted.txt").exists());
+        let _ = fs::remove_dir_all(&base);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn write_atomic_within_refuses_a_directory_swapped_for_a_link_after_the_check() {
+        let (base, root, outside) = within_scratch("swap-dir");
+        fs::write(root.join("sub/a.txt"), "old").unwrap();
+        fs::write(outside.join("a.txt"), "precious").unwrap();
+        let (sub, out) = (root.join("sub"), outside.clone());
+        fault::between_check_and_write(move || {
+            fs::rename(&sub, sub.with_extension("moved")).unwrap();
+            std::os::unix::fs::symlink(&out, &sub).unwrap();
+        });
+        let e = write_atomic_within(&root, &root.join("sub/a.txt"), b"evil").unwrap_err();
+        assert_eq!(e.kind(), io::ErrorKind::PermissionDenied);
+        assert_eq!(
+            fs::read_to_string(outside.join("a.txt")).unwrap(),
+            "precious"
+        );
+        let _ = fs::remove_dir_all(&base);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn write_atomic_within_keeps_hard_links_through_the_fallback() {
+        let (base, root, _outside) = within_scratch("hardlink");
+        let (a, b) = (root.join("a.txt"), root.join("b.txt"));
+        fs::write(&a, "old").unwrap();
+        fs::hard_link(&a, &b).unwrap();
+        write_atomic_within(&root, &a, b"both").unwrap();
+        assert_eq!(fs::read_to_string(&b).unwrap(), "both");
+        let _ = fs::remove_dir_all(&base);
     }
 
     #[cfg(unix)]

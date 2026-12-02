@@ -35,7 +35,8 @@ jiff = { workspace = true }
 # The user id: the freedesktop trash, and the shared-sticky-directory symlink
 # rule of `write_atomic` (T832).
 [target.'cfg(unix)'.dependencies]
-nix = { workspace = true, features = ["user"] }
+# `fs`: the pinned, link-refusing walk of `write_atomic_within` (T832).
+nix = { workspace = true, features = ["user", "fs"] }
 
 # The freedesktop trash's tests also run on macOS.
 [target.'cfg(unix)'.dev-dependencies]

@@ -23,10 +23,10 @@ Every other number (crates, tests, keys, allowlist entries) is exact.
 |---|---|
 | Workspace crates (`tui/` and `crates/`) | 149 |
 | Desktop GUI crates (`gui/`) | 7 |
-| Lines of Rust in `src/` | 381,000 |
+| Lines of Rust in `src/` | 382,000 |
 | Lines of Rust in `tests/` | 70,000 |
 | Lines of Rust elsewhere (`benches/`, `examples/`, `build.rs`) | 6,000 |
-| Test functions (`#[test]`, `#[tokio::test]`) | 7,721 |
+| Test functions (`#[test]`, `#[tokio::test]`) | 7,728 |
 | Property tests (`#[test]` in `proptest!`) | 135 in 61 blocks |
 | Fuzz targets (`fuzz/fuzz_targets/`) | 29 |
 | Criterion benchmark files (`benches/`) | 15 |
@@ -114,7 +114,7 @@ file of the crate, property tests included.
 | `vix-ai-panel` | 200 | 0 | 4 | 0 | 0 |
 | `vix-align` | 100 | 0 | 4 | 0 | 0 |
 | `vix-ascii-character-picker` | 300 | 0 | 5 | 0 | 0 |
-| `vix-authority` | 10,300 | 5,000 | 217 | 7 | 0 |
+| `vix-authority` | 10,300 | 5,000 | 218 | 7 | 0 |
 | `vix-base-tool` | 200 | 0 | 6 | 0 | 0 |
 | `vix-base16` | 200 | 0 | 3 | 0 | 0 |
 | `vix-base64-tool` | 100 | 0 | 6 | 2 | 0 |
@@ -158,7 +158,7 @@ file of the crate, property tests included.
 | `vix-edit-sql` | 1,100 | 100 | 29 | 3 | 0 |
 | `vix-edit-table` | 800 | 300 | 26 | 0 | 0 |
 | `vix-edit-value` | 2,000 | 0 | 51 | 4 | 0 |
-| `vix-editor` | 4,600 | 1,800 | 113 | 4 | 0 |
+| `vix-editor` | 4,700 | 1,800 | 114 | 4 | 0 |
 | `vix-editor-core` | 18,700 | 400 | 379 | 10 | 0 |
 | `vix-editorconfig` | 900 | 200 | 36 | 4 | 0 |
 | `vix-emmet` | 400 | 0 | 10 | 2 | 0 |
@@ -166,7 +166,7 @@ file of the crate, property tests included.
 | `vix-fhir` | 2,800 | 300 | 52 | 0 | 0 |
 | `vix-file-browser-panel` | 900 | 0 | 13 | 0 | 0 |
 | `vix-file-information-panel` | 500 | 0 | 6 | 0 | 0 |
-| `vix-fileops` | 4,800 | 0 | 93 | 0 | 0 |
+| `vix-fileops` | 5,200 | 0 | 97 | 0 | 0 |
 | `vix-find-panel` | 1,200 | 100 | 28 | 4 | 0 |
 | `vix-format-tool` | 600 | 0 | 14 | 0 | 0 |
 | `vix-git` | 4,400 | 1,000 | 99 | 0 | 0 |
@@ -239,7 +239,7 @@ file of the crate, property tests included.
 | `vix-theme-model` | 1,200 | 0 | 13 | 0 | 0 |
 | `vix-time-zone-model` | 2,700 | 0 | 4 | 0 | 0 |
 | `vix-todo-tree` | 500 | 0 | 8 | 0 | 0 |
-| `vix-tui` | 133,800 | 49,500 | 2,953 | 0 | 7 |
+| `vix-tui` | 133,900 | 49,500 | 2,954 | 0 | 7 |
 | `vix-tutor` | 500 | 0 | 14 | 0 | 0 |
 | `vix-undo-store` | 1,100 | 0 | 17 | 0 | 0 |
 | `vix-undo-tree-panel` | 500 | 0 | 7 | 0 | 0 |

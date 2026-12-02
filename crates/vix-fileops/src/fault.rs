@@ -91,6 +91,35 @@ pub(crate) fn hit(fault: SaveFault) -> io::Result<()> {
     }
 }
 
+#[cfg(any(test, feature = "fault-injection"))]
+thread_local! {
+    /// What [`before_pinned_write`] runs once, on this thread.
+    static BETWEEN: std::cell::RefCell<Option<Box<dyn FnOnce()>>> =
+        const { std::cell::RefCell::new(None) };
+}
+
+/// Run `f` once, on this thread, inside the next
+/// [`write_atomic_within`](crate::write_atomic_within): after it has
+/// resolved and checked the path, before it opens anything (T832). A test
+/// swaps a file or a directory for a symlink here, in the window an
+/// attacker would race for.
+#[cfg(any(test, feature = "fault-injection"))]
+pub fn between_check_and_write(f: impl FnOnce() + 'static) {
+    BETWEEN.with(|b| *b.borrow_mut() = Some(Box::new(f)));
+}
+
+/// Run the armed [`between_check_and_write`] hook, if any.
+#[cfg(any(test, feature = "fault-injection"))]
+pub(crate) fn before_pinned_write() {
+    if let Some(f) = BETWEEN.with(|b| b.borrow_mut().take()) {
+        f();
+    }
+}
+
+/// Without injection there is nothing to run.
+#[cfg(not(any(test, feature = "fault-injection")))]
+pub(crate) const fn before_pinned_write() {}
+
 /// Without injection every step goes ahead.
 #[cfg(not(any(test, feature = "fault-injection")))]
 #[expect(
