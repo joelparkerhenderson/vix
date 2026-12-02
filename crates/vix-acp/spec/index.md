@@ -131,7 +131,11 @@ Agents can write files and run commands, so:
   to the newest `outputByteLimit` bytes (default 1 MiB, never above 8 MiB, the
   cut moved to a character boundary). At most 8 terminals are open at once.
   `terminal/output` and `terminal/wait_for_exit` (answered when the command
-  ends) work only on terminals the user approved; `kill` ends the command and
+  has ended and its output has been read to the end, so a `terminal/output`
+  after it holds every byte however late a loaded machine runs the reader
+  threads; a command that leaves a background process holding its output open
+  is answered `DRAIN_GRACE`, 5 s, after it ends) work only on terminals the
+  user approved; `kill` ends the command and
   keeps the output; `release`, stopping the agent, or dropping the host kills
   and forgets it. An unknown terminal id is an error. The spawn site
   (`terminal.rs`) is listed in `tui/tests/spawn_sites.rs` beside `process.rs`.

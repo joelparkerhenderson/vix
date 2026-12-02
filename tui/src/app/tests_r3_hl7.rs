@@ -312,7 +312,7 @@ fn poll_hl7_maps_every_send_error_and_ack_variant() {
     ] {
         let reply = format!("MSH|^~\\&|A|B|C|D|2026||ACK|R1|P|2.5\r{msa}");
         let (tx, rx) = std::sync::mpsc::channel();
-        tx.send(Ok(reply.into_bytes())).unwrap();
+        tx.send(Ok((reply.into_bytes(), None))).unwrap();
         app.hl7_rx = Some(super::Hl7Pending {
             endpoint: "x:1".into(),
             control_id: Some(ctrl_id.into()),
@@ -336,9 +336,10 @@ fn poll_hl7_maps_every_send_error_and_ack_variant() {
 fn outcome_lines_cover_an_unchecked_id_and_an_unrecognized_code() {
     let mut app = app_at(&temp("hl7-outcome"));
     let (tx, rx) = std::sync::mpsc::channel();
-    tx.send(Ok(
-        b"MSH|^~\\&|A|B|C|D|2026||ACK|R1|P|2.5\rMSA|ZZ|X7\r".to_vec()
-    ))
+    tx.send(Ok((
+        b"MSH|^~\\&|A|B|C|D|2026||ACK|R1|P|2.5\rMSA|ZZ|X7\r".to_vec(),
+        None,
+    )))
     .unwrap();
     app.hl7_rx = Some(super::Hl7Pending {
         endpoint: "x:1".into(),
@@ -367,4 +368,158 @@ fn outcome_lines_cover_an_unchecked_id_and_an_unrecognized_code() {
         app.status,
         t!("status.hl7_reply_mismatch", expected = "-", got = "X7").to_string()
     );
+}
+
+/// The reply tab says a plaintext send was not encrypted (T810).
+#[cfg(feature = "http")]
+#[test]
+fn a_plaintext_reply_names_its_transport() {
+    let mut app = app_at(&temp("hl7-transport"));
+    let (tx, rx) = std::sync::mpsc::channel();
+    tx.send(Ok((
+        b"MSH|^~\\&|A|B|C|D|2026||ACK|R1|P|2.5\rMSA|AA|X7\r".to_vec(),
+        None,
+    )))
+    .unwrap();
+    app.hl7_rx = Some(super::Hl7Pending {
+        endpoint: "x:1".into(),
+        control_id: Some("X7".into()),
+        rx,
+    });
+    app.poll_hl7();
+    let text = content(&mut app);
+    assert!(
+        text.lines()
+            .any(|l| l == t!("ui.hl7_transport_plain").as_ref()),
+        "{text}"
+    );
+}
+
+/// `hl7.require_tls` keeps plaintext on loopback: another host is refused
+/// before anything is sent (T810).
+#[cfg(feature = "http")]
+#[test]
+fn require_tls_refuses_plaintext_to_another_host() {
+    let mut app = app_at(&temp("hl7-require-tls"));
+    buffer_with(&mut app, MSG, 0);
+    app.settings.hl7.require_tls = true;
+    app.accept_hl7_send("192.0.2.1:2575");
+    assert!(!app.hl7_running());
+    assert_eq!(
+        app.status,
+        t!("status.hl7_tls_required", endpoint = "192.0.2.1:2575").to_string()
+    );
+    // An unknown scheme is a bad target, not a plaintext send.
+    app.accept_hl7_send("https://192.0.2.1:2575");
+    assert!(!app.hl7_running());
+    assert_eq!(app.status, t!("status.hl7_bad_endpoint").to_string());
+}
+
+/// Unusable TLS settings are reported by name and nothing is sent (T810).
+#[cfg(feature = "http")]
+#[test]
+fn unusable_tls_settings_are_named_and_nothing_is_sent() {
+    let dir = temp("hl7-tls-settings");
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("junk.pem"), "not a certificate").unwrap();
+    let mut app = app_at(&dir);
+    buffer_with(&mut app, MSG, 0);
+    let target = "mllps://192.0.2.1:2575";
+
+    app.settings.hl7.tls_ca_file = "missing.pem".into();
+    app.accept_hl7_send(target);
+    assert!(!app.hl7_running());
+    assert_eq!(
+        app.status,
+        t!(
+            "status.hl7_tls_unreadable",
+            setting = "hl7.tls_ca_file",
+            path = dir.join("missing.pem").display().to_string()
+        )
+        .to_string()
+    );
+
+    app.settings.hl7.tls_ca_file = "junk.pem".into();
+    app.accept_hl7_send(target);
+    assert_eq!(
+        app.status,
+        t!("status.hl7_tls_unusable", setting = "hl7.tls_ca_file").to_string()
+    );
+
+    app.settings.hl7.tls_ca_file = String::new();
+    app.settings.hl7.tls_pin_sha256 = "12:34".into();
+    app.accept_hl7_send(target);
+    assert_eq!(
+        app.status,
+        t!("status.hl7_tls_unusable", setting = "hl7.tls_pin_sha256").to_string()
+    );
+
+    app.settings.hl7.tls_pin_sha256 = String::new();
+    app.settings.hl7.tls_client_cert = "junk.pem".into();
+    app.accept_hl7_send(target);
+    assert_eq!(
+        app.status,
+        t!("status.hl7_tls_client_incomplete").to_string()
+    );
+
+    app.settings.hl7.tls_client_key = "junk.pem".into();
+    app.accept_hl7_send(target);
+    assert_eq!(
+        app.status,
+        t!("status.hl7_tls_unusable", setting = "hl7.tls_client_cert").to_string()
+    );
+    assert!(!app.hl7_running());
+    // The target is remembered with its scheme for the next prompt.
+    assert_eq!(app.hl7_endpoint, target);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Each TLS failure code has its own translated message (T810).
+#[cfg(feature = "http")]
+#[test]
+fn tls_failures_are_reported_by_kind() {
+    use crate::hl7::tls::TlsFailure;
+    let mut app = app_at(&temp("hl7-tls-errors"));
+    for (failure, key) in [
+        (TlsFailure::Certificate, "msg.hl7_err_tls_certificate"),
+        (TlsFailure::Refused, "msg.hl7_err_tls_refused"),
+        (TlsFailure::Handshake, "msg.hl7_err_tls_handshake"),
+        (TlsFailure::PinMismatch, "msg.hl7_err_tls_pin"),
+        (TlsFailure::ServerName, "msg.hl7_err_tls_server_name"),
+    ] {
+        let (tx, rx) = std::sync::mpsc::channel();
+        tx.send(Err(crate::hl7::net::SendError::Tls(failure)))
+            .unwrap();
+        let tabs = app.editor.tabs.len();
+        app.hl7_rx = Some(super::Hl7Pending {
+            endpoint: "mllps://x:1".into(),
+            control_id: None,
+            rx,
+        });
+        app.poll_hl7();
+        assert_eq!(app.editor.tabs.len(), tabs, "no reply tab for {key}");
+        let want = t!("msg.hl7_error", error = t!(key)).to_string();
+        assert!(app.messages.items.iter().any(|m| m.text == want), "{key}");
+    }
+}
+
+/// Paths in `[hl7]` resolve from the home directory, as given, or from the
+/// workspace root (T810).
+#[cfg(feature = "http")]
+#[test]
+fn hl7_setting_paths_resolve() {
+    let root = std::path::Path::new("/work");
+    assert_eq!(
+        super::hl7_setting_path(root, "certs/ca.pem"),
+        root.join("certs/ca.pem")
+    );
+    let abs = std::env::temp_dir().join("ca.pem");
+    assert_eq!(super::hl7_setting_path(root, abs.to_str().unwrap()), abs);
+    let home = std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" });
+    if let Some(home) = home {
+        assert_eq!(
+            super::hl7_setting_path(root, "~/ca.pem"),
+            std::path::PathBuf::from(home).join("ca.pem")
+        );
+    }
 }

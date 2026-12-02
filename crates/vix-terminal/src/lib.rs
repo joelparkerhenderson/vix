@@ -1630,40 +1630,33 @@ mod encode_cov_tests {
             vix_project_env::Source::Custom,
             vars,
         )));
-        let set = Terminal::open_command(
-            "/usr/bin/printenv",
-            &["VIX_TERM_COV_SET"],
+        // One child reports both variables, then stays alive (`exec cat`).
+        // A child that printed and exited at once (`printenv`) raced on a
+        // loaded macOS: when it closed the PTY before the reader thread read
+        // its line, the line was gone and the screen stayed empty. And the
+        // unset check was `printenv HOME` printing nothing, which could not
+        // tell a removed variable from lost output.
+        let term = Terminal::open_command(
+            "/bin/sh",
+            &[
+                "-c",
+                "echo \"set=${VIX_TERM_COV_SET-none} home=${HOME-none} end\"; exec cat",
+            ],
             std::path::Path::new("/"),
             5,
-            40,
-            0,
-        );
-        let unset = Terminal::open_command(
-            "/usr/bin/printenv",
-            &["HOME"],
-            std::path::Path::new("/"),
-            5,
-            40,
+            60,
             0,
         );
         vix_project_env::set_active(None);
-        let (set, unset) = (set.unwrap(), unset.unwrap());
-        let screen = |t: &Terminal| t.parser.lock().unwrap().screen().contents();
-        // The child sees the project's variable ...
-        let deadline = Instant::now() + Duration::from_secs(10);
-        while !screen(&set).contains("ok-from-project") && Instant::now() < deadline {
+        let term = term.unwrap();
+        let screen = || term.parser.lock().unwrap().screen().contents();
+        let deadline = Instant::now() + Duration::from_secs(30);
+        while !screen().contains(" end") && Instant::now() < deadline {
             std::thread::sleep(Duration::from_millis(20));
         }
-        assert!(
-            screen(&set).contains("ok-from-project"),
-            "{:?}",
-            screen(&set)
-        );
-        // ... and not the one the project unsets (printenv prints nothing and exits).
-        let deadline = Instant::now() + Duration::from_secs(10);
-        while unset.alive.load(Ordering::SeqCst) && Instant::now() < deadline {
-            std::thread::sleep(Duration::from_millis(20));
-        }
-        assert_eq!(screen(&unset).trim(), "", "HOME leaked into the child");
+        let text = screen();
+        // The child sees the project's variable, and not the one it unsets.
+        assert!(text.contains("set=ok-from-project "), "{text:?}");
+        assert!(text.contains("home=none end"), "HOME leaked: {text:?}");
     }
 }

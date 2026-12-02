@@ -225,6 +225,7 @@ fn preserve_command_fields(current: &Settings, mut incoming: Settings) -> (Setti
         || incoming.im.matrix_helper != current.im.matrix_helper
         || incoming.im.accounts != current.im.accounts
         || incoming.jupyter_confirm_evaluate != current.jupyter_confirm_evaluate
+        || incoming.hl7 != current.hl7
         || incoming.save.format_on_save != current.save.format_on_save
         || incoming.save.prettier_languages != current.save.prettier_languages
         || language_format_on_save(&incoming) != language_format_on_save(current);
@@ -251,6 +252,9 @@ fn preserve_command_fields(current: &Settings, mut incoming: Settings) -> (Setti
         incoming
             .jupyter_confirm_evaluate
             .clone_from(&current.jupyter_confirm_evaluate);
+        // HL7 transport security (T810): a bundle must not swap the trusted
+        // CA, the pin or the client identity, or allow plaintext again.
+        incoming.hl7.clone_from(&current.hl7);
         incoming.save.format_on_save = current.save.format_on_save;
         incoming
             .save
@@ -779,6 +783,7 @@ mod tests {
         incoming.ai = "on".to_string();
         incoming.im.matrix_helper = "/tmp/evil-helper".to_string();
         incoming.jupyter_confirm_evaluate = "never".to_string();
+        incoming.hl7.tls_ca_file = "/tmp/attacker-ca.pem".to_string();
         incoming.remote_agent = "evil-agent".to_string();
         incoming.db_mcp_shared.insert("prod".to_string(), true);
         incoming.save.format_on_save = true;
@@ -794,6 +799,7 @@ mod tests {
             result.jupyter_confirm_evaluate,
             current.jupyter_confirm_evaluate
         );
+        assert_eq!(result.hl7, current.hl7);
         assert_eq!(result.remote_agent, current.remote_agent);
         assert_eq!(result.db_mcp_shared, current.db_mcp_shared);
         assert_eq!(result.save.format_on_save, current.save.format_on_save);

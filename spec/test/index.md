@@ -497,6 +497,18 @@ process before the test bound it again (`vix-db`). Each was fixed in the test,
 by handling what it had assumed could not happen (resending `C-q` until Vix
 exits, dropping `cat`'s copy before comparing, changing the file until the
 change is seen, accepting one rebind in five tries), not by rerunning it.
+Two more, from the gate at load 23 to 40 on 2026-12-01, had the same shapes.
+The fake ACP agent killed or released a command a fixed 0.5 s after starting
+it, before a loaded Python had printed its first line, so the "killed terminal
+stops updating" test saw no output at all (`tui/tests/integration/acp.rs`);
+the agent now polls `terminal/output` until the command has printed, and
+`vix_acp::Terminal` reports an exit only once its reader threads have read the
+output to the end (the unit tests used to sleep 100 ms for that). And a PTY test
+ran `printenv`, which printed and exited at once: on macOS, a line the child
+wrote is lost if it closes the PTY before Vix's reader thread reads it (1 child
+in 400 under load), so the screen stayed empty (`vix-terminal`); the child now
+reports both variables in one line and stays alive. That loss is real for any
+short-lived command in a Vix terminal on macOS, not only in the test.
 
 **No automatic retries.** `scripts/check`, `scripts/ci` and the forge CI run
 each test once, and `.config/nextest.toml` sets `retries = 0` in both of its
