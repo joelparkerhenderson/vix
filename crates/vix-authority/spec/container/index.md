@@ -127,7 +127,7 @@ run there; Vix chains the two hops in one transport instead of copying the
 script layer a third time.
 
 **Names** (`container::SshContainerTarget`, always built):
-`ssh+docker://[user@]host[:port]/[cuser@]container[/path]` and
+`ssh+docker://[login@]host[:port]/[user@]container[/path]` and
 `ssh+podman://…`. The part before the first `/` is an `ssh://` login
 (`SshTarget`, its path unused), the rest a `docker://` (`podman://`)
 name (`ContainerTarget`); each part is checked by its own parser, so the

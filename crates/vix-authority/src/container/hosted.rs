@@ -50,7 +50,7 @@ impl SshContainerTarget {
         name.starts_with("ssh+docker://") || name.starts_with("ssh+podman://")
     }
 
-    /// Parse `ssh+docker://[user@]host[:port]/[cuser@]container[/path]` (or
+    /// Parse `ssh+docker://[login@]host[:port]/[user@]container[/path]` (or
     /// `ssh+podman://…`). The part before the first `/` is the SSH login,
     /// the rest the container name and path, `%`-decoded as in
     /// `docker://`.
