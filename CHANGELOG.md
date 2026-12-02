@@ -6,6 +6,8 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+- Fixed: a remote-agent command that exits at once (not an agent, or one that failed to start) is reported as "the remote agent did not say hello" every time; depending on timing it was sometimes reported as a broken pipe instead. This also made a `vix-authority` test fail now and then on Linux CI.
+
 - Contributors: the `alpine-sshd` CI job (T801) installs the musl target for the toolchain `rust-toolchain.toml` pins; it added it only to `stable`, so every run failed with "can't find crate for `core`".
 
 - Faster: a trusted workspace no longer looks up every built-in language server before its first screen (T830). Startup used to search `PATH` for all twelve built-in programs (rust-analyzer, gopls, pyright, clangd and the rest), about 100 ms on a machine with a long `PATH`, in every trusted workspace, even an empty one. Now each language's server is looked up when the first file of that language opens, once, so **View → LSP Status** lists a built-in server after a file of its language has opened. Library: `vix_lsp::defaults::for_extension`, `Builtin::handles`, `Builtin::resolve`. [LSP spec](crates/vix-lsp/spec/index.md#built-in-servers), [performance notes](docs/performance/index.md#startup-and-memory-targets-end-to-end-t830-measured-2026-12-01).

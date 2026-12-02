@@ -142,10 +142,20 @@ impl AgentClient {
         std::thread::Builder::new()
             .name("vix-agent-reader".into())
             .spawn(move || read_loop(reader, &shared, &hello_tx))?;
-        core.send(&Message::Hello {
+        // A process that exits at once (not an agent, or one that failed to
+        // start) can close its input before our hello is written. That broken
+        // pipe is not the answer: what it said, or that it said nothing, is.
+        // So a broken pipe waits for the reader like a silent agent would.
+        let sent = core.send(&Message::Hello {
             protocol: wire::PROTOCOL,
             version: super::VERSION.to_string(),
-        })?;
+        });
+        if let Err(e) = &sent
+            && e.kind() != io::ErrorKind::BrokenPipe
+        {
+            core.shared.die();
+            return Err(io::Error::new(e.kind(), e.to_string()));
+        }
         let (protocol, version) = match hello_rx.recv_timeout(timeout) {
             Ok(Some(hello)) => hello,
             Ok(None) | Err(mpsc::RecvTimeoutError::Disconnected) => {
@@ -163,6 +173,11 @@ impl AgentClient {
                 ));
             }
         };
+        if let Err(e) = sent {
+            // It greeted but stopped reading: not usable.
+            core.shared.die();
+            return Err(e);
+        }
         if protocol != wire::PROTOCOL || version != super::VERSION {
             core.shared.die();
             return Err(io::Error::new(
@@ -626,6 +641,44 @@ impl Drop for Watch {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A writer whose other end is already closed, as when the spawned
+    /// process exits before reading our hello.
+    struct ClosedPipe;
+    impl Write for ClosedPipe {
+        fn write(&mut self, _buf: &[u8]) -> io::Result<usize> {
+            Err(io::Error::from(io::ErrorKind::BrokenPipe))
+        }
+        fn flush(&mut self) -> io::Result<()> {
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn a_process_that_closed_its_input_and_said_nothing_did_not_say_hello() {
+        // The broken pipe is how it looks from our side; the answer is that
+        // nothing greeted us, whichever of the two the scheduler shows first.
+        let err =
+            AgentClient::connect_with_timeout(io::empty(), ClosedPipe, Duration::from_secs(5))
+                .unwrap_err();
+        assert_eq!(err.kind(), io::ErrorKind::InvalidData, "{err}");
+    }
+
+    #[test]
+    fn other_write_errors_on_the_hello_are_reported_as_they_are() {
+        struct Denied;
+        impl Write for Denied {
+            fn write(&mut self, _buf: &[u8]) -> io::Result<usize> {
+                Err(io::Error::from(io::ErrorKind::PermissionDenied))
+            }
+            fn flush(&mut self) -> io::Result<()> {
+                Ok(())
+            }
+        }
+        let err = AgentClient::connect_with_timeout(io::empty(), Denied, Duration::from_secs(5))
+            .unwrap_err();
+        assert_eq!(err.kind(), io::ErrorKind::PermissionDenied, "{err}");
+    }
 
     #[test]
     fn handshake_timeout_and_dropped_watch_paths() {
