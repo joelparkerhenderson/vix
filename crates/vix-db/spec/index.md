@@ -77,7 +77,11 @@ The overlay's screens and keys:
 - **Password** — masked entry, held in memory for the session only. Server
   connections first try the credential waterfall — the `password_command`, then
   the OS keyring — and only prompt on a miss; a prompted password is saved to
-  the keyring when **Save to keyring** is on.
+  the keyring when **Save to keyring** is on. A helper run by
+  `secret::run` (the `password_command`, Linux `secret-tool`) is always
+  waited for, even when writing its stdin fails: a helper that closed its
+  stdin (a broken pipe) is reaped rather than left a zombie, and since it
+  did not read the secret, the store counts as failed even on a zero exit.
 - **Workbench** — `Tab`/`Shift+Tab` cycle the tree / editor / results panes;
   `Ctrl+Enter` or `F5` executes the statement at the cursor; `Alt+Shift+F`
   formats it; `Esc` returns to the connections list. `F8` toggles write mode
