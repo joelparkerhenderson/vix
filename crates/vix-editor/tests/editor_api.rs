@@ -17,8 +17,8 @@ use std::path::{Path, PathBuf};
 use proptest::prelude::*;
 use ratatui::layout::Rect;
 use vix_editor::editor::{
-    Editor, Flags, REMOTE_PATH_PREFIX, SaveOptions, SplitDir, is_image_path, is_remote_path,
-    text_field,
+    Editor, Flags, REMOTE_PATH_PREFIX, Retention, SaveOptions, SplitDir, is_image_path,
+    is_remote_path, text_field,
 };
 
 /// The editor viewport the scrolling commands keep the cursor inside.
@@ -1117,6 +1117,34 @@ fn save_as_adopts_the_path_and_save_needs_one() {
         (tab.path.as_deref(), tab.dirty),
         (Some(path.as_path()), true)
     );
+    fs::remove_dir_all(&dir).ok();
+}
+
+/// T805: a memory-only tab is an unsaved, untitled buffer like any other,
+/// except for its lifetime; a failed Save As keeps it memory-only, a Save As
+/// that lands makes it an ordinary file.
+#[test]
+fn a_memory_only_tab_becomes_ordinary_once_saved_as() {
+    let dir = scratch("memory-only");
+    let mut e = ed("");
+    e.new_tab_with_content_as("plain", Some("plain.json"));
+    assert_eq!(e.active_tab().unwrap().retention, Retention::Ordinary);
+    assert!(!e.active_tab().unwrap().is_memory_only());
+    e.new_memory_only_tab("{\"secret\": 1}", Some("resource.json"));
+    let tab = e.active_tab().unwrap();
+    assert!(tab.is_memory_only() && tab.dirty && tab.path.is_none());
+    assert_eq!(tab.text(), "{\"secret\": 1}");
+    let bad = dir.join("no-such-dir").join("x.json");
+    assert!(e.save_active_as(bad, PLAIN).is_err());
+    assert!(
+        e.active_tab().unwrap().is_memory_only(),
+        "nothing was exported"
+    );
+    let path = dir.join("export.json");
+    e.save_active_as(path.clone(), PLAIN).unwrap();
+    let tab = e.active_tab().unwrap();
+    assert_eq!(tab.retention, Retention::Ordinary);
+    assert_eq!(tab.path.as_deref(), Some(path.as_path()));
     fs::remove_dir_all(&dir).ok();
 }
 

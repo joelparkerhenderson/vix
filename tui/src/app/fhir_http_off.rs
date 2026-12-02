@@ -28,6 +28,11 @@ impl App {
         false
     }
 
+    /// No network state to forget in this build (T805).
+    pub(super) fn fhir_net_forget(&mut self) {
+        debug_assert!(self.layout.fhir_bundle.width < u16::MAX);
+    }
+
     /// No paging in this build.
     pub(super) fn fhir_follow_next(&mut self) {
         debug_assert!(self.layout.fhir_bundle.width < u16::MAX);

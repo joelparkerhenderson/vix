@@ -86,6 +86,22 @@ A Bundle can hold records of different people with the same name, and the same `
 
 Nothing is logged, cached to disk or written to the session. Responses open in unsaved tabs; the last response (and, until the viewer opens, its rows) is held in memory only, for the Bundle viewer. A reply over the cap is not kept at all.
 
+## Result lifetime (T805)
+
+The promise above is the whole editor's, not only this crate's: a result stays in memory until the user saves it, through crash recovery, exports, the clipboard and Cowork.
+
+- **A lifetime on the tab.** Every tab the App opens from a reply is `vix_editor::Retention::MemoryOnly` (`Editor::new_memory_only_tab`): a resource, a Bundle, an `OperationOutcome`'s JSON and its issue lines, an incomplete or unreadable reply (the error views), and any other body. The lifetime follows a Bundle into its entries: the App remembers the lifetime of what the viewer was opened on (`App::fhir_retention`), a reply's entries open memory-only, and a Bundle read from an ordinary buffer (a saved fixture) opens ordinary entries.
+- **Hot exit skips it.** A memory-only tab is never eligible for a backup ([hot exit](../../vix-undo-store/spec/hot-exit/index.md)), at the idle pass or on quit, so a crash or a quit leaves nothing in the backup store and nothing is offered back on the next start; ordinary unsaved buffers are backed up and recovered as before. Closing or quitting still asks about the unsaved tab like any other.
+- **Deliberate exports.** Save As writes the tab as shown and makes it an ordinary file (`Retention::Ordinary`, after which it is backed up, shareable and so on like any file). Edit → Copy and Cut (in every keymap) put the selection on the system clipboard, where the system's clipboard history may keep it; that is the user's choice. Nothing else is an export:
+  - A Vi or Helix yank, delete or change in a memory-only tab writes the unnamed register inside Vix (`App::modal_private_unnamed`), never the system clipboard; `p` pastes it while the clipboard still holds what it held then, and a newer copy anywhere wins.
+  - Ghost-text completion never sends a memory-only tab to an AI provider on its own. Asking the assistant about it (a chat or an AI action) is deliberate.
+  - Cowork shares only saved files inside the root, so a result tab cannot be shared (`status.cowork_unsaved`).
+  - Sessions store file paths only; crash reports never hold buffer text.
+- **Clear Last FHIR Bundle.** **Tools → Clear Last FHIR Bundle** (`tools.http_fhir_clear`, `status.fhir_cleared`) forgets the last response, its rows, the open viewer, the versions seen per `Type/id`, the server they came from, a write still waiting for its yes and the private Vi register (`App::fhir_forget`). Open result tabs stay until closed. The same happens on every change of context: opening another workspace (`App::switch_workspace` and the remote open), and a request to a different base URL than the last one, which also logs `msg.fhir_context_cleared`.
+- **Acceptance test.** `tui/tests/integration/fhir.rs` (`sensitive_results_are_not_retained_but_ordinary_work_is_recovered`) runs a loopback server whose Bundle and `OperationOutcome` carry a unique marker, opens the Bundle, an entry and the error view beside an ordinary unsaved document in an app whose every store (session, settings, backups, local history) is one isolated directory, then runs an idle pass, a crash and restart, and a quit and restart. After each step no file in the workspace or the storage holds the marker, the recovery prompt and the drawn screen do not either, and the ordinary document is offered back and recovered each time.
+
+HL7 replies open read-only with a synthetic title, so they are never backed up either; they are not memory-only tabs and are not covered further here.
+
 ## Checked arithmetic
 
 The crate follows the `rust-checked-arithmetic` spec and, outside tests, denies `arithmetic_side_effects`, `integer_division`, `modulo_arithmetic`, `as_conversions`, `indexing_slicing` and `string_slice` (RCA-ENF-3). The authority slice in URL parsing uses `get`. The five `unwrap_or_default` calls are now explicit: an absent optional text field is the empty string, which this crate already treats as "not stated" (the reference builder tests `is_empty`).
