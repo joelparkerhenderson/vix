@@ -67,8 +67,11 @@ impl App {
         _tab: usize,
     ) {
         let State(()) = &self.jupyter;
-        self.messages
-            .warn(t!("msg.capability_missing", name = "jupyter").to_string());
+        // Also on the status line, which stays visible under the notebook
+        // view: the Messages dock is hidden behind it.
+        let text = t!("msg.capability_missing", name = "jupyter").to_string();
+        self.status.clone_from(&text);
+        self.messages.warn(text);
     }
 
     /// No Jupyter confirmation can be open.

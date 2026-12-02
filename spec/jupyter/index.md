@@ -473,14 +473,17 @@ ANSI codes removed, errors as `ename: evalue` and the traceback, a PNG or
 JPEG as a note that `o` opens it (with its `text/plain` form), a richer
 form such as HTML falling back to `text/plain` with a note, and anything
 else (a widget view) as a note naming its output type. Text over 4 MiB is
-cut in the view; the file keeps it all.
+cut in the view; the file keeps it all. The view leaves the status bar
+showing below it, where what the keys report goes (`x` on a Markdown cell,
+a missing capability), and its key hint wraps between groups on a narrow
+terminal rather than losing its end.
 
 **Keys** (the hint line lists them):
 
 | Key | Does |
 | --- | ---- |
 | `↑`/`↓`, `k`/`j`, `PgUp`/`PgDn`, `Home`/`End` | Select a cell |
-| `Enter`, `e` | Edit the cell's source in a tab of its own (highlighted as the notebook's language, or Markdown); **Save** there (or **Edit → Mode → Notebook…**) writes it back into the cell, closes the tab and shows the notebook again |
+| `Enter`, `e` | Edit the cell's source in a tab of its own (highlighted as the notebook's language, or Markdown); **Save** there (or **Edit → Mode → Notebook…**) writes it back into the cell, closes the tab and shows the notebook again. The tab is backed up while open like any unsaved untitled buffer; writing it back deletes that backup, so a later crash brings back no stray untitled buffer |
 | `a` / `b` | Add a code cell above / below |
 | `d`, `Delete` | Delete the cell |
 | `K`/`J`, `Alt+↑`/`Alt+↓` | Move the cell up / down |
@@ -517,7 +520,8 @@ is offered as for a block; after a yes, the notebook's cells (Run All too)
 run without asking again. Results that arrive while a cell is being edited
 in its tab land in the hidden view; while the view is closed they go
 straight into the buffer. A restart or a dead kernel clears the running
-marks. Without the `jupyter` capability, running says so.
+marks. Without the `jupyter` capability, running says so, on the status line
+as well as in Messages.
 
 **Plain text and `git diff`.** `v` shows `notebook::plain_text`: each cell as
 `# %% [<type>] In[<n>] id=<id>` (Jupytext's "percent" style), its source,

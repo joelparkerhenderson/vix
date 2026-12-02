@@ -211,3 +211,25 @@ fn a_pdf_over_the_size_limit_opens_nothing() {
         messages(&app)
     );
 }
+
+/// The status line names the PDF by its workspace-relative path, so the
+/// page segment (`Page 1/2 · 100%`) still fits beside it: with the whole
+/// absolute path the segment was dropped from the status bar.
+#[test]
+fn the_status_names_the_pdf_relatively_and_keeps_the_page_segment() {
+    if Poppler::find_on_path().is_none() {
+        eprintln!("Poppler is not installed: skipping");
+        return;
+    }
+    let (mut app, path) = setup("ux4-pdf-status", "two-pages.pdf");
+    app.open_initial(&path);
+    app.wait_pdf(Duration::from_secs(20));
+    assert_eq!(
+        app.status,
+        t!("status.pdf_opened", path = "two-pages.pdf", pages = 2).to_string()
+    );
+    let screen = draw_frame(&mut app, 100, 30);
+    let segment = t!("ui.pdf_segment", page = 1, pages = 2, zoom = 100).to_string();
+    let last = screen.lines().last().unwrap_or_default();
+    assert!(last.contains(&segment), "status bar: {last:?}");
+}

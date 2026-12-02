@@ -301,6 +301,9 @@ impl App {
         for (i, a) in vix_action_catalog::CATALOG
             .iter()
             .filter(|a| !palette::COMMANDS.iter().any(|(_, action)| *action == a.id))
+            // An alias titled with a menu leaf's own label (`tools.http_fhir_bundle`
+            // for Tools → FHIR Bundle…) would list that command twice.
+            .filter(|a| !menu_leaf_titled(a.title))
             .filter(|a| self.action_listed(a.id))
             .enumerate()
         {
@@ -856,6 +859,17 @@ fn collect_menu_leaves(
             out.push((path, item.action));
         }
     }
+}
+
+/// Whether a command leaf of the menu tree is labeled with i18n key `key`.
+fn menu_leaf_titled(key: &str) -> bool {
+    fn under(items: &[crate::menu::Item], key: &str) -> bool {
+        items.iter().any(|item| match item.submenu {
+            Some(sub) => under(sub, key),
+            None => !item.action.is_empty() && item.label == key,
+        })
+    }
+    crate::menu::menus().iter().any(|m| under(m.items, key))
 }
 
 #[cfg(test)]

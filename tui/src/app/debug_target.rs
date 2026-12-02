@@ -246,7 +246,7 @@ impl App {
             self.visible.set(crate::app::Visible::DEBUG_PANEL, true);
             self.status = t!("status.debug_started").to_string();
         } else {
-            self.status = t!("status.debug_failed").to_string();
+            self.status = super::lsp_dap::debug_failed_status(adapter);
         }
     }
 
@@ -501,7 +501,14 @@ mod tests {
         // The adapter cannot spawn here: the launch is attempted and fails.
         app.debug_prerequisite_finished(0);
         assert!(app.debug_launch_pending.is_none());
-        assert_eq!(app.status, t!("status.debug_failed").to_string());
+        assert_eq!(
+            app.status,
+            t!(
+                "status.debug_failed_command",
+                command = "/nonexistent/vix-t821-adapter"
+            )
+            .to_string()
+        );
 
         app.debug_launch_pending = Some(pending(PendingProgram::CargoArtifact(None)));
         app.debug_prerequisite_finished(0);

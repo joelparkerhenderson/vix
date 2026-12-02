@@ -70,7 +70,7 @@ pub(super) fn draw_status_bar(app: &mut App, frame: &mut Frame, area: Rect) {
     let (left, right) = fit_segments(
         app,
         (&mode, &path, &dirty_flag),
-        (&segments, &format!("{before_git}{git}")),
+        (&segments, &short_segments(app, &before_git, &git, &info)),
         (line, col),
         usize::from(area.width),
     );
@@ -163,6 +163,21 @@ fn fit_segments(
     let left_room = width.minus(right.chars().count().plus(1));
     let left = fit_left_segment(mode, path, dirty_flag, &app.status, left_room);
     (left, right)
+}
+
+/// The right segment's short form for a crowded bar: progress, Cowork and
+/// git. A PDF tab keeps its page and zoom (`info`) too: they stand in for
+/// the language and encoding a text tab has (T803).
+fn short_segments(app: &App, before_git: &str, git: &str, info: &str) -> String {
+    if app
+        .editor
+        .active_tab()
+        .is_some_and(crate::editor::Tab::is_pdf)
+    {
+        format!("{before_git}{git}{info}")
+    } else {
+        format!("{before_git}{git}")
+    }
 }
 
 /// Editor info (language, line ending, encoding, selection) for a text tab.

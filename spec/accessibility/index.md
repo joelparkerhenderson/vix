@@ -54,6 +54,9 @@ Every state Vix shows in color also differs in shape or text:
 off by default) adds words where an indicator is an icon alone: the status
 bar's unsaved mark reads "modified" and the git dot reads "changes" (both
 translated). The unsaved mark is never dropped from a narrow status bar.
+Every status message is also kept in the Messages dock, once: a message
+already there (a warning that is also put on the status line) is not
+listed again.
 
 ## 3. Contrast
 

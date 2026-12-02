@@ -251,3 +251,56 @@ fn running_a_cell_needs_the_jupyter_capability() {
             .collect::<Vec<_>>()
     );
 }
+
+/// At 80 × 24 the view leaves the status bar showing (what `x` and the
+/// other keys report goes there) and wraps its key hint instead of cutting
+/// it off: it lost everything after "M merg" even at 120 columns.
+#[test]
+fn the_view_keeps_the_status_bar_and_its_whole_hint_at_80_columns() {
+    let (mut app, _path) = open_notebook("ux4-nb-80", "basic.ipynb", BASIC);
+    // The first cell is Markdown: `x` has nothing to run and says so.
+    press(&mut app, 'x');
+    assert_eq!(app.status, t!("status.notebook_nothing_to_run").to_string());
+    let screen = draw_frame(&mut app, 80, 24);
+    let last = screen.lines().last().unwrap_or_default();
+    assert!(last.contains(&app.status), "status bar:\n{screen}");
+    let hint = t!("ui.notebook_hint").to_string();
+    let end = hint.rsplit(" · ").next().unwrap();
+    assert!(
+        screen.contains(end),
+        "the hint's last group {end:?}:\n{screen}"
+    );
+}
+
+/// A cell's tab is backed up like any unsaved untitled buffer while it is
+/// open; once its text goes back into the notebook, the backup goes too,
+/// so a crash afterwards brings back no stray untitled buffer.
+#[test]
+fn a_finished_cell_edit_leaves_no_untitled_backup() {
+    let dir = unique_dir("ux4-nb-backup");
+    let _ = fs::remove_dir_all(dir.join("backup"));
+    let path = dir.join("basic.ipynb");
+    fs::write(&path, BASIC).unwrap();
+    let mut app = app_at(&dir).with_backup_dir(dir.join("backup"));
+    app.open_initial(&path);
+    press(&mut app, 'j');
+    app.on_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE));
+    assert!(!app.notebook_open(), "the cell is in a tab of its own");
+    let tab = app.editor.active_tab_mut().unwrap();
+    tab.editor.set_content("x = 1\n");
+    tab.dirty = true;
+    app.hot_exit.make_pass_due();
+    app.poll_hot_exit();
+    let mut crashed = app_at(&dir).with_backup_dir(dir.join("backup"));
+    crashed.offer_untitled_recovery();
+    assert!(crashed.confirm.is_some(), "the open cell tab was backed up");
+    drop(crashed);
+
+    app.on_key(ctrl('s'));
+    assert!(app.notebook_open(), "Save wrote the cell back");
+    assert_eq!(cell(&app, 1).1, "x = 1");
+    drop(app);
+    let mut again = app_at(&dir).with_backup_dir(dir.join("backup"));
+    again.offer_untitled_recovery();
+    assert!(again.confirm.is_none(), "nothing to recover");
+}

@@ -17,7 +17,7 @@ All twelve are in **Git** and in the command palette.
 | Action | Menu item | Does |
 | --- | --- | --- |
 | `git.review` | Review Range… | Prompts for a range and opens it in a read-only tab titled `review <range>`. |
-| `git.review_comment` | Comment on Review Line… | Prompts for a comment on the diff line under the cursor, pre-filled with the existing one. Empty text removes it. On a comment row it edits that comment. Elsewhere it only says so in the status line. |
+| `git.review_comment` | Comment on Review Line… | Prompts for a comment on the diff line under the cursor, pre-filled with the existing one. Empty text removes it. On a comment row it edits that comment. Elsewhere it only says so in the status line. Afterwards the status line gives the review's range, files and comment count again, with the new count. |
 | `git.review_next` | Next Review Hunk | Moves to the next `@@` header, wrapping to the first. |
 | `git.review_prev` | Previous Review Hunk | Moves to the previous `@@` header, wrapping to the last. |
 | `git.review_export` | Export Review Comments | Writes the open review's comments to `.vix/review/<range>.md` and `.json`. |

@@ -92,7 +92,15 @@ Plain keys only; any chord with Ctrl, Alt or Super falls through to the keymap
 
 A page opens at page 1, fit to the view's width, scrolled to its top. The
 **status bar** shows `ui.pdf_segment` (`Page 2/14 · 100%`) while a PDF tab is
-active.
+active, and keeps it when the bar is too narrow for every segment (it stands in
+for a text tab's language and encoding). The opening and opened messages name
+the file by its workspace-relative path, as "Opened …" does for text.
+
+A PDF or image named on the command line opens after the terminal is in raw
+mode (`tui/src/entry.rs`): the graphics probe's query thread restores the
+terminal mode it found when it ends, and from cooked mode (a terminal slow
+to answer the query, or tmux with no outer terminal) that left every key
+echoed and none reaching Vix.
 
 ## Text view
 

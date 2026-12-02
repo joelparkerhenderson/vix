@@ -9412,7 +9412,12 @@ impl App {
             self.open_large_file_viewer(path);
             if self.large_file.is_some() {
                 self.messages.info(
-                    t!("msg.large_file_degraded", path = path.display(), mb = mb).to_string(),
+                    t!(
+                        "msg.large_file_degraded",
+                        path = self.root_relative(path),
+                        mb = mb
+                    )
+                    .to_string(),
                 );
             }
             return;
@@ -9420,8 +9425,12 @@ impl App {
         if !preview && !to_viewer {
             let ask = match why {
                 Some(TextReadError::TooLarge) => {
-                    let mut message =
-                        t!("confirm.open_large", path = path.display(), mb = mb).to_string();
+                    let mut message = t!(
+                        "confirm.open_large",
+                        path = self.root_relative(path),
+                        mb = mb
+                    )
+                    .to_string();
                     if plan == crate::large_file::OpenPlan::Warn {
                         message.push(' ');
                         message.push_str(&t!("confirm.open_large_warning"));
@@ -9872,7 +9881,8 @@ impl App {
                 let proto = picker.new_resize_protocol(img);
                 self.editor.open_image(path, proto);
                 self.focus = Focus::Editor;
-                self.status = t!("status.opened_image", path = path.display()).to_string();
+                self.status =
+                    t!("status.opened_image", path = self.root_relative(path)).to_string();
             }
             Err(e) => self
                 .messages

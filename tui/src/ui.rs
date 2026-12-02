@@ -998,25 +998,33 @@ fn hslice_spans(spans: &[Span], offset: usize, width: usize) -> Vec<Span<'static
 pub const NERD_CELL_W: u16 = 4;
 
 /// A key hint (`"↑↓ select   Enter open   Esc close"`) wrapped to `width`
-/// columns, breaking only between its groups (runs of two or more spaces),
-/// so no key is split from what it does. A single group wider than `width`
+/// columns, breaking only between its groups (runs of two or more spaces,
+/// or ` · ` in a hint without such runs), so no key is split from what it
+/// does. A single group wider than `width`
 /// gets a row of its own and is cut with `…`. Always at least one row.
 fn hint_lines(hint: &str, width: u16) -> Vec<String> {
     use unicode_width::UnicodeWidthStr as _;
     let width = usize::from(width.max(1));
     let mut rows: Vec<String> = Vec::new();
     let mut row = String::new();
-    for group in hint.split("  ").map(str::trim).filter(|g| !g.is_empty()) {
+    // Groups are set apart by runs of spaces, or by " · " in a hint that
+    // has no such run (the notebook's); a wrapped row keeps that separator.
+    let (split, joiner) = if hint.contains("  ") {
+        ("  ", "   ")
+    } else {
+        (" · ", " · ")
+    };
+    for group in hint.split(split).map(str::trim).filter(|g| !g.is_empty()) {
         let needed = if row.is_empty() {
             group.width()
         } else {
-            row.width().plus(3).plus(group.width())
+            row.width().plus(joiner.width()).plus(group.width())
         };
         if !row.is_empty() && needed > width {
             rows.push(std::mem::take(&mut row));
         }
         if !row.is_empty() {
-            row.push_str("   ");
+            row.push_str(joiner);
         }
         row.push_str(group);
     }
@@ -1087,6 +1095,16 @@ mod hint_tests {
         assert_eq!(
             hint_lines(hint, 32),
             vec!["↑↓ select   Space stage/unstage", "Enter diff   Esc close",]
+        );
+    }
+
+    /// The notebook's hint parts its groups with " · " and keeps it when
+    /// it wraps (it was cut at "M merg" at 120 columns).
+    #[test]
+    fn a_dotted_hint_wraps_between_its_groups() {
+        assert_eq!(
+            hint_lines("↑↓ cell · Enter edit · x run · Esc close", 22),
+            vec!["↑↓ cell · Enter edit", "x run · Esc close"]
         );
     }
 

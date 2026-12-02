@@ -537,3 +537,27 @@ fn palette_lists_menu_commands_by_their_menu_path() {
     ids.dedup();
     assert_eq!(ids.len(), total, "no action listed twice");
 }
+
+/// An old action id kept as an alias of a menu command (`tools.http_fhir_bundle`
+/// for Tools → FHIR Bundle…) is not listed beside it: the palette showed
+/// "FHIR Bundle…" and "Tools › FHIR Bundle…" as two commands.
+#[test]
+fn an_alias_of_a_menu_command_is_listed_once() {
+    let dir = unique_dir("ux4-palette-alias");
+    let mut app = app_at(&dir);
+    app.on_key(ctrl('p'));
+    for c in ">fhir bundle".chars() {
+        app.on_key(key(c));
+    }
+    let title = t!("menu.item.tools.fhir_bundle").to_string();
+    let labels: Vec<String> = app
+        .palette
+        .as_ref()
+        .unwrap()
+        .entries
+        .iter()
+        .map(|e| e.label.clone())
+        .filter(|l| l.ends_with(&title))
+        .collect();
+    assert_eq!(labels.len(), 1, "{labels:?}");
+}

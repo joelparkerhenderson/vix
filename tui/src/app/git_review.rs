@@ -152,24 +152,7 @@ impl App {
         let rendered = review.render();
         let panes = review.side_by_side();
         let side_by_side = self.settings.review_view == "side_by_side";
-        let outdated = review.outdated_count();
-        self.status = if outdated == 0 {
-            t!(
-                "status.git_review_opened",
-                range = range,
-                files = review.files.len(),
-                comments = review.comments.len()
-            )
-        } else {
-            t!(
-                "status.git_review_opened_outdated",
-                range = range,
-                files = review.files.len(),
-                comments = review.comments.len(),
-                outdated = outdated
-            )
-        }
-        .to_string();
+        self.status = review_status(&review);
         self.open_readonly_text_tab(&tab_path.to_string_lossy(), &rendered.text);
         self.review = Some(ReviewState {
             review,
@@ -274,8 +257,11 @@ impl App {
             state.review.set_comment(&path, side, line, text);
         }
         let range = state.review.range.clone();
+        let status = review_status(&state.review);
         self.save_review_comments(&range);
         self.redraw_review();
+        // The count of comments changed: the status line said the old one.
+        self.status = status;
     }
 
     /// Write the comments of the open review to `.vix/review/<range>.json`.
@@ -838,6 +824,29 @@ impl App {
 }
 
 /// The status-line text for a selection that cannot become a line patch.
+/// The status line for an open review: its range, files and comments, and
+/// how many comments are outdated when any are.
+fn review_status(review: &BoundReview) -> String {
+    let outdated = review.outdated_count();
+    if outdated == 0 {
+        t!(
+            "status.git_review_opened",
+            range = review.range.as_str(),
+            files = review.files.len(),
+            comments = review.comments.len()
+        )
+    } else {
+        t!(
+            "status.git_review_opened_outdated",
+            range = review.range.as_str(),
+            files = review.files.len(),
+            comments = review.comments.len(),
+            outdated = outdated
+        )
+    }
+    .to_string()
+}
+
 fn review_select_error(e: SelectError) -> String {
     match e {
         SelectError::NoLines => t!("status.git_review_no_lines"),

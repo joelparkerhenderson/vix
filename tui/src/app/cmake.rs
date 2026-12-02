@@ -522,7 +522,7 @@ impl App {
             self.visible.set(crate::app::Visible::DEBUG_PANEL, true);
             self.status = t!("status.debug_started").to_string();
         } else {
-            self.status = t!("status.debug_failed").to_string();
+            self.status = super::lsp_dap::debug_failed_status(&adapter);
         }
     }
 
@@ -758,7 +758,14 @@ mod tests {
         app.settings.debug_adapters.push(da);
         app.cmake_debug_after_build = Some(make_pending());
         app.cmake_command_finished(0);
-        assert_eq!(app.status, t!("status.debug_failed").to_string());
+        assert_eq!(
+            app.status,
+            t!(
+                "status.debug_failed_command",
+                command = "/nonexistent-vix-dap-adapter-for-test"
+            )
+            .to_string()
+        );
 
         // Edit settings (creates starter, then re-opens existing).
         assert!(app.run_cmake_action("project.cmake.edit_settings"));

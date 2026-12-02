@@ -10,7 +10,9 @@ computes per-line editor-gutter [`LineMark`]s between a base text (HEAD by
 default; the index, the saved file or a branch via [`GutterBase`] and the
 `git_gutter_base` setting, T664 -- see
 [git-integration](git-integration/index.md)) and the current buffer (via the
-`similar` crate).
+`similar` crate). The App marks only file tabs: images, PDFs and read-only
+tabs named by a title rather than a path (a review, an HL7 reply, test
+output) get no change gutter, where every line read as added.
 - **Runners** (shell out to the `git` CLI): [`is_repo`], [`branch`],
 [`status`], [`head_blob`], and the staging/commit helpers. Using the user's
 own `git` means credential helpers, SSH agents, and hooks all behave exactly

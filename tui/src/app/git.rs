@@ -252,7 +252,13 @@ impl App {
             return;
         }
         let Some((path, revision)) = self.editor.active_tab().and_then(|t| {
-            if t.is_image() {
+            // Images and PDFs have no lines to mark, and a read-only tab
+            // named by a title (an HL7 reply, a review, test output) is no
+            // file: against HEAD every line of it read as added.
+            if t.is_image()
+                || t.is_pdf()
+                || (t.read_only && t.path.as_ref().is_some_and(|p| p.is_relative()))
+            {
                 return None;
             }
             t.path.clone().map(|p| (p, t.editor.revision()))

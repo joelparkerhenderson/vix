@@ -767,6 +767,9 @@ impl App {
             E::NotFound(n) => t!("msg.run_config_not_found", name = n),
             _ => t!("msg.run_config_parse", error = e.to_string()),
         };
+        // On the status line too (its first line: a TOML error spans
+        // several): the Messages dock alone was easy to miss.
+        self.status = text.lines().next().unwrap_or_default().to_string();
         self.messages.error(text.to_string());
     }
 

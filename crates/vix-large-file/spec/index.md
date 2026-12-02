@@ -130,6 +130,11 @@ key ever scans more than about twice the cap — a multi-gigabyte minified or
 | Esc | Cancel a running search, else clear the selection, else close |
 | `q` | Close |
 
+The title names the file by its workspace-relative path (absolute outside
+the workspace), as do the size-limit confirmation and the Messages line
+when a file over 1 GiB opens in the viewer; the key hint wraps between
+groups on a narrow terminal.
+
 ## Search
 
 A search streams through the file on a background thread from the cursor's
