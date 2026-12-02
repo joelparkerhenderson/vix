@@ -13,6 +13,19 @@ terminals already open. Several terminals can be open at once, as tabs (T631).
 - A reader thread feeds the shell's output into a shared `vt100::Parser`, which
   maintains the screen grid and a bounded scrollback; the UI renders the grid each
   frame (cell colors, bold/italic/underline/inverse, and the cursor).
+- **Nothing the child writes is lost, and its exit is reported after its last
+  output (T884).** Vix keeps its own copy of the PTY slave open until the child
+  has exited; an exit watcher thread checks every `EXIT_POLL` (50 ms), reaps
+  the child, and only then closes that copy, so the reader reads to EOF and
+  `Terminal::alive` turns false after the last byte has reached the parser.
+  Closing it at spawn, as Vix did before, made the child's exit the last close
+  of the slave, and on macOS a line a short-lived child (`printenv`, `echo`, a
+  failing `ssh`, an OC `exec`) wrote just before it exited was then lost when
+  the reader had not read it yet: about 3 children in 100 under load. Every
+  terminal tab, the OC menu's container shell and a remote workspace's `ssh -t`
+  session open through `Terminal::open_command`, so all of them get this.
+  Killing (on close and restart) checks and reaps under the same lock the
+  watcher reaps under, so a child already reaped is never signalled.
 - While shown, the terminal **captures all key input** and forwards it to the
   active shell (`terminal::encode_key` maps crossterm events to byte sequences:
   control combos, Alt-as-meta, arrows, function keys, etc.), except its own
