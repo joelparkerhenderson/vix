@@ -10394,7 +10394,7 @@ principle, so it waits for a deliberate decision.
 Seven requests from users. Each starts with its spec section, then the code, as
 every task does; none is started.
 
-- [ ] **T798 — Reopen a remote SSH workspace in its dev container.** Today
+- [x] **T798 — Reopen a remote SSH workspace in its dev container.** (Done, on `task/t798`: `vix_authority::container::SshContainerTarget` (`ssh+docker://`, `ssh+podman://`), `SshExecTransport`/`SshContainerAuthority` chaining `ssh … HOST ENGINE exec`, `LostHop`/`ConnectionLost` on every lost connection, host checked alone first and `ConnectOptions::start_container` restarting a stopped container on a trusted reconnect; **Reopen in Dev Container** in an SSH workspace checks the CLI and engine on the host, asks, runs `devcontainer up` there and connects; fake engine behind the fake `ssh` in `crates/vix-authority/tests/container.rs` and `tui/tests/remote_container.rs`. Not yet run against a real host: `VIX_TEST_SSH_DOCKER` is opt-in.) Today
   **OC → Reopen in Dev Container** (`oc.devcontainer_reopen`) works only on a
   *local* workspace, with Docker and the `devcontainer` CLI on this machine
   ([`spec/remote-editing`](spec/remote-editing/index.md), Dev containers). The
@@ -11468,7 +11468,8 @@ CI-discovered rounds to get genuinely right on Windows).
     T795 for other result lists. T796 and T797 can proceed independently.
 
 25. **Run Y (user feedback, 2026-11-24):** T798 (a remote SSH dev container)
-    builds on the container authority and needs no new design for the scripts;
+    builds on the container authority and needs no new design for the scripts
+    (done 2026-12-02);
     T799 (CMake) is the largest, in six slices that each land alone; T800
     (git monorepos) research is done: T800a, T800b and T800c first (a UI
     stall on every save, failed user git commands, a wrong subproject), then

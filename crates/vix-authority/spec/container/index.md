@@ -113,8 +113,81 @@ temporary name and 0700 checks, and it works the same for `kubectl` and
 `vix-oci`'s `devcontainer` module ([spec](../../../vix-oci/spec/index.md))
 reads `devcontainer.json` (JSONC) and the CLI's result; the App runs
 `devcontainer up --workspace-folder <root>` and opens the container it
-reports as a `ContainerAuthority`. See
+reports as a `ContainerAuthority`. In an SSH workspace (T798) it runs the
+same command **on the host**, through the SSH authority's `command()`, and
+opens the container as an `SshContainerAuthority` (below). See
 [`spec/remote-editing`](../../../../spec/remote-editing/index.md#containers-t718).
+
+## Containers on an SSH host (T798)
+
+The VS Code combination: a dev container (or any running Docker or Podman
+container) on a machine reached over SSH. The container's engine and its
+bind-mounted workspace are on *that* host's disk, so every command has to
+run there; Vix chains the two hops in one transport instead of copying the
+script layer a third time.
+
+**Names** (`container::SshContainerTarget`, always built):
+`ssh+docker://[user@]host[:port]/[cuser@]container[/path]` and
+`ssh+podman://…`. The part before the first `/` is an `ssh://` login
+(`SshTarget`, its path unused), the rest a `docker://` (`podman://`)
+name (`ContainerTarget`); each part is checked by its own parser, so the
+same hostile-name rules hold. Only Docker and Podman: `kubectl` and
+`wsl.exe` already reach their own remote ends. `to_url()` round-trips and
+is the session key, so trust and session state are keyed by host, container
+and path together. `label()` names both hops: `me@box → docker:dev@abc123`
+(the status bar shows `⇄ me@box → docker:dev@abc123`).
+`RemoteTarget::SshContainer` carries it, so `vix ssh+docker://…`, **File →
+Open Remote…**, recent remotes, reconnect and trust take it like any name.
+
+**Transport** (`container::SshExecTransport`,
+`SshContainerAuthority = ShellAuthority<SshExecTransport>`):
+
+| Method | `SshExecTransport` |
+| --- | --- |
+| `name` | the engine's (`docker`, `podman`): the files and processes are the container's |
+| `label` | `host → docker:user@ctr` |
+| `shell(script, tty, _)` | `ssh -T`/`-t … HOST` with the remote command `exec ENGINE exec -i [-t] [-u U] CTR /bin/sh -c '<DECODER>' vix <digits>` |
+| `lost` | `ssh`'s 255, or the engine's own failure (as `ExecTransport`) |
+| `lost_hop` | 255 is the SSH hop (`LostHop::Host`); anything else lost is the container hop (`LostHop::Container`) |
+| `passes_env_by_name` | no: the values are exported by the script, as over `ssh` |
+| `login_shell` | the container rule (`$SHELL`, else `bash`, else `/bin/sh`) |
+| agent mode, agent binary | `ExecOptions` (the agent runs in the container) |
+
+The remote command is parsed by the host user's login shell, like
+`envelope`'s, and holds only fixed text, names that were validated when
+parsed, the fixed `DECODER` and octal digits, so a `fish` or `csh` login
+shell reads it the same way. The script is encoded once, not wrapped in a
+second envelope: that would triple an already tripled command line, and a
+long `metadata_batch` would pass the 128 KiB single-argument limit of a
+Linux host. `ExecOptions::program` names the engine *on the host* here (a
+name on the host's `PATH`, or a path there; tests give a fake's path); a
+program containing `'`, `\`, `!` or a control character could not be
+quoted for every login shell, so the kind's own name is used instead. The
+`ssh` side is `SshTransport`'s own command line (`SshOptions`), so the
+`ControlMaster` connection is the same one the plain SSH workspace on that
+host already holds.
+
+**Two hops, told apart.** Every `NotConnected` error a shell authority
+returns carries a `ConnectionLost` naming the hop that failed
+(`ConnectionLost::hop_of(&io::Error)`): `ssh`'s exit 255 is the host
+(the network, the login, the shared connection); the engine's status and
+messages (no such container, not running, cannot reach the daemon) are the
+container. The SSH authority reports `Host`, the container authorities
+`Container`. An agent whose stream breaks has no exit status to read and
+carries no hop; the App then reconnects as for a host loss.
+
+**Reconnected separately.** `SshContainerAuthority::connect(interactive)`
+checks the SSH hop alone first (`ssh … exit 0`); if that fails the error is
+`Host` and nothing is tried inside the container. Only then does it probe
+through both hops (and start the agent). With
+`ConnectOptions::start_container`, a probe that finds the container hop
+lost runs `ENGINE start CTR` on the host, over the SSH hop, and probes
+again; without it the error stays `Container`. So a dropped SSH connection
+is re-established without touching the container (which kept running on
+the host), and a stopped container is started again without a new build.
+The App sets `start_container` only for a trusted workspace, since starting
+a container runs its image's entrypoint. `disconnect()` stops the agent and
+closes the shared `ssh` connection.
 
 ## Pickers (`container::pick`, T718c)
 
@@ -171,6 +244,21 @@ trips, hostile names). `tui/tests/remote_container.rs` drives the App:
 Open Remote with a `docker://` name, and Reopen in Dev Container with a
 fake `devcontainer` CLI.
 
+Containers on an SSH host (T798) put the fake engine behind the fake `ssh`
+of the SSH suite (a script that runs the remote command with `/bin/sh -c`,
+as `sshd` does), so the whole two-hop path runs with no network:
+`conformance::run` passes through it; the command line is checked hop by
+hop; `ssh`'s 255 is a `Host` loss and a stopped container a `Container`
+one; `start_container` restarts a stopped container and only then;
+`RemoteTarget::connect` picks the authority. The App test reopens an
+`ssh://` workspace in its dev container (the CLI and the engine checked on
+the host, the question, `devcontainer up` run there, trusted), then loses
+the container and the SSH connection in turn and reconnects each.
+`an_ssh_hosted_docker_container_conforms` runs the suite against a real
+host only when `VIX_TEST_SSH_DOCKER` names an SSH host (`user@host` or
+`ssh://host:port`) whose `docker` works without a prompt: it starts a
+throwaway `alpine` container there and removes it afterwards.
+
 ## Kubernetes against a real cluster (T718a)
 
 `conformance::run` passes through `kubectl exec` against a real `kind`
@@ -223,6 +311,10 @@ engines.
   option); `kubectl exec`'s argv also reaches the API server's audit log.
 - A container without `/bin/sh` (distroless images) can't be opened; there
   is no fallback to `docker cp` for files.
+- Containers on an SSH host: Docker and Podman only; verified against the
+  fakes, not yet against a real host (`VIX_TEST_SSH_DOCKER`). Podman on
+  the host is chosen by the `oc_engine` setting or by finding no `docker`
+  there.
 - A dev container's workspace is keyed (session, trust) by its container
   id, so a rebuilt container starts a fresh session (Reopen in Dev
   Container trusts it again). The OC panel opens by container name, which

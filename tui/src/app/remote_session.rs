@@ -36,9 +36,9 @@ use std::sync::Arc;
 use std::sync::mpsc::{self, Receiver, TryRecvError};
 use std::time::Instant;
 
-use vix_authority::Authority;
 use vix_authority::container::ExecKind;
 use vix_authority::remote::RemoteTarget;
+use vix_authority::{Authority, ConnectionLost, LostHop};
 use vix_input::{KeyCode, KeyEvent};
 
 use super::ide_parity::{ChoiceList, ChoicePurpose};
@@ -94,6 +94,9 @@ pub(crate) struct RemoteSession {
     label: String,
     /// An operation failed with `NotConnected`; saves wait for a reconnect.
     lost: bool,
+    /// Which hop that failure named, when it named one (T798): a dropped
+    /// SSH connection or a stopped container on the host.
+    lost_hop: Option<LostHop>,
     /// The persisted trust decision: `None` not yet asked.
     trusted: Option<bool>,
     /// When the trust prompt opened (typed-ahead keys are ignored, T655).
@@ -108,6 +111,7 @@ impl RemoteSession {
             target,
             label,
             lost: false,
+            lost_hop: None,
             trusted: None,
             trust_prompt_at: None,
         }
@@ -275,6 +279,19 @@ impl App {
         self.remote.session.as_ref().is_some_and(|s| s.lost)
     }
 
+    /// The SSH host of the open workspace when it is a plain `ssh://` one
+    /// whose connection is up: where **Reopen in Dev Container** builds
+    /// (T798).
+    pub(super) fn remote_ssh_host(&self) -> Option<vix_authority::ssh::SshTarget> {
+        match self.remote.session.as_ref() {
+            Some(s) if !s.lost => match &s.target {
+                RemoteTarget::Ssh(t) => Some(t.clone()),
+                _ => None,
+            },
+            _ => None,
+        }
+    }
+
     /// Whether a remote connect or reconnect is running in the background.
     #[must_use]
     pub fn remote_busy(&self) -> bool {
@@ -318,7 +335,7 @@ impl App {
                 return;
             }
         };
-        self.start_connect(target, false);
+        self.start_connect(target, false, false);
     }
 
     /// Drain a finished background connect: install the authority and open
@@ -439,19 +456,27 @@ impl App {
             self.status = t!("status.remote_busy").to_string();
             return;
         }
+        // A container on an SSH host (T798) that stopped is started again
+        // on reconnect, but only in a trusted workspace (starting runs the
+        // image's entrypoint); a dropped SSH connection alone never restarts
+        // it, since the connect checks the host first.
+        let start_container = matches!(session.target, RemoteTarget::SshContainer(_))
+            && session.trusted == Some(true);
         let mut target = session.target.clone();
         target.set_path(self.root.to_string_lossy().into_owned());
-        self.start_connect(target, true);
+        self.start_connect(target, true, start_container);
     }
 
     // ----- connecting ----------------------------------------------------
 
     /// Connect to `target` on a background thread; [`App::poll_remote`]
     /// picks up the result.
-    fn start_connect(&mut self, target: RemoteTarget, reconnect: bool) {
+    fn start_connect(&mut self, target: RemoteTarget, reconnect: bool, start_container: bool) {
         let label = target.label();
         #[cfg(feature = "tasks")]
-        let options = self.connect_options();
+        let options = self.connect_options().with_start_container(start_container);
+        #[cfg(not(feature = "tasks"))]
+        let _ = start_container;
         self.start_remote_job(label, reconnect, move || {
             #[cfg(feature = "tasks")]
             let result = connect_worker(target, &options, false);
@@ -531,6 +556,7 @@ impl App {
         vix_authority::install(connected.authority);
         if let Some(s) = self.remote.session.as_mut() {
             s.lost = false;
+            s.lost_hop = None;
         }
         let host = self.remote_host().unwrap_or_default().to_string();
         self.messages
@@ -555,9 +581,24 @@ impl App {
         };
         if !session.lost {
             session.lost = true;
+            let hop = ConnectionLost::hop_of(e);
+            session.lost_hop = hop;
             let host = session.label.clone();
-            self.messages
-                .warn(t!("msg.remote_connection_lost", host = host).to_string());
+            // A container on an SSH host says which hop went (T798).
+            let message = match (&session.target, hop) {
+                (RemoteTarget::SshContainer(t), Some(LostHop::Container)) => t!(
+                    "msg.remote_container_stopped",
+                    host = t.host_label(),
+                    container = t.container.label()
+                ),
+                (RemoteTarget::SshContainer(t), _) => t!(
+                    "msg.remote_host_lost",
+                    host = t.host_label(),
+                    container = t.container.label()
+                ),
+                _ => t!("msg.remote_connection_lost", host = &host),
+            };
+            self.messages.warn(message.to_string());
             self.status = t!("status.remote_connection_lost", host = host).to_string();
         }
         true
@@ -866,8 +907,22 @@ pub(super) fn connect_worker(
     trusted: bool,
 ) -> Result<Connected, String> {
     let host = target.host();
-    let is_ssh = matches!(target, RemoteTarget::Ssh(_));
-    let failed = |e: io::Error| format_remote_connect_error(is_ssh, &host, &e);
+    // An `ssh://` name, or a container on an SSH host whose SSH hop failed
+    // (T798), gets the SSH advice; a container's own failure the
+    // container's.
+    let ssh_host = match &target {
+        RemoteTarget::Ssh(t) => Some(t.host.clone()),
+        RemoteTarget::SshContainer(t) => Some(t.host.host.clone()),
+        _ => None,
+    };
+    let plain_ssh = matches!(target, RemoteTarget::Ssh(_));
+    let failed = |e: io::Error| {
+        let host_hop = plain_ssh || ConnectionLost::hop_of(&e) == Some(LostHop::Host);
+        match &ssh_host {
+            Some(ssh) if host_hop => format_remote_connect_error(true, ssh, &e),
+            _ => format_remote_connect_error(false, &host, &e),
+        }
+    };
     let remote_path = PathBuf::from(target.path());
     let connection = target.connect(options, false).map_err(failed)?;
     let auth = connection.authority;
