@@ -597,4 +597,410 @@ mod net {
         assert!(text.contains("\"value\": 5.10"), "{text}");
         server.join().unwrap();
     }
+
+    /// Read one whole HTTP request: the head, then `Content-Length` body bytes.
+    fn read_request(stream: &mut std::net::TcpStream) -> String {
+        let mut data = Vec::new();
+        let mut buf = [0_u8; 4096];
+        loop {
+            let n = stream.read(&mut buf).unwrap_or(0);
+            data.extend_from_slice(&buf[..n]);
+            let text = String::from_utf8_lossy(&data).to_string();
+            let Some(end) = text.find("\r\n\r\n") else {
+                if n == 0 {
+                    return text;
+                }
+                continue;
+            };
+            let len = text
+                .lines()
+                .find_map(|l| {
+                    l.to_ascii_lowercase()
+                        .strip_prefix("content-length:")
+                        .map(|v| v.trim().parse::<usize>().unwrap_or(0))
+                })
+                .unwrap_or(0);
+            if data.len() >= end + 4 + len || n == 0 {
+                return text;
+            }
+        }
+    }
+
+    /// One scripted answer of [`serve_writes`].
+    struct Answer {
+        status: &'static str,
+        etag: Option<&'static str>,
+        body: String,
+        delay: Duration,
+    }
+
+    fn answer(status: &'static str, etag: Option<&'static str>, body: &str) -> Answer {
+        Answer {
+            status,
+            etag,
+            body: body.to_string(),
+            delay: Duration::ZERO,
+        }
+    }
+
+    /// A loopback server giving each answer in turn (after its delay), then
+    /// counting any further connection for half a second; the handle yields
+    /// the whole requests it saw, extra connections included.
+    fn serve_writes(answers: Vec<Answer>) -> (String, std::thread::JoinHandle<Vec<String>>) {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let base = format!("http://{}", listener.local_addr().unwrap());
+        let handle = std::thread::spawn(move || {
+            let mut seen = Vec::new();
+            for a in answers {
+                let (mut stream, _) = listener.accept().unwrap();
+                seen.push(read_request(&mut stream));
+                std::thread::sleep(a.delay);
+                let etag = a
+                    .etag
+                    .map_or_else(String::new, |t| format!("ETag: {t}\r\n"));
+                let _ = write!(
+                    stream,
+                    "HTTP/1.1 {}\r\n{etag}Content-Type: application/fhir+json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                    a.status,
+                    a.body.len(),
+                    a.body
+                );
+            }
+            listener.set_nonblocking(true).unwrap();
+            let until = std::time::Instant::now() + Duration::from_millis(500);
+            while std::time::Instant::now() < until {
+                if let Ok((mut stream, _)) = listener.accept() {
+                    stream.set_nonblocking(false).unwrap();
+                    seen.push(read_request(&mut stream));
+                }
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            seen
+        });
+        (base, handle)
+    }
+
+    fn errors_now(app: &App, from: usize) -> Vec<String> {
+        app.messages.items[from..]
+            .iter()
+            .map(|m| m.text.clone())
+            .collect()
+    }
+
+    /// T807: a write shows its operation and destination and waits for a
+    /// yes; `n` sends nothing, `y` sends it.
+    #[test]
+    fn a_write_names_its_destination_and_waits_for_yes() {
+        let created = r#"{"resourceType":"Patient","id":"new1","meta":{"versionId":"1"}}"#;
+        let (base, server) = serve_writes(vec![answer("201 Created", Some("W/\"1\""), created)]);
+        let dir = workspace(&base);
+        let mut app = app_at(&dir);
+        buffer_with(
+            &mut app,
+            r#"{"resourceType":"Patient","name":[{"text":"Ann"}]}"#,
+            0,
+        );
+
+        app.run_action("tools.http_fhir_request");
+        type_str(&mut app, "create Patient\n");
+        let confirm = app.confirm.as_ref().expect("a write asks first");
+        assert_eq!(
+            confirm.message,
+            t!(
+                "confirm.fhir_write",
+                operation = "create Patient",
+                destination = format!("{base}/fhir")
+            )
+            .to_string()
+        );
+        assert!(!app.http_running(), "nothing is sent before the yes");
+        let screen = draw_frame(&mut app, 160, 30);
+        assert!(screen.contains("create Patient"), "{screen}");
+        app.on_key(key('n'));
+        assert!(app.confirm.is_none());
+        assert!(!app.http_running());
+        assert_eq!(app.status, t!("status.fhir_write_cancelled").to_string());
+
+        app.run_action("tools.http_fhir_request");
+        type_str(&mut app, "create Patient\n");
+        app.on_key(key('y'));
+        assert!(app.http_running());
+        assert_eq!(
+            app.status,
+            t!(
+                "status.fhir_sending_to",
+                operation = "create Patient",
+                destination = format!("{base}/fhir")
+            )
+            .to_string()
+        );
+        finish(&mut app);
+        assert_eq!(
+            app.status,
+            t!(
+                "status.fhir_done_version",
+                status = 201,
+                version = "W/\"1\""
+            )
+            .to_string()
+        );
+        let seen = server.join().unwrap();
+        assert_eq!(seen.len(), 1, "one write: {seen:?}");
+        assert!(
+            seen[0].starts_with("POST /fhir/Patient HTTP/1.1"),
+            "{}",
+            seen[0]
+        );
+    }
+
+    /// T807: the `ETag` of a read is kept and sent back as `If-Match` on an
+    /// update whose body names no version; when the server says the version
+    /// is stale, the conflict is on the status line and in Messages, and the
+    /// edited buffer is untouched.
+    #[test]
+    fn a_stale_version_is_a_visible_conflict_that_keeps_the_edits() {
+        let read = r#"{"resourceType":"Patient","id":"7","name":[{"text":"Ann"}]}"#;
+        let oo = r#"{"resourceType":"OperationOutcome","issue":[{"severity":"error","code":"conflict","diagnostics":"version mismatch"}]}"#;
+        let (base, server) = serve_writes(vec![
+            answer("200 OK", Some("W/\"1\""), read),
+            answer("412 Precondition Failed", None, oo),
+        ]);
+        let dir = workspace(&base);
+        let mut app = app_at(&dir);
+        app.run_action("tools.http_fhir_request");
+        type_str(&mut app, "read Patient/7\n");
+        finish(&mut app);
+        assert_eq!(
+            app.status,
+            t!(
+                "status.fhir_done_version",
+                status = 200,
+                version = "W/\"1\""
+            )
+            .to_string()
+        );
+
+        let edited = r#"{"resourceType":"Patient","id":"7","name":[{"text":"Ann B."}]}"#;
+        buffer_with(&mut app, edited, 0);
+        let edited_tab = app.editor.active;
+        app.run_action("tools.http_fhir_request");
+        type_str(&mut app, "update Patient/7\n");
+        assert_eq!(
+            app.confirm.as_ref().map(|c| c.message.clone()),
+            Some(
+                t!(
+                    "confirm.fhir_write_version",
+                    operation = "update Patient/7",
+                    destination = format!("{base}/fhir"),
+                    version = "W/\"1\""
+                )
+                .to_string()
+            )
+        );
+        app.on_key(key('y'));
+        let logged = app.messages.items.len();
+        finish(&mut app);
+        let conflict = t!(
+            "status.fhir_conflict",
+            target = "Patient/7",
+            version = "W/\"1\"",
+            status = 412
+        )
+        .to_string();
+        assert_eq!(app.status, conflict);
+        assert!(errors_now(&app, logged).contains(&conflict));
+        assert_eq!(app.editor.tabs[edited_tab].text(), edited, "edits intact");
+        let seen = server.join().unwrap();
+        assert!(
+            seen[1].starts_with("PUT /fhir/Patient/7 HTTP/1.1"),
+            "{}",
+            seen[1]
+        );
+        assert!(
+            seen[1].to_ascii_lowercase().contains("if-match: w/\"1\""),
+            "{}",
+            seen[1]
+        );
+    }
+
+    /// T807: an update whose body carries `meta.versionId` is conditional on
+    /// that version; one with no version known says it replaces whatever the
+    /// server holds.
+    #[test]
+    fn an_update_is_conditional_on_the_body_version_or_says_it_is_not() {
+        let dir = unique_dir("fhir-unversioned");
+        fs::create_dir_all(dir.join(".vix")).unwrap();
+        fs::write(
+            dir.join(".vix/fhir.json"),
+            r#"{"base_url":"http://127.0.0.1:9/fhir"}"#,
+        )
+        .unwrap();
+        let mut app = app_at(&dir);
+        buffer_with(
+            &mut app,
+            r#"{"resourceType":"Patient","id":"7","meta":{"versionId":"5"}}"#,
+            0,
+        );
+        app.run_action("tools.http_fhir_request");
+        type_str(&mut app, "update Patient/7\n");
+        let message = app.confirm.as_ref().unwrap().message.clone();
+        assert!(message.contains("W/\"5\""), "{message}");
+        app.on_key(esc());
+
+        buffer_with(&mut app, r#"{"resourceType":"Patient","id":"7"}"#, 0);
+        app.run_action("tools.http_fhir_request");
+        type_str(&mut app, "update Patient/7\n");
+        assert_eq!(
+            app.confirm.as_ref().map(|c| c.message.clone()),
+            Some(
+                t!(
+                    "confirm.fhir_write_unversioned",
+                    operation = "update Patient/7",
+                    destination = "http://127.0.0.1:9/fhir"
+                )
+                .to_string()
+            )
+        );
+        app.on_key(esc());
+        assert!(!app.http_running());
+    }
+
+    /// T807, the delayed loopback: a write submitted twice while the first is
+    /// in flight reaches the server once; the second attempt is refused with
+    /// the outstanding exchange's operation and destination, and the first
+    /// result is the one shown.
+    #[test]
+    fn submitting_twice_sends_one_write_and_shows_the_first_result() {
+        let created = r#"{"resourceType":"Patient","id":"once"}"#;
+        let mut slow = answer("201 Created", None, created);
+        slow.delay = Duration::from_millis(600);
+        let (base, server) = serve_writes(vec![slow]);
+        let dir = workspace(&base);
+        let mut app = app_at(&dir);
+        buffer_with(&mut app, r#"{"resourceType":"Patient"}"#, 0);
+
+        app.run_action("tools.http_fhir_request");
+        type_str(&mut app, "create Patient\n");
+        app.on_key(key('y'));
+        assert!(app.http_running());
+
+        app.run_action("tools.http_fhir_request");
+        type_str(&mut app, "create Patient\n");
+        assert!(app.confirm.is_none(), "no second write is offered");
+        let busy = t!(
+            "status.fhir_busy_with",
+            operation = "create Patient",
+            destination = format!("{base}/fhir"),
+            seconds = 0
+        )
+        .to_string();
+        assert_eq!(app.status, busy);
+
+        finish(&mut app);
+        assert_eq!(app.status, t!("status.fhir_done", status = 201).to_string());
+        assert!(active_text(&app).contains("\"id\": \"once\""));
+        let seen = server.join().unwrap();
+        assert_eq!(seen.len(), 1, "the server received one write: {seen:?}");
+    }
+
+    /// T807: a write that reached the server but got no reply is an unknown
+    /// outcome; one that never connected was not sent. Each names the
+    /// operation and destination.
+    #[test]
+    fn unknown_outcome_and_not_sent_are_told_apart() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let base = format!("http://{}", listener.local_addr().unwrap());
+        let server = std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            read_request(&mut stream)
+        });
+        let dir = workspace(&base);
+        let mut app = app_at(&dir);
+        app.run_action("tools.http_fhir_request");
+        type_str(&mut app, "delete Patient/7\n");
+        app.on_key(key('y'));
+        let logged = app.messages.items.len();
+        finish(&mut app);
+        assert!(server.join().unwrap().starts_with("DELETE /fhir/Patient/7"));
+        let destination = format!("{base}/fhir");
+        assert!(
+            errors_now(&app, logged).contains(
+                &t!(
+                    "msg.fhir_outcome_unknown",
+                    operation = "delete Patient/7",
+                    destination = destination
+                )
+                .to_string()
+            ),
+            "{:?}",
+            errors_now(&app, logged)
+        );
+        assert_eq!(
+            app.status,
+            t!(
+                "status.fhir_outcome_unknown",
+                operation = "delete Patient/7"
+            )
+            .to_string()
+        );
+
+        // Port 1 is privileged, so nothing listens there: refused, never sent.
+        let destination = "http://127.0.0.1:1/fhir".to_string();
+        fs::write(
+            dir.join(".vix/fhir.json"),
+            format!(r#"{{"base_url":"{destination}"}}"#),
+        )
+        .unwrap();
+        app.run_action("tools.http_fhir_request");
+        type_str(&mut app, "delete Patient/7\n");
+        app.on_key(key('y'));
+        let logged = app.messages.items.len();
+        finish(&mut app);
+        assert!(
+            errors_now(&app, logged).contains(
+                &t!(
+                    "msg.fhir_write_not_sent",
+                    operation = "delete Patient/7",
+                    destination = destination,
+                    error = vix::fhir::FhirError::Transport.to_string()
+                )
+                .to_string()
+            ),
+            "{:?}",
+            errors_now(&app, logged)
+        );
+        assert_eq!(
+            app.status,
+            t!("status.fhir_write_not_sent", operation = "delete Patient/7").to_string()
+        );
+    }
+
+    /// T807: a body that does not match the command is rejected locally,
+    /// and says nothing was sent.
+    #[test]
+    fn a_mismatched_body_is_rejected_locally_and_not_sent() {
+        let dir = unique_dir("fhir-mismatch");
+        fs::create_dir_all(dir.join(".vix")).unwrap();
+        fs::write(
+            dir.join(".vix/fhir.json"),
+            r#"{"base_url":"http://127.0.0.1:9/fhir"}"#,
+        )
+        .unwrap();
+        let mut app = app_at(&dir);
+        buffer_with(&mut app, r#"{"resourceType":"Patient","id":"8"}"#, 0);
+        let logged = app.messages.items.len();
+        app.run_action("tools.http_fhir_request");
+        type_str(&mut app, "update Patient/7\n");
+        assert!(app.confirm.is_none());
+        assert!(!app.http_running());
+        assert!(
+            errors_now(&app, logged).contains(
+                &t!(
+                    "msg.fhir_not_sent",
+                    error = vix::fhir::FhirError::BodyIdMismatch.to_string()
+                )
+                .to_string()
+            )
+        );
+    }
 }

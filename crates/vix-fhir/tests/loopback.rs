@@ -184,10 +184,8 @@ fn token_failure_surfaces_as_a_typed_error() {
 
 #[test]
 fn unreachable_server_is_a_transport_error() {
-    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-    let base = format!("http://{}", listener.local_addr().unwrap());
-    drop(listener);
-    let profile = Profile::parse(&format!(r#"{{"base_url":"{base}"}}"#)).unwrap();
+    // Port 1 is privileged: nothing a test starts can be listening there.
+    let profile = Profile::parse(r#"{"base_url":"http://127.0.0.1:1"}"#).unwrap();
     let built = Spec::parse_command("capabilities")
         .unwrap()
         .build(&profile)
@@ -214,4 +212,123 @@ fn a_capped_reply_says_whether_its_body_is_whole() {
     assert_eq!(over.state, BodyState::TooLarge { limit: 10 });
     assert_eq!(over.response.body, "", "nothing past the cap is kept");
     handle.join().unwrap();
+}
+
+/// T807: a version-aware update sends `If-Match`; the server's `ETag` comes
+/// back in the response headers; a stale version is a `412` response (a
+/// conflict the caller shows), not a transport error.
+#[test]
+fn a_versioned_update_sends_if_match_and_reads_the_etag() {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let base = format!("http://{}", listener.local_addr().unwrap());
+    let server = std::thread::spawn(move || {
+        let mut seen = Vec::new();
+        for (status, etag) in [
+            ("200 OK", "W/\"4\""),
+            ("412 Precondition Failed", "W/\"5\""),
+        ] {
+            let (mut stream, _) = listener.accept().unwrap();
+            seen.push(read_request(&mut stream));
+            let body = r#"{"resourceType":"Patient","id":"7","meta":{"versionId":"4"}}"#;
+            write!(
+                stream,
+                "HTTP/1.1 {status}\r\nETag: {etag}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                body.len()
+            )
+            .unwrap();
+        }
+        seen
+    });
+    let profile = Profile::parse(&format!(r#"{{"base_url":"{base}/fhir"}}"#)).unwrap();
+    let body = r#"{"resourceType":"Patient","id":"7","meta":{"versionId":"3"}}"#;
+    let tag = vix_fhir::body_version(body).unwrap();
+    let built = Spec::parse_command("update Patient/7")
+        .unwrap()
+        .with_body(body.into())
+        .build(&profile)
+        .unwrap()
+        .with_if_match(&tag);
+    let ok = execute_capped(&profile, &built, &no_env, 1 << 20).unwrap();
+    assert_eq!(ok.response.status, 200);
+    assert_eq!(
+        vix_fhir::etag(&ok.response.headers).as_deref(),
+        Some("W/\"4\"")
+    );
+    let stale = execute_capped(&profile, &built, &no_env, 1 << 20).unwrap();
+    assert!(vix_fhir::is_version_conflict(stale.response.status));
+    let seen = server.join().unwrap();
+    assert!(
+        seen[0].starts_with("PUT /fhir/Patient/7 HTTP/1.1"),
+        "{}",
+        seen[0]
+    );
+    assert!(
+        seen[0].to_ascii_lowercase().contains("if-match: w/\"3\""),
+        "{}",
+        seen[0]
+    );
+}
+
+/// T807: a server that takes the request and closes without a reply may
+/// have applied it: the outcome is unknown, never "not sent".
+#[test]
+fn a_reply_that_never_comes_is_an_unknown_outcome() {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let base = format!("http://{}", listener.local_addr().unwrap());
+    let server = std::thread::spawn(move || {
+        let (mut stream, _) = listener.accept().unwrap();
+        read_request(&mut stream)
+    });
+    let profile = Profile::parse(&format!(r#"{{"base_url":"{base}"}}"#)).unwrap();
+    let built = Spec::parse_command("delete Patient/7")
+        .unwrap()
+        .build(&profile)
+        .unwrap();
+    let err = execute_capped(&profile, &built, &no_env, 1 << 20).unwrap_err();
+    assert_eq!(err, vix_fhir::FhirError::OutcomeUnknown);
+    assert!(server.join().unwrap().starts_with("DELETE /Patient/7"));
+
+    // Refused before anything was written: not sent.
+    // Port 1 is privileged: nothing a test starts can be listening there.
+    let profile = Profile::parse(r#"{"base_url":"http://127.0.0.1:1"}"#).unwrap();
+    let built = Spec::parse_command("delete Patient/7")
+        .unwrap()
+        .build(&profile)
+        .unwrap();
+    assert_eq!(
+        execute_capped(&profile, &built, &no_env, 1 << 20).unwrap_err(),
+        vix_fhir::FhirError::Transport
+    );
+}
+
+/// T807: a server that accepts the request and stays silent past the read
+/// timeout leaves the outcome unknown.
+#[test]
+fn a_silent_server_past_the_read_timeout_is_an_unknown_outcome() {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let base = format!("http://{}", listener.local_addr().unwrap());
+    let (done_tx, done_rx) = std::sync::mpsc::channel::<()>();
+    let server = std::thread::spawn(move || {
+        let (mut stream, _) = listener.accept().unwrap();
+        let request = read_request(&mut stream);
+        // Hold the connection open, silent, until the client gives up.
+        let _ = done_rx.recv_timeout(std::time::Duration::from_secs(10));
+        request
+    });
+    let profile = Profile::parse(&format!(r#"{{"base_url":"{base}"}}"#)).unwrap();
+    let body = r#"{"resourceType":"Patient"}"#;
+    let built = Spec::parse_command("create Patient")
+        .unwrap()
+        .with_body(body.into())
+        .build(&profile)
+        .unwrap();
+    let timeouts = vix_fhir::net::Timeouts::new(
+        std::time::Duration::from_secs(5),
+        std::time::Duration::from_millis(200),
+    );
+    let err = vix_fhir::net::execute_capped_with(&profile, &built, &no_env, 1 << 20, timeouts)
+        .unwrap_err();
+    done_tx.send(()).unwrap();
+    assert_eq!(err, vix_fhir::FhirError::OutcomeUnknown);
+    assert!(server.join().unwrap().starts_with("POST /Patient"));
 }

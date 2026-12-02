@@ -34,6 +34,30 @@ pub enum Interaction {
     History,
 }
 
+impl Interaction {
+    /// The interaction's word as typed at the prompt (`read`, `update`, …);
+    /// FHIR's own names, so not translated.
+    #[must_use]
+    pub fn word(self) -> &'static str {
+        match self {
+            Self::Capabilities => "capabilities",
+            Self::Read => "read",
+            Self::Search => "search",
+            Self::Create => "create",
+            Self::Update => "update",
+            Self::Delete => "delete",
+            Self::History => "history",
+        }
+    }
+
+    /// Whether the interaction changes data on the server (create, update,
+    /// delete): the App shows where it goes and asks before sending (T807).
+    #[must_use]
+    pub fn is_write(self) -> bool {
+        matches!(self, Self::Create | Self::Update | Self::Delete)
+    }
+}
+
 /// An interaction plus its target — what the user asked for.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Spec {
@@ -73,7 +97,7 @@ fn valid_type(t: &str) -> bool {
 }
 
 /// Whether `id` matches the FHIR `id` grammar `[A-Za-z0-9.-]{1,64}`.
-fn valid_id(id: &str) -> bool {
+pub(crate) fn valid_id(id: &str) -> bool {
     (1..=64).contains(&id.len())
         && id
             .chars()
@@ -142,6 +166,20 @@ impl Spec {
     pub fn with_body(mut self, body: String) -> Self {
         self.body = Some(body);
         self
+    }
+
+    /// What the interaction addresses, as typed: `Type/id`, `Type`, or
+    /// empty for [`Interaction::Capabilities`]. Search parameters are left
+    /// out (they can hold a patient's name).
+    #[must_use]
+    pub fn target(&self) -> String {
+        match (self.interaction, &self.id) {
+            (Interaction::Capabilities, _) => String::new(),
+            (Interaction::Search | Interaction::Create, _) | (_, None) => {
+                self.resource_type.clone()
+            }
+            (_, Some(id)) => format!("{}/{id}", self.resource_type),
+        }
     }
 
     /// Whether the interaction sends a resource (so the caller must supply one).
@@ -259,6 +297,30 @@ impl Spec {
             return Err(FhirError::BodyIdMismatch);
         }
         Ok(body.to_string())
+    }
+}
+
+impl BuiltRequest {
+    /// The request with an `If-Match` header carrying `tag` (T807), replacing
+    /// any earlier one: a version-aware update is applied only if the
+    /// resource is still at that version. `tag` should come from
+    /// [`crate::etag`] or [`crate::body_version`], which only yield values
+    /// safe to send as a header.
+    #[must_use]
+    pub fn with_if_match(mut self, tag: &str) -> Self {
+        self.headers
+            .retain(|(name, _)| !name.eq_ignore_ascii_case("if-match"));
+        self.headers.push(("If-Match".to_string(), tag.to_string()));
+        self
+    }
+
+    /// The `If-Match` tag this request carries, if any.
+    #[must_use]
+    pub fn if_match(&self) -> Option<&str> {
+        self.headers
+            .iter()
+            .find(|(name, _)| name.eq_ignore_ascii_case("if-match"))
+            .map(|(_, value)| value.as_str())
     }
 }
 
@@ -511,6 +573,48 @@ mod tests {
             "{\n  \"a\": [\n    1\n  ]\n}"
         );
         assert_eq!(pretty("nope"), Err(FhirError::NotJson));
+    }
+
+    #[test]
+    fn words_targets_and_writes() {
+        let cases = [
+            ("capabilities", "capabilities", "", false),
+            ("read Patient/1", "read", "Patient/1", false),
+            ("search Patient name=Ann", "search", "Patient", false),
+            ("create Patient", "create", "Patient", true),
+            ("update Patient/7", "update", "Patient/7", true),
+            ("delete Patient/7", "delete", "Patient/7", true),
+            ("history Patient/7", "history", "Patient/7", false),
+            ("history Patient", "history", "Patient", false),
+        ];
+        for (cmd, word, target, write) in cases {
+            let spec = Spec::parse_command(cmd).unwrap();
+            assert_eq!(spec.interaction.word(), word, "{cmd}");
+            assert_eq!(spec.target(), target, "{cmd}");
+            assert_eq!(spec.interaction.is_write(), write, "{cmd}");
+            assert!(!spec.target().contains("Ann"), "no search values");
+        }
+    }
+
+    #[test]
+    fn if_match_is_added_once() {
+        let body = r#"{"resourceType":"Patient","id":"7"}"#;
+        let built = Spec::parse_command("update Patient/7")
+            .unwrap()
+            .with_body(body.into())
+            .build(&profile())
+            .unwrap();
+        assert_eq!(built.if_match(), None);
+        let built = built.with_if_match("W/\"1\"").with_if_match("W/\"2\"");
+        assert_eq!(built.if_match(), Some("W/\"2\""));
+        assert_eq!(
+            built
+                .headers
+                .iter()
+                .filter(|(n, _)| n == "If-Match")
+                .count(),
+            1
+        );
     }
 
     #[test]
