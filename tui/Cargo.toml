@@ -494,6 +494,10 @@ criterion = { workspace = true }
 insta = { workspace = true }
 # The in-process fake Jupyter kernel in `tests/jupyter.rs` (T734c).
 tokio = { workspace = true }
+# The in-test TLS MLLP server and its throwaway certificates (T810,
+# `tests/integration/hl7.rs`).
+rcgen = { workspace = true }
+rustls = { workspace = true }
 zeromq = { workspace = true }
 
 # Benchmarks run with Criterion's own harness, not libtest's.

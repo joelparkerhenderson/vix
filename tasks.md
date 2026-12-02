@@ -10700,7 +10700,7 @@ evaluation and a site safety assessment). FHIR R4 is the comparison point.
   accented name, and an unsupported declaration (explicit diagnostic); preserve
   the original bytes for inspection. Add a second independent implementation
   agreeing on the wire fixtures. [HL7 v2.5.1 ch. 2](https://hl7.eu/HL7v2x/v251/std251/ch02.html)
-- [ ] **T810 — HL7 transport security for pilots.** The sender is plaintext
+- [x] **T810 — HL7 transport security for pilots.** (Done: `mllps://host:port` sends MLLP inside TLS 1.2/1.3 (`vix_hl7::tls`, rustls with ring), verifying the server certificate for the host against the bundled web roots or a private CA, with optional mutual TLS and a SHA-256 certificate pin, all checked before the message is written; an `[hl7]` settings table (`require_tls` keeps plaintext on loopback for a managed tunnel, `tls_ca_file`, `tls_client_cert`, `tls_client_key`, `tls_pin_sha256`), guarded from settings-bundle import; the reply tab names the transport, cipher and peer fingerprint; spec § Transport security, guide § Transport security for pilots (route and peer identity), `tests/tls_loopback.rs` against an in-test rustls server with rcgen certificates, App tests in `tui/tests/integration/hl7.rs` and `tui/src/app/tests_r3_hl7.rs`. Not done: revocation (CRL/OCSP), encrypted or hardware-held client keys, the OS certificate store and per-target TLS profiles; which route and peer each pilot uses is the site's decision, recorded outside Vix.) The sender is plaintext
   TCP. Document the approved route and peer identity for pilots (a managed
   tunnel is one option); consider native TLS with server verification and
   optional mutual TLS. [`crates/vix-hl7/spec`](crates/vix-hl7/spec/index.md)

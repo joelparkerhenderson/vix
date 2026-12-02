@@ -12702,7 +12702,10 @@ version = "3.1.0"
 name = "vix-hl7"
 version = "3.1.0"
 dependencies = [
+ "rustls",
+ "sha2 0.11.1",
  "vix-list-state",
+ "webpki-roots",
 ]
 
 [[package]]

@@ -412,3 +412,202 @@ mod send {
         );
     }
 }
+
+/// TLS-wrapped MLLP through the real `App` (T810): an in-test rustls server
+/// on 127.0.0.1 with a throwaway CA, trusted through `hl7.tls_ca_file`.
+#[cfg(feature = "http")]
+mod tls {
+    #![allow(
+        clippy::unwrap_used,
+        reason = "the certificate and server helpers fail the test loudly on a broken fixture"
+    )]
+
+    use super::*;
+    use std::io::{Read, Write};
+    use std::net::TcpListener;
+    use std::sync::Arc;
+
+    use rcgen::{BasicConstraints, CertificateParams, IsCa, Issuer, KeyPair};
+    use rustls::pki_types::pem::PemObject;
+    use rustls::pki_types::{CertificateDer, PrivateKeyDer};
+
+    /// A throwaway CA PEM and a server certificate and key it signed for
+    /// 127.0.0.1.
+    fn pki() -> (String, String, String) {
+        let mut params = CertificateParams::new(Vec::<String>::new()).unwrap();
+        params.is_ca = IsCa::Ca(BasicConstraints::Unconstrained);
+        let ca_key = KeyPair::generate().unwrap();
+        let ca = params.self_signed(&ca_key).unwrap();
+        let issuer = Issuer::new(params, ca_key);
+        let key = KeyPair::generate().unwrap();
+        let leaf = CertificateParams::new(vec!["127.0.0.1".to_string()])
+            .unwrap()
+            .signed_by(&key, &issuer)
+            .unwrap();
+        (ca.pem(), leaf.pem(), key.serialize_pem())
+    }
+
+    /// Serve one TLS MLLP exchange; the handle yields the payload received,
+    /// if any.
+    fn serve(cert_pem: &str, key_pem: &str) -> (u16, std::thread::JoinHandle<Option<Vec<u8>>>) {
+        let provider = Arc::new(rustls::crypto::ring::default_provider());
+        let certs = CertificateDer::pem_slice_iter(cert_pem.as_bytes())
+            .collect::<Result<Vec<_>, _>>()
+            .unwrap();
+        let key = PrivateKeyDer::from_pem_slice(key_pem.as_bytes()).unwrap();
+        let config = Arc::new(
+            rustls::ServerConfig::builder_with_provider(provider)
+                .with_safe_default_protocol_versions()
+                .unwrap()
+                .with_no_client_auth()
+                .with_single_cert(certs, key)
+                .unwrap(),
+        );
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        listener.set_nonblocking(true).unwrap();
+        let server = std::thread::spawn(move || {
+            // Never block for ever: a send refused before connecting is
+            // "nothing received".
+            let deadline = Instant::now() + Duration::from_secs(10);
+            let tcp = loop {
+                match listener.accept() {
+                    Ok((tcp, _)) => break tcp,
+                    Err(_) if Instant::now() < deadline => {
+                        std::thread::sleep(Duration::from_millis(10));
+                    }
+                    Err(_) => return None,
+                }
+            };
+            tcp.set_nonblocking(false).unwrap();
+            tcp.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+            let mut stream =
+                rustls::StreamOwned::new(rustls::ServerConnection::new(config).unwrap(), tcp);
+            let mut deframer = vix::hl7::mllp::Deframer::new(1 << 16);
+            let mut buf = [0u8; 1024];
+            let payload = loop {
+                match stream.read(&mut buf) {
+                    Ok(n) if n > 0 => {
+                        if let Some(p) = deframer.push(&buf[..n]).unwrap().into_iter().next() {
+                            break p;
+                        }
+                    }
+                    _ => return None,
+                }
+            };
+            stream
+                .write_all(&vix::hl7::mllp::frame(
+                    b"MSH|^~\\&|RECV|FAC|SEND|FAC|2024||ACK|9|P|2.5\rMSA|AA|MSG0001",
+                ))
+                .unwrap();
+            stream.conn.send_close_notify();
+            let _ = stream.flush();
+            Some(payload)
+        });
+        (port, server)
+    }
+
+    /// Tools → HL7 Send… to `target` (replacing the remembered one) and
+    /// wait for the outcome.
+    fn send_to(app: &mut App, target: &str) {
+        app.run_action("tools.hl7_send");
+        app.prompt
+            .as_mut()
+            .expect("the target is asked for")
+            .input
+            .clear();
+        for c in target.chars() {
+            app.on_key(key(c));
+        }
+        app.on_key(enter());
+        wait_until(
+            app,
+            App::poll_hl7,
+            |a| !a.hl7_running(),
+            Duration::from_secs(10),
+        );
+    }
+
+    #[test]
+    fn hl7_send_over_mllps_verifies_the_server_and_shows_the_transport() {
+        let dir = unique_dir("hl7-tls-e2e");
+        let (ca, cert, key) = pki();
+        fs::write(dir.join("partner-ca.pem"), &ca).unwrap();
+        let (port, server) = serve(&cert, &key);
+        let mut app = app_at(&dir);
+        app.settings.hl7.tls_ca_file = "partner-ca.pem".into();
+        app.editor.new_tab_with_content(MESSAGE);
+        let message_tab = app.editor.active;
+        let tabs = app.editor.tabs.len();
+        send_to(&mut app, &format!("mllps://127.0.0.1:{port}"));
+        let sent = server.join().unwrap().expect("the server got the message");
+        assert!(sent.starts_with(b"MSH|^~\\&|SEND"));
+        assert_eq!(app.editor.tabs.len(), tabs + 1, "the reply opens a tab");
+        let tab = app.editor.active_tab().unwrap();
+        assert!(tab.read_only);
+        assert!(tab.title().contains("127.0.0.1"), "{}", tab.title());
+        let text = tab.text();
+        assert!(text.contains("TLS 1.3"), "{text}");
+        assert!(
+            text.contains(t!("ui.hl7_tls_trust_ca").as_ref()),
+            "verified by the configured CA: {text}"
+        );
+        assert!(
+            !text.contains(t!("ui.hl7_transport_plain").as_ref()),
+            "{text}"
+        );
+        assert!(app.status.contains("AA"), "{}", app.status);
+
+        // Pin the certificate just seen: the same server is accepted again.
+        let sha = text
+            .lines()
+            .find_map(|l| l.rsplit_once("SHA-256 ").map(|(_, h)| h.to_string()))
+            .expect("the fingerprint is shown");
+        app.settings.hl7.tls_pin_sha256.clone_from(&sha);
+        app.editor.active = message_tab;
+        let (port, server) = serve(&cert, &key);
+        send_to(&mut app, &format!("mllps://127.0.0.1:{port}"));
+        assert!(server.join().unwrap().is_some());
+        assert!(
+            app.editor
+                .active_tab()
+                .unwrap()
+                .text()
+                .contains(t!("ui.hl7_tls_pin_matched").as_ref())
+        );
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn hl7_send_over_mllps_stops_an_unapproved_peer_before_sending() {
+        let dir = unique_dir("hl7-tls-e2e-refused");
+        let (ca, cert, key) = pki();
+        fs::write(dir.join("partner-ca.pem"), &ca).unwrap();
+        let mut app = app_at(&dir);
+        app.settings.hl7.tls_ca_file = "partner-ca.pem".into();
+        app.settings.hl7.tls_pin_sha256 = "00".repeat(32);
+        app.editor.new_tab_with_content(MESSAGE);
+        let tabs = app.editor.tabs.len();
+        let (port, server) = serve(&cert, &key);
+        send_to(&mut app, &format!("mllps://127.0.0.1:{port}"));
+        assert_eq!(server.join().unwrap(), None, "the message never left");
+        assert_eq!(app.editor.tabs.len(), tabs, "no reply tab");
+        let last = app.messages.items.last().map(|m| m.text.clone());
+        assert_eq!(
+            last.as_deref(),
+            Some(t!("msg.hl7_error", error = t!("msg.hl7_err_tls_pin")).as_ref())
+        );
+
+        // Without the CA setting, the bundled web roots do not trust it.
+        app.settings.hl7 = vix::settings::Hl7Settings::default();
+        let (port, server) = serve(&cert, &key);
+        send_to(&mut app, &format!("mllps://127.0.0.1:{port}"));
+        assert_eq!(server.join().unwrap(), None);
+        let last = app.messages.items.last().map(|m| m.text.clone());
+        assert_eq!(
+            last.as_deref(),
+            Some(t!("msg.hl7_error", error = t!("msg.hl7_err_tls_certificate")).as_ref())
+        );
+        let _ = fs::remove_dir_all(&dir);
+    }
+}

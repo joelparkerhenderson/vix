@@ -1,6 +1,7 @@
 //! HL7 v2 (ER7, "pipe-and-hat") message support for Vix: a lenient parser, a
 //! numbered field view, an acknowledgement reader, pure MLLP framing and -- behind
-//! the `net` feature -- a blocking TCP sender.
+//! the `net` feature -- a blocking TCP sender, plaintext or inside TLS
+//! (`tls`, with optional mutual TLS and a certificate pin).
 //!
 //! The core is pure: [`Message::parse`] never fails and never panics, [`mllp`]
 //! only moves bytes between buffers, and nothing here logs or writes to disk,
@@ -31,6 +32,8 @@ pub mod mllp;
 pub mod net;
 mod panel;
 mod path;
+#[cfg(feature = "net")]
+pub mod tls;
 mod view;
 
 pub use ack::{Ack, AckCode, Correlation, StageOutcome, control_id_of};

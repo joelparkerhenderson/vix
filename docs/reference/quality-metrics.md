@@ -23,16 +23,16 @@ Every other number (crates, tests, keys, allowlist entries) is exact.
 |---|---|
 | Workspace crates (`tui/` and `crates/`) | 149 |
 | Desktop GUI crates (`gui/`) | 7 |
-| Lines of Rust in `src/` | 373,000 |
+| Lines of Rust in `src/` | 374,000 |
 | Lines of Rust in `tests/` | 67,000 |
 | Lines of Rust elsewhere (`benches/`, `examples/`, `build.rs`) | 6,000 |
-| Test functions (`#[test]`, `#[tokio::test]`) | 7,584 |
+| Test functions (`#[test]`, `#[tokio::test]`) | 7,604 |
 | Property tests (`#[test]` in `proptest!`) | 135 in 61 blocks |
 | Fuzz targets (`fuzz/fuzz_targets/`) | 28 |
 | Criterion benchmark files (`benches/`) | 15 |
 | Ignored tests (`#[ignore]`) | 8 (none in flaky quarantine) |
 | Lint suppressions in `src/` (`allow`/`expect` attributes) | 200 |
-| Translation keys (`crates/vix-i18n/locales/`) | 4,286 in 12 files |
+| Translation keys (`crates/vix-i18n/locales/`) | 4,305 in 12 files |
 
 ## Crates per layer
 
@@ -50,38 +50,38 @@ each crate is listed in [Crate Layers](crate-layers.md).
 
 ## Translations
 
-4,286 keys; a locale missing a key falls back to `en`. Locales with only a
+4,305 keys; a locale missing a key falls back to `en`. Locales with only a
 few keys are deliberate partial catalogs.
 
 | Locale | Keys | Missing | Complete |
 |---|---|---|---|
-| `ar` | 4,286 | 0 | 100.0% |
-| `bn` | 4,286 | 0 | 100.0% |
-| `cy` | 4,286 | 0 | 100.0% |
-| `de` | 4,286 | 0 | 100.0% |
-| `en` | 4,286 | 0 | 100.0% |
-| `es` | 4,286 | 0 | 100.0% |
-| `fr` | 4,286 | 0 | 100.0% |
-| `ga` | 4,286 | 0 | 100.0% |
-| `gd` | 4,286 | 0 | 100.0% |
-| `hi` | 4,286 | 0 | 100.0% |
-| `ja` | 4,286 | 0 | 100.0% |
-| `pl` | 4,286 | 0 | 100.0% |
-| `pt` | 4,286 | 0 | 100.0% |
-| `ru` | 4,286 | 0 | 100.0% |
-| `zh` | 4,286 | 0 | 100.0% |
-| `tlh` | 21 | 4,265 | 0.4% |
-| `sjn` | 19 | 4,267 | 0.4% |
-| `el` | 16 | 4,270 | 0.3% |
-| `fa` | 16 | 4,270 | 0.3% |
-| `id` | 16 | 4,270 | 0.3% |
-| `it` | 16 | 4,270 | 0.3% |
-| `ko` | 16 | 4,270 | 0.3% |
-| `nl` | 16 | 4,270 | 0.3% |
-| `th` | 16 | 4,270 | 0.3% |
-| `tr` | 16 | 4,270 | 0.3% |
-| `uk` | 16 | 4,270 | 0.3% |
-| `vi` | 16 | 4,270 | 0.3% |
+| `ar` | 4,305 | 0 | 100.0% |
+| `bn` | 4,305 | 0 | 100.0% |
+| `cy` | 4,305 | 0 | 100.0% |
+| `de` | 4,305 | 0 | 100.0% |
+| `en` | 4,305 | 0 | 100.0% |
+| `es` | 4,305 | 0 | 100.0% |
+| `fr` | 4,305 | 0 | 100.0% |
+| `ga` | 4,305 | 0 | 100.0% |
+| `gd` | 4,305 | 0 | 100.0% |
+| `hi` | 4,305 | 0 | 100.0% |
+| `ja` | 4,305 | 0 | 100.0% |
+| `pl` | 4,305 | 0 | 100.0% |
+| `pt` | 4,305 | 0 | 100.0% |
+| `ru` | 4,305 | 0 | 100.0% |
+| `zh` | 4,305 | 0 | 100.0% |
+| `tlh` | 21 | 4,284 | 0.4% |
+| `sjn` | 19 | 4,286 | 0.4% |
+| `el` | 16 | 4,289 | 0.3% |
+| `fa` | 16 | 4,289 | 0.3% |
+| `id` | 16 | 4,289 | 0.3% |
+| `it` | 16 | 4,289 | 0.3% |
+| `ko` | 16 | 4,289 | 0.3% |
+| `nl` | 16 | 4,289 | 0.3% |
+| `th` | 16 | 4,289 | 0.3% |
+| `tr` | 16 | 4,289 | 0.3% |
+| `uk` | 16 | 4,289 | 0.3% |
+| `vi` | 16 | 4,289 | 0.3% |
 
 ## Allowlists
 
@@ -173,7 +173,7 @@ file of the crate, property tests included.
 | `vix-git-graph` | 1,100 | 200 | 16 | 2 | 0 |
 | `vix-greedy-wrap` | 100 | 0 | 7 | 0 | 0 |
 | `vix-hex-rgb` | 100 | 0 | 2 | 0 | 0 |
-| `vix-hl7` | 2,600 | 500 | 73 | 9 | 0 |
+| `vix-hl7` | 3,200 | 800 | 86 | 9 | 0 |
 | `vix-html-character-picker` | 300 | 0 | 8 | 0 | 0 |
 | `vix-http-client` | 3,100 | 200 | 70 | 2 | 0 |
 | `vix-i18n` | 400 | 0 | 7 | 0 | 0 |
@@ -239,7 +239,7 @@ file of the crate, property tests included.
 | `vix-theme-model` | 1,200 | 0 | 13 | 0 | 0 |
 | `vix-time-zone-model` | 2,700 | 0 | 4 | 0 | 0 |
 | `vix-todo-tree` | 500 | 0 | 8 | 0 | 0 |
-| `vix-tui` | 130,400 | 47,100 | 2,893 | 0 | 7 |
+| `vix-tui` | 130,700 | 47,300 | 2,900 | 0 | 7 |
 | `vix-tutor` | 500 | 0 | 14 | 0 | 0 |
 | `vix-undo-store` | 1,100 | 0 | 17 | 0 | 0 |
 | `vix-undo-tree-panel` | 500 | 0 | 7 | 0 | 0 |
