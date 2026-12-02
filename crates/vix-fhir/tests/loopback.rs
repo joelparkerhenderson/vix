@@ -184,10 +184,8 @@ fn token_failure_surfaces_as_a_typed_error() {
 
 #[test]
 fn unreachable_server_is_a_transport_error() {
-    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-    let base = format!("http://{}", listener.local_addr().unwrap());
-    drop(listener);
-    let profile = Profile::parse(&format!(r#"{{"base_url":"{base}"}}"#)).unwrap();
+    // Port 1 is privileged: nothing a test starts can be listening there.
+    let profile = Profile::parse(r#"{"base_url":"http://127.0.0.1:1"}"#).unwrap();
     let built = Spec::parse_command("capabilities")
         .unwrap()
         .build(&profile)
@@ -291,10 +289,8 @@ fn a_reply_that_never_comes_is_an_unknown_outcome() {
     assert!(server.join().unwrap().starts_with("DELETE /Patient/7"));
 
     // Refused before anything was written: not sent.
-    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-    let base = format!("http://{}", listener.local_addr().unwrap());
-    drop(listener);
-    let profile = Profile::parse(&format!(r#"{{"base_url":"{base}"}}"#)).unwrap();
+    // Port 1 is privileged: nothing a test starts can be listening there.
+    let profile = Profile::parse(r#"{"base_url":"http://127.0.0.1:1"}"#).unwrap();
     let built = Spec::parse_command("delete Patient/7")
         .unwrap()
         .build(&profile)

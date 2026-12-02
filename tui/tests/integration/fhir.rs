@@ -944,7 +944,13 @@ mod net {
             .to_string()
         );
 
-        // Nothing listens on this port any more: refused, so never sent.
+        // Port 1 is privileged, so nothing listens there: refused, never sent.
+        let destination = "http://127.0.0.1:1/fhir".to_string();
+        fs::write(
+            dir.join(".vix/fhir.json"),
+            format!(r#"{{"base_url":"{destination}"}}"#),
+        )
+        .unwrap();
         app.run_action("tools.http_fhir_request");
         type_str(&mut app, "delete Patient/7\n");
         app.on_key(key('y'));

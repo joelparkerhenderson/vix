@@ -734,10 +734,9 @@ mod net_tests {
 
     #[test]
     fn a_refused_connection_was_never_sent() {
-        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-        let url = format!("http://{}/", listener.local_addr().unwrap());
-        drop(listener);
-        let err = send_response(&get(&url)).unwrap_err();
+        // Port 1: privileged, so no test can listen there (a port freed by
+        // a dropped listener can be taken by a parallel test's server).
+        let err = send_response(&get("http://127.0.0.1:1/")).unwrap_err();
         assert!(matches!(err, HttpError::NotConnected(_)), "{err}");
         assert!(err.not_sent(), "T807: refused means nothing was sent");
         assert_ne!(err.to_string(), "");
