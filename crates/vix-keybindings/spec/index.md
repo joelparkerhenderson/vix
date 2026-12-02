@@ -61,14 +61,19 @@ crate existed to enforce it, is now genuinely true.
 
 ## The audit
 
+Written for T104, before the tables existed: it describes the code as it
+was then. Code is cited by file and symbol (`<path>::<symbol>`, checked by
+`scripts/check-docs`), not by line number; the functions have since moved
+from `tui/src/app.rs` to `tui/src/app/keymap.rs`.
+
 ### One choke point, nine keymaps, no shared table
 
-`App::on_key` (`tui/src/app.rs:2519`) has exactly one place every keymap passes
+`App::on_key` (`tui/src/app/keymap.rs::on_key`) has exactly one place every keymap passes
 through before its own dispatch runs — right after the last overlay/panel/
 org-table guard, before the per-keymap `match`:
 
 ```rust
-// tui/src/app.rs:2551-2557
+// App::on_key, as it read at the audit
 if self.org_table_key(key) {
     return;
 }
@@ -91,9 +96,8 @@ org-table guard (so it never steals a key from a context that legitimately
 owns it right now) and before all 9 keymaps (so it genuinely intercepts,
 for every keymap, in one place — not nine).
 
-`App`'s private `enum Keymap` (`tui/src/app.rs:879`) has 9 variants. The
-already-shipped `vix-keymap-model::KEYMAPS` (`crates/vix-keymap-model/
-tui/src/lib.rs:34`) has **10** string ids — `vscode-macos` and `vscode-windows`
+`App`'s private `enum Keymap` (`tui/src/app.rs::Keymap`) had 9 variants. The
+already-shipped `vix-keymap-model::KEYMAPS` (`crates/vix-keymap-model/src/lib.rs::KEYMAPS`) has **10** string ids — `vscode-macos` and `vscode-windows`
 are separate persisted ids that both dispatch through the single
 `Keymap::Vscode` variant, since VS Code's bindings are identical in a
 terminal regardless of host OS (its own doc comment says as much). A
@@ -102,17 +106,18 @@ registry keyed on keymap has to pick one granularity; § Design picks
 
 ### None of the 9 keymaps are queryable today — only 2 are even partly a table
 
-- **Emacs** (`emacs_key`, `tui/src/app.rs:3154`) is the closest thing to
+- **Emacs** (`tui/src/app/keymap.rs::emacs_key`) is the closest thing to
   data-driven: top-level `Ctrl`-letter bindings are a hardcoded
   `match c.to_ascii_lowercase() { 'x' => ..., 's' => self.run_action("edit.find"), ... }`
-  (`tui/src/app.rs:3200-3224`), but every chord *continuation* below that is a
+  (in `emacs_key`), but every chord *continuation* below that is a
   real `&[(&str, &str)]` table looked up with `.iter().find(...)` — six of
   them: `SPACEMACS_LEADER`, `EMACS_CTRL_X`, `EMACS_CTRL_C`,
   `EMACS_CTRL_C_X`, `EMACS_CTRL_C_P_C`, `EMACS_CTRL_C_P_C_M`
-  (`tui/src/app.rs:20852`, `20938-21019`). E.g.:
+  (then in `tui/src/app.rs`; their bindings now live in
+  `crates/vix-keybindings/src/emacs.rs` and `crates/vix-keybindings/src/spacemacs.rs`). E.g.:
 
   ```rust
-  // tui/src/app.rs:20938
+  // in tui/src/app.rs, as it read at the audit
   const EMACS_CTRL_X: &[(&str, &str)] = &[
       ("C-f", "file.open"),
       ("C-s", "file.save"),
@@ -131,20 +136,20 @@ registry keyed on keymap has to pick one granularity; § Design picks
   entry here is also a valid `vix_macros::decode_key` token. What is
   *not* compatible is the **lookup key** the host derives from an incoming
   `KeyEvent` to search these tables with: `Self::chord_key_name`
-  (`tui/src/app.rs:3393-3401`) only ever produces `"C-<char>"` or a bare char —
+  (`tui/src/app/keymap.rs::chord_key_name`) only ever produces `"C-<char>"` or a bare char —
   it drops Alt and Shift entirely, because nothing in these six tables
   needs them. A shared registry needs one lookup path
   (`vix_macros::encode_key`) that both this crate and any future new tables
   use, not two.
 
-- **Every other keymap** — `vim_normal_key` (`tui/src/app.rs:3459`), `vscode_key`
-  (`2825`), `intellij_key` (`2880`), `eclipse_key` (`2935`), `sublime_key`
-  (`2983`), `global_key`/`apple_ctrl_key` (`2767`/`2772`),
-  `global_shared_key` (`3025`) — is a hardcoded `match`/`if` chain with
+- **Every other keymap** — `vim_normal_key`, `vscode_key`, `intellij_key`, `eclipse_key`, `sublime_key`
+  (since folded into `table_ctrl_key`), `global_key`/`apple_ctrl_key`,
+  `global_shared_key` (all now in `tui/src/app/keymap.rs`, for example
+  `tui/src/app/keymap.rs::vscode_key`) — is a hardcoded `match`/`if` chain with
   **no** backing data structure. `apple_ctrl_key` alone:
 
   ```rust
-  // tui/src/app.rs:2776-2811
+  // apple_ctrl_key, as it read at the audit
   match c.to_ascii_lowercase() {
       'q' => self.run_action("file.quit"),
       'n' => self.run_action("file.new"),
@@ -172,27 +177,28 @@ registry keyed on keymap has to pick one granularity; § Design picks
 
 ### The existing "shortcut" displays are cosmetic, not data
 
-`App::shortcut_rows` (`tui/src/app.rs:14935-14994`, feeding the F1 help
+`App::shortcut_rows` (`tui/src/app.rs::shortcut_rows`, feeding the F1 help
 overlay via `crates/vix-keyboard-shortcut-panel`) already aggregates three
 sources — `keyboard_shortcut_panel::ROWS` (a curated static list),
 `collect_menu_shortcuts` (walks `vix_menu::menus()`'s `Item.shortcut`
 display strings), and the six Emacs/Spacemacs chord tables above — but
 every one of them produces **display text** (`"Ctrl P"`, `"C-x C-f"`),
 never something compared back against a live `KeyEvent`. `vix-keyboard-
-shortcut-panel`'s own spec (`spec/index.md:44-48`) already lists a
+shortcut-panel`'s own spec (`crates/vix-keyboard-shortcut-panel/spec/index.md`) then listed a
 "reverse lookup" (press a key, see what it does) as roadmap, not done —
 confirming nothing today can answer "what does key K do" *programmatically*,
 only "show the user this string next to that label."
 
 ### Persisted-override precedent: `macros.toml`
 
-`crates/vix-macros/src/lib.rs:32-37` is the shape a new `keybindings.toml`
+`crates/vix-macros/src/lib.rs` (`crates/vix-macros/src/lib.rs::load` and
+`crates/vix-macros/src/lib.rs::upsert`) is the shape a new `keybindings.toml`
 should copy exactly — plain `toml`+`std::fs`, not `confy::load`/`.save()`
 (that's for `Settings` itself); `confy` is used only to *locate* the config
 directory:
 
 ```rust
-// crates/vix-settings/src/lib.rs:406-413 — the path-resolution half
+// crates/vix-settings/src/lib.rs, Settings::macros_path — the path-resolution half
 pub fn macros_path() -> Option<std::path::PathBuf> {
     confy::get_configuration_file_path(APP_NAME, Some(CONFIG_NAME))
         .ok()
@@ -201,7 +207,7 @@ pub fn macros_path() -> Option<std::path::PathBuf> {
 ```
 
 ```rust
-// crates/vix-macros/src/lib.rs:157-184 — the read/write half
+// crates/vix-macros/src/lib.rs, load and upsert — the read/write half
 pub fn load(path: &Path) -> Vec<Macro> {
     std::fs::read_to_string(path).ok()
         .and_then(|text| toml::from_str::<MacrosFile>(&text).ok())

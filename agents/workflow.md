@@ -160,7 +160,10 @@ today. Keep them in this shape:
 - **Say why, where it is surprising.** A spec that records the reason for a
   decision survives the next refactor; one that restates the code does not.
 - **Name the code that implements it** (module, function, host method) at the
-  end, so drift is visible from either side.
+  end, so drift is visible from either side. Cite it as `<path>::<symbol>`
+  (`tui/src/app/keymap.rs::on_key`), never by line number; `scripts/check-docs`
+  checks the symbol (T894). Name the test that keeps each requirement
+  (`module::test_name`, T920), or say `Untested:` and what is missing.
 - **Point at neighbors** with relative links, and keep them resolvable —
   `scripts/check-docs` fails on a broken one.
 
