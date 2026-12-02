@@ -607,6 +607,12 @@ impl App {
                 self.with_jump(|s| {
                     let area = s.editor_view();
                     s.editor.goto(n, None, area);
+                    // The jump leaves nothing selected: a selection left
+                    // behind (a find match, say) would otherwise be what the
+                    // next keystroke replaces, lines away from the cursor.
+                    if let Some(t) = s.editor.active_tab_mut() {
+                        t.editor.clear_selection();
+                    }
                     s.focus = Focus::Editor;
                 });
             }
@@ -761,10 +767,13 @@ impl App {
     ) -> Option<(String, Preview)> {
         let title = match &source {
             PreviewSource::File(path) => self.root_relative(path),
-            PreviewSource::ActiveBuffer => self
-                .editor
-                .active_tab()
-                .map_or_default(crate::editor::Tab::display_path),
+            // Workspace-relative, like a file preview's title: the buffer's
+            // absolute path would crowd out the name.
+            PreviewSource::ActiveBuffer => self.editor.active_tab().map_or_default(|t| {
+                t.path
+                    .as_deref()
+                    .map_or_else(|| t.display_path(), |p| self.root_relative(p))
+            }),
         };
         if let Some((s, l, cached)) = self.picker_preview_cache.as_ref()
             && *s == source

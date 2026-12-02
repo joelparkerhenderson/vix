@@ -11101,6 +11101,42 @@ awareness, not capability. Items marked (stale?) may already exist.
 - [ ] **T835 — Interactive web demo.** A WebAssembly build of `vix-tui` or a
   recorded terminal session that can be replayed on the site; VHS tapes for palette,
   find, git, LSP, DB.
+  - **Progress 2026-12-02** (`task/t835`, the in-repo part): one tape per
+    feature in `docs/demos/`, each rendered and its frames checked:
+    `palette.tape` (files, `>` commands, `@` symbol, `:` line),
+    `find.tape` (new GIF: find, Find Next after closing, replace all,
+    Search in Workspace for TODO, opening a hit), `git-hunks.tape` (stage
+    and commit the first hunk alone, then stage the second), `lsp.tape`
+    (new GIF: clangd on the new fixture `tui/examples/demo-workspace/c-app/`:
+    hover, F12 and Alt+Left, a typed error and **Diagnostics…**) and
+    `db-workbench.tape` (the seeded `db/demo.sqlite`, a join, the grid).
+    The old `find.tape` and `lsp.tape` had never been rendered and did
+    not work (wrong keys, no LSP server, a doubled path). rust-analyzer is
+    only a rustup proxy without its component on this machine and needs
+    network to install, so the LSP demo uses `clangd`, which is
+    installed, against a C file with a `compile_flags.txt`; the tape says
+    `# Requires: clangd` and both render scripts skip it without one. Every
+    tape waits for the Welcome screen (`Wait+Screen`), runs with a fresh
+    `HOME`/XDG directories and, except LSP, `lsp_enabled = false` so no
+    trust question opens; nothing needs the network. Rendered with the
+    lite pipeline (`vhs_lite.py`, `cast_to_gif.py`; VHS and agg are not
+    installed). Found and fixed on the way: `vhs_lite.py` decoded each
+    read on its own, so a character split between reads became a stray
+    glyph (the one T757 noted); accepting `:`/`@` in the palette left an
+    old find match selected, which the next keystroke replaced; the `@`
+    preview title and Back/Forward status showed absolute paths. GIFs are
+    referenced from the Find, LSP, Command palette, Hunk staging and DB
+    guides and the README. The WebAssembly build is out of scope here and
+    not trivially feasible: `vix-tui` drives a real terminal through
+    crossterm and spawns processes (git, language servers, shells), none of
+    which exist in a browser. **Left (outward, for the user):** put
+    `find.gif`, `lsp.gif` and the refreshed `palette.gif`,
+    `git-hunks.gif`, `db-workbench.gif` on the site's features page
+    (vixide.github.io); optionally re-render with real VHS
+    (`scripts/render-demos.sh`) for sharper text; decide whether a
+    replayable recording (an asciicast with asciinema-player, from
+    `vhs_lite.py`'s `.cast` output) is wanted on the site instead of a
+    WebAssembly build.
 - [x] **T836 — Contributor developer-experience docs.** (Done: `docs/development.md` corrected and added to the book, with IDE setup and a debugging guide; a `cargo metadata`-checked crate-layer diagram in `docs/architecture`; crate map count fixed and kept in sync by `tui/tests/docs_crate_graph.rs`; profiling with symbols in `docs/performance`; code-review guidelines in `agents/workflow.md`; release docs already accurate.) Development-setup guide
   with IDE recommendations, an architecture overview diagram, a crate
   navigation map (which crate owns what), a debugging guide and a performance
