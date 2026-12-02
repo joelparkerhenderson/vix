@@ -11571,7 +11571,7 @@ and T925, then T924, T926, T927 and T928; T923 and T929 last.
   `stall::tests::a_slow_action_is_recorded_and_announced_once` and
   `a_quick_input_writes_nothing`; `docs/performance` § The stall record and
   `tui/spec` § Stall record. The GUI front ends do not record stalls yet.)
-- [ ] **T922 — One inventory of blocking work on the input thread.** Specs
+- [x] **T922 — One inventory of blocking work on the input thread.** Specs
   name work that still runs on the UI thread in several places (Git for
   agent worktrees, agent conversation saves, `$aadToken`, `diff_marks`).
   Acceptance: a single table in [`spec/test`](spec/test/index.md) or a new
@@ -11580,7 +11580,14 @@ and T925, then T924, T926, T927 and T928; T923 and T929 last.
   in `tui/tests/` (in the style of `spawn_sites.rs`) fails when a listed
   call site disappears or a new call to `std::process::Command::output`,
   `std::fs::read` or `std::fs::write` appears under `tui/src/app/` without an
-  entry; the existing "UI thread" notes in specs link the table.
+  entry; the existing "UI thread" notes in specs link the table. (Done: the
+  table is `spec/test` § Blocking work on the input thread, 20 rows with
+  times measured 2026-12-02; `tui/tests/blocking_calls.rs` parses it, scans
+  the App's non-test code and checks rows outside it, with unit tests for a
+  planted new call, a vanished one, test-code skipping and the parser; the
+  ai-agents worktrees/storage/handoffs/providers, vix-git, vix-http-client,
+  hot-exit and git-monorepos notes link it. No row got a new task: each says
+  why it stays.)
 - [ ] **T923 — One edit-plan type for every multi-file edit.** IntelliJ's
   `ModCommand` describes an edit as data, so it can be previewed, tested and
   sent to another process. Vix's `App::apply_reviewed` covers Replace in

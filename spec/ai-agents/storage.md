@@ -75,5 +75,6 @@ reading.
 
 - Saves are synchronous on the UI thread: one per reply, per queued prompt
   and per recalled prompt. A transcript is rewritten whole, so a very long
-  conversation makes each save slower.
+  conversation makes each save slower
+  ([inventory of blocking work](../test/index.md#blocking-work-on-the-input-thread-t922)).
 - Nothing removes old conversations; the user deletes the files.
