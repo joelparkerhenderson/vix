@@ -77,6 +77,11 @@ pub struct ExecTransport {
 }
 
 impl ExecTransport {
+    /// The transport into `target`, run as `options` says.
+    pub(crate) fn over(target: ContainerTarget, options: ExecOptions) -> Self {
+        Self { target, options }
+    }
+
     /// The engine command up to (not including) what runs inside: `docker
     /// exec -i [-t] [-u USER] [-e NAME]… CONTAINER`, `kubectl exec -i [-t] -n
     /// NS -c CTR POD --`, `wsl.exe -d DISTRO [-u USER] --exec`. Every value
@@ -199,6 +204,11 @@ impl Transport for ExecTransport {
             ExecKind::Kubernetes => false,
         };
         engine_status || LOST.iter().any(|m| stderr.contains(m))
+    }
+
+    /// An engine's failure is always the container's hop (T798).
+    fn lost_hop(&self, _status: i32, _stderr: &str) -> crate::LostHop {
+        crate::LostHop::Container
     }
 
     /// Docker and Podman take `-e NAME` and read the value from their own

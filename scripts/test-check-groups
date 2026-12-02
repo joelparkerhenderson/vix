@@ -9,8 +9,9 @@
 # semver in the persistent baseline cache, each group's output is printed under
 # its own header, one failing group fails the run (and the others still
 # finish), VIX_PARALLEL=0 keeps everything in the main target, an unknown scope
-# is refused, and --scope changed narrows doc and semver to a crate and its
-# dependents and says it is not a full pass. HOME and the git config are
+# is refused, --scope changed narrows doc and semver to a crate and its
+# dependents and says it is not a full pass, and the fast tier tests a changed
+# crate's dependents too. HOME and the git config are
 # pointed away; nothing outside a temp directory is touched.
 set -u
 
@@ -83,7 +84,7 @@ export PATH="$work/bin:$PATH"
 # A scratch repo so changed_crates() has a main to compare with.
 repo="$work/repo"
 mkdir -p "$repo/scripts" "$repo/crates/core" "$repo/crates/loner"
-cp "$src/check" "$src/clean-room.sh" "$repo/scripts/"
+cp "$src/check" "$src/clean-room.sh" "$src/test-impact" "$repo/scripts/"
 printf '[package]\nname = "core"\n' >"$repo/crates/core/Cargo.toml"
 printf '[package]\nname = "loner"\n' >"$repo/crates/loner/Cargo.toml"
 (
@@ -190,6 +191,15 @@ has "doc is narrowed to the closure" "$work/log.scoped" "^doc .*-p core -p mid -
 hasnt "doc skips the unrelated crate" "$work/log.scoped" "^doc .*-p loner"
 has "semver is narrowed to the closure" "$work/log.scoped" "^semver-checks .*--package core --package mid --package top"
 hasnt "semver skips the unrelated crate" "$work/log.scoped" "^semver-checks .*--package loner"
+
+# The fast tier (T831, scripts/test-impact): clippy on the changed crate only,
+# tests on it and every crate depending on it.
+st=$(run fastimpact -- --tier fast)
+[ "$st" = 0 ] && ok "fast run succeeds" || bad "fast run exit $st"
+has "fast clippy is the changed crate" "$work/log.fastimpact" "^clippy .*args=clippy -p core --all-targets"
+has "fast tests reach the dependents" "$work/log.fastimpact" "^test .*args=test -p core -p mid -p top$"
+hasnt "fast tests skip the unrelated crate" "$work/log.fastimpact" "^test .*-p loner"
+has "the fast tier names both sets" "$work/out.fastimpact" "tests of those and their dependents: -p core -p mid -p top"
 
 # The run is hermetic: tests see throwaway XDG dirs, never the real config dir,
 # and the throwaway dir is removed afterwards (VIX_HERMETIC_HOME=0 opts out).

@@ -554,6 +554,41 @@ capabilities once any test in the binary has built an `App`
 can set first is order-dependent even when it passes alone: give it state of
 its own, or read the version that does not depend on the order.
 
+T885 hunted two that failed in gates at a load of about 10, with twelve
+to sixteen copies of each test binary looping side by side. The
+`launched_kernel.rs` tests launched their kernels on loopback TCP, where Vix
+picks five free ports and lets them go for the kernel to bind; another socket
+on the machine took one first in 3 runs of 300 (the fake kernel's bind failed
+with `AddrInUse`, so the kernel never became ready and the test timed out, in
+whichever test drew the short straw). They now use IPC, Vix's own transport
+on Unix, whose socket files in a private directory nobody else can take; TCP
+stays covered by the fakes that bind port 0 before Vix connects. That left
+`restarting_a_kernel_vix_did_not_launch_asks_it_to_restart` failing 7 runs in
+2400 at a load of 50, and this one was Vix's: shutting down a kernel it had
+not launched waited for any `shutdown_reply`, so the reply to the test's
+earlier restart request, still unread, ended the wait at once, and the
+sockets closed before the shutdown request had been written. The wait now
+takes only the reply to its own request (0 in 2400 after), and
+`shutting_down_an_attached_kernel_waits_for_its_own_reply` sends the two back
+to back against a fake that answers the shutdown late (it failed every run
+before the fix). A helper that waits on a fake now reports the handle's
+events when it times out, which is what showed the early `Dead`. And
+`vix-terminal`'s PTY tests failed with "failed to openpty: Unknown error:
+-6" in 6 runs of 120: no PTY was leaked (no orphaned child held one, and the
+count of `/dev/ttys*` stayed near 36 of `kern.tty.ptmx_max`'s 511), but
+macOS's `openpty` sometimes returns the kernel's internal `EREDRIVEOPEN`
+while other PTYs are being opened, and the next open succeeds. That failure
+was Vix's to handle, not the test's: opening a terminal now tries the PTY
+open up to five times with a growing pause (0 in 1440 after). This is not a
+test retry; the test still runs once and fails on any error Vix reports. The
+same hunt turned up `cat`'s late copy of a pasted line once more, landing
+between two echoed keys (2 in 480); the test now waits for both copies of the
+line before it types.
+
+A hunt that starts its copies as background jobs of `sh` (`cmd &`) runs
+them with SIGINT ignored, which a child cannot undo with a `trap`, so every
+SIGINT test fails; reset it first (`perl -e '$SIG{INT}="DEFAULT"; exec @ARGV'`).
+
 **No automatic retries.** `scripts/check`, `scripts/ci` and the forge CI run
 each test once, and `.config/nextest.toml` sets `retries = 0` in both of its
 profiles (it used to retry once locally and twice in CI, which passed the run
@@ -591,6 +626,59 @@ lint above enforces the form and that the task is still open; a quarantined
 test still runs with `--ignored` and under `scripts/flaky-hunt`
 (`-- --ignored`). Fixing it removes the attribute in the same change that
 ticks the task. Quarantine is the exception: no test is in it today.
+
+## Test impact
+
+`scripts/test-impact` (T831) answers "which crates' tests can this change
+break?": every workspace crate with a file changed since a base, plus every
+workspace crate that depends on one of them, directly or through another, by
+a normal, build or dev dependency (a change to `vix-git` can break a
+`vix-tui` test as surely as its own). It reads the dependency graph from
+`cargo metadata --no-deps` (no network, no build) and the changes from git.
+
+```sh
+scripts/test-impact                          # -p flags: changed crates + dependents
+scripts/test-impact --direct                 # only the changed crates
+scripts/test-impact --format names           # one crate per line
+scripts/test-impact --base origin/main --format markdown   # a pull request report
+```
+
+- **The base** is the merge base of `HEAD` and `main` unless `--base REF`
+  names another commit; committed, staged, unstaged and untracked files all
+  count, and a deleted file counts for the crate it was in.
+- **A file's crate** is the nearest `Cargo.toml` above it that names a
+  workspace member. `fuzz/`, `gui/` and `matrix/` are Cargo workspaces of
+  their own, so their files, like documentation, specs, scripts and CI
+  files, reach no workspace crate; the report lists them by top-level
+  directory.
+- **The whole workspace** (`ALL`) when a root `Cargo.toml` or `Cargo.lock`,
+  a toolchain or lint file (`rust-toolchain*`, `clippy.toml`, `rustfmt.toml`,
+  `deny.toml`), anything under `.cargo/`, `scripts/check` or
+  `scripts/test-impact` itself changed, or when there is nothing to compare
+  with (no `main`, a `--base` that is not a commit). Guessing small there
+  would skip tests a change can break.
+- **The markdown report** gives the base, the number of changed files, each
+  affected crate with why it is there (`changed`, or `depends on <crate>`
+  naming the crate it was reached through), the `cargo test -p …` command for
+  exactly those, and the files outside the crates.
+
+It is used in three places. The `fast` tier of `scripts/check` lints the
+changed crates and tests the whole set; `--scope changed` limits `cargo doc`
+and semver to the same set ([`spec/local-ci`](../local-ci/index.md)). And a
+GitHub pull request's `plan` job writes the markdown report to the run's
+summary through `scripts/ci test-impact` ([`spec/ci`](../ci/index.md)), a
+report only: CI still runs the whole workspace on every pull request, since
+the per-push `check` job is the one Linux job and splitting it would cost more
+than it saves. `scripts/test-test-impact` tests the script against a
+throwaway repository holding a four-crate workspace and the real
+`cargo metadata` (part of the `push` tier and the CI `scripts-tests` job);
+`scripts/test-check-groups` checks the `fast` tier's use of it.
+
+What it does not do: it maps files to crates, not to tests, so a change to one
+function still runs every test of every crate it reaches, and a crate that
+reads another's files at run time (a test reading `docs/`, the reference
+generator) is not linked to them; the `push` and `full` tiers and CI run
+everything for that reason.
 
 ## Manual scenarios
 

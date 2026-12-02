@@ -19,11 +19,16 @@ use std::os::unix::fs::PermissionsExt as _;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use vix_authority::container::{ContainerAuthority, ContainerTarget, ExecKind, ExecOptions};
+use vix_authority::container::{
+    ContainerAuthority, ContainerTarget, ExecKind, ExecOptions, SshContainerAuthority,
+    SshContainerTarget,
+};
 use vix_authority::remote::{ConnectOptions, RemoteTarget};
+use vix_authority::ssh::SshOptions;
 use vix_authority::ssh::quote::sh_quote;
 use vix_authority::ssh::{AgentMode, AgentStatus};
 use vix_authority::{Arg, Authority, ProcessSpec, conformance};
+use vix_authority::{ConnectionLost, LostHop};
 
 static SEQ: AtomicUsize = AtomicUsize::new(0);
 
@@ -349,6 +354,221 @@ fn remote_targets_connect_to_the_right_authority() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// A fake `ssh` in `dir` (T798): logs its arguments to `dir/ssh.log`, fails
+/// as `ssh` does (255) while `dir/down` exists, and otherwise runs the
+/// remote command with `/bin/sh -c`, as `sshd` runs it through the login
+/// shell. The "host" is this machine; the fake engine behind it is named by
+/// path in the remote command.
+fn fake_ssh(dir: &Path) -> PathBuf {
+    let script = format!(
+        "#!/bin/sh\n\
+         printf '%s\\n' \"$@\" >> {log}\n\
+         if [ -e {down} ]; then echo 'ssh: connect to host box port 22: Connection refused' >&2; exit 255; fi\n\
+         while [ $# -gt 0 ]; do\n\
+           case $1 in --) shift; break ;; -o|-p|-l) shift 2 ;; *) shift ;; esac\n\
+         done\n\
+         shift\n\
+         exec /bin/sh -c \"$*\"\n",
+        log = q(&dir.join("ssh.log")),
+        down = q(&dir.join("down")),
+    );
+    let path = dir.join("fake-ssh");
+    script::write(&path, &script).unwrap();
+    path
+}
+
+/// A fake engine on the "host" (T798): as [`fake_engine`], plus `start NAME`
+/// (logged to `dir/starts.log`, clears `dir/stopped`), and while
+/// `dir/stopped` exists every `exec` fails the way Docker's does for a
+/// stopped container.
+fn fake_host_engine(dir: &Path) -> PathBuf {
+    let script = format!(
+        "#!/bin/sh\n\
+         export HOME={home} XDG_CACHE_HOME={cache} PATH=/usr/bin:/bin:/usr/sbin:/sbin\n\
+         printf '%s\\n' \"$@\" >> {log}\n\
+         printf 'run\\n' >> {runs}\n\
+         if [ \"$1\" = start ]; then rm -f {stopped}; printf '%s\\n' \"$2\" >> {starts}; echo \"$2\"; exit 0; fi\n\
+         if [ -e {stopped} ]; then echo 'Error response from daemon: container web is not running' >&2; exit 1; fi\n\
+         while [ $# -gt 0 ] && [ \"$1\" != /bin/sh ]; do shift; done\n\
+         exec \"$@\"\n",
+        home = q(&dir.join("home")),
+        cache = q(&dir.join("cache")),
+        log = q(&dir.join("argv.log")),
+        runs = q(&dir.join("runs.log")),
+        stopped = q(&dir.join("stopped")),
+        starts = q(&dir.join("starts.log")),
+    );
+    let path = dir.join("fake-host-engine");
+    script::write(&path, &script).unwrap();
+    path
+}
+
+fn hosted_options(dir: &Path) -> (SshOptions, ExecOptions) {
+    (
+        SshOptions::default()
+            .with_program(fake_ssh(dir))
+            .with_multiplex(false),
+        ExecOptions::default().with_program(fake_host_engine(dir)),
+    )
+}
+
+fn hosted(dir: &Path, name: &str) -> SshContainerAuthority {
+    let (ssh, exec) = hosted_options(dir);
+    SshContainerAuthority::with_hops(SshContainerTarget::parse(name).unwrap(), ssh, exec).unwrap()
+}
+
+fn log_lines(path: &Path) -> Vec<String> {
+    std::fs::read_to_string(path)
+        .unwrap_or_default()
+        .lines()
+        .map(str::to_string)
+        .collect()
+}
+
+/// T798: the fake engine behind the fake `ssh`, so the whole two-hop path
+/// runs here with no network.
+#[test]
+fn a_container_on_an_ssh_host_conforms() {
+    let _serial = serial();
+    let dir = scratch("hosted");
+    let auth = hosted(&dir, "ssh+docker://me@box:2222/dev@web/srv");
+    auth.connect(false).unwrap();
+    assert_eq!(auth.name(), "docker");
+    assert!(!auth.is_local());
+    assert!(auth.shell_is_posix());
+    let failures = conformance::run(&auth, &dir.join("work"));
+    assert_eq!(failures, Vec::<String>::new());
+    // Hop one: ssh to the host, with its login and port; hop two: the
+    // engine's exec on the host, as the container user.
+    let ssh = log_lines(&dir.join("ssh.log"));
+    assert!(ssh.windows(2).any(|w| w == ["-p", "2222"]), "{ssh:?}");
+    assert!(ssh.windows(2).any(|w| w == ["-l", "me"]), "{ssh:?}");
+    assert!(ssh.windows(2).any(|w| w == ["--", "box"]), "{ssh:?}");
+    let engine = log_lines(&dir.join("argv.log"));
+    assert_eq!(
+        &engine[..5],
+        ["exec", "-i", "-u", "dev", "web"],
+        "{engine:?}"
+    );
+    assert_eq!(auth.target().host.host, "box");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn environment_and_terminal_cross_both_hops() {
+    let _serial = serial();
+    let dir = scratch("hosted-env");
+    let auth = hosted(&dir, "ssh+podman://box/web/srv");
+    let cwd = dir.join("a 'proj'");
+    std::fs::create_dir_all(&cwd).unwrap();
+    let out = auth
+        .command(
+            &ProcessSpec::new("sh")
+                .arg("-c")
+                .arg("printf '%s|%s' \"$(pwd -P)\" \"$TOKEN\"")
+                .current_dir(&cwd)
+                .env("TOKEN", "a b"),
+        )
+        .unwrap()
+        .output()
+        .unwrap();
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert_eq!(
+        String::from_utf8(out.stdout).unwrap(),
+        format!("{}|a b", std::fs::canonicalize(&cwd).unwrap().display())
+    );
+    // The terminal asks both hops for a terminal.
+    let spec = auth.terminal("/local/zsh", Some(&cwd)).unwrap();
+    let args: Vec<String> = spec
+        .get_args()
+        .iter()
+        .map(|a| match a {
+            Arg::Plain(a) | Arg::Raw(a) => a.to_string_lossy().into_owned(),
+            _ => String::new(),
+        })
+        .collect();
+    assert_eq!(args[0], "-t", "{args:?}");
+    let remote = args.last().unwrap();
+    assert!(remote.contains("'exec' '-i' '-t' 'web'"), "{remote}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// A dropped SSH connection and a stopped container are different losses,
+/// reconnected separately: the host is checked alone first, and only a
+/// container loss (with `start_container`) starts the container again.
+#[test]
+fn a_lost_host_and_a_stopped_container_are_told_apart() {
+    let _serial = serial();
+    let dir = scratch("hosted-hops");
+    let auth = hosted(&dir, "ssh+docker://box/web/srv");
+    auth.connect(false).unwrap();
+
+    // The host is unreachable: a Host loss, and nothing reaches the engine.
+    std::fs::write(dir.join("down"), "").unwrap();
+    let before = runs(&dir);
+    let err = auth.connect(false).unwrap_err();
+    assert_eq!(err.kind(), std::io::ErrorKind::NotConnected, "{err}");
+    assert_eq!(ConnectionLost::hop_of(&err), Some(LostHop::Host));
+    let err = auth.connect_starting(false).unwrap_err();
+    assert_eq!(ConnectionLost::hop_of(&err), Some(LostHop::Host));
+    let err = auth.read(&dir.join("x")).unwrap_err();
+    assert_eq!(ConnectionLost::hop_of(&err), Some(LostHop::Host));
+    assert_eq!(runs(&dir), before, "the container was never tried");
+    assert_eq!(log_lines(&dir.join("starts.log")), Vec::<String>::new());
+    std::fs::remove_file(dir.join("down")).unwrap();
+
+    // The container stopped: a Container loss; a plain connect leaves it
+    // stopped, `connect_starting` starts it (once) and connects.
+    std::fs::write(dir.join("stopped"), "").unwrap();
+    let err = auth.read(&dir.join("x")).unwrap_err();
+    assert_eq!(err.kind(), std::io::ErrorKind::NotConnected, "{err}");
+    assert_eq!(ConnectionLost::hop_of(&err), Some(LostHop::Container));
+    assert!(err.to_string().contains("box → docker:web"), "{err}");
+    let err = auth.connect(false).unwrap_err();
+    assert_eq!(ConnectionLost::hop_of(&err), Some(LostHop::Container));
+    assert!(dir.join("stopped").exists());
+    auth.connect_starting(false).unwrap();
+    assert_eq!(log_lines(&dir.join("starts.log")), ["web"]);
+    assert!(auth.is_dir(&dir));
+    // Running already: nothing is started.
+    auth.connect_starting(false).unwrap();
+    assert_eq!(log_lines(&dir.join("starts.log")).len(), 1);
+    // A script's own failure is no loss at all.
+    let err = auth.read(&dir.join("no such file")).unwrap_err();
+    assert_eq!(err.kind(), std::io::ErrorKind::NotFound);
+    assert_eq!(ConnectionLost::hop_of(&err), None);
+    auth.disconnect();
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn an_ssh_container_name_connects_through_remote_target() {
+    let _serial = serial();
+    let dir = scratch("hosted-connect");
+    let (ssh, exec) = hosted_options(&dir);
+    let target = RemoteTarget::parse("ssh+docker://box/dev@web/srv").unwrap();
+    let options = ConnectOptions::default().with_ssh(ssh).with_exec(exec);
+    std::fs::write(dir.join("stopped"), "").unwrap();
+    let err = target.connect(&options, false).unwrap_err();
+    assert_eq!(ConnectionLost::hop_of(&err), Some(LostHop::Container));
+    let c = target
+        .connect(&options.with_start_container(true), false)
+        .unwrap();
+    assert_eq!(c.authority.name(), "docker");
+    assert_eq!(c.agent, AgentStatus::Off);
+    assert_eq!(log_lines(&dir.join("starts.log")), ["web"]);
+    assert!(c.authority.is_dir(&dir));
+    // The plain SSH and container authorities name their own hop.
+    let plain = authority(&dir, "docker://gone/x", ExecOptions::default());
+    let err = plain.connect().unwrap_err();
+    assert_eq!(ConnectionLost::hop_of(&err), Some(LostHop::Container));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 #[test]
 fn kinds_name_their_programs() {
     let _serial = serial();
@@ -449,4 +669,61 @@ fn a_real_kubernetes_container_conforms() {
     );
     assert!(vix_authority::can_run(&auth, "sh"));
     assert_eq!(failures, Vec::<String>::new());
+}
+
+/// Opt-in only (T798): `VIX_TEST_SSH_DOCKER` names an SSH host (`user@host`
+/// or `ssh://host:port`) that `ssh` reaches without a prompt and whose
+/// `docker` works for that user. A throwaway `alpine` container is started
+/// there (`docker run -d --rm alpine sleep 600`, over `ssh`), the suite runs
+/// in it through both hops, and it is removed afterwards. Nothing runs
+/// without it.
+#[test]
+fn an_ssh_hosted_docker_container_conforms() {
+    let _serial = serial();
+    let Some(value) = std::env::var_os("VIX_TEST_SSH_DOCKER") else {
+        return;
+    };
+    let value = value.to_string_lossy().into_owned();
+    let login = value
+        .strip_prefix("ssh://")
+        .unwrap_or(&value)
+        .trim_end_matches('/');
+    let host = vix_authority::ssh::SshTarget::parse(&format!("ssh://{login}")).unwrap();
+    let ssh_cmd = |args: &[&str]| {
+        let mut cmd = std::process::Command::new("ssh");
+        cmd.arg("-o").arg("BatchMode=yes");
+        if let Some(port) = host.port {
+            cmd.arg("-p").arg(port.to_string());
+        }
+        if let Some(user) = &host.user {
+            cmd.arg("-l").arg(user);
+        }
+        cmd.arg("--").arg(&host.host).args(args);
+        cmd.output().unwrap()
+    };
+    let out = ssh_cmd(&["docker", "run", "-d", "--rm", "alpine", "sleep", "600"]);
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let id = String::from_utf8(out.stdout).unwrap().trim().to_string();
+    let target = SshContainerTarget::new(
+        host.clone(),
+        ContainerTarget::new(ExecKind::Docker, &id).unwrap(),
+    )
+    .unwrap();
+    let auth =
+        SshContainerAuthority::with_hops(target, SshOptions::default(), ExecOptions::default())
+            .unwrap();
+    let connected = auth.connect(false);
+    let failures = connected.as_ref().map(|()| {
+        conformance::run(
+            &auth,
+            Path::new(&format!("/tmp/vix-t798-{}", std::process::id())),
+        )
+    });
+    auth.disconnect();
+    let _ = ssh_cmd(&["docker", "rm", "-f", &id]);
+    assert_eq!(failures.unwrap(), Vec::<String>::new());
 }

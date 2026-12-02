@@ -33,6 +33,8 @@ pub use agent_boot::{
     default_static_agents, pinned_agent_sha256, same_platform, static_agent_target,
 };
 #[cfg(feature = "ssh")]
+pub(crate) use authority::finish;
+#[cfg(feature = "ssh")]
 pub use authority::{ShellAuthority, SshAuthority, SshOptions, SshTransport};
 pub use target::{SshTarget, TargetError};
 #[cfg(feature = "ssh")]

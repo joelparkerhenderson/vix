@@ -1,8 +1,17 @@
 //! Kernels Vix launches itself (a shell script stands in for the kernel
 //! process) with an in-process fake kernel bound on the launched
-//! connection's ports. Covers interrupt by signal and by message, restart
+//! connection's sockets. Covers interrupt by signal and by message, restart
 //! (with and without the process obeying `shutdown_request`), shutdown, and
 //! relaunch failure. Unix only: the stand-in kernel is a `sh` script.
+//!
+//! The kernels are launched on IPC, Vix's transport on Unix. On loopback TCP
+//! Vix picks five free ports and lets them go for the kernel to bind, and
+//! under load another socket on the machine took one of them first in about
+//! 1 run in 100 (the fake's bind failed with `AddrInUse`, so the kernel never
+//! became ready and the test timed out). That is the race `jupyter_client`
+//! accepts too; it cannot happen to a socket file in a private directory.
+//! TCP is covered by `fake_kernel.rs` and `scripted_kernel.rs`, whose fakes
+//! bind port 0 themselves before Vix connects.
 #![cfg(unix)]
 
 use std::os::unix::fs::PermissionsExt;
@@ -47,8 +56,17 @@ impl<T> Must<T> for Option<T> {
 struct Scratch(PathBuf);
 
 impl Scratch {
+    /// A directory short enough to hold Vix's runtime directory and its
+    /// socket paths (at most 96 bytes): the OS temporary directory when it is
+    /// short, else `/tmp` (macOS's per-user `TMPDIR` alone is ~49 bytes).
     fn new(name: &str) -> Self {
-        let dir = std::env::temp_dir().join(format!("vjlk-{name}-{}", std::process::id()));
+        let temp = std::env::temp_dir();
+        let base = if temp.as_os_str().len() <= 32 {
+            temp
+        } else {
+            PathBuf::from("/tmp")
+        };
+        let dir = base.join(format!("vjlk-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).must();
         Self(dir)
@@ -150,10 +168,19 @@ impl Fake {
     }
 }
 
-/// Bind a fake kernel on `info`'s TCP ports. It reports control requests on
+/// Bind a fake kernel on `info`'s sockets. It reports control requests on
 /// the returned channel and exits on a `shutdown_request` with
 /// `restart: false`.
 fn fake_on(info: &ConnectionInfo) -> (mpsc::Receiver<Control>, thread::JoinHandle<()>) {
+    fake_answering_shutdown_after(info, Duration::ZERO)
+}
+
+/// [`fake_on`] that waits `delay` before it answers a `shutdown_request`
+/// with `restart: false` (a restart request is still answered at once).
+fn fake_answering_shutdown_after(
+    info: &ConnectionInfo,
+    delay: Duration,
+) -> (mpsc::Receiver<Control>, thread::JoinHandle<()>) {
     let (tx, rx) = mpsc::channel();
     let info = info.clone();
     let handle = thread::spawn(move || {
@@ -191,6 +218,9 @@ fn fake_on(info: &ConnectionInfo) -> (mpsc::Receiver<Control>, thread::JoinHandl
                             "shutdown_request" => {
                                 let restart = req.content["restart"].as_bool().unwrap_or(false);
                                 let _ = tx.send(Control::Shutdown { restart });
+                                if !restart {
+                                    tokio::time::sleep(delay).await;
+                                }
                                 let r = fake.reply(&req, "shutdown_reply", json!({"status": "ok", "restart": restart}));
                                 control.send(to_zmq(r)).await.must();
                                 if !restart {
@@ -226,10 +256,19 @@ fn until(handle: &KernelHandle, mut done: impl FnMut(&KernelEvent) -> bool) -> V
     }
 }
 
+/// The next control request the fake saw. On a timeout it panics with the
+/// events `handle` reported meanwhile, so a worker that stopped first says why.
+fn next_control(control: &mpsc::Receiver<Control>, handle: &KernelHandle) -> Control {
+    control.recv_timeout(WAIT).unwrap_or_else(|e| {
+        let events: Vec<KernelEvent> = handle.events().try_iter().collect();
+        panic!("no control request ({e:?}); events meanwhile: {events:#?}")
+    })
+}
+
 fn options(dir: &Path, grace: Duration) -> LaunchOptions {
     LaunchOptions {
         runtime_base: dir.to_path_buf(),
-        transport: Transport::Tcp,
+        transport: Transport::Ipc,
         shutdown_grace: grace,
         ..LaunchOptions::default()
     }
@@ -319,21 +358,29 @@ fn restart_stops_the_process_and_relaunches_it_on_the_same_connection() {
 
     std::fs::remove_file(&dest).must();
     handle.restart();
-    let events = until(&handle, is_ready);
     assert_eq!(
         control.recv_timeout(WAIT).must(),
         Control::Shutdown { restart: true }
     );
+    // The relaunched process published the very same connection.
+    assert_eq!(wait_for_file(&dest), info);
+    // Vix removed the old socket files before relaunching, so the new
+    // kernel binds them afresh; a new fake stands in for it.
+    let (control, refake) = fake_on(&info);
+    let events = until(&handle, is_ready);
     let pos = |wanted: &KernelEvent| events.iter().position(|e| e == wanted);
     let restarting = pos(&KernelEvent::State(KernelState::Restarting)).must();
     let restarted = pos(&KernelEvent::Restarted).must();
     assert!(restarting < restarted, "{events:?}");
-    // The relaunched process published the very same connection.
-    assert_eq!(wait_for_file(&dest), info);
 
     handle.shutdown();
+    assert_eq!(
+        control.recv_timeout(WAIT).must(),
+        Control::Shutdown { restart: false }
+    );
     until(&handle, |e| *e == KernelEvent::Dead(DeathReason::Shutdown));
-    fake.join().must();
+    refake.join().must();
+    drop(fake); // detached: nothing can reach it once its socket files are gone
 }
 
 #[test]
@@ -365,15 +412,22 @@ fn restart_returns_early_when_the_process_exits_within_the_grace() {
     handle.restart();
     // The process exits on its own, well inside the 10 s grace.
     let started = Instant::now();
-    until(&handle, is_ready);
-    assert!(started.elapsed() < Duration::from_secs(9));
     assert_eq!(
         control.recv_timeout(WAIT).must(),
         Control::Shutdown { restart: true }
     );
+    // The relaunched kernel binds the (removed) socket files afresh.
+    let (control, refake) = fake_on(&wait_for_file(&dest));
+    until(&handle, is_ready);
+    assert!(started.elapsed() < Duration::from_secs(9));
     handle.shutdown();
+    assert_eq!(
+        control.recv_timeout(WAIT).must(),
+        Control::Shutdown { restart: false }
+    );
     until(&handle, |e| *e == KernelEvent::Dead(DeathReason::Shutdown));
-    fake.join().must();
+    refake.join().must();
+    drop(fake); // detached: nothing can reach it once its socket files are gone
 }
 
 #[test]
@@ -425,21 +479,69 @@ fn restarting_a_kernel_vix_did_not_launch_asks_it_to_restart() {
     until(&attached, is_ready);
     attached.restart();
     assert_eq!(
-        control.recv_timeout(WAIT).must(),
+        next_control(&control, &attached),
         Control::Shutdown { restart: true }
     );
     // No `Restarting` state: the worker did not stop anything itself.
     attached.interrupt();
-    assert_eq!(control.recv_timeout(WAIT).must(), Control::Interrupt);
+    assert_eq!(next_control(&control, &attached), Control::Interrupt);
     // A shutdown of an attached kernel waits for the shutdown_reply.
     attached.shutdown();
     assert_eq!(
-        control.recv_timeout(WAIT).must(),
+        next_control(&control, &attached),
         Control::Shutdown { restart: false }
     );
     until(&attached, |e| {
         *e == KernelEvent::Dead(DeathReason::Shutdown)
     });
+    fake.join().must();
+    drop(launcher);
+}
+
+/// T885: shutting down a kernel Vix did not launch waits for the reply to
+/// its own `shutdown_request`. It used to take any `shutdown_reply`, so when
+/// the reply to an earlier restart request was still unread, the wait ended
+/// at once and the sockets closed before the shutdown request was written:
+/// `restarting_a_kernel_vix_did_not_launch_asks_it_to_restart` then never saw
+/// it (7 runs in 2400 with sixteen copies at a load of 50). Here the restart
+/// and the shutdown go back to back and the fake answers the shutdown late,
+/// so a worker that stopped on the restart's reply is dead too soon.
+#[test]
+fn shutting_down_an_attached_kernel_waits_for_its_own_reply() {
+    const LATE: Duration = Duration::from_millis(500);
+    let dir = Scratch::new("own-reply");
+    let dest = dir.0.join("conn.json");
+    let script = write_script(&dir.0, "while :; do sleep 0.05; done");
+    let launcher = KernelHandle::launch(
+        &spec_for(&script, &dest, "signal"),
+        &options(&dir.0, Duration::from_millis(100)),
+    )
+    .must();
+    let info = wait_for_file(&dest);
+    let (control, fake) = fake_answering_shutdown_after(&info, LATE);
+    until(&launcher, is_ready);
+
+    let attached = KernelHandle::connect(info, &LaunchOptions::default()).must();
+    until(&attached, is_ready);
+    attached.restart();
+    attached.shutdown();
+    let asked = Instant::now();
+    until(&attached, |e| {
+        *e == KernelEvent::Dead(DeathReason::Shutdown)
+    });
+    let waited = asked.elapsed();
+    assert!(
+        waited >= LATE,
+        "dead {waited:?} after the shutdown, before its reply"
+    );
+    assert_eq!(
+        next_control(&control, &attached),
+        Control::Shutdown { restart: true }
+    );
+    assert_eq!(
+        next_control(&control, &attached),
+        Control::Shutdown { restart: false }
+    );
     fake.join().must();
     drop(launcher);
 }

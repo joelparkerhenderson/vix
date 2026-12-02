@@ -31,7 +31,11 @@
 //! not the last close of the terminal, so what the child wrote just before it
 //! exited stays readable: on macOS, a child that closed the last slave while
 //! its output was still unread (`printenv`, a failing `ssh`, a short `exec`)
-//! lost that output, about 3 children in 100 under load. The child itself is shared
+//! lost that output, about 3 children in 100 under load.
+//!
+//! Opening the PTY itself is tried up to [`OPENPTY_TRIES`] times (T885): on
+//! a loaded Mac, `openpty` now and then fails for no lasting reason while
+//! other PTYs are being opened. The child itself is shared
 //! with the watcher behind a mutex, so it is reaped exactly once and never
 //! signalled after it has been reaped. A poisoned mutex is recovered rather than
 //! propagated -- a panic in one consumer must not freeze the terminal.
@@ -78,6 +82,14 @@ pub const MAX_SCROLLBACK: usize = 50_000;
 /// How often the exit watcher checks whether a terminal's child has exited
 /// (and so whether Vix's copy of the PTY slave can be closed).
 pub const EXIT_POLL: Duration = Duration::from_millis(50);
+
+/// How many times opening a terminal tries to open a PTY before it reports
+/// the failure (T885).
+pub const OPENPTY_TRIES: u32 = 5;
+
+/// The pause before the first retry of a failed PTY open; each later pause is
+/// twice the one before (25, 50, 100 and 200 ms, so under 0.4 s in all).
+pub const OPENPTY_PAUSE: Duration = Duration::from_millis(25);
 
 /// The child process of a terminal, shared by the [`Terminal`] (which kills
 /// and reaps it) and its exit watcher (which waits for it to exit).
@@ -198,7 +210,9 @@ fn spawn_pty(
         pixel_width: 0,
         pixel_height: 0,
     };
-    let pair = pty.openpty(size).map_err(|e| to_io(&e))?;
+    let pair = open_retrying(OPENPTY_TRIES, OPENPTY_PAUSE, std::thread::sleep, || {
+        pty.openpty(size)
+    })?;
     let mut cmd = portable_pty::CommandBuilder::new(&spec.program);
     cmd.args(&spec.args);
     cmd.cwd(&spec.cwd);
@@ -264,6 +278,39 @@ fn spawn_pty(
         child,
         alive,
     })
+}
+
+/// Call `open` until it succeeds, at most `tries` times (at least once),
+/// calling `sleep` with `pause`, then twice that, and so on, between tries
+/// (T885). On macOS, opening a PTY while other processes open theirs now and
+/// then fails for no lasting reason: `openpty` returns the kernel's internal
+/// "redrive open" code (-6) that should never reach a program, and the next
+/// try succeeds. A PTY table that is really full (`kern.tty.ptmx_max`) may
+/// free a slot as other terminals close. After the last try the error says
+/// so, with the last cause.
+fn open_retrying<T>(
+    tries: u32,
+    pause: Duration,
+    mut sleep: impl FnMut(Duration),
+    mut open: impl FnMut() -> anyhow::Result<T>,
+) -> std::io::Result<T> {
+    let mut pause = pause;
+    let mut attempts: u32 = 0;
+    loop {
+        attempts = attempts.saturating_add(1);
+        match open() {
+            Ok(opened) => return Ok(opened),
+            Err(e) if attempts >= tries => {
+                return Err(std::io::Error::other(format!(
+                    "could not open a pseudo-terminal (tried {attempts} times): {e}"
+                )));
+            }
+            Err(_) => {
+                sleep(pause);
+                pause = pause.saturating_mul(2);
+            }
+        }
+    }
 }
 
 /// Whether `child` has exited (reaping it if so); an error counts as exited,
@@ -1393,7 +1440,12 @@ mod pty_tests {
     fn typed_text_reaches_the_shell_and_echoes() {
         let mut t = cat(5, 40, 0);
         t.send_text("pasted line");
-        wait_until(&t, |s| s.contains("pasted line"));
+        // The line comes back twice: the PTY's echo at once, then `cat`'s
+        // copy whenever `cat` gets to it. Wait for both before typing more:
+        // on a loaded machine the copy landed between the echoed `z` and `q`
+        // (2 runs in 480 at a load of 75), as it once did between `zq` and
+        // `!!`. After it, `cat` writes nothing until another Enter.
+        wait_until(&t, |s| s.matches("pasted line").count() >= 2);
         t.send_key(KeyEvent::new(KeyCode::Char('z'), KeyModifiers::NONE));
         t.send_key(KeyEvent::new(KeyCode::Char('q'), KeyModifiers::NONE));
         wait_until(&t, |s| s.contains("zq"));
@@ -1401,15 +1453,7 @@ mod pty_tests {
         t.send_key(KeyEvent::new(KeyCode::Null, KeyModifiers::NONE));
         t.send_bytes(b"");
         t.send_bytes(b"!!");
-        // `cat` writes its copy of the pasted line back whenever it gets to it,
-        // which can land between the echoed `zq` and `!!` on a busy machine:
-        // drop those copies and the line breaks, then nothing may be left
-        // between the two.
-        wait_until(&t, |s| {
-            s.replace("pasted line", "")
-                .replace('\n', "")
-                .contains("zq!!")
-        });
+        wait_until(&t, |s| s.contains("zq!!"));
     }
 
     #[test]
@@ -1562,6 +1606,71 @@ mod pty_tests {
             lost.len(),
             THREADS * EACH
         );
+    }
+
+    /// T885: `openpty` on a loaded Mac sometimes failed with "Unknown
+    /// error: -6" (the kernel's internal `EREDRIVEOPEN`) while other PTYs
+    /// were being opened; under `scripts/flaky-hunt` 6 runs of this binary
+    /// in 120 failed that way. A failed open is tried again after a pause.
+    #[test]
+    fn a_failed_pty_open_is_tried_again_after_a_growing_pause() {
+        let mut pauses = Vec::new();
+        let mut calls = 0;
+        let opened = open_retrying(
+            5,
+            Duration::from_millis(25),
+            |d| pauses.push(d),
+            || {
+                calls += 1;
+                if calls < 3 {
+                    anyhow::bail!("failed to openpty: Unknown error: -6")
+                }
+                Ok(calls)
+            },
+        );
+        assert_eq!(opened.expect("opened on the third try"), 3);
+        assert_eq!(
+            pauses,
+            [Duration::from_millis(25), Duration::from_millis(50)]
+        );
+    }
+
+    #[test]
+    fn a_pty_that_never_opens_is_reported_after_the_last_try() {
+        let mut pauses = Vec::new();
+        let mut calls = 0;
+        let err = open_retrying(
+            5,
+            Duration::from_millis(25),
+            |d| pauses.push(d),
+            || -> anyhow::Result<()> {
+                calls += 1;
+                anyhow::bail!("failed to openpty: try {calls}")
+            },
+        )
+        .expect_err("never opens");
+        assert_eq!(calls, 5);
+        assert_eq!(pauses.len(), 4);
+        assert_eq!(pauses.last(), Some(&Duration::from_millis(200)));
+        let text = err.to_string();
+        assert!(
+            text.contains("could not open a pseudo-terminal (tried 5 times)"),
+            "{text}"
+        );
+        assert!(text.contains("failed to openpty: try 5"), "{text}");
+        // Zero tries still tries once.
+        let mut once = 0;
+        let err = open_retrying(
+            0,
+            Duration::ZERO,
+            |_| {},
+            || -> anyhow::Result<()> {
+                once += 1;
+                anyhow::bail!("no")
+            },
+        );
+        assert!(err.is_err());
+        assert_eq!(once, 1);
     }
 
     #[test]

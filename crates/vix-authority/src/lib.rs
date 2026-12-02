@@ -411,6 +411,73 @@ impl WriteConflict {
     }
 }
 
+/// Which hop of a remote workspace's connection failed (T798): the host
+/// (`ssh` itself: the network, the login, the shared connection) or the
+/// container (its engine: no such container, not running, no daemon).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub enum LostHop {
+    /// The machine reached over `ssh` (or, for a local engine, nothing:
+    /// see [`LostHop::Container`]).
+    Host,
+    /// The container, through its engine.
+    Container,
+}
+
+/// What a shell authority puts inside a `NotConnected` `io::Error`: the
+/// hop that failed and the transport's message (T798), so the App can tell
+/// a dropped SSH connection from a stopped container and reconnect each
+/// its own way. Its `Display` is the message alone.
+///
+/// # Examples
+/// ```
+/// use vix_authority::{ConnectionLost, LostHop};
+/// let e = ConnectionLost::error(LostHop::Container, "box → docker:web: No such container");
+/// assert_eq!(e.kind(), std::io::ErrorKind::NotConnected);
+/// assert_eq!(ConnectionLost::hop_of(&e), Some(LostHop::Container));
+/// assert_eq!(e.to_string(), "box → docker:web: No such container");
+/// let plain = std::io::Error::new(std::io::ErrorKind::NotConnected, "gone");
+/// assert_eq!(ConnectionLost::hop_of(&plain), None);
+/// ```
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct ConnectionLost {
+    /// Which hop failed.
+    pub hop: LostHop,
+    /// The transport's own message, prefixed with its label.
+    pub message: String,
+}
+
+impl std::fmt::Display for ConnectionLost {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.message)
+    }
+}
+
+impl std::error::Error for ConnectionLost {}
+
+impl ConnectionLost {
+    /// The `NotConnected` `io::Error` carrying a loss of `hop`.
+    #[must_use]
+    pub fn error(hop: LostHop, message: impl Into<String>) -> io::Error {
+        io::Error::new(
+            io::ErrorKind::NotConnected,
+            Self {
+                hop,
+                message: message.into(),
+            },
+        )
+    }
+
+    /// The hop `e` reports as lost, when it carries one.
+    #[must_use]
+    pub fn hop_of(e: &io::Error) -> Option<LostHop> {
+        e.get_ref()
+            .and_then(|inner| inner.downcast_ref::<Self>())
+            .map(|lost| lost.hop)
+    }
+}
+
 /// Whether `program` can be started under `auth` (T716): an executable on
 /// its `PATH` ([`Authority::which`], resolved on the authority's side), or,
 /// for a name with a `/`, a file at that path. A remote language server or

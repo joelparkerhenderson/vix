@@ -14,7 +14,8 @@
 # scripts/clean-room.sh and spec/local-ci "Build caching".
 #
 # Usage: scripts/check [--tier fast|push|full] [--scope all|changed]   (T760; default: full, changed)
-#   fast  fmt + clippy + tests of the crates changed since the merge base with main
+#   fast  fmt + clippy of the crates changed since the merge base with main, and
+#         the tests of those crates and every crate depending on them
 #   push  clippy and tests on the whole workspace, plus build, doc, the generated
 #         reference docs and man page, check-docs
 #   full  push plus feature combinations, headless examples, chaos smoke,
@@ -43,7 +44,7 @@ set -e
 
 usage() {
 	echo "usage: scripts/check [--tier fast|push|full] [--scope all|changed]" >&2
-	echo "  fast  fmt + clippy + tests of changed crates" >&2
+	echo "  fast  fmt + clippy of changed crates, tests of them and their dependents" >&2
 	echo "  push  adds build, full tests, doc, generated docs, check-docs" >&2
 	echo "  full  adds feature combinations, examples, semver, packaging, licenses (default)" >&2
 	echo "  --scope changed|all  doc and semver on changed crates + dependents (default) or the whole workspace" >&2
@@ -262,59 +263,30 @@ on_exit() {
 }
 trap on_exit EXIT
 
-# fast tier: the workspace packages whose files changed since the merge base
-# with main (committed, staged, unstaged or untracked). Prints "ALL" when a
-# root/toolchain/lock file changed or there is no base, else " -p name" words
-# (empty when no crate changed).
-changed_crates() {
-	base=$(git merge-base HEAD main 2>/dev/null || true)
-	if [ -z "$base" ]; then
-		echo ALL
-		return
-	fi
-	files=$(
-		git diff --name-only "$base"
-		git ls-files --others --exclude-standard
-	)
-	pkgs=""
-	for f in $(printf '%s\n' "$files" | sort -u); do
-		case "$f" in
-		Cargo.toml | Cargo.lock | rust-toolchain* | clippy.toml | rustfmt.toml | .rustfmt.toml | deny.toml | .cargo/* | scripts/check)
-			echo ALL
-			return
-			;;
-		esac
-		# fuzz/, gui/ and matrix/ are separate Cargo workspaces: their packages
-		# are not members here, so `cargo doc -p` / semver cannot name them.
-		case "$f" in
-		fuzz/* | gui/* | matrix/*) continue ;;
-		esac
-		d=$(dirname "$f")
-		while [ "$d" != "." ] && [ "$d" != "/" ] && [ ! -f "$d/Cargo.toml" ]; do
-			d=$(dirname "$d")
-		done
-		[ "$d" != "." ] || continue
-		[ -f "$d/Cargo.toml" ] || continue
-		name=$(sed -n 's/^name *= *"\(.*\)"/\1/p' "$d/Cargo.toml" | head -n1)
-		[ -n "$name" ] || continue
-		case " $pkgs " in
-		*" -p $name "*) ;;
-		*) pkgs="$pkgs -p $name" ;;
-		esac
-	done
-	echo "$pkgs"
-}
+# The crates a change touches, and the crates whose tests it can reach: those
+# plus every workspace crate depending on one of them (T831, scripts/test-impact;
+# spec/test "Test impact"). Both print "-p a -p b" words, nothing when no crate
+# changed since the merge base with main (committed, staged, unstaged or
+# untracked), or ALL when a root, toolchain, lint or gate file changed or there
+# is no main to compare with.
+changed_crates() { python3 "$(dirname "$0")/test-impact" --direct; }
+scoped_flags() { python3 "$(dirname "$0")/test-impact"; }
 
+# fast tier: clippy on the changed crates, tests on those and their dependents.
 scope=""
+test_scope=""
 if [ "$tier" = fast ]; then
 	scope=$(changed_crates)
 	if [ "$scope" = ALL ]; then
 		echo "==> fast tier: root or toolchain file changed (or no main) -- using the whole workspace"
 		scope="--workspace"
+		test_scope="--workspace"
 	elif [ -z "$scope" ]; then
 		echo "==> fast tier: no crate changed since the merge base with main"
 	else
-		echo "==> fast tier: changed crates:$scope"
+		test_scope=$(scoped_flags)
+		echo "==> fast tier: changed crates: $scope"
+		echo "==> fast tier: tests of those and their dependents: $test_scope"
 	fi
 fi
 
@@ -363,9 +335,9 @@ if in_tier push; then
 		step_detail="cargo test"
 		cargo test --workspace
 	fi
-elif [ -n "$scope" ]; then
-	# shellcheck disable=SC2086
-	cargo test $scope
+elif [ -n "$test_scope" ]; then
+	# shellcheck disable=SC2086 # $test_scope is a word list of -p flags
+	cargo test $test_scope
 else
 	echo "    (no changed crates)"
 	step_skip "fast tier: no changed crates"
@@ -377,34 +349,6 @@ step_end
 # the background on its own target directory. A step inside records its time as
 # usual; a background group's output is captured and printed when it finishes.
 main_target=${CARGO_TARGET_DIR:-$(pwd)/target}
-
-# The workspace packages named in "-p a -p b" form, plus every workspace package
-# that depends on one of them (the closure a change can reach), as -p flags;
-# prints ALL when the change is not crate-shaped and nothing for no crate.
-scoped_flags() {
-	changed=$(changed_crates)
-	if [ "$changed" = ALL ]; then
-		echo ALL
-		return
-	fi
-	[ -n "$changed" ] || return 0
-	cargo metadata --no-deps --format-version 1 | python3 -c '
-import json, sys
-meta = json.load(sys.stdin)
-names = {p["name"] for p in meta["packages"]}
-deps = {p["name"]: {d["name"] for d in p["dependencies"] if d["name"] in names} for p in meta["packages"]}
-want = set(sys.argv[1].split())
-want.discard("-p")
-grow = True
-while grow:
-    grow = False
-    for n, ds in deps.items():
-        if n not in want and ds & want:
-            want.add(n)
-            grow = True
-print(" ".join("-p " + n for n in sorted(want)))
-' "$changed"
-}
 
 # The semver target is private to this worktree (beside ./target, not inside it,
 # so seeding a target clone never copies it): a target shared by concurrent
@@ -712,6 +656,10 @@ if in_tier push; then
 	step_begin "scripts/test-flaky-hunt (T831)" test-flaky-hunt
 	sh "$(dirname "$0")/test-flaky-hunt"
 	step_end
+
+	step_begin "scripts/test-test-impact (T831)" test-test-impact
+	sh "$(dirname "$0")/test-test-impact"
+	step_end
 fi
 
 if in_tier full; then
@@ -745,5 +693,5 @@ fi
 case "$tier" in
 full) echo "OK: build + clippy + tests + doc + docs all passed" ;;
 push) echo "OK (tier push): build + clippy + tests + doc + docs passed; feature combinations, examples, semver, packaging and licenses NOT run -- not a full pass" ;;
-*) echo "OK (tier fast): fmt + clippy + tests of changed crates passed; NOT a full pass" ;;
+*) echo "OK (tier fast): fmt + clippy of changed crates + tests of them and their dependents passed; NOT a full pass" ;;
 esac

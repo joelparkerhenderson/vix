@@ -30,6 +30,10 @@
 #   docs-links-external  lychee, http(s) (advisory; the workflow marks it so)
 #   docs            docs-check then docs-links
 #   verify          the signed gate attestation for the pushed tip (T761)
+#   test-impact     the crates whose tests a pull request can affect, as a
+#                   markdown report on stdout (T831, scripts/test-impact);
+#                   VIX_IMPACT_BASE names the commit to compare with (the
+#                   pull request's base). A report: the workflow never fails on it
 #   release-verify  release-qualifying evidence for the release candidate (T866):
 #                   always required, run before any release-creating or
 #                   publishing step on every forge
@@ -144,6 +148,10 @@ job_docs() {
 	job_docs_check
 	job_docs_links
 }
+job_test_impact() {
+	[ -n "${VIX_IMPACT_BASE:-}" ] || die "test-impact: VIX_IMPACT_BASE is not set (the commit to compare with)"
+	run python3 scripts/test-impact --base "$VIX_IMPACT_BASE" --format markdown
+}
 
 # fail MSG...: required -> error; advisory -> warning, exit 0. Uses $required
 # and $jobname, set by the job.
@@ -231,7 +239,7 @@ list)
 esac
 name=$(printf '%s' "$job" | tr '-' '_')
 case "$name" in
-fmt | clippy | build | test | examples | doc | reference_docs | man_page | licenses | check | feature_combos | docs_check | docs_links | docs_links_external | docs | verify | release_verify)
+fmt | clippy | build | test | examples | doc | reference_docs | man_page | licenses | check | feature_combos | docs_check | docs_links | docs_links_external | docs | test_impact | verify | release_verify)
 	"job_$name"
 	;;
 *) die "unknown job '$job' (try: scripts/ci list)" ;;
