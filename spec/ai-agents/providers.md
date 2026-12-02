@@ -46,7 +46,10 @@ Rules that hold for both:
   installed or not on PATH." One that fails or exits mid-turn ends it with
   its message, followed by the last 20 lines (of at most the last 8 KiB) of
   its stderr, sanitized. Lines that are not JSON, or longer than 16 MiB,
-  are skipped. Nothing is retried.
+  are skipped. Nothing is retried. A write to a provider that stopped
+  reading (a broken pipe) does not end the turn: what it still writes and
+  its exit, with its stderr, do, so the outcome does not depend on which of
+  the two the scheduler shows first. Other write errors end the turn.
 
 
 ## Approvals
@@ -123,6 +126,7 @@ at once.
   `codex_file_changes_are_shown_with_their_approval`,
   `failed_interrupted_and_refused_turns_say_why`,
   `a_provider_exiting_mid_turn_reports_its_stderr_tail`,
+  `a_provider_that_stopped_reading_reports_its_exit_not_a_broken_pipe`,
   `non_json_and_oversized_lines_are_skipped`, `a_missing_provider_is_named`,
   `esc_twice_interrupts_the_turn_and_keeps_the_draft` and
   `closing_during_a_turn_interrupts_it`. Waits sleep-poll with a 30 s

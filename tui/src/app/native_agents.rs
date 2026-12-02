@@ -142,6 +142,18 @@ fn approval_panel(ask: &Approval) -> Panel {
     panel
 }
 
+/// Send `msg` to the provider. A broken pipe means it stopped reading,
+/// usually because it is exiting: that is not the turn's outcome. What it
+/// still writes (a failure, a reply) and then its exit, with its stderr, are,
+/// so the turn carries on until its output ends ([`AgentProcess::is_closed`]).
+/// Other write errors end the turn.
+fn send_unless_gone(process: &mut AgentProcess, msg: &serde_json::Value) -> io::Result<()> {
+    match process.send(msg) {
+        Err(e) if e.kind() == io::ErrorKind::BrokenPipe => Ok(()),
+        r => r,
+    }
+}
+
 /// The last lines of the provider's stderr, sanitized, after `message`.
 fn with_stderr(message: &str, process: &AgentProcess) -> String {
     let tail = sanitize(&process.stderr_tail());
@@ -340,7 +352,7 @@ impl NativePanel {
         for msg in run.process.drain() {
             for event in run.turn.receive(&msg) {
                 match event {
-                    Event::Send(out) => run.process.send(&out)?,
+                    Event::Send(out) => send_unless_gone(&mut run.process, &out)?,
                     Event::Session(id) => {
                         self.conversation.transcript.session = Some(id);
                         self.conversation.save()?;
@@ -456,7 +468,7 @@ impl NativePanel {
         if let Some(run) = &mut self.running
             && let Some((ask, _)) = run.approvals.pop_front()
         {
-            run.process.send(&ask.answer(allow))?;
+            send_unless_gone(&mut run.process, &ask.answer(allow))?;
         }
         Ok(())
     }
@@ -1578,6 +1590,50 @@ mod tests {
             );
             assert!(errors[0].lines().count() <= STDERR_LINES + 1, "{errors:?}");
         }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_provider_that_stopped_reading_reports_its_exit_not_a_broken_pipe() {
+        // Codex closes its input, then (once Vix's writes to it have failed)
+        // answers `initialize` and exits with a reason on stderr. Answering
+        // that answer meets a broken pipe; the turn must still end with the
+        // provider's exit and its stderr, not with "Broken pipe".
+        let (dir, mut app) = trusted("stopped-reading");
+        choose(&mut app, 0);
+        app.on_paste("hello");
+        let go = dir.join("go");
+        let script = format!(
+            "exec 0<&-; while [ ! -e '{}' ]; do sleep 0.01; done; \
+             echo '{{\"id\":1,\"result\":{{}}}}'; echo 'fatal: boom' >&2; exit 3",
+            go.display()
+        );
+        let argv = ["sh".to_owned(), "-c".to_owned(), script];
+        let native = app.native_panel.as_mut().unwrap();
+        native
+            .start(|_, cwd| AgentProcess::spawn_isolated(&argv, cwd))
+            .unwrap();
+        // Wait until the writer thread has met the closed pipe.
+        let run = native.running.as_mut().unwrap();
+        let deadline = Instant::now() + Duration::from_secs(30);
+        while run.process.send(&serde_json::json!({})).is_ok() {
+            assert!(
+                Instant::now() < deadline,
+                "timed out waiting for a failed write"
+            );
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        std::fs::write(&go, b"").unwrap();
+        wait(&mut app, "the end of the turn", |p| !p.panel.busy);
+        let native = app.native_panel.as_ref().unwrap();
+        let errors = errors(native);
+        assert!(
+            errors[0].contains(t!("status.acp_exited").as_ref())
+                && errors[0].contains("fatal: boom"),
+            "{errors:?}"
+        );
+        drop(app);
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]
