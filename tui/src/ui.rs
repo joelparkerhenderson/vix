@@ -543,6 +543,7 @@ fn draw_overlay(app: &mut App, frame: &mut Frame, area: Rect, menu_bar: Rect, id
         OverlayId::WorkspaceSearch => draw_workspace_search(app, frame, area),
         OverlayId::KeybindingEditor => draw_keybinding_editor(app, frame, area),
         OverlayId::GitRebase => draw_git_rebase(app, frame, area),
+        OverlayId::Notebook => edit_surfaces::draw_notebook(app, frame, area),
         OverlayId::Prompt => draw_prompt(app, frame, area),
         OverlayId::QueryReplace => draw_query_replace(app, frame, area),
         OverlayId::Confirm => draw_confirm(app, frame, area),

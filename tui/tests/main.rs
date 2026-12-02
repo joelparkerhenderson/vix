@@ -29,6 +29,7 @@ mod action_catalog;
 mod action_sweep;
 mod ai_provider_smoke;
 mod code_lints;
+mod cookbook;
 mod crate_layering;
 mod db_smoke;
 mod docs_crate_graph;

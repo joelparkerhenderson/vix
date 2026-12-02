@@ -522,6 +522,7 @@ pub const COMMANDS: &[(&str, &str)] = &[
     ("cmd.edit_json", "tools.edit_json"),
     ("cmd.edit_yaml", "tools.edit_yaml"),
     ("cmd.edit_bytes", "tools.edit_bytes"),
+    ("cmd.edit_notebook", "tools.edit_notebook"),
     ("cmd.db_connections", "db.connections"),
     ("cmd.db_query", "db.query"),
     ("cmd.db_history", "db.history"),

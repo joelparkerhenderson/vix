@@ -10596,7 +10596,7 @@ every task does; none is started.
   from the remote path. Existing snippet files with a `$NAME` that was meant
   literally are the one compatibility risk: list them in the CHANGELOG and
   keep `\$NAME` as the escape.
-- [ ] **T803 — PDF preview.** Add a read-only PDF tab beside the image tab
+- [x] **T803 — PDF preview.** (Done, on `task/t803`: renderer decision in [`crates/vix-editor/spec/pdf`](crates/vix-editor/spec/pdf/index.md): Poppler's `pdfinfo`/`pdftoppm`/`pdftotext` run as separate processes when on `PATH` (no weight on the build, nothing linked), chosen over a pure-Rust renderer, PDFium and MuPDF (AGPL); `mutool` left as a possible second backend. `vix_editor::pdf` (limits, `PdfError`, `parse_info` with rotation, `classify_failure`, `render_size`, `PdfView` page/zoom/scroll/crop, `read_snapshot` through the authority) and `pdf::run` behind `vix-editor`'s `pdf` feature (root `image`); the document goes to each tool on stdin, each run killed after 20 s or past its output cap. `Tab::pdf`, `Editor::open_pdf`/`set_pdf_text`; `tui/src/app/pdf.rs`: worker opens/renders/extracts, `App::poll_pdf`, the page keys, `g` prompt, status segment; `ui/editor_region.rs` crops the rendered page to the view and hands it to the image protocol. Tests: unit tests in `pdf.rs`; `crates/vix-editor/tests/pdf.rs` on fixtures (page count, a 300 × 388 render, extracted text, encrypted, damaged, size cap, a hanging and a flooding fake tool); `tui/tests/integration/pdf.rs` through the App, with the install hint when Poppler is missing. The Poppler runs skip on a machine without it.) Add a read-only PDF tab beside the image tab
   ([`crates/vix-editor/spec`](crates/vix-editor/spec/index.md), the
   image protocols: kitty, iTerm2, Sixel, half blocks, probed on first use).
   Render a page to an image and hand it to the existing image path, so the
@@ -10615,7 +10615,7 @@ every task does; none is started.
   size cap. Tests: a small fixture PDF in `tests/`, with the page count, the
   rendered size and the extracted text asserted; a run with no renderer
   available shows the install hint instead of failing.
-- [ ] **T804 — Jupyter notebooks (`.ipynb`).** The kernel REPL is done
+- [x] **T804 — Jupyter notebooks (`.ipynb`).** (Done: an `.ipynb` opens as its cells in a notebook view (`tui/src/app/notebook.rs`) over its buffer, from the pure `vix_jupyter_core::notebook`; edit a cell in its own tab, add/delete/move/split/merge, change type, clear outputs, undo; run a cell or all cells on the workspace kernel with outputs and counts in place (`jupyter` feature, the Org trust rule once per notebook); unedited saves are byte-identical, untouched cells, metadata and unknown fields keep their bytes, edited cells are written as nbformat writes them; nbformat 4.0–4.5, other majors refused; no format-on-save or trimming for `.ipynb`; plain-text view `v` and `vix --notebook-text` for a git `textconv` driver; **Edit → Mode → Notebook…** (`tools.edit_notebook`); 15 locales. Tests: an nbformat-5.11.1-written corpus with widgets, attachments and large outputs in `crates/vix-jupyter-core/tests/notebooks.rs`, the `notebook` fuzz target, `tui/tests/integration/notebook.rs`, and Run All/trust against the stub kernel in `tui/tests/jupyter.rs`. Later: an `nbdime`-style cell diff, `update_display_data` in place.) The kernel REPL is done
   ([`spec/jupyter`](spec/jupyter/index.md)); the spec lists `.ipynb` editing
   under "Out (later)". Open an `.ipynb` as a notebook: a list of cells, each
   a code, Markdown or raw cell, with the saved outputs shown beneath the
@@ -10928,6 +10928,16 @@ awareness, not capability. Items marked (stale?) may already exist.
   made each change, citing files and commit hashes, and saying where the
   history records no reason. Left: a deeper Org reference and AI page, and
   the rest of the list above.)
+  Fourth slice: the cookbook (`docs/cookbook.md`) rewritten from the menus
+  and generated keymap references: 87 recipes (was 44, several of them wrong:
+  keys bound to other actions, a `[format]` table no setting reads), more
+  than 40 new, each naming menu path, action id and default key; now in
+  `docs/SUMMARY.md`; `tui/tests/cookbook.rs` checks every menu path, key and
+  action id it names (`spec/test`, § The cookbook's recipes are real). Left:
+  tutorials beyond the 15 (advanced Git, custom themes, new crates), labs and
+  learning paths, `docs/patterns/`, a hosted `cargo doc` site, 10+ new
+  `tui/examples/`, the cheat-sheet generator, FAQ/troubleshooting rewrite,
+  screenshot/theme galleries with a submission guide, quizzes.
 - [ ] **T829 — Packaging channels.** Prepared in `packaging/` but not
   published: AUR, winget, Scoop, Nix flake, mise; public Docker/ghcr.io image;
   official Homebrew cask (instead of the custom tap); also Chocolatey,

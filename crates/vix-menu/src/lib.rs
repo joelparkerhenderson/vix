@@ -705,6 +705,7 @@ const EDIT_MODE: &[Item] = &[
     Item::leaf("menu.item.edit.mode.yaml", "tools.edit_yaml", ""),
     Item::leaf("menu.item.edit.mode.bytes", "tools.edit_bytes", ""),
     Item::leaf("menu.item.edit.mode.sql", "tools.edit_sql", ""),
+    Item::leaf("menu.item.edit.mode.notebook", "tools.edit_notebook", ""),
 ];
 
 /// Case transforms applied to the selection, grouped under Edit → Case.
@@ -3767,6 +3768,7 @@ mod tests {
                 "tools.edit_yaml",
                 "tools.edit_bytes",
                 "tools.edit_sql",
+                "tools.edit_notebook",
             ]
         );
         // The edit surfaces no longer live in the Tools menu.

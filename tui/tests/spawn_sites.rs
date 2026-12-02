@@ -134,6 +134,11 @@ const ALLOWED: &[(&str, &str, &str)] = &[
         "`process` feature, enabled only by root `tasks`",
     ),
     (
+        "crates/vix-editor/src/pdf/run.rs",
+        "Poppler's `pdfinfo`/`pdftoppm`/`pdftotext` for the PDF tab (T803; argv only, the document on stdin, killed after a deadline)",
+        "`pdf` feature, enabled only by root `image`",
+    ),
+    (
         "crates/vix-doctor/src/lib.rs",
         "git and language-server probes",
         "`probe-git` / `probe-lsp`, enabled by `git` / `lsp`",

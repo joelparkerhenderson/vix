@@ -21,6 +21,8 @@
 //!   clear).
 //! - [`babel`] — the Org header arguments a run honors (`:results`,
 //!   `:file`, `:eval`) and the result text of a run's outputs.
+//! - [`notebook`] — `.ipynb` notebooks (T804): read, edit and save
+//!   without damaging them, and a plain-text view.
 //! - [`image`] — base64 `image/png` and `image/jpeg` decoding with size
 //!   caps checked before any pixel is decoded.
 
@@ -43,6 +45,7 @@ pub mod connection;
 pub mod image;
 pub mod kernelspec;
 pub mod message;
+pub mod notebook;
 pub mod org;
 pub mod output;
 pub mod wire;

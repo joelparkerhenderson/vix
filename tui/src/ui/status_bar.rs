@@ -167,6 +167,14 @@ fn fit_segments(
 
 /// Editor info (language, line ending, encoding, selection) for a text tab.
 fn editor_info(app: &App) -> String {
+    // A PDF tab (T803) has no language or encoding: its page, count and zoom.
+    if app
+        .editor
+        .active_tab()
+        .is_some_and(crate::editor::Tab::is_pdf)
+    {
+        return app.pdf_status_segment();
+    }
     app.editor
         .active_tab()
         .filter(|t| !t.is_image())

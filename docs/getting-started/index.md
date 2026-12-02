@@ -117,7 +117,7 @@ file, and each install route, before installing.
 **Minimal build** (small and locked down): every GitHub Release also carries
 `vix-minimal-<target>.tar.gz` (`.zip` on Windows) plus a `.sha256` file. It is
 `vix` built with `--no-default-features`, so it leaves out the DB workbench,
-image preview, scripting, the integrated terminal, the HTTP client, the AI
+image and PDF preview, scripting, the integrated terminal, the HTTP client, the AI
 assistant, Git and Jujutsu integration, language servers, debug adapters, the
 Run Command / project-task shell runner, and syntax highlighting. It links no
 TLS stack, makes no network connections, and Vix starts no other program itself (no `git`,
