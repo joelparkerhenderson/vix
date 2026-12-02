@@ -1,4 +1,4 @@
-# DB Workbench demo (T406, tasks.md): connect to the demo workspace's
+# DB Workbench demo (T406, T835; tasks.md): connect to the demo workspace's
 # seeded SQLite database, run a join query, and view the results grid.
 # Regenerate with scripts/render-demos.sh.
 
@@ -12,13 +12,22 @@ Set Padding 20
 Set TypingSpeed 60ms
 
 Hide
-Type "cd tui/examples/demo-workspace && HOME=$(mktemp -d) vix ."
+# Isolate the run: a fresh HOME and XDG directories keep your own settings,
+# sessions and hot-exit backups out of the demo and make this a first run.
+Type "cd tui/examples/demo-workspace && H=$(mktemp -d) && export HOME=$H XDG_CONFIG_HOME=$H/.config XDG_DATA_HOME=$H/.local/share XDG_STATE_HOME=$H/.local/state XDG_CACHE_HOME=$H/.cache"
 Enter
+# Language servers off, so whatever servers this machine has installed
+# (and their "Trust Workspace?" question) never change what the demo shows.
+Type "mkdir -p $XDG_CONFIG_HOME/vix && echo 'lsp_enabled = false' > $XDG_CONFIG_HOME/vix/config.toml"
+Enter
+Type "clear && vix ."
+Enter
+# Wait for the first-run Welcome screen, which would otherwise take the keys,
+# then close it.
+Wait+Screen@20s /Welcome to Vix!/
 Sleep 1s
-# A fresh HOME (above) keeps your own settings and session out of the
-# demo, and makes this a first run: close the Welcome screen.
 Escape
-Sleep 300ms
+Sleep 500ms
 Show
 
 # Open the connections list and add the seeded demo.sqlite. `a` opens the
@@ -47,6 +56,4 @@ Sleep 1s
 Type "SELECT people.name, people.role, tasks.title FROM people JOIN tasks ON tasks.person_id = people.id;"
 Sleep 500ms
 Ctrl+Enter
-Sleep 1.5s
-
-Sleep 1.5s
+Sleep 3s

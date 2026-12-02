@@ -1,6 +1,7 @@
-# LSP demo: language server features including diagnostics, hover,
-# go-to-definition, and code actions.
-# Regenerate with scripts/render-demos.sh.
+# LSP demo (T835, tasks.md): clangd on a small C file in the demo workspace
+# -- hover, go to definition and back, then a live error and the
+# Diagnostics list. No network; nothing is saved.
+# Requires: clangd (on PATH). Regenerate with scripts/render-demos.sh.
 
 Output docs/demos/lsp.gif
 
@@ -12,64 +13,79 @@ Set Padding 20
 Set TypingSpeed 60ms
 
 Hide
-Type "cd tui/examples/demo-workspace/rust-app && HOME=$(mktemp -d) vix ."
+# Isolate the run: a fresh HOME and XDG directories keep your own settings,
+# sessions and hot-exit backups out of the demo and make this a first run.
+Type "cd tui/examples/demo-workspace/c-app && H=$(mktemp -d) && export HOME=$H XDG_CONFIG_HOME=$H/.config XDG_DATA_HOME=$H/.local/share XDG_STATE_HOME=$H/.local/state XDG_CACHE_HOME=$H/.cache"
 Enter
-Sleep 2s
-# A fresh HOME (above) keeps your own settings and session out of the
-# demo, and makes this a first run: close the Welcome screen.
+Type "clear && vix wordcount.c"
+Enter
+# A first run: the Welcome screen opens, and over it the "Trust Workspace?"
+# question, since opening wordcount.c would start clangd. Trust it (y), then
+# close the Welcome screen.
+Wait+Screen@20s /Welcome to Vix!/
+Wait+Screen@20s /Trust Workspace\?/
+Sleep 1s
+Type "y"
+Sleep 1s
 Escape
+Sleep 500ms
+# Hide the Messages and Output docks so the editor has room for hovers.
+Ctrl+P
+Type ">Right Dock"
+Sleep 500ms
+Enter
 Sleep 300ms
+Ctrl+P
+Type ">Bottom Dock"
+Sleep 500ms
+Enter
+Sleep 300ms
+# Give clangd a moment to parse the file.
+Sleep 3s
 Show
 
-# Open main.rs to see LSP diagnostics.
-Type "rust-app/src/main.rs"
+# Put the cursor on the call to count_words (line 24): find it, then close
+# the find box, which leaves the cursor at the match.
+Ctrl+F
+Type "count_words(text"
+Sleep 500ms
 Enter
-Sleep 1s
-
-# LSP should show diagnostics as colored underlines.
-# Hover over a function to see its documentation.
-# Move to the `add` function call.
-Down 10
 Sleep 300ms
-# Position cursor on `add`
-Right 10
-Sleep 300ms
-# Press Ctrl+Space or wait for hover (depending on configuration)
-# For demo purposes, we'll use explicit hover
-# Note: Actual hover requires LSP server to be running
-# This demo assumes rust-analyzer is already running
-Sleep 500ms
-
-# Go to definition: F12 jumps to the definition of `add`.
-F12
-Sleep 1s
-
-# Return with Alt+Left or Ctrl+-
-Alt+Left
-Sleep 500ms
-
-# Find all references: Shift+F12
-# (Not shown in demo - requires multiple references)
-
-# Rename symbol: F2
-# (Not shown in demo - requires interactive input)
-
-# Code actions: Alt+.
-# (Not shown in demo - requires applicable actions)
-
-# Show diagnostics panel: Ctrl+Shift+M
-Ctrl+Shift+M
-Sleep 1s
-
-# Close panel
 Escape
+Sleep 700ms
+
+# Hover: the function's signature and its comment, from clangd.
+Ctrl+P
+Type ">Hover"
+Sleep 700ms
+Enter
+Sleep 3s
+Escape
+Sleep 500ms
+
+# F12 goes to the definition; Alt+Left comes back.
+F12
+Sleep 2s
+Alt+Left
+Sleep 1.5s
+
+# Type a mistake: a number where count_words wants a string. clangd reports
+# it as you type.
+Ctrl+P
+Type ":24"
+Sleep 500ms
+Enter
 Sleep 300ms
+End
+Enter
+Type "int n = count_words(42);"
+Sleep 4s
 
-# Completion: start typing to see suggestions
-Type "let x = add"
-Sleep 500ms
-# Tab to accept the first completion
-Tab
-Sleep 500ms
-
-Sleep 1s
+# Diagnostics... lists every problem; Enter jumps to one.
+Ctrl+P
+Type ">Diagnostics"
+Sleep 700ms
+Enter
+Sleep 3s
+Enter
+Sleep 2s

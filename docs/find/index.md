@@ -1,5 +1,7 @@
 # Find Panel
 
+![Find: matches in the buffer, Find Next after the box closes, replace every match, then Search in Workspace for every TODO](../demos/find.gif)
+
 The find panel searches and replaces text in the current buffer, and extends
 to interactive query-replace and workspace-wide search and replace. It also
 includes find-occurrence-of-selection, which jumps to the next or previous

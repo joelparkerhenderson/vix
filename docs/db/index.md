@@ -1,5 +1,7 @@
 # DB — the database workbench
 
+![DB workbench: add the demo SQLite file as a connection, run a join, read the result grid](../demos/db-workbench.gif)
+
 The **DB** menu (mnemonic `Alt+D`) opens a full-screen database workbench:
 saved connections, a schema tree, a SQL query editor with autocomplete and
 live highlighting, and a results grid with sorting, filtering, and export.

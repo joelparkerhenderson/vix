@@ -9849,7 +9849,7 @@ impl App {
         self.editor
             .goto(loc.line, Some(loc.col), self.editor_view());
         self.focus = Focus::Editor;
-        self.status = format!("{}:{}", loc.path.display(), loc.line);
+        self.status = format!("{}:{}", self.root_relative(&loc.path), loc.line);
     }
 
     /// Decode and show an image file in an image tab. The terminal graphics probe is deferred

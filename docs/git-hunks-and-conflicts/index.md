@@ -1,5 +1,7 @@
 # Hunk Staging and Merge Conflicts
 
+![Hunk staging: stage and commit the first of two changes in a file, then stage the second](../demos/git-hunks.gif)
+
 This page goes deeper than the [Git Panel](../git-panel/index.md) overview
 on two jobs you do from inside the editor, one hunk or one conflict at a
 time:

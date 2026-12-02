@@ -60,10 +60,19 @@ export PATH="$PWD/target/release:$PATH"
 # tape starts from its own clean, committed state, run order notwithstanding.
 git checkout -- tui/examples/demo-workspace
 
+# A tape that needs a program (`# Requires: clangd` in lsp.tape) is
+# skipped, with a note, when the program is not on PATH.
 count=0
+skipped=0
 for tape in docs/demos/*.tape; do
 	if grep -q '^# Requires: ai-agents' "$tape" && [ "${VIX_DEMO_AGENTS:-0}" != 1 ]; then
 		echo "==> skip $tape (set VIX_DEMO_AGENTS=1 to record it)"
+		continue
+	fi
+	need=$(sed -n 's/^# Requires: \([A-Za-z0-9_.-]*\).*/\1/p' "$tape" | head -n 1)
+	if [ "$need" != ai-agents ] && [ -n "$need" ] && ! command -v "$need" >/dev/null 2>&1; then
+		echo "==> skip $tape ($need not on PATH)"
+		skipped=$((skipped + 1))
 		continue
 	fi
 	out_gif=$(grep -m1 '^Output ' "$tape" | awk '{print $2}')
@@ -76,4 +85,4 @@ for tape in docs/demos/*.tape; do
 	count=$((count + 1))
 done
 
-echo "OK: regenerated $count demo GIF(s) from docs/demos/*.tape (browser-free pipeline)"
+echo "OK: regenerated $count demo GIF(s) from docs/demos/*.tape (browser-free pipeline; $skipped skipped: a required program is missing)"

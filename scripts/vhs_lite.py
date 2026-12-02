@@ -38,11 +38,13 @@ pyte, matches; for tapes that drive a real network service, such as
 `Set` (parsed only for Width/Height/FontSize, to size the pty), `Hide`,
 `Show`, `Sleep`, `Type "..."`, `Enter`, `Escape`, `Tab`, `Backspace [N]`,
 `Down [N]`, `Up [N]`, `Left [N]`, `Right [N]`, and `Ctrl+<key>` /
-`Ctrl+Shift+<arrow>` / `Shift+Up` / `Shift+Down` / `Ctrl+Enter` combos. Extend `key_bytes` if a new
+`Ctrl+Shift+<arrow>` / `Alt+Left` / `Alt+Right` / `Shift+Up` / `Shift+Down` /
+`Ctrl+Enter` combos, `F1`, `F2`, `F10`, `F12`, `Home` and `End`. Extend `key_bytes` if a new
 tape needs another key.
 
 Usage: vhs_lite.py some.tape out.cast
 """
+import codecs
 import json
 import re
 import sys
@@ -78,7 +80,11 @@ def key_bytes(name: str) -> bytes:
             "Left": "\x1b[D",
             "Right": "\x1b[C",
             "F1": "\x1b[11~",
+            "F2": "\x1b[12~",
             "F10": "\x1b[21~",
+            "F12": "\x1b[24~",
+            "Home": "\x1b[H",
+            "End": "\x1b[F",
         }
         if name in special:
             return special[name].encode()
@@ -96,6 +102,8 @@ def key_bytes(name: str) -> bytes:
         return b"\x1b[13;5u"
     if base in ("Up", "Down") and mods == {"Shift"}:
         return b"\x1b[1;2A" if base == "Up" else b"\x1b[1;2B"
+    if base in ("Left", "Right") and mods == {"Alt"}:
+        return b"\x1b[1;3D" if base == "Left" else b"\x1b[1;3C"
     if base == "Left" and mods == {"Ctrl", "Shift"}:
         return b"\x1b[1;6D"
     if base == "Right" and mods == {"Ctrl", "Shift"}:
@@ -117,6 +125,10 @@ class Recorder:
         self.t = 0.0
         self.visible = False
         self._last_wall = None
+        # One decoder for the whole stream: a read can end in the middle of
+        # a multi-byte character, which decoding each read on its own turns
+        # into a stray U+FFFD and a misplaced glyph in the rendered GIF.
+        self._decoder = codecs.getincrementaldecoder("utf-8")("replace")
 
     def set_visible(self, visible: bool):
         self.visible = visible
@@ -133,7 +145,9 @@ class Recorder:
         else:
             self.t += self.HIDDEN_STEP
         self._last_wall = now
-        self.events.append((self.t, "o", data.decode("utf-8", "replace")))
+        text = self._decoder.decode(data)
+        if text:
+            self.events.append((self.t, "o", text))
 
     def write_cast(self, path: str):
         header = {
