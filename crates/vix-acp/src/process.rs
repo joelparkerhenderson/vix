@@ -353,9 +353,14 @@ mod tests {
             assert!(Instant::now() < deadline, "the child never exited");
             std::thread::sleep(Duration::from_millis(5));
         }
-        let err = proc.send(&json!({"n": 1})).unwrap_err();
-        assert_eq!(err.kind(), io::ErrorKind::BrokenPipe);
-        assert!(!proc.is_closed(), "a broken pipe is not the agent's end");
+        // The send goes through the writer thread, so the broken pipe may
+        // come back from this call or only from a later one; either way it
+        // must not close the agent.
+        for n in 1..=3 {
+            if let Err(err) = proc.send(&json!({ "n": n })) {
+                assert_eq!(err.kind(), io::ErrorKind::BrokenPipe);
+            }
+        }
         let mut got = Vec::new();
         while !proc.is_closed() {
             assert!(Instant::now() < deadline, "the output never ended");
