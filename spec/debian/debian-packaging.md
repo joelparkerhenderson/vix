@@ -60,7 +60,7 @@ Section: base
 Priority: optional
 Architecture: i386
 Depends: libsomethingorrather (>= 1.2.13), anotherDependency (>= 1.2.6)
-Maintainer: Your Name <you@email.com>
+Maintainer: Your Name <you@example.com>
 Description: Hello World
 
  When you need some sunshine, just run this

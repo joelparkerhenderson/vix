@@ -16204,7 +16204,7 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(
             dir.join("contacts.org"),
-            "* Ada\n  :PROPERTIES:\n  :EMAIL: ada@x.io\n  :BIRTHDAY: 1815-12-10\n  :END:\n",
+            "* Ada\n  :PROPERTIES:\n  :EMAIL: ada@example.org\n  :BIRTHDAY: 1815-12-10\n  :END:\n",
         )
         .unwrap();
         let mut app = App::new(dir.clone(), Settings::default());

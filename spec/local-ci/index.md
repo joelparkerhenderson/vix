@@ -49,8 +49,8 @@ not opt in sees a change. An unknown tier prints usage and exits 2.
 
 | Tier | Runs | For |
 | ---- | ---- | --- |
-| `fast` | `cargo fmt --check` and clippy (pedantic, `-D warnings`) on only the packages with files changed since the merge base with `main` (committed, staged, unstaged or untracked, mapped to the nearest `Cargo.toml`), and `cargo test` on those packages plus every workspace package that depends on them (T831, `scripts/test-impact`: a change can break a dependent's tests as well as its own). If a root `Cargo.toml`, `Cargo.lock`, toolchain, lint config, `.cargo/` file, `scripts/check` or `scripts/test-impact` changed, or there is no `main`, it uses the whole workspace; if no crate changed it skips clippy and tests. | the edit loop |
-| `push` | `fast`'s checks on the whole workspace, plus `cargo build`, the full test suite, `cargo doc`, the generated reference docs and man page, and `scripts/check-docs`. | before a push to a branch |
+| `fast` | the private-identifier scan of every tracked file (`scripts/identifier-scan`, T931, about a second; it runs first in every tier, [`spec/private-identifiers`](../private-identifiers/index.md)), `cargo fmt --check` and clippy (pedantic, `-D warnings`) on only the packages with files changed since the merge base with `main` (committed, staged, unstaged or untracked, mapped to the nearest `Cargo.toml`), and `cargo test` on those packages plus every workspace package that depends on them (T831, `scripts/test-impact`: a change can break a dependent's tests as well as its own). If a root `Cargo.toml`, `Cargo.lock`, toolchain, lint config, `.cargo/` file, `scripts/check` or `scripts/test-impact` changed, or there is no `main`, it uses the whole workspace; if no crate changed it skips clippy and tests. | the edit loop |
+| `push` | `fast`'s checks on the whole workspace, plus `cargo build`, the full test suite, `cargo doc`, the generated reference docs and man page, `scripts/check-docs` and the `scripts/test-*` self-tests (`scripts/test-identifier-scan` among them). | before a push to a branch |
 | `full` | `push` plus the feature combinations (`--no-default-features` for `vix-tui` and, as a check of every target, for the whole workspace; `syntax-all`, `cowork`, `jupyter`, `matrix`, `ai-agents`, and the whole `vix-tui` lib suite once with all four opt-in features on; each-feature with tests and examples), the headless examples and chaos smoke, semver, packaging templates and the per-binary license check. | the landing bar |
 
 Every step prints its wall-clock time and the run ends with a summary table
@@ -397,6 +397,14 @@ still found, a range that skips its commit is clean, renames, allowlist,
 merge resolutions, line numbers, the pre-push refusal), in the `push` tier
 and above.
 
+Then the same commits go through `scripts/identifier-scan --history` (T931,
+[`spec/private-identifiers`](../private-identifiers/index.md)): a home path,
+a personal address, a machine name, a scratch path or an entry of the private
+list kept outside the repository, in an added line or a commit message,
+refuses that ref the same way; a scan that cannot run (exit 2, or no
+`python3`) only warns. `scripts/test-identifier-scan` tests the hook's use
+of it.
+
 **The pre-commit hook (T760, T833).** `make hooks` installs
 `scripts/hooks/pre-commit` too. It checks what is staged, takes seconds, and
 never changes the index or the working tree (it used to run `cargo fmt` on the
@@ -424,7 +432,12 @@ refuses the commit, naming each file, when:
    hook compiles it alone with `rustc --test` (it uses no crate, so this takes
    well under a second, against minutes for a cold `cargo test -p vix-tui`)
    and runs it; it reads the working tree, not the index.
-   `VIX_SKIP_PRECOMMIT_LINTS=1` skips it.
+   `VIX_SKIP_PRECOMMIT_LINTS=1` skips it;
+5. a staged file, as staged, holds a private identifier
+   (`scripts/identifier-scan --staged`, T931,
+   [`spec/private-identifiers`](../private-identifiers/index.md)); the report
+   names the file, line and rule, never the value. Without `python3` it is
+   skipped with a note.
 
 The secret scan runs in the hook as `grep -E` rather than as the cargo test,
 because the test needs `vix-tui`'s test build and the `regex` crate. The hook

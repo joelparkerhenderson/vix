@@ -22,8 +22,11 @@
 #   reference-docs  docs/reference/ is current (T305)
 #   man-page        tui/man/vix.1 is current (T307)
 #   licenses        per-binary license check (T648)
-#   check           fmt, build, clippy, test, examples, doc, reference-docs,
-#                   man-page, licenses (the one Linux job on every push)
+#   identifiers     no tracked file holds a private identifier (T931,
+#                   scripts/identifier-scan)
+#   check           identifiers, fmt, build, clippy, test, examples, doc,
+#                   reference-docs, man-page, licenses (the one Linux job on
+#                   every push)
 #   feature-combos  every feature combination (T587; slow, scheduled/tags)
 #   docs-check      scripts/check-docs
 #   docs-links      lychee, offline (blocking)
@@ -108,7 +111,9 @@ job_man_page() {
 	run git diff --exit-code -- tui/man/
 }
 job_licenses() { run python3 scripts/check-binary-licenses; }
+job_identifiers() { run python3 -I scripts/identifier-scan; }
 job_check() {
+	job_identifiers
 	job_fmt
 	job_build
 	job_clippy
@@ -239,7 +244,7 @@ list)
 esac
 name=$(printf '%s' "$job" | tr '-' '_')
 case "$name" in
-fmt | clippy | build | test | examples | doc | reference_docs | man_page | licenses | check | feature_combos | docs_check | docs_links | docs_links_external | docs | test_impact | verify | release_verify)
+fmt | clippy | build | test | examples | doc | reference_docs | man_page | licenses | identifiers | check | feature_combos | docs_check | docs_links | docs_links_external | docs | test_impact | verify | release_verify)
 	"job_$name"
 	;;
 *) die "unknown job '$job' (try: scripts/ci list)" ;;
