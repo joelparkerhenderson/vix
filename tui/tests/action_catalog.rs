@@ -31,7 +31,12 @@ fn workspace_root() -> PathBuf {
         .to_path_buf()
 }
 
-/// Every action id a `vix_menu::Item` leaf runs.
+/// Every action id a `vix_menu::Item` leaf runs: in the menus as the source
+/// defines them ([`vix_menu::all_menus`]), not as this build filters them.
+/// `vix_menu::menus` is filtered by build capability once any test in this
+/// binary has built an `App`, which drops the leaves of capabilities a
+/// default build leaves out (`ai.agent_conversations`), so reading it made
+/// these tests depend on which test ran first (T884).
 fn menu_action_ids() -> BTreeSet<String> {
     fn walk(items: &[vix_menu::Item], out: &mut BTreeSet<String>) {
         for it in items {
@@ -43,7 +48,7 @@ fn menu_action_ids() -> BTreeSet<String> {
         }
     }
     let mut out = BTreeSet::new();
-    for m in vix_menu::menus() {
+    for m in vix_menu::all_menus() {
         walk(m.items, &mut out);
     }
     out
@@ -81,6 +86,15 @@ fn every_dispatchable_action_is_titled_by_the_menu_the_catalog_or_the_palette() 
          palette::COMMANDS entry, so F1 help/the palette would show the raw id: \
          {uncovered:#?}"
     );
+}
+
+/// T884: the menu ids these tests read do not depend on whether a test
+/// that builds an `App` (which sets the build's action filter) ran first.
+#[test]
+fn the_menu_ids_ignore_the_build_action_filter() {
+    // What `App::new` does; a no-op when an `App` was already built.
+    vix::menu::set_action_filter(vix::capability::is_available);
+    assert!(menu_action_ids().contains("ai.agent_conversations"));
 }
 
 #[test]

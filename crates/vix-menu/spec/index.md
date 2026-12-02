@@ -348,6 +348,14 @@ With `ai = "off"` (T730) the whole AI menu is hidden: `Menu::ai_hidden` makes
 `Menu::defs` return `menus_without_ai()`, the menu bar minus every `ai.*` leaf
 and any menu left empty. Indices in `Menu` always refer to `Menu::defs`.
 
+`menus()` is the menu bar as this build shows it: once the host has called
+`set_action_filter` (the App does, with the build's capabilities), leaves of a
+capability compiled out are gone, and whether `menus()` was first built before
+or after that call is process-wide state. `all_menus()` (T884) is the menu bar
+as the source defines it, never filtered: what tests and tools that check the
+menus' contents read (`tui/tests/action_catalog.rs`), so their result does not
+depend on which test in the binary ran first.
+
 Summarize / Explain / Annotate / Improve act on the selection, or the whole file
 when nothing is selected. **Define** instead acts on the selection, or the word
 at the cursor (or the next word when the cursor is between words) — never the
