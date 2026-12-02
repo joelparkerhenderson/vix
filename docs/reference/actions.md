@@ -1004,6 +1004,7 @@ A handful of ids are dynamically suffixed (`view.theme:Dark`, `script:my_script`
 | `view.read_only` | Read-Only | Menu |
 | `view.relative_line_numbers` | Relative Line Numbers | Menu |
 | `view.right_dock` | Show/Hide Right Dock | Menu |
+| `view.screen_reader_toggle` | Screen Reader Mode | Menu |
 | `view.scrollbar` | Show/Hide Scroll Bar | Menu |
 | `view.shrink_panel` | Shrink Panel | Menu |
 | `view.soft_wrap` | Show/Hide Soft Wrap | Menu |
@@ -1012,7 +1013,11 @@ A handful of ids are dynamically suffixed (`view.theme:Dark`, `script:my_script`
 | `view.split_vertical` | Vertical | Menu |
 | `view.status_bar` | Show/Hide Bottom Status | Menu |
 | `view.sticky_scroll` | Sticky Scroll | Menu |
+| `view.terminal_cursor_follow` | Follow | Menu |
+| `view.terminal_cursor_hidden` | Hidden | Menu |
+| `view.terminal_cursor_steady` | Steady | Menu |
 | `view.theme_edit` | Edit Theme… | Menu |
+| `view.theme_high_contrast` | High Contrast Theme | Menu |
 | `view.toggle_explorer_focus` | Toggle Explorer Focus | Catalog |
 | `view.toggle_menu` | Toggle Menu Bar | Catalog |
 | `view.trim_on_save` | Trim Whitespace on Save | Menu |
@@ -1043,4 +1048,4 @@ A handful of ids are dynamically suffixed (`view.theme:Dark`, `script:my_script`
 | `workspace.open` | Open Workspace from File… | Menu |
 | `workspace.save` | Save Workspace into File… | Menu |
 
-**1036 actions.**
+**1041 actions.**

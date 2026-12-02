@@ -97,6 +97,17 @@ const NORMAL: &[Binding] = &[
         key_token: "A-,",
         action_id: "tab.prev",
     },
+    // F5 starts the debug target or continues a paused session and
+    // Shift+F5 stops it, as in VS Code (looked up by `App::keymap_function_key`
+    // via `crate::lookup_function_key`).
+    Binding {
+        key_token: "F5",
+        action_id: "run.start_or_continue",
+    },
+    Binding {
+        key_token: "S-F5",
+        action_id: "run.stop",
+    },
 ];
 
 /// The second key of ttt's `Ctrl+K …` chords.

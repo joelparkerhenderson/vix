@@ -83,6 +83,21 @@ pub struct Item {
     /// Roam's node commands are also reachable under Org → Node), so the
     /// sentence-length help string isn't duplicated per locale for both.
     help_key: Option<&'static str>,
+    /// Whether the entry shows an on/off state (see [`Item::mark`]).
+    mark: Option<Mark>,
+}
+
+/// How a dropdown entry shows the on/off state of the setting it changes
+/// (`crates/vix-menu/spec`, "Check and radio items"). The host decides
+/// whether the entry is on, by its action id; the menu only says which kind
+/// of mark to draw.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum Mark {
+    /// An independent on/off toggle, drawn `[x]` or `[ ]`.
+    Check,
+    /// One of a set of mutually exclusive choices, drawn `(•)` or `( )`.
+    Radio,
 }
 
 /// Sentinel `action` marking a non-selectable separator row in a dropdown.
@@ -97,6 +112,7 @@ impl Item {
             shortcut,
             submenu: None,
             help_key: None,
+            mark: None,
         }
     }
 
@@ -115,6 +131,25 @@ impl Item {
             shortcut,
             submenu: None,
             help_key: Some(help_key),
+            mark: None,
+        }
+    }
+
+    /// A leaf item for an on/off setting, drawn with a check mark showing
+    /// whether it is on ([`Mark::Check`]).
+    const fn check(label: &'static str, action: &'static str) -> Item {
+        Item {
+            mark: Some(Mark::Check),
+            ..Item::leaf(label, action, "")
+        }
+    }
+
+    /// A leaf item for one of a set of exclusive choices, drawn with a radio
+    /// mark showing whether it is the chosen one ([`Mark::Radio`]).
+    const fn radio(label: &'static str, action: &'static str) -> Item {
+        Item {
+            mark: Some(Mark::Radio),
+            ..Item::leaf(label, action, "")
         }
     }
 
@@ -126,6 +161,7 @@ impl Item {
             shortcut: "",
             submenu: Some(items),
             help_key: None,
+            mark: None,
         }
     }
 
@@ -151,6 +187,13 @@ impl Item {
     #[must_use]
     pub fn is_separator(&self) -> bool {
         self.action == SEPARATOR
+    }
+
+    /// The on/off mark this entry draws, if it changes a setting with a
+    /// visible state (`None` for ordinary commands, submenus and separators).
+    #[must_use]
+    pub fn mark(&self) -> Option<Mark> {
+        self.mark
     }
 
     /// Whether this entry opens a nested submenu.
@@ -180,6 +223,7 @@ const SEP: Item = Item {
     shortcut: "",
     submenu: None,
     help_key: None,
+    mark: None,
 };
 
 /// A top-level menu and its items.
@@ -749,6 +793,35 @@ const VIEW_LAYOUT: &[Item] = &[
     // Keyboard paths for the dock resizing a mouse drag does (spec/accessibility).
     Item::leaf("menu.item.view.grow_panel", "view.grow_panel", ""),
     Item::leaf("menu.item.view.shrink_panel", "view.shrink_panel", ""),
+];
+
+/// Accessibility settings (`spec/accessibility`), under View → Accessibility:
+/// the same keys `config.toml` takes, changed in place.
+const VIEW_ACCESSIBILITY: &[Item] = &[
+    Item::check("menu.item.view.screen_reader", "view.screen_reader_toggle"),
+    Item::sub("menu.item.view.terminal_cursor", VIEW_TERMINAL_CURSOR),
+    SEP,
+    Item::leaf(
+        "menu.item.view.theme_high_contrast",
+        "view.theme_high_contrast",
+        "",
+    ),
+];
+
+/// The `terminal_cursor` modes, under View → Accessibility → Terminal Cursor.
+const VIEW_TERMINAL_CURSOR: &[Item] = &[
+    Item::radio(
+        "menu.item.view.terminal_cursor_follow",
+        "view.terminal_cursor_follow",
+    ),
+    Item::radio(
+        "menu.item.view.terminal_cursor_steady",
+        "view.terminal_cursor_steady",
+    ),
+    Item::radio(
+        "menu.item.view.terminal_cursor_hidden",
+        "view.terminal_cursor_hidden",
+    ),
 ];
 
 /// Terminal font-zoom commands, grouped under View → Zoom. Best-effort: works on
@@ -3025,6 +3098,7 @@ fn build_menus() -> Vec<MenuDef> {
             Item::sub("menu.item.view.layout", VIEW_LAYOUT),
             Item::sub("menu.item.view.editor", VIEW_EDITOR),
             Item::sub("menu.item.view.zoom", VIEW_ZOOM),
+            Item::sub("menu.item.view.accessibility", VIEW_ACCESSIBILITY),
             SEP,
             Item::leaf("menu.item.view.lsp_status", "lsp.status", ""),
             Item::leaf("menu.item.view.menu_tooltips", "view.menu_tooltips", ""),
@@ -4227,5 +4301,50 @@ mod tests {
         let before = m.item;
         m.type_ahead('#');
         assert_eq!(m.item, before);
+    }
+
+    /// View → Accessibility holds the accessibility settings: a check item
+    /// for screen-reader mode, a radio set for the terminal cursor, and the
+    /// High Contrast theme as a plain command (`spec/accessibility`).
+    #[test]
+    fn view_accessibility_has_check_and_radio_items() {
+        let view = menus().iter().find(|m| m.name == "menu.view").unwrap();
+        let a11y = view
+            .items
+            .iter()
+            .find(|it| it.label == "menu.item.view.accessibility")
+            .and_then(|it| it.submenu)
+            .expect("View → Accessibility");
+        let screen_reader = a11y
+            .iter()
+            .find(|it| it.action == "view.screen_reader_toggle")
+            .unwrap();
+        assert_eq!(screen_reader.mark(), Some(Mark::Check));
+        let cursor = a11y
+            .iter()
+            .find(|it| it.label == "menu.item.view.terminal_cursor")
+            .and_then(|it| it.submenu)
+            .expect("Terminal Cursor ▸");
+        let actions: Vec<_> = cursor.iter().map(|it| it.action).collect();
+        assert_eq!(
+            actions,
+            [
+                "view.terminal_cursor_follow",
+                "view.terminal_cursor_steady",
+                "view.terminal_cursor_hidden"
+            ]
+        );
+        assert!(cursor.iter().all(|it| it.mark() == Some(Mark::Radio)));
+        let hc = a11y
+            .iter()
+            .find(|it| it.action == "view.theme_high_contrast")
+            .unwrap();
+        assert_eq!(hc.mark(), None);
+        assert!(
+            a11y.iter()
+                .chain(cursor)
+                .all(|it| it.is_separator() || it.help().is_some())
+        );
+        assert_eq!(SEP.mark(), None);
     }
 }

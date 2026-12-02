@@ -85,10 +85,12 @@ env = { RUST_LOG = "debug" }
   the target's `before` steps in the bottom dock and, only when they succeed,
   starts its adapter with `program`, `args`, `cwd` and `env`. A failed step
   leaves the debugger unstarted and says so.
-- **Start or Continue** (`run.start_or_continue`, `F5` in the VS Code
-  keymaps) continues a paused session; otherwise it starts the last target,
-  the only one, or offers the list, and with none it is **Run → Start**.
-  `Shift+F5` stops.
+- **Start or Continue** (`run.start_or_continue`, `F5`) continues a paused
+  session; otherwise it starts the last target, the only one, or offers the
+  list, and with none it is **Run → Start**. `Shift+F5` stops.
+- The IntelliJ keymaps use JetBrains' keys instead: `Shift+F9` is Start or
+  Continue, `F9` resumes a paused session (**Run → Continue**) and `Ctrl+F2`
+  (`Cmd+F2` on macOS) stops; `F5` and `Shift+F5` do nothing there.
 - The rust-analyzer **Debug** lens builds the test or binary (`cargo test
   --no-run`, `cargo build`) and debugs the executable it produced with the
   adapter configured for `rs` files.

@@ -146,7 +146,8 @@ const NORMAL: &[Binding] = &[
         action_id: "tools.terminal",
     },
     // T821: VS Code's F5 starts the debug target or continues a paused
-    // session; Shift+F5 stops it. Looked up by `App::vscode_function_key`.
+    // session; Shift+F5 stops it. Every keymap but `IntelliJ`'s
+    // has the same pair; looked up by `App::keymap_function_key`.
     Binding {
         key_token: "F5",
         action_id: "run.start_or_continue",

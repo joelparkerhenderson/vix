@@ -75,7 +75,7 @@ colorization; word-occurrence highlighting; format-on-save and auto-save.
 Credit where due:
 
 - **Launch configurations.** `F5` starts a named debug target (or continues
-  a paused session) in the VS Code keymaps, but targets live in
+  a paused session) in every keymap but IntelliJ's, but targets live in
   `.vix/run.toml`: `launch.json` and `tasks.json` are imported once, and only
   a documented subset (no extension task types, no `attach` or compound
   launches, no variables but `${workspaceFolder}`); see

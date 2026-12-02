@@ -388,10 +388,28 @@ duplicated under `"spacemacs"` at all — `spacemacs_key` delegates to the
 very same `vim_normal_key` Vi uses, so `lookup("vi", ..., ...)` already
 covers it; `"spacemacs"`'s own table holds only the leader context.
 
-VS Code's table also holds two function keys (T821): `F5` →
-`run.start_or_continue` and `S-F5` → `run.stop`, looked up by
-`App::vscode_function_key` (with `App::shared_token`) before the shared
-function keys, so they override nothing another keymap sees.
+Every keymap's top-level table also holds its debugger function keys,
+looked up by `App::keymap_function_key` (with `App::shared_token`) through
+`lookup_function_key` before the shared function keys:
+
+- `F5` → `run.start_or_continue` and `S-F5` → `run.stop` in every keymap
+  but `IntelliJ`'s (VS Code's since T821; Apple, Emacs, Vi, Eclipse,
+  Sublime, Zed, Fresh, ttt and Helix since the maintainer's "F5 everywhere"
+  decision). Spacemacs has no Normal-mode table of its own, so
+  `lookup_function_key("spacemacs", …)` reads `"vi"`'s, the same delegation
+  as its Normal-mode vocabulary; the leader table is never consulted for a
+  function key.
+- `IntelliJ` (`intellij-macos` and `intellij-windows`) follows JetBrains
+  instead: `S-F9` → `run.start_or_continue` (Debug: the last, the only or
+  a picked target), `F9` → `run.continue` (Resume Program) and `C-F2` →
+  `run.stop` (`Cmd+F2` on macOS, folded into `Ctrl`). `F5`/`S-F5` stay
+  unbound there.
+
+None of these keys is in `SHARED`, and none was bound before in the keymap
+that gained it, so no binding was displaced (tested by
+`the_debugger_function_keys_displace_no_other_binding`). They are
+per-keymap rows rather than shared ones because the shared layer has no way
+to leave a key out for one keymap, which `IntelliJ` needs.
 
 #### VS Code's own subtlety, found during T104c
 

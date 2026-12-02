@@ -243,6 +243,8 @@ selection):
 | Split ▸                          | Split the editor into two panes (`split-panes.md`): Vertical / Horizontal / Other Pane (F6) / Unsplit |
 | Layout ▸                         | Submenu of dock/status toggles (below)        |
 | Editor ▸                         | Submenu of editor display toggles (below)     |
+| Zoom ▸                           | Terminal font zoom: In / Out / Reset           |
+| Accessibility ▸                  | Accessibility settings (below; `spec/accessibility` §7) |
 
 The **Layout** submenu:
 
@@ -255,6 +257,25 @@ The **Layout** submenu:
 | *— separator —*                  |                                               |
 | Grow Panel                       | Widen/heighten the focused dock (`view.grow_panel`; keyboard path for an edge drag, `spec/accessibility`) |
 | Shrink Panel                     | Narrow/shorten the focused dock (`view.shrink_panel`) |
+
+The **Accessibility** submenu (`spec/accessibility`):
+
+| Item                             | Action                                        |
+| -------------------------------- | --------------------------------------------- |
+| [x] Screen Reader Mode           | Toggle `screen_reader` (`view.screen_reader_toggle`); check item |
+| Terminal Cursor ▸                | (•) Follow / ( ) Steady / ( ) Hidden: set `terminal_cursor` (`view.terminal_cursor_follow` / `_steady` / `_hidden`); radio items |
+| *— separator —*                  |                                               |
+| High Contrast Theme              | Apply the bundled High Contrast theme (`view.theme_high_contrast`); the status line says to use View → Theme to switch back |
+
+### Check and radio items
+
+An item that changes a setting with a visible on/off state carries a
+**mark** (`Item::mark`, `Mark::Check` or `Mark::Radio`). The dropdown draws a
+check item as `[x] `/`[ ] ` and a radio item as `(•) `/`( ) ` before its
+label; whether it is on is the host's call, by action id
+(`App::menu_item_checked`), so the menu crate holds no settings. A dropdown
+with any marked item indents its unmarked items by the same width so labels
+stay aligned. The command palette lists these items like any other leaf.
 
 The **Editor** submenu:
 
