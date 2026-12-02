@@ -144,6 +144,10 @@ impl Capability {
     /// core actions.
     #[must_use]
     pub fn for_action(action: &str) -> Option<Capability> {
+        // Ids that look like a capability's but are core: the pre-T811 ids of
+        // local FHIR Bundle inspection, kept for saved keybindings. Reading a
+        // Bundle needs no network, so they run in every build.
+        const CORE_IDS: &[&str] = &["tools.http_fhir_bundle", "tools.http_fhir_clear"];
         // Action-id prefixes that belong to an optional capability. The first
         // `starts_with` match wins, so order matters if prefixes ever overlap
         // (the conversation picker precedes the general AI prefix). Entries without a trailing `.` are deliberately
@@ -185,6 +189,9 @@ impl Capability {
             ("edit.pipe_selection", Capability::Tasks),
             ("edit.insert_command_output", Capability::Tasks),
         ];
+        if CORE_IDS.contains(&action) {
+            return None;
+        }
         PREFIXES
             .iter()
             .find(|(p, _)| action.starts_with(p))
@@ -292,6 +299,21 @@ mod tests {
             Some(Capability::Cowork)
         );
         assert_eq!(Capability::for_action("file.save"), None);
+        // Local FHIR Bundle inspection is core under its new and old ids
+        // (T811); sending a request stays HTTP's.
+        assert_eq!(Capability::for_action("tools.fhir_bundle"), None);
+        assert_eq!(Capability::for_action("tools.fhir_clear"), None);
+        assert_eq!(Capability::for_action("tools.http_fhir_bundle"), None);
+        assert_eq!(Capability::for_action("tools.http_fhir_clear"), None);
+        assert_eq!(
+            Capability::for_action("tools.http_fhir_request"),
+            Some(Capability::Http)
+        );
+        assert_eq!(
+            Capability::for_action("tools.http_fhir_bundles"),
+            Some(Capability::Http),
+            "the exception is exact, not a prefix"
+        );
         // Prefix match is on the dot: `github.*`-style ids are not Git's.
         assert_eq!(Capability::for_action("gitx.thing"), None);
     }

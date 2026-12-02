@@ -10704,7 +10704,7 @@ evaluation and a site safety assessment). FHIR R4 is the comparison point.
   TCP. Document the approved route and peer identity for pilots (a managed
   tunnel is one option); consider native TLS with server verification and
   optional mutual TLS. [`crates/vix-hl7/spec`](crates/vix-hl7/spec/index.md)
-- [ ] **T811 — Offline FHIR Bundle inspection without `http`.** The action id
+- [x] **T811 — Offline FHIR Bundle inspection without `http`.** (Done: new core ids `tools.fhir_bundle` and `tools.fhir_clear` own the **Tools → FHIR Bundle…** and **Clear Last FHIR Bundle** leaves and run in every build; the old `tools.http_fhir_bundle` / `tools.http_fhir_clear` stay as aliases on the same `run_action` arm, exempted from the `tools.http_` prefix (`CORE_IDS` in `tui/src/capability.rs`) and titled through the action catalog; `tools.http_fhir_request` stays HTTP's, and paging (`n` in the viewer) without `http` warns `msg.capability_missing` with a hint that leaves `n` out (`ui.fhir_bundle_hint_local`, 15 locales). Spec § Offline inspection in `crates/vix-fhir/spec`, `spec/cargo-features` row, guide § Offline Bundles; tests: `capability.rs` unit, `tui/tests/integration/fhir_local.rs` (compiled in every build, run by the gate in the HTTP and the minimal build: a saved Bundle file, both old ids, request and paging per build, the menu).) The action id
   `tools.http_fhir_bundle` falls under the HTTP capability gate, so a minimal
   build can view HL7 but not a local Bundle. Expose local Bundle inspection
   independently, gate remote paging separately, keep the old action id for

@@ -288,7 +288,12 @@ pub(super) fn draw_fhir_bundle(app: &mut App, frame: &mut Frame, area: Rect) {
     }
     frame.render_widget(
         Paragraph::new(Line::from(Span::styled(
-            t!("ui.fhir_bundle_hint").to_string(),
+            // Paging (`n`) is remote: a build without `http` leaves it out (T811).
+            if crate::capability::Capability::Http.enabled() {
+                t!("ui.fhir_bundle_hint").to_string()
+            } else {
+                t!("ui.fhir_bundle_hint_local").to_string()
+            },
             theme::dim(),
         ))),
         chunk(&chunks, 3),
