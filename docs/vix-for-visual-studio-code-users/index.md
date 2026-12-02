@@ -43,6 +43,24 @@ With the VS Code keymap active (`Ctrl` stands in for `Cmd` on macOS):
 | `F12` | Go to definition |
 | `F1` | Keyboard help |
 
+Every VS Code key, `tasks.json` and `launch.json` field and first-day
+setting Vix was checked against is a row of the
+[VS Code migration ledger](../../spec/vscode-migration/index.md), with its
+status and the test that proves it. The keys are checked against VS Code
+1.144.0's own default keybindings. In numbers:
+
+<!-- vscode-ledger:start -->
+
+| Status | Keys | Tasks and launch configurations | Settings | Run Z audit | All |
+|---|---:|---:|---:|---:|---:|
+| same | 33 | 12 | 17 | 6 | 68 |
+| different key | 6 | 0 | 0 | 0 | 6 |
+| left out by decision | 0 | 4 | 2 | 2 | 8 |
+| missing | 14 | 1 | 0 | 0 | 15 |
+| **All** | 53 | 17 | 19 | 8 | 97 |
+
+<!-- vscode-ledger:end -->
+
 The features behind them are the ones you expect: LSP diagnostics, hover,
 completion, rename, references, code actions, inlay hints, call hierarchy; a
 DAP debugger with breakpoints, stepping, watches, and a REPL; a test runner

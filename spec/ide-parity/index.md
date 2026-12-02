@@ -1,10 +1,12 @@
 # IDE parity assessment: Visual Studio and JetBrains
 
 **Status:** assessment and advice (2026-10-28); T720–T727 implemented (see [docs](../../docs/ide-parity/index.md)). Tasks T720–T727 in
-[`tasks.md`](../../tasks.md). Planned (T904, T905): check the keymaps against
-the upstream keymap definitions and turn this table into a ledger whose
-"covered" rows cite the test or action id that proves them, with a "won't do"
-section ([lessons from OpenIDEA](../lessons/openidea/index.md)).
+[`tasks.md`](../../tasks.md). The keymaps are checked against the upstream keymap definitions (T904): the
+IntelliJ keymaps in [their upstream table](../../crates/vix-keymap-model/spec/upstream/index.md),
+the VS Code keymaps in the [VS Code migration ledger](../vscode-migration/index.md).
+Planned (T905): turn this table into a ledger whose "covered" rows cite the
+test or action id that proves them, with a "won't do" section
+([lessons from OpenIDEA](../lessons/openidea/index.md)).
 
 *Sources: the author's knowledge of Visual Studio, IntelliJ-platform IDEs
 (IntelliJ IDEA, RustRover, etc.) and Vix's own action catalog. No live web

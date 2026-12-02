@@ -1,0 +1,120 @@
+# Keymaps: parity with IntelliJ upstream
+
+The `intellij-macos` and `intellij-windows` keymaps (see
+[Keymaps](../index.md)) promise IntelliJ's default keys. This table holds that
+promise to IntelliJ's own keymap files, row by row (T904): the IntelliJ action
+id, its default key upstream, the key Vix binds, and the Vix action. Every
+row that is not `same` says why.
+
+**Upstream version checked:** JetBrains/intellij-community at commit
+`dbf3592016dc` (2026-12-02), the Windows default keymap
+[`$default.xml`](https://github.com/JetBrains/intellij-community/blob/dbf3592016dc2036b5be51ad04bc0461f4756f6b/platform/platform-resources/src/keymaps/%24default.xml)
+and the macOS keymap
+[`Mac OS X 10.5+.xml`](https://github.com/JetBrains/intellij-community/blob/dbf3592016dc2036b5be51ad04bc0461f4756f6b/platform/platform-resources/src/keymaps/Mac%20OS%20X%2010.5%2B.xml).
+The macOS keymap names only what it changes; every other action keeps the
+Windows key with `control` and `meta` swapped
+([`MacOSDefaultKeymap.kt`](https://github.com/JetBrains/intellij-community/blob/dbf3592016dc2036b5be51ad04bc0461f4756f6b/platform/platform-impl/src/com/intellij/openapi/keymap/impl/MacOSDefaultKeymap.kt)),
+and the Upstream key column shows the key after that swap. The files are
+Apache-2.0; this page records which key runs which action, as facts, and
+copies none of their text. The VS Code keymaps are checked the same way, in
+the key rows of the [VS Code migration ledger](../../../../spec/vscode-migration/index.md).
+
+## Statuses
+
+| Status | Meaning |
+|---|---|
+| same | The upstream key runs the Vix action |
+| different key | Vix binds the action to another key; the Reason says why |
+| not bound | No key runs the action in this keymap; the Reason says what to use |
+
+## How it is checked
+
+`tui/tests/keymap_upstream.rs` reads this table. It turns the upstream key
+into Vix's key notation (`meta` and `control` are both `C-`, since a
+terminal folds `Cmd` into `Ctrl`; `alt` is `A-`, `shift` is `S-`), then
+fails when the Vix key does not run the Vix action in that keymap (its own
+table, then the keys every keymap shares), when a `same` row's upstream key
+is not the Vix key, when another row's upstream key does run the action (the
+row should say `same`), or when a row other than `same` has no reason. It
+also fails when a binding in Vix's IntelliJ tables has no row here and is not
+one of the test's listed aliases (`Ctrl+7` and `Ctrl+_`, which some
+terminals send for `Ctrl+/`). The upstream columns are not read from the
+files at test time (they are not in this repository); refresh them from a
+newer commit by hand and update the commit above.
+
+## The table
+
+| Keymap | IntelliJ action | Upstream key | Vix key | Vix action | Status | Reason |
+|---|---|---|---|---|---|---|
+| `intellij-windows` | `GotoAction` | `control shift A` | `C-S-a` | `tools.palette` | same |  |
+| `intellij-macos` | `GotoAction` | `meta shift A` | `C-S-a` | `tools.palette` | same |  |
+| `intellij-windows` | `GotoFile` | `control shift N` | `C-S-n` | `file.open` | same |  |
+| `intellij-macos` | `GotoFile` | `meta shift O` | `C-S-o` | `file.open` | same |  |
+| `intellij-windows` | `GotoClass` | `control N` | `C-n` | `nav.goto_symbol` | same |  |
+| `intellij-macos` | `GotoClass` | `meta O` | `C-o` | `nav.goto_symbol` | same |  |
+| `intellij-windows` | `GotoSymbol` | `control shift alt N` | `C-A-o` | `nav.goto_workspace_symbol` | different key | Vix uses the macOS key, `Ctrl+Alt+O`, in both IntelliJ keymaps. |
+| `intellij-macos` | `GotoSymbol` | `meta alt O` | `C-A-o` | `nav.goto_workspace_symbol` | same |  |
+| `intellij-windows` | `GotoLine` | `control G` | `C-g` | `nav.goto_line` | same |  |
+| `intellij-macos` | `GotoLine` | `meta L` | `C-l` | `nav.goto_line` | same |  |
+| `intellij-windows` | `GotoDeclaration` | `control B` | `C-b` | `nav.goto_definition` | same |  |
+| `intellij-macos` | `GotoDeclaration` | `meta B` | `C-b` | `nav.goto_definition` | same |  |
+| `intellij-windows` | `Find` | `control F` | `C-f` | `edit.find` | same |  |
+| `intellij-macos` | `Find` | `meta F` | `C-f` | `edit.find` | same |  |
+| `intellij-windows` | `Replace` | `control R` | `C-r` | `edit.replace` | same |  |
+| `intellij-macos` | `Replace` | `meta R` | `C-r` | `edit.replace` | same |  |
+| `intellij-windows` | `FindNext` | `F3` | `F3` | `edit.find_next` | same |  |
+| `intellij-macos` | `FindNext` | `meta G` | `C-g` | `edit.find_next` | same |  |
+| `intellij-windows` | `FindPrevious` | `shift F3` | `S-F3` | `edit.find_prev` | same |  |
+| `intellij-macos` | `FindPrevious` | `meta shift G` | `C-S-g` | `edit.find_prev` | same |  |
+| `intellij-windows` | `FindInPath` | `control shift F` | `C-S-f` | `search.workspace` | same |  |
+| `intellij-macos` | `FindInPath` | `meta shift F` | `C-S-f` | `search.workspace` | same |  |
+| `intellij-windows` | `ReplaceInPath` | `control shift R` | `C-S-r` | `search.workspace_replace` | same |  |
+| `intellij-macos` | `ReplaceInPath` | `meta shift R` | `C-S-r` | `search.workspace_replace` | same |  |
+| `intellij-windows` | `EditorDuplicate` | `control D` | `C-d` | `edit.duplicate_line` | same |  |
+| `intellij-macos` | `EditorDuplicate` | `meta D` | `C-d` | `edit.duplicate_line` | same |  |
+| `intellij-windows` | `CommentByLineComment` | `control SLASH` | `C-/` | `edit.toggle_comment` | same |  |
+| `intellij-macos` | `CommentByLineComment` | `meta SLASH` | `C-/` | `edit.toggle_comment` | same |  |
+| `intellij-windows` | `ReformatCode` | `control alt L` | `C-A-l` | `lsp.format` | same |  |
+| `intellij-macos` | `ReformatCode` | `meta alt L` | `C-A-l` | `lsp.format` | same |  |
+| `intellij-windows` | `ShowSettings` | `control alt S` | — | `vix.settings` | not bound | Not bound in the Windows table; **Settings…** is a menu item and a palette command. |
+| `intellij-macos` | `ShowSettings` | `meta COMMA` | `C-,` | `vix.settings` | same |  |
+| `intellij-windows` | `SaveAll` | `control S` | — | `file.save_all` | not bound | `Ctrl+S` saves the active file (`file.save`), as in every Vix keymap; Save All is a File menu item. |
+| `intellij-macos` | `SaveAll` | `meta S` | — | `file.save_all` | not bound | `Ctrl+S` saves the active file (`file.save`), as in every Vix keymap; Save All is a File menu item. |
+| `intellij-windows` | `SaveAs` | `control shift S` | `C-S-s` | `file.save_as` | same |  |
+| `intellij-macos` | `SaveAs` | `meta shift S` | `C-S-s` | `file.save_as` | same |  |
+| `intellij-windows` | `CloseContent` | `control F4` | `C-w` | `file.close` | different key | Vix closes the tab with `Ctrl+W` on Windows too, so IntelliJ's Windows `Ctrl+W` (Extend Selection) is not bound. |
+| `intellij-macos` | `CloseContent` | `meta W` | `C-w` | `file.close` | same |  |
+| `intellij-windows` | `Debug` | `shift F9` | `S-F9` | `run.start_or_continue` | same |  |
+| `intellij-macos` | `Debug` | `control D` | `S-F9` | `run.start_or_continue` | different key | In a terminal `Ctrl+D` (Debug on macOS) and `Cmd+D` (Duplicate Line) arrive as one key; Vix keeps Duplicate Line there and debugs with the Windows key, `Shift+F9`. |
+| `intellij-windows` | `Resume` | `F9` | `F9` | `run.continue` | same |  |
+| `intellij-macos` | `Resume` | `F9` | `F9` | `run.continue` | same |  |
+| `intellij-windows` | `Stop` | `control F2` | `C-F2` | `run.stop` | same |  |
+| `intellij-macos` | `Stop` | `meta F2` | `C-F2` | `run.stop` | same |  |
+| `intellij-windows` | `EditorDeleteLine` | `control Y` | `C-y` | `delete_line` | same |  |
+| `intellij-macos` | `EditorDeleteLine` | `meta BACK_SPACE` | — | `delete_line` | not bound | Not bound in the macOS table. |
+| `intellij-windows` | `NewElement` | `alt INSERT` | — | `file.new` | not bound | Windows: `Ctrl+N` is Go to Class (GotoClass), and `Alt+Insert` is not bound. On macOS Vix's New makes a file; IntelliJ's asks what to make. |
+| `intellij-macos` | `NewElement` | `meta N` | `C-n` | `file.new` | same |  |
+| `intellij-windows` | `CodeCompletion` | `control SPACE` | `C-Space` | `lsp.complete` | same |  |
+| `intellij-macos` | `CodeCompletion` | `control SPACE` | `C-Space` | `lsp.complete` | same |  |
+| `intellij-windows` | `RenameElement` | `shift F6` | `F2` | `lsp.rename` | different key | Vix renames with `F2` in every keymap. |
+| `intellij-macos` | `RenameElement` | `shift F6` | `F2` | `lsp.rename` | different key | Vix renames with `F2` in every keymap. |
+| `intellij-windows` | `Back` | `control alt LEFT` | `A-Left` | `nav.back` | different key | Vix goes back with `Alt+Left` in every keymap. |
+| `intellij-macos` | `Back` | `meta OPEN_BRACKET` | `A-Left` | `nav.back` | different key | Vix goes back with `Alt+Left` in every keymap. |
+| `intellij-windows` | `Forward` | `control alt RIGHT` | `A-Right` | `nav.forward` | different key | Vix goes forward with `Alt+Right` in every keymap. |
+| `intellij-macos` | `Forward` | `meta CLOSE_BRACKET` | `A-Right` | `nav.forward` | different key | Vix goes forward with `Alt+Right` in every keymap. |
+| `intellij-windows` | `ShowIntentionActions` | `alt ENTER` | — | `lsp.code_action` | not bound | Not bound; **Code Action…** is a menu item and a palette command. |
+| `intellij-macos` | `ShowIntentionActions` | `alt ENTER` | — | `lsp.code_action` | not bound | Not bound; **Code Action…** is a menu item and a palette command. |
+| `intellij-windows` | `FindUsages` | `alt F7` | — | `lsp.references` | not bound | Not bound; **Go to References** is a menu item and a palette command. |
+| `intellij-macos` | `FindUsages` | `alt F7` | — | `lsp.references` | not bound | Not bound; **Go to References** is a menu item and a palette command. |
+| `intellij-windows` | `ToggleLineBreakpoint` | `control F8` | — | `run.toggle_breakpoint` | not bound | Not bound; **Toggle Breakpoint** is a Run menu item. |
+| `intellij-macos` | `ToggleLineBreakpoint` | `meta F8` | — | `run.toggle_breakpoint` | not bound | Not bound; **Toggle Breakpoint** is a Run menu item. |
+| `intellij-windows` | `StepOver` | `F8` | — | `run.step_over` | not bound | Not bound; a Run menu item. |
+| `intellij-macos` | `StepOver` | `F8` | — | `run.step_over` | not bound | Not bound; a Run menu item. |
+| `intellij-windows` | `StepInto` | `F7` | — | `run.step_into` | not bound | Not bound; a Run menu item. |
+| `intellij-macos` | `StepInto` | `F7` | — | `run.step_into` | not bound | Not bound; a Run menu item. |
+| `intellij-windows` | `StepOut` | `shift F8` | — | `run.step_out` | not bound | Not bound; a Run menu item. |
+| `intellij-macos` | `StepOut` | `shift F8` | — | `run.step_out` | not bound | Not bound; a Run menu item. |
+| `intellij-windows` | `RecentFiles` | `control E` | — | `file.open_recent` | not bound | Not bound; **Open Recent…** is a File menu item. |
+| `intellij-macos` | `RecentFiles` | `meta E` | — | `file.open_recent` | not bound | Not bound; **Open Recent…** is a File menu item. |
+| `intellij-windows` | `ActivateTerminalToolWindow` | `alt F12` | — | `tools.terminal` | not bound | Not bound in the IntelliJ keymaps. |
+| `intellij-macos` | `ActivateTerminalToolWindow` | `alt F12` | — | `tools.terminal` | not bound | Not bound in the IntelliJ keymaps. |

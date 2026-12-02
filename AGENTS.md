@@ -58,7 +58,13 @@ specs and implementation in sync.
 Specs are living documentation, so they are checked like code:
 `scripts/check-docs` fails on a broken link or path, on a crate with no spec, on
 a crate missing from the crate map, and on a `README.md` that has drifted from
-its `index.md` twin. Some documentation directories carry both names — `index.md`
+its `index.md` twin.
+Cite code by file and symbol (`tui/src/app/keymap.rs::on_key`), never by
+line number: a line number drifts with every edit, so `scripts/check-docs`
+fails on a line citation and on a symbol the file no longer defines (T894). A
+spec that names a test names a real one (`module::test_name`, checked by
+`tui/tests/spec_test_names.rs`, T920); a requirement with no test says so on a
+line starting `Untested:`. Some documentation directories carry both names — `index.md`
 is what the doc map links, `README.md` is what a forge renders when you browse
 to the directory — and where both exist they must stay identical. Make
 `README.md` a symlink to `index.md` (`ln -s index.md README.md`), so they

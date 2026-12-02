@@ -495,6 +495,9 @@ per-platform `windows`/`osx`/`linux` blocks, `compounds`, `inputs`, …) is an
 *unsupported field*: ignored and listed. A name already in `run.toml` (or
 repeated in the source) is skipped and listed.
 
+Each field above is a row of the [VS Code migration ledger](../../../spec/vscode-migration/index.md)
+(T890), with its status and the test that proves it.
+
 Workspace trust: in a remote workspace the action waits for trust (T714). A
 local workspace whose trust was declined shows the preview but refuses to save
 (`msg.vscode_import_untrusted`): importing makes the repository's commands one

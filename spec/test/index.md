@@ -417,6 +417,39 @@ the same size.
 | `tui/src/app/acp.rs` | `.output()` | 3 | Nothing: an ACP terminal's captured output, already in memory | — | Not a process call; listed because the scan matches the name. |
 | `tui/src/app/oc/workspace.rs` | `.output()` | 1 | `devcontainer up`, inside `start_remote_job` | — | Already on a worker thread, not this one. |
 
+### Every test a spec names exists (T920)
+
+A spec that names a test promises the test exists; a renamed or deleted test
+used to leave the promise dangling. `tui/tests/spec_test_names.rs` reads every
+markdown page under `spec/`, `crates/*/spec/` and `gui/**/spec/` (`README.md`
+twins left out) and checks each code span that has the shape of a test
+reference:
+
+- **`<path>.rs::<name>`** with the path under a `tests/` directory: a
+  `#[test]` (or `#[tokio::test]`) function `name` is in that file.
+- **`<module>::<name>`** where `<module>.rs` is a file under a `tests/`
+  directory of `tui/`, a crate or a GUI (`tui/tests/integration/<module>.rs`
+  for most App tests) and `name` is lower case with at least three words:
+  such a function is in a file of that name. Test names are sentences, so
+  `org::agenda` (a function) and `pdf::MAX_FILE_BYTES` (a constant) are
+  not read as tests.
+
+A span of that shape that is not a test goes in the test's `NOT_TESTS` list
+with its reason; an entry no spec writes any more fails, so the list holds
+only live exceptions. A requirement with no test says so on its own line,
+starting `Untested:` and naming what is untested (a bare marker fails);
+`docs/reference/quality-metrics.md` counts these lines. The test also runs
+its checker on a planted page whose renamed test must fail. The readers
+(`tui/tests/support/spec_refs.rs`) are shared with the App acceptance table
+(`acceptance_links.rs`), the [VS Code migration ledger](../vscode-migration/index.md)
+(`vscode_ledger.rs`, T890), whose rows cite tests in the same two forms plus
+`<path>.rs::<name>` for a unit test in a source file, and the upstream
+keymap tables (`keymap_upstream.rs`, T904).
+
+Code a document cites by `<path>.rs::<symbol>` that is not a test is checked
+by `scripts/check-docs` (T894): the file must still define the symbol, and a
+citation by line number fails.
+
 ### Project-specific lints (T833)
 
 `tui/tests/code_lints.rs` holds the rules clippy cannot express. It scans
