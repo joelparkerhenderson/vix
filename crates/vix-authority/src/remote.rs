@@ -19,7 +19,7 @@ pub enum RemoteTarget {
     /// A host over `ssh` (`ssh://…`, `/ssh:…`).
     Ssh(SshTarget),
     /// A container, pod container or WSL distribution (`docker://…`,
-    /// `podman://…`, `k8s://…`, `wsl://…`).
+    /// `podman://…`, `nerdctl://…`, `k8s://…`, `wsl://…`).
     Container(ContainerTarget),
     /// A Docker or Podman container on a host reached over `ssh`
     /// (`ssh+docker://…`, `ssh+podman://…`, T798).

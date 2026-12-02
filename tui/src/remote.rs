@@ -1,5 +1,5 @@
 //! `vix ssh://user@host/path` (T712) and `vix docker://container/path` (and
-//! `podman://`, `k8s://`, `wsl://`; T718): open a remote workspace from the
+//! `podman://`, `nerdctl://`, `k8s://`, `wsl://`; T718): open a remote workspace from the
 //! command line, before the UI starts.
 //!
 //! This is the path that can prompt: `ssh` asks for a password, passphrase
@@ -25,7 +25,7 @@ use std::path::PathBuf;
 use crate::authority::remote::RemoteTarget;
 
 /// When `files` is exactly one remote name (`ssh://…`, `/ssh:…`,
-/// `docker://…`, `podman://…`, `k8s://…`, `wsl://…`), connect to it, install
+/// `docker://…`, `podman://…`, `nerdctl://…`, `k8s://…`, `wsl://…`), connect to it, install
 /// its authority ([`crate::authority::ssh::SshAuthority`] or
 /// [`crate::authority::container::ContainerAuthority`]) in the authority slot, and return the target whose `path` is the workspace root
 /// to open (pass it to `App::adopt_remote` once the App exists). A remote

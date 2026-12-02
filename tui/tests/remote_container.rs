@@ -1,7 +1,8 @@
 //! T718: container workspaces end to end against a fake engine (a shell
 //! script named by explicit path that skips the engine's own options and
 //! runs the `/bin/sh` meant for the container locally) and a fake
-//! `devcontainer` CLI. **File → Open Remote…** with a `docker://` name, and
+//! `devcontainer` CLI. **File → Open Remote…** with a `docker://` (and a
+//! `nerdctl://`, T718c) name, and
 //! **OC → Reopen in Dev Container**: confirm, `devcontainer up`, connect,
 //! trusted. No real engine is started.
 //!
@@ -120,6 +121,19 @@ fn containers_open_from_the_dialog_and_from_a_dev_container() {
     // A bad name never reaches the engine.
     app.open_remote("docker://-it/x");
     assert!(!app.remote_busy());
+
+    // The same with a nerdctl name (T718c).
+    let mut app = App::new(proj.clone(), Settings::default())
+        .with_session_path(scratch.join("session-nerdctl.toml"))
+        .with_exec_options(exec.clone());
+    std::fs::remove_file(scratch.join("engine-argv")).unwrap();
+    app.open_remote(&format!("nerdctl://web{}", inside.display()));
+    settle(&mut app);
+    assert_eq!(app.remote_host(), Some("nerdctl:web"));
+    assert_eq!(app.root, inside);
+    assert_eq!(vix_authority::current().name(), "nerdctl");
+    let argv = lines(&scratch.join("engine-argv"));
+    assert_eq!(&argv[..3], ["exec", "-i", "web"], "{argv:?}");
 
     // OC → Reopen in Dev Container: asks, builds, connects, trusted.
     let mut settings = Settings::default();

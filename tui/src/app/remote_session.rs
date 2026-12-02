@@ -6,7 +6,8 @@
 //! The authorities themselves (`vix_authority::ssh::SshAuthority`, T712;
 //! `vix_authority::container::ContainerAuthority`, T718) live in
 //! `vix-authority`; this file is only the user surface around them, for every
-//! remote name (`ssh://`, `docker://`, `podman://`, `k8s://`, `wsl://`). See
+//! remote name (`ssh://`, `docker://`, `podman://`, `nerdctl://`, `k8s://`,
+//! `wsl://`). See
 //! `spec/remote-editing` and `crates/vix-authority/spec/ssh`.
 //!
 //! **Connecting from the dialog never prompts.** The TUI owns the terminal,
@@ -310,7 +311,7 @@ impl App {
     }
 
     /// Connect to the remote name `name` (`ssh://…`, `/ssh:…`, `docker://…`,
-    /// `podman://…`, `k8s://…` or `wsl://…`) in the background and, once
+    /// `podman://…`, `nerdctl://…`, `k8s://…` or `wsl://…`) in the background and, once
     /// connected, make it the workspace (a directory) or open it in its
     /// directory (a file). The same as accepting
     /// **File → Open Remote…**. Refused while buffers have unsaved edits,

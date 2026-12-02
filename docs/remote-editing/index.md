@@ -43,6 +43,7 @@ and the usual commands.
 ```sh
 vix docker://web/srv/app              # a running Docker container (name or id)
 vix podman://node@api/~/src           # Podman, as user node, under its home
+vix nerdctl://web/srv/app             # a containerd container, through nerdctl
 vix k8s://dev/web-7f9c/app/srv        # namespace/pod/container in Kubernetes
 vix wsl://Ubuntu/home/me/src          # a WSL distribution (from Windows)
 ```
@@ -50,7 +51,7 @@ vix wsl://Ubuntu/home/me/src          # a WSL distribution (from Windows)
 **File → Open Remote…** takes these names too. From the **OC** menu,
 **Open Workspace in Container…** lists the containers: select a running one
 and press `w`, and the Open Remote prompt is filled in with its name (for a
-Docker or Podman container); finish
+Docker, Podman or nerdctl container); finish
 the path inside and press Enter.
 
 **File → Open Remote…** also lists the containers of running Kubernetes pods
@@ -68,7 +69,7 @@ Language servers, tasks and git run inside the container. The `remote_agent`
 setting applies too: with `"upload"`, Vix copies itself in, or the static
 Linux build from your agent store, by the same rules as over SSH (below).
 
-Environment variables for tasks and servers reach Docker and Podman by name
+Environment variables for tasks and servers reach Docker, Podman and nerdctl by name
 (`-e NAME`, the value read from Vix's side), never on the command line.
 `kubectl` and `wsl.exe` have no such option, so for those they are part of
 the command line, as over SSH.
@@ -277,8 +278,11 @@ This is the first phase ([`spec/remote-editing`](../../spec/remote-editing/index
 - Containers: a container without `/bin/sh` (a "distroless" image) can't
   be opened. On an SSH host, the `devcontainer` CLI and the engine are
   found on a non-interactive shell's `PATH`; a CLI installed by `npm` under
-  your home directory may need a link in `/usr/local/bin`. nerdctl has no
-  name form yet. Kubernetes has run against one local cluster; WSL has been
+  your home directory may need a link in `/usr/local/bin`. In a nerdctl
+  container a failing task or server reports exit status 1 rather than its
+  own (nerdctl doesn't pass it on; Vix's own file operations recover it),
+  and dev containers and containers on an SSH host use Docker or Podman
+  only. Kubernetes has run against one local cluster; WSL has been
   tested only against a stand-in for `wsl.exe`. Containers on an SSH host
   have been tested only against stand-ins for `ssh` and the engine.
 

@@ -53,6 +53,7 @@ fn exec_kind(engine: Engine) -> Option<ExecKind> {
     match engine {
         Engine::Docker => Some(ExecKind::Docker),
         Engine::Podman => Some(ExecKind::Podman),
+        Engine::Nerdctl => Some(ExecKind::Nerdctl),
         _ => None,
     }
 }
@@ -375,10 +376,10 @@ mod tests {
         let prompt = a.prompt.as_ref().unwrap();
         assert!(prompt.kind == PromptKind::OpenRemote);
         assert_eq!(prompt.input, "podman://web/");
-        // nerdctl has no exec authority; a bad name never gets as far.
+        // nerdctl has its own form (T718c); a bad name never gets as far.
         let mut a = app(Engine::Nerdctl);
         a.oc_request(Request::OpenWorkspace("web".into()));
-        assert!(a.prompt.is_none());
+        assert_eq!(a.prompt.as_ref().unwrap().input, "nerdctl://web/");
         let mut a = app(Engine::Docker);
         a.oc_request(Request::OpenWorkspace("-it".into()));
         assert!(a.prompt.is_none());
@@ -608,28 +609,17 @@ mod tests {
         assert!(other.contains("junk"));
     }
 
-    /// Engines without an exec authority have no workspace entry; `exec_kind`
-    /// maps the ones that do.
+    /// Every engine has an exec authority (nerdctl since T718c).
     #[test]
-    fn exec_kind_maps_docker_and_podman_only() {
+    fn exec_kind_maps_every_engine() {
         assert_eq!(exec_kind(Engine::Docker), Some(ExecKind::Docker));
         assert_eq!(exec_kind(Engine::Podman), Some(ExecKind::Podman));
-        assert!(exec_kind(Engine::Nerdctl).is_none());
+        assert_eq!(exec_kind(Engine::Nerdctl), Some(ExecKind::Nerdctl));
         // The OC workspace prompt needs an open panel.
         let mut a = app_at(&temp("r3-dc-nopanel"));
         a.oc = None;
         a.oc_workspace_prompt("web");
         assert!(a.prompt.is_none());
-        let mut a = app(Engine::Nerdctl);
-        a.oc_workspace_prompt("web");
-        assert_eq!(
-            a.status,
-            t!(
-                "status.oc_workspace_engine",
-                name = Engine::Nerdctl.binary()
-            )
-            .to_string()
-        );
         let mut a = app(Engine::Docker);
         a.oc_workspace_prompt("-it");
         let bad = ContainerTarget::new(ExecKind::Docker, "-it")

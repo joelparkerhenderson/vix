@@ -1,7 +1,7 @@
 # Container authorities
 
-`ContainerAuthority` (T718): the workspace inside a running Docker or Podman
-container, a container in a Kubernetes pod, or a WSL distribution. Phase 3
+`ContainerAuthority` (T718): the workspace inside a running Docker, Podman or
+nerdctl (T718c) container, a container in a Kubernetes pod, or a WSL distribution. Phase 3
 of [`spec/remote-editing`](../../../../spec/remote-editing/index.md). It is
 the SSH authority ([`spec/ssh`](../ssh/index.md)) with a different
 transport: the same POSIX `sh` scripts, quoting, error codes and remote
@@ -9,8 +9,9 @@ agent ([`spec/agent`](../agent/index.md)), run through the engine's `exec`
 instead of `ssh`.
 
 **Status:** Shipped 2026-10-30 behind the crate's `ssh` feature (on in the
-root `tasks` feature). Docker and Podman are tested against a fake engine
-and, opt-in, a real one; Kubernetes and WSL against the fake engine only.
+root `tasks` feature). Docker, Podman and nerdctl are tested against a fake
+engine and, opt-in, a real one; Kubernetes against a fake and, opt-in, a
+real cluster (T718a); WSL against the fake engine only.
 User surface: [`docs/remote-editing`](../../../../docs/remote-editing/index.md#containers).
 
 ## Design: one shell authority, two transports
@@ -24,11 +25,12 @@ other side:
 
 | Method | `SshTransport` | `ExecTransport` |
 | --- | --- | --- |
-| `name` | `ssh` | `docker`, `podman`, `kubernetes`, `wsl` |
-| `label` (error messages) | the host | `docker:user@name`, `k8s:ns/pod/ctr`, `wsl:distro` |
+| `name` | `ssh` | `docker`, `podman`, `nerdctl`, `kubernetes`, `wsl` |
+| `label` (error messages) | the host | `docker:user@name`, `nerdctl:name`, `k8s:ns/pod/ctr`, `wsl:distro` |
 | `shell(script, tty, env_names)` | `ssh -T`/`-t … HOST <envelope>` | the engine prefix, then `/bin/sh -c <decoder> vix <octal digits>` |
 | `lost(status, stderr)` | status 255 | 125 (Docker, Podman), -1 (WSL), or an engine "no such container / can't connect" message (for `kubectl`, its message only: see below) |
-| `passes_env_by_name` | no | Docker and Podman |
+| `script_status` | as is | as is, except nerdctl: its last stderr line's `exec failed with exit code N` (below) |
+| `passes_env_by_name` | no | Docker, Podman and nerdctl |
 | `login_shell` (terminal) | `exec "${SHELL:-/bin/sh}" -l` | `$SHELL`, else `bash` if present, else `/bin/sh`, with `-l` |
 | agent mode, agent binary | `SshOptions` | `ExecOptions` |
 
@@ -55,13 +57,14 @@ script itself, only fixed text and digits.
 | --- | --- |
 | `docker://[user@]container[/path]` | `docker exec` into a running container (name or id) |
 | `podman://[user@]container[/path]` | `podman exec` |
+| `nerdctl://[user@]container[/path]` | `nerdctl exec` into a running containerd container (T718c) |
 | `k8s://namespace/pod/container[/path]` | `kubectl exec` into a pod's container (all three required; no user) |
 | `wsl://[user@]distribution[/path]` | `wsl.exe -d` a WSL distribution |
 
 The path is `%`-decoded; no path, or `/~`, is the home directory of the user
 the commands run as (`~/…` below it). Names are checked when parsed, so
 nothing option-shaped or shell-active ever reaches a command line: Docker,
-Podman and WSL names `[A-Za-z0-9][A-Za-z0-9_.-]*`; Kubernetes names
+Podman, nerdctl and WSL names `[A-Za-z0-9][A-Za-z0-9_.-]*`; Kubernetes names
 lowercase `[a-z0-9][a-z0-9.-]*`; users (a name, a uid, `uid:gid`)
 `[A-Za-z0-9_][A-Za-z0-9_.:-]*`. A bad name is `TargetError::BadName`
 (`BadUser`, `BadPath`); `to_url()` round-trips.
@@ -75,7 +78,7 @@ status bar, reconnect and trust all go through it.
 
 ## Command lines
 
-- Docker, Podman: `ENGINE exec -i [-t] [-u USER] [-e NAME]… CONTAINER
+- Docker, Podman, nerdctl: `ENGINE exec -i [-t] [-u USER] [-e NAME]… CONTAINER
   /bin/sh -c …`.
 - Kubernetes: `kubectl exec -i [-t] -n NS -c CTR POD -- /bin/sh -c …`.
 - WSL: `wsl.exe -d DISTRO [-u USER] --exec /bin/sh -c …`.
@@ -86,15 +89,58 @@ it at a fake). Engine context (`DOCKER_HOST`, `CONTAINER_HOST`,
 
 `command(spec)` runs `cd -P -- <cwd> || exit 1`, the environment changes,
 then `exec <program> <args…>`, every word quoted, as over SSH. **Secrets
-stay off argv where the engine allows it:** Docker and Podman get `-e NAME`
+stay off argv where the engine allows it:** Docker, Podman and nerdctl get `-e NAME`
 for each variable whose last change sets it, with the value in the local
 engine process's environment (the engine reads it from there); a variable
 whose last change removes it is `unset` by the script. `kubectl exec` has
 no environment option and `wsl.exe` passes only `WSLENV`-listed variables,
 so for those the script exports the values, which then travel on the local
 argv (as with `ssh`). `terminal(_, cwd)` is the same prefix with `-t`
-(Docker, Podman, Kubernetes; `wsl.exe` uses the console it is on), its
+(Docker, Podman, nerdctl, Kubernetes; `wsl.exe` uses the console it is on), its
 script `cd -P -- <cwd>` then the login shell.
+
+## nerdctl (T718c)
+
+`nerdctl://` is the Docker form for containerd's CLI: the same name rules,
+command line and by-name environment. Two of its behaviors differ from
+Docker's and were checked against a real nerdctl (2.3.1 on containerd
+2.3.1, in a `colima --runtime containerd` VM, 2026-12-02; the code read is
+nerdctl 2.4.2's `pkg/flagutil.MergeEnvFileAndOSEnv` and
+`pkg/cmd/container/exec.go`):
+
+- **`-e NAME`** takes the value from nerdctl's own environment, like
+  Docker; a name that is unset there is left unset inside (nerdctl turns a
+  bare `NAME` into a removal). So values stay off argv, as for Docker.
+- **The exit status is lost.** `nerdctl exec` exits 1 whenever the command
+  fails, whatever its status, and prints a last stderr line `time="…"
+  level=fatal msg="exec failed with exit code N"` (on a terminal, logrus prints
+  `FATA[0000] exec failed with exit code N` instead). `ExecTransport::script_status`
+  reads N back from that line and drops the line, so the scripts' 100–112
+  codes (not found, exists, write conflict, …) work; without it the
+  conformance suite's conflict checks fail against the real engine.
+  nerdctl's own failures keep status 1 and their text.
+
+`nerdctl exec`'s own failures, every one status 1 on a `level=fatal` line:
+
+| Case | `msg=` |
+| --- | --- |
+| missing container, or one in another `--namespace` | `no such container NAME` |
+| created, never started | `no running task found: task ID not found` |
+| stopped | `cannot exec in a stopped state` |
+| containerd not running | `cannot access containerd socket "…": no such file or directory` |
+| rootless, no rootless containerd | `rootless containerd not running? …` |
+| unknown `-u` user | `no users found` (not matched: a failure of the command) |
+| program missing inside | `OCI runtime exec failed: … no such file or directory` (not matched) |
+
+`lost` matches the first five, by their `msg="` prefix; nerdctl has no
+engine status of its own. A command killed during an exec (`kill -9`)
+reads back as 137, not lost, as for `kubectl`.
+
+**Not covered:** `ssh+nerdctl://` (containers on an SSH host stay Docker and
+Podman), dev containers (the `devcontainer` CLI drives Docker or Podman),
+and process exit statuses: `command()` hands back nerdctl's own process,
+so a task or server that fails in a nerdctl container reports status 1,
+not its own (success is still 0).
 
 ## The remote agent in a container
 
@@ -244,6 +290,19 @@ trips, hostile names). `tui/tests/remote_container.rs` drives the App:
 Open Remote with a `docker://` name, and Reopen in Dev Container with a
 fake `devcontainer` CLI.
 
+nerdctl (T718c) has its own fake (`fake_nerdctl`: runs the command
+rather than exec'ing it, and turns any failure into status 1 and a
+`level=fatal` last line, as the real one does); `conformance::run` passes
+through it, environment values go by name, and a missing container is
+`NotConnected`. `a_real_nerdctl_container_conforms` runs the suite against
+a real container only when `VIX_TEST_NERDCTL` names one, with the program
+`VIX_TEST_NERDCTL_PROGRAM` names (default `nerdctl`); it passed on
+2026-12-02 against nerdctl 2.3.1 in a `colima --runtime containerd` VM,
+through a wrapper that runs `limactl shell <vm> sudo [NAME=value]… nerdctl
+"$@"` (the values of `-e` names handed to `sudo` inside the VM, so nerdctl
+still reads them by name). With `script_status` disabled the same run
+fails the suite's three write-conflict checks.
+
 Containers on an SSH host (T798) put the fake engine behind the fake `ssh`
 of the SSH suite (a script that runs the remote command with `/bin/sh -c`,
 as `sshd` does), so the whole two-hop path runs with no network:
@@ -302,8 +361,6 @@ engines.
   one local `kind` cluster (Podman provider, macOS arm64) and not yet on a
   CI runner, nor on a managed cluster, a non-root container user, or a pod
   with several containers.
-- nerdctl has no URL form (its `exec -e NAME` behavior is unverified); the
-  OC panel's **Open Workspace** refuses it with a message.
 - The pickers list one Kubernetes namespace (the current context's) and
   have no picker for Docker or Podman containers (the OC panel's
   **Open Workspace in Container…** is that).

@@ -4,7 +4,8 @@
 //! the `/bin/sh` that runs inside, and runs that locally, in a scratch
 //! directory standing in for the container. Nothing here starts a real
 //! engine; `a_real_docker_container_conforms` does only when
-//! `VIX_TEST_DOCKER` is set (`a_real_kubernetes_container_conforms`: `VIX_TEST_K8S`).
+//! `VIX_TEST_DOCKER` is set (`a_real_kubernetes_container_conforms`: `VIX_TEST_K8S`;
+//! `a_real_nerdctl_container_conforms`: `VIX_TEST_NERDCTL`).
 #![cfg(all(unix, feature = "ssh"))]
 #![allow(
     clippy::unwrap_used,
@@ -84,6 +85,72 @@ fn fake_engine(dir: &Path) -> PathBuf {
     let path = dir.join("fake-engine");
     script::write(&path, &script).unwrap();
     path
+}
+
+/// A fake `nerdctl` in `dir`, answering the way the real one does (T718c):
+/// the command is run, not exec'd, and any failure, the command's own or
+/// nerdctl's (a container named `gone`), exits 1 with a logrus
+/// `level=fatal` last line naming it.
+fn fake_nerdctl(dir: &Path) -> PathBuf {
+    let script = format!(
+        "#!/bin/sh\n\
+         export HOME={home} XDG_CACHE_HOME={cache} PATH=/usr/bin:/bin:/usr/sbin:/sbin\n\
+         printf '%s\\n' \"$@\" >> {log}\n\
+         fatal() {{ printf 'time=\"2026-12-02T07:37:42Z\" level=fatal msg=\"%s\"\\n' \"$1\" >&2; exit 1; }}\n\
+         for a; do\n\
+           [ \"$a\" = /bin/sh ] && break\n\
+           [ \"$a\" = gone ] && fatal 'no such container gone'\n\
+         done\n\
+         while [ $# -gt 0 ] && [ \"$1\" != /bin/sh ]; do shift; done\n\
+         \"$@\"\n\
+         st=$?\n\
+         [ $st -eq 0 ] || fatal \"exec failed with exit code $st\"\n",
+        home = q(&dir.join("home")),
+        cache = q(&dir.join("cache")),
+        log = q(&dir.join("argv.log")),
+    );
+    let path = dir.join("fake-nerdctl");
+    script::write(&path, &script).unwrap();
+    path
+}
+
+fn nerdctl_authority(dir: &Path, name: &str) -> ContainerAuthority {
+    let target = ContainerTarget::parse(name).unwrap();
+    ContainerAuthority::new(
+        target,
+        ExecOptions::default().with_program(fake_nerdctl(dir)),
+    )
+}
+
+/// nerdctl reports every failure as status 1 (T718c); the conformance
+/// suite's error kinds (not found, exists, conflict, …) come back from its
+/// last stderr line, environment values travel by name, and a missing
+/// container is a lost connection.
+#[test]
+fn nerdctl_conforms_against_a_fake_engine() {
+    let _serial = serial();
+    let dir = scratch("nerdctl");
+    let auth = nerdctl_authority(&dir, "nerdctl://web/srv");
+    auth.connect().unwrap();
+    assert_eq!(auth.name(), "nerdctl");
+    let failures = conformance::run(&auth, &dir.join("work"));
+    assert_eq!(failures, Vec::<String>::new());
+    let err = auth.read(&dir.join("no such file")).unwrap_err();
+    assert_eq!(err.kind(), std::io::ErrorKind::NotFound, "{err}");
+    let spec = ProcessSpec::new("sh")
+        .arg("-c")
+        .arg("printf %s \"$TOKEN\"")
+        .env("TOKEN", "s3cr3t value");
+    let mut cmd = auth.command(&spec).unwrap();
+    let args = args_of(&cmd);
+    assert!(args.windows(2).any(|w| w == ["-e", "TOKEN"]), "{args:?}");
+    assert!(!args.iter().any(|a| a.contains("s3cr3t")), "{args:?}");
+    assert_eq!(cmd.output().unwrap().stdout, b"s3cr3t value");
+    let gone = nerdctl_authority(&dir, "nerdctl://gone/x");
+    let err = gone.connect().unwrap_err();
+    assert_eq!(err.kind(), std::io::ErrorKind::NotConnected, "{err}");
+    assert!(err.to_string().contains("nerdctl:gone"), "{err}");
+    let _ = std::fs::remove_dir_all(&dir);
 }
 
 fn authority(dir: &Path, name: &str, options: ExecOptions) -> ContainerAuthority {
@@ -668,6 +735,45 @@ fn a_real_kubernetes_container_conforms() {
         Path::new(&format!("/tmp/vix-t718a-{}", std::process::id())),
     );
     assert!(vix_authority::can_run(&auth, "sh"));
+    assert_eq!(failures, Vec::<String>::new());
+}
+
+/// Opt-in only (T718c): `VIX_TEST_NERDCTL=<running container>` runs the
+/// suite through `nerdctl exec` in that container, with the program
+/// `VIX_TEST_NERDCTL_PROGRAM` names (default `nerdctl` on `PATH`; on macOS
+/// a wrapper that runs `limactl shell <vm> sudo nerdctl "$@"` in a
+/// containerd VM such as `colima start --runtime containerd`). The test
+/// starts and removes nothing. Nothing runs without it.
+#[test]
+fn a_real_nerdctl_container_conforms() {
+    let _serial = serial();
+    let Some(value) = std::env::var_os("VIX_TEST_NERDCTL") else {
+        return;
+    };
+    let name = value.to_string_lossy().into_owned();
+    let program = std::env::var_os("VIX_TEST_NERDCTL_PROGRAM").unwrap_or_else(|| "nerdctl".into());
+    let target = ContainerTarget::new(ExecKind::Nerdctl, &name).unwrap();
+    let auth = ContainerAuthority::new(target, ExecOptions::default().with_program(program));
+    auth.connect().unwrap();
+    assert_eq!(auth.name(), "nerdctl");
+    let failures = conformance::run(
+        &auth,
+        Path::new(&format!("/tmp/vix-t718c-{}", std::process::id())),
+    );
+    assert!(vix_authority::can_run(&auth, "sh"));
+    let out = auth
+        .command(
+            &ProcessSpec::new("sh")
+                .arg("-c")
+                .arg("printf '%s|%s' \"$A\" \"${B-unset}\"")
+                .env("A", "1 '2' $3")
+                .env("B", "x")
+                .env_remove("B"),
+        )
+        .unwrap()
+        .output()
+        .unwrap();
+    assert_eq!(String::from_utf8_lossy(&out.stdout), "1 '2' $3|unset");
     assert_eq!(failures, Vec::<String>::new());
 }
 

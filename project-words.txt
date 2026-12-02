@@ -658,6 +658,10 @@ Intelli
 loro
 MLLP
 nerdctl
+flagutil
+logrus
+limactl
+FATA
 skopeo
 sshfs
 subcomponent

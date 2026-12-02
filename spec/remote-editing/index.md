@@ -105,7 +105,7 @@ an untrusted workspace's terminal opens in the remote home directory. Details:
 
 Path form: `ssh://user@host[:port]/abs/path` on the command line and in the
 UI; TRAMP-style `/ssh:host:/path` accepted as an alias. Containers (T718):
-`docker://[user@]container/path`, `podman://…`,
+`docker://[user@]container/path`, `podman://…`, `nerdctl://…` (T718c),
 `k8s://namespace/pod/container/path`, `wsl://[user@]distro/path`.
 
 ## Containers (T718)
@@ -115,8 +115,8 @@ Done 2026-10-30. Details:
 
 - **One shell authority, two transports.** T712's script layer became
   `ShellAuthority<T: Transport>`; `SshAuthority` is it over `ssh`,
-  `ContainerAuthority` over `docker exec -i`, `podman exec -i`, `kubectl exec
-  -i … --` or `wsl.exe -d … --exec`. The scripts, their quoting, the error
+  `ContainerAuthority` over `docker exec -i`, `podman exec -i`, `nerdctl exec
+  -i` (T718c), `kubectl exec -i … --` or `wsl.exe -d … --exec`. The scripts, their quoting, the error
   codes, `metadata_batch`, the walk, conflict-checked saves and the remote
   agent are the same code; only how a script reaches `/bin/sh` differs. The
   agent is found, uploaded (over `exec -i`'s stdin, SHA-256 checked inside,
@@ -130,13 +130,14 @@ Done 2026-10-30. Details:
   that the container runs and the engine is installed
   (`msg.remote_container_failed`).
 - **Processes.** `command()` is `ENGINE exec -i [-u U] [-e NAME]… CTR
-  /bin/sh -c <decoder> vix <digits>`: Docker and Podman get environment
-  variables by name, their values in the engine's own environment, never on
+  /bin/sh -c <decoder> vix <digits>`: Docker, Podman and nerdctl get
+  environment variables by name, their values in the engine's own environment, never on
   argv. `terminal()` adds `-t`. Tasks, git, search, LSP and DAP run inside
   the container as they run on an SSH host (T715, T716).
 - **OC menu.** **Open Workspace in Container…** (`oc.open_workspace`) opens
-  the container list; `w` on a running Docker or Podman container fills the
-  Open Remote prompt with `docker://name/`. The panel answers `w` in
+  the container list; `w` on a running Docker, Podman or nerdctl container
+  fills the Open Remote prompt with `docker://name/` (`podman://`,
+  `nerdctl://`). The panel answers `w` in
   read-only mode too (it changes nothing in the engine).
 - **Dev containers.** **OC → Reopen in Dev Container**
   (`oc.devcontainer_reopen`): with a `devcontainer.json` in `.devcontainer/` (or

@@ -878,7 +878,9 @@ pub(crate) fn finish(transport: &impl Transport, out: &Output) -> io::Result<Vec
     if status == 0 {
         return Ok(out.stdout.clone());
     }
-    let stderr = String::from_utf8_lossy(&out.stderr).trim().to_string();
+    let all = String::from_utf8_lossy(&out.stderr);
+    let (status, stderr) = transport.script_status(status, all.trim());
+    let stderr = stderr.trim().to_string();
     let err = |kind: K, what: &str| io::Error::new(kind, format!("{host}: {what}"));
     if transport.lost(status, &stderr) {
         return Err(crate::ConnectionLost::error(
