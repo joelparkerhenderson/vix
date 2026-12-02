@@ -33,6 +33,29 @@ shows the URL while it's in flight.
 Only `http://` and `https://` URLs are accepted; anything else is rejected
 before any network activity, both as defense-in-depth and as a clear error.
 
+## Cookies over plain HTTP
+
+A `Cookie` header is usually a session credential, and plain `http://`
+shows it to anyone on the path. So a request that carries a `Cookie` header
+to an `http://` URL is **refused before anything is sent**, and Messages
+says why and how to opt in:
+
+- To test a server on your own machine, opt in once in `config.toml`:
+
+  ```toml
+  [http]
+  allow_local_cookie = true
+  ```
+
+  A cookie may then go over plain HTTP to `localhost`, an address in
+  `127.0.0.0/8` or `::1`, and nowhere else: not to a `.local` or
+  `*.localhost` name, not to a private (`192.168.…`, `10.…`) address.
+- For any other server, use `https://`; HTTPS is never affected.
+
+The setting is yours alone: a `.http` file cannot turn it on, and importing
+a settings bundle keeps your current value. **Copy as curl** still copies the
+request, since it sends nothing.
+
 ## Several requests in one file
 
 Separate requests with a line starting with `###`. **Send HTTP Request**
