@@ -113,8 +113,8 @@ nerdctl 2.4.2's `pkg/flagutil.MergeEnvFileAndOSEnv` and
   bare `NAME` into a removal). So values stay off argv, as for Docker.
 - **The exit status is lost.** `nerdctl exec` exits 1 whenever the command
   fails, whatever its status, and prints a last stderr line `time="…"
-  level=fatal msg="exec failed with exit code N"` (logrus's `FATA[0000] exec
-  failed with exit code N` on a terminal). `ExecTransport::script_status`
+  level=fatal msg="exec failed with exit code N"` (on a terminal, logrus prints
+  `FATA[0000] exec failed with exit code N` instead). `ExecTransport::script_status`
   reads N back from that line and drops the line, so the scripts' 100–112
   codes (not found, exists, write conflict, …) work; without it the
   conformance suite's conflict checks fail against the real engine.
