@@ -11,7 +11,6 @@ use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
-use clap::Parser;
 use crossterm::cursor::SetCursorStyle;
 use crossterm::event::{
     self, DisableBracketedPaste, DisableFocusChange, DisableMouseCapture, EnableBracketedPaste,
@@ -188,7 +187,19 @@ fn workspace_root(cli: &mut crate::cli::Cli, remote_path: Option<&str>) -> PathB
 /// Returns the terminal I/O error that ended the event loop, or one from
 /// [`App::start`] (opening the initial files).
 pub fn run() -> io::Result<()> {
-    let mut cli = Cli::parse();
+    let (mut cli, notebook) = crate::cli::parse();
+
+    // `--notebook-text` (T804): print and exit, touching nothing else.
+    if let Some(path) = notebook {
+        match notebook_text(&path) {
+            Ok(text) => print!("{text}"),
+            Err(e) => {
+                eprintln!("vix: {}: {e}", path.display());
+                std::process::exit(1);
+            }
+        }
+        return Ok(());
+    }
 
     if run_early_modes(&cli) {
         return Ok(());
@@ -319,16 +330,6 @@ fn load_settings_or_default<E: std::fmt::Display>(
 
 /// Run the headless flags that need loaded settings (`--doctor`, bundle export/import).
 fn run_post_settings_modes(cli: &Cli, settings: &Settings) -> bool {
-    if let Some(path) = &cli.notebook_text {
-        match notebook_text(path) {
-            Ok(text) => print!("{text}"),
-            Err(e) => {
-                eprintln!("vix: {}: {e}", path.display());
-                std::process::exit(1);
-            }
-        }
-        return true;
-    }
     if cli.doctor {
         print_doctor_report(settings);
         return true;
@@ -670,6 +671,7 @@ fn handle_settings_bundle_flags(cli: &Cli, settings: &Settings) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use clap::Parser as _;
     use crossterm::event::{
         KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent, MouseEventKind,
     };
@@ -820,8 +822,11 @@ mod tests {
         .unwrap();
         assert!(notebook_text(&old).unwrap_err().contains("3.0"));
         assert!(notebook_text(&dir.join("missing.ipynb")).is_err());
-        let c = cli(&["--notebook-text", nb.to_str().unwrap()]);
-        assert_eq!(c.notebook_text.as_deref(), Some(nb.as_path()));
+        let (_, path) =
+            crate::cli::try_parse_from(["vix", "--notebook-text", nb.to_str().unwrap()]).unwrap();
+        assert_eq!(path.as_deref(), Some(nb.as_path()));
+        let (c, path) = crate::cli::try_parse_from(["vix", "--tutor"]).unwrap();
+        assert!(c.tutor && path.is_none());
     }
 
     #[test]

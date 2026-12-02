@@ -1199,7 +1199,7 @@ fn a_notebook_asks_once_in_an_untrusted_workspace() {
     press(&mut app, 'x');
     assert!(app.jupyter_confirm_open());
     press(&mut app, 'n');
-    assert!(app.jupyter_kernels().is_empty());
+    assert_eq!(app.jupyter_kernels().len(), 0);
     // y runs it; after that the whole notebook runs without asking.
     press(&mut app, 'x');
     press(&mut app, 'y');

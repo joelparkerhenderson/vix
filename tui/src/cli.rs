@@ -104,14 +104,6 @@ pub struct Cli {
     #[arg(long, value_name = "PATH")]
     pub import_settings: Option<std::path::PathBuf>,
 
-    /// Print the Jupyter notebook at `PATH` as plain text (each cell's type,
-    /// source and outputs; T804), then exit without starting the editor.
-    /// Made for `git diff`: with `*.ipynb diff=ipynb` in `.gitattributes`
-    /// and `git config diff.ipynb.textconv "vix --notebook-text"`, a diff
-    /// shows the cells instead of JSON. See `spec/jupyter`, "Notebooks".
-    #[arg(long, value_name = "PATH")]
-    pub notebook_text: Option<std::path::PathBuf>,
-
     /// Serve the Model Context Protocol over stdin/stdout instead of
     /// starting the editor, so an AI agent can read this workspace as Vix
     /// sees it: open buffers, symbols, outline, offline diagnostics and
@@ -137,6 +129,58 @@ pub struct Cli {
     /// `crates/vix-script/spec/index.md`, "Plugins".
     #[arg(long, num_args = 1..=2, value_names = ["COMMAND", "ARG"])]
     pub plugin: Option<Vec<String>>,
+}
+
+/// The id of `--notebook-text` in [`command`]'s matches.
+const NOTEBOOK_TEXT: &str = "notebook_text";
+
+/// The whole `vix` command: [`Cli`]'s flags plus `--notebook-text` (T804).
+///
+/// `--notebook-text` is added here and read by [`try_parse_from`] rather
+/// than being a [`Cli`] field, because `Cli` is public and can be built
+/// with a struct literal: a new field would be a semver-major change of
+/// `vix-tui`. The binary and the man page both use this command.
+#[must_use]
+pub fn command() -> clap::Command {
+    <Cli as clap::CommandFactory>::command().arg(
+        clap::Arg::new(NOTEBOOK_TEXT)
+            .long("notebook-text")
+            .value_name("PATH")
+            .value_parser(clap::value_parser!(std::path::PathBuf))
+            .help(
+                "Print the Jupyter notebook at `PATH` as plain text (each cell's type, \
+                 source and outputs; T804), then exit without starting the editor. Made \
+                 for `git diff`: with `*.ipynb diff=ipynb` in `.gitattributes` and \
+                 `git config diff.ipynb.textconv \"vix --notebook-text\"`, a diff shows \
+                 the cells instead of JSON. See `spec/jupyter`, \"Notebooks\"",
+            ),
+    )
+}
+
+/// Parse `args` (the program name first) with [`command`]: the [`Cli`], and
+/// the `--notebook-text` path when given.
+///
+/// # Errors
+///
+/// clap's error for arguments that do not parse (or for `--help`).
+pub fn try_parse_from<I, T>(args: I) -> Result<(Cli, Option<std::path::PathBuf>), clap::Error>
+where
+    I: IntoIterator<Item = T>,
+    T: Into<std::ffi::OsString> + Clone,
+{
+    let matches = command().try_get_matches_from(args)?;
+    let notebook = matches
+        .get_one::<std::path::PathBuf>(NOTEBOOK_TEXT)
+        .cloned();
+    let cli = <Cli as clap::FromArgMatches>::from_arg_matches(&matches)?;
+    Ok((cli, notebook))
+}
+
+/// [`try_parse_from`] on the process's arguments, exiting with clap's
+/// message (and status) when they do not parse or ask for `--help`.
+#[must_use]
+pub fn parse() -> (Cli, Option<std::path::PathBuf>) {
+    try_parse_from(std::env::args_os()).unwrap_or_else(|e| e.exit())
 }
 
 impl Cli {
