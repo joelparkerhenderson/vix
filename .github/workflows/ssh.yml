@@ -73,6 +73,10 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: x86_64-unknown-linux-musl
+      # The action adds the target to `stable`, but rust-toolchain.toml pins
+      # the version cargo actually uses; add the target to that one too.
+      - name: add the musl target to the pinned toolchain
+        run: rustup target add x86_64-unknown-linux-musl
       - uses: Swatinem/rust-cache@v2
       - name: install musl tools (as dist's build setup does)
         run: |

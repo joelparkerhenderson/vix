@@ -56,7 +56,11 @@ its own, then stops unless both the protocol and the Vix version equal its
 own **exactly**. The client likewise refuses an agent of any other version
 or protocol (and one that sends anything but a `Hello` first, or nothing
 within 20 seconds). There is no negotiation: a different build is not used,
-and the client falls back to the shell scripts.
+and the client falls back to the shell scripts. A process that closes its
+input before the client's `Hello` is written (it exited at once) is judged
+by what it sent, not by the broken pipe: nothing at all is "did not say
+hello" (`InvalidData`), whichever the scheduler shows first. A process that
+greets but has already stopped reading is refused with the write error.
 
 **Operations** mirror the `Authority` trait: `Stat` (follow or not), `Read`
 (at most N bytes), `ReadText` (the T571 guards: a regular file no larger
