@@ -976,6 +976,9 @@ pub enum ConfirmKind {
     /// `$dotenv`, `$aadToken`) after showing it masked (T848);
     /// [`Confirm::paths`] holds the `.http` file, when it has one.
     HttpSendSecrets,
+    /// Send a FHIR write (create, update, delete) after showing its
+    /// operation, destination and any `If-Match` version (T807).
+    FhirWrite,
 }
 
 /// What a consent to send secret variables covers (T848): the `.http` file
@@ -2446,6 +2449,10 @@ pub struct App {
     /// Receiver of an in-flight FHIR exchange (background thread).
     #[cfg(feature = "http")]
     fhir_rx: Option<std::sync::mpsc::Receiver<Result<fhir_http::Reply, crate::fhir::FhirError>>>,
+    /// The FHIR exchange in flight, a write awaiting its yes, and the
+    /// versions seen per resource (T807), in memory only.
+    #[cfg(feature = "http")]
+    fhir_net: fhir_http::FhirNet,
     /// Receiver for an in-flight HTTP request's response (background `curl`).
     #[cfg(feature = "http")]
     http_rx: Option<std::sync::mpsc::Receiver<Result<crate::http_client::Response, String>>>,
@@ -3247,6 +3254,8 @@ impl App {
             fhir_rows: None,
             #[cfg(feature = "http")]
             fhir_rx: None,
+            #[cfg(feature = "http")]
+            fhir_net: fhir_http::FhirNet::default(),
             #[cfg(feature = "http")]
             http_rx: None,
             #[cfg(feature = "http")]
@@ -8928,6 +8937,7 @@ impl App {
     fn confirm_key(&mut self, key: KeyEvent) {
         if self.remote_confirm_key(key)
             || self.http_confirm_key(key)
+            || self.fhir_confirm_key(key)
             || self.jupyter_confirm_key(key)
             || self.hot_exit_confirm_key(key)
             || self.crash_confirm_key(key)

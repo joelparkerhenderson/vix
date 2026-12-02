@@ -77,6 +77,9 @@ base64 = "0.23"
 # (as ureq uses) -- no aws-lc, no rustls logging.
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
 webpki-roots = "1"
+# Test-only (dev-dependency): mints throwaway CA, server and client
+# certificates for the HL7 TLS loopback tests (T810), on `ring` like rustls.
+rcgen = { version = "0.14", default-features = false, features = ["crypto", "pem", "ring"] }
 # Wipes the IRC SASL password from memory once the handshake is done.
 zeroize = "1"
 # Held at 11.x deliberately: evalexpr 12.0.0 relicensed from MIT to

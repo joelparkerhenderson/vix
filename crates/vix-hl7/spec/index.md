@@ -1,8 +1,8 @@
 # HL7 v2 (vix-hl7)
 
 HL7 v2 (ER7, pipe-and-hat) message parser, viewer model and MLLP framing, with an
-optional blocking TCP sender. Editor actions `tools.hl7_view` and
-`tools.hl7_send`.
+optional blocking TCP sender, plaintext or inside TLS (with optional mutual TLS
+and a certificate pin). Editor actions `tools.hl7_view` and `tools.hl7_send`.
 
 ## Why it is shaped this way
 
@@ -16,9 +16,10 @@ this crate and its App glue:
    `host:port`, held in memory for the session and never written to disk.
 2. **Sending is an outward network action.** It is gated by the `http`
    capability (action id `tools.hl7_send`, see `spec/cargo-features`); it dials
-   only a `host:port` the user types for that send (the port is required, there
-   is no default and no saved target); and the prompt says the transport is
-   plaintext MLLP. Nothing is ever sent automatically.
+   only a target the user types for that send (the port is required, there
+   is no default and no saved target); and the prompt names both transports,
+   plaintext `host:port` and TLS `mllps://host:port`. Nothing is ever sent
+   automatically.
 3. **Never panic on input.** Messages arrive from files, clipboards and sockets,
    so the parser is lenient and total.
 
@@ -105,8 +106,58 @@ this crate (`vix-tui`'s `http` feature turns it on). `Endpoint::parse` accepts
 with a per-address timeout, writes one framed message and reads one framed reply
 under read/write timeouts and an overall reply deadline, with a reply size cap.
 Errors are the typed `SendError` (`Resolve`, `Connect`, `Timeout`, `Write`,
-`Read`, `Closed`, `Framing`), which carry `io::ErrorKind` only and expose a
+`Read`, `Closed`, `Framing`, `Tls`), which carry `io::ErrorKind` only and expose a
 stable `code()` the App maps to a translated message.
+
+## Transport security (`tls`, feature `net`, T810)
+
+Plain MLLP is unencrypted TCP, so a pilot has to say *which route* a message
+takes and *which peer* may receive it. Two routes are supported, and the user
+guide's "Transport security for pilots" section tells a site how to choose
+(`docs/hl7/index.md`):
+
+1. **Native TLS.** `Target::parse` reads `mllps://host:port` (or
+   `tls://host:port`) as TLS and `host:port`, `mllp://host:port` or
+   `tcp://host:port` as plaintext; any other `scheme://` is refused
+   (`EndpointError::UnknownScheme`), never guessed. `send_tls(&Endpoint,
+   payload, &SendOptions, &TlsPolicy)` runs the same one-message exchange
+   inside TLS 1.2 or 1.3 (`rustls` with `ring`, as `vix-im-irc` uses).
+2. **A managed tunnel** (a site VPN, an interface engine's TLS front end,
+   `stunnel`, an SSH port forward): Vix sends plaintext MLLP to the tunnel's
+   local end on loopback and the tunnel carries it.
+
+**Peer identity.** The server certificate is always verified, chain and host
+name, for the host typed (an IP address must be in the certificate's
+subject-alternative names). `TlsMaterial` says against what, and with what:
+
+| Part | Meaning |
+| --- | --- |
+| `ca_pem` | PEM CA certificates trusted *instead of* the bundled web roots (`webpki-roots`), for a pilot's private CA. Absent: the web roots. |
+| `client_cert_pem` + `client_key_pem` | A client certificate chain and its unencrypted PEM key (PKCS#8, PKCS#1 or SEC1), offered for mutual TLS. Both or neither. |
+| `pin_sha256` | The approved server certificate's SHA-256 in hex (colons, spaces and case ignored). Any other certificate is refused even when its chain is valid. |
+
+`TlsPolicy::new` builds the client configuration once and refuses unusable
+material with `TlsSetupError` (`Ca`, `ClientCert`, `ClientKey`,
+`ClientIncomplete`, `ClientMismatch`, `Pin`, each with a stable `code()`).
+
+**Nothing before the checks.** `send_tls` completes the handshake (bounded by
+the reply timeout as well as the socket timeouts), the certificate checks and
+the pin *before* the first byte of the message is written; a peer that fails
+any of them never receives it. A failure is `SendError::Tls(TlsFailure)`:
+`ServerName` (the host is not a valid TLS name), `Certificate` (untrusted,
+expired or not for this host), `Refused` (the server sent an alert, as one
+requiring a client certificate does), `Handshake` (anything else, such as a
+plaintext peer) or `PinMismatch`; their codes start with `tls_`. With TLS 1.3
+a server checks a client certificate after the client's last handshake
+message, so a refused client certificate is reported when the reply is read
+(`Refused`); the server has then accepted nothing.
+
+`TlsSession` is what the reply tab shows: the protocol (`TLS 1.3`), the
+cipher suite, the server certificate's SHA-256 (colon-separated hex, the form
+`openssl x509 -fingerprint -sha256` prints, so a site can compare it with the
+partner's), and whether the CA bundle, a client certificate and a pin were
+used. Revocation (CRL/OCSP) is not checked; a pilot that needs it pins the
+certificate and re-pins on rotation.
 
 ## App glue (`tui/src/app/hl7.rs`, `tui/src/ui/hl7.rs`)
 
@@ -115,8 +166,9 @@ stable `code()` the App maps to a translated message.
   Up/Down/PageUp/PageDown move, Enter (or a click) jumps the cursor to the
   segment/field and closes, Esc closes.
 - **Tools -> HL7 Send** (`tools.hl7_send`, capability `http`): refuse a buffer
-  with no `MSH`; prompt for `host:port` (pre-filled with this session's last
-  one); on Enter validate the endpoint, then send on a background thread. The
+  with no `MSH`; prompt for `host:port` or `mllps://host:port` (pre-filled
+  with this session's last one, scheme included); on Enter validate the
+  target, then send on a background thread. The
   outcome comes back over a channel polled each event-loop tick (`poll_hl7`, the
   same shape as `poll_http`). A reply opens in a **read-only** tab titled with
   the endpoint, holding an acknowledgement summary line, three outcome lines
@@ -125,7 +177,12 @@ stable `code()` the App maps to a translated message.
   as "application stage: not reported"), a character-set line
   (the reply's `MSH-18`, or that none was declared, plus the count of
   undecodable bytes when there are any), the numbered view of the reply and its
-  original bytes as a hex dump; the status line shows the ack code. The status
+  original bytes as a hex dump; the status line shows the ack code. After the
+  character-set line come the transport lines (T810): "plaintext MLLP (not
+  encrypted)", or the TLS protocol, cipher suite and server certificate
+  SHA-256, then which trust anchors verified the peer (the `hl7.tls_ca_file`
+  CA or the bundled web roots), whether the pin matched and whether a client
+  certificate was sent. The status
   line is never success unless `MSA-2` matches: an empty `MSA-2` says the
   reply names no message, a different one names both ids. A failure (including
   no reply within the reply timeout) shows a translated error and opens no tab.
@@ -136,6 +193,19 @@ stable `code()` the App maps to a translated message.
   line, column and the set, and the cursor is put on it. A reply declaring an
   unsupported set is shown as UTF-8 with a line saying so, a warning in
   Messages, and its original bytes.
+
+- **Transport settings** (T810): the `[hl7]` settings table
+  (`crates/vix-settings`) holds `require_tls` (off by default: when on,
+  plaintext may go only to a loopback host, the local end of a managed
+  tunnel; any other plaintext target is refused before anything is sent),
+  `tls_ca_file`, `tls_client_cert`, `tls_client_key` (paths: `~/` from the
+  home directory, relative from the workspace root) and `tls_pin_sha256`.
+  They are read for an `mllps://` send only, each file when the send starts;
+  an unreadable file is named with its path, unusable material by its
+  setting, and nothing is sent. A project's `.vix/settings.toml` can set them
+  only in a trusted workspace (as every project setting), and an imported
+  settings bundle cannot change them silently (`vix-settings-bundle`). A TLS
+  failure shows a translated message naming its kind and opens no tab.
 
 ## Tests
 
@@ -148,9 +218,19 @@ differing `MSA-2`, and every `AA/AE/AR/CA/CE/CR` stage pair);
 8859/1, 8859/15 and ASCII, checked against `encode_message`/`decode_message`
 and against a second, independent reference codec in the test file; every byte
 of the one-byte sets; a proptest that the two codecs agree on any text);
+`crates/vix-hl7/tests/tls_loopback.rs` (feature `net`, T810: an in-test
+`rustls` server on `127.0.0.1` with throwaway certificates minted by `rcgen`:
+a private-CA server accepted, the bundled roots and a certificate for another
+host refused before the message leaves, the pin admitting only the approved
+certificate, mutual TLS offered and required, a mismatched client key, a
+plaintext peer and an invalid server name);
 `tui/tests/integration/hl7.rs` (the overlay and the whole send flow through the
-real `App`, including the outcome matrix as reply-tab lines and status, and a
-silent peer timing out with no tab).
+real `App`, including the outcome matrix as reply-tab lines and status, a
+silent peer timing out with no tab, and an `mllps://` send to an in-test TLS
+server trusted through `hl7.tls_ca_file`, pinned from the fingerprint the
+reply tab shows, and refused with no tab under a wrong pin or the web roots);
+`tui/src/app/tests_r3_hl7.rs` (`require_tls`, each unusable TLS setting and
+each TLS failure message).
 
 ## Not done
 
@@ -160,9 +240,12 @@ refused rather than guessed; `\Xhh\` escapes still decode their bytes as UTF-8
 whatever `MSH-18` says; and a file opened in the editor is read as UTF-8, so a
 legacy-encoded file should be converted before viewing or sending.
 
-TLS-wrapped MLLP, a long-lived listener (receiving messages), batch (`FHS/BHS`)
-files, per-version segment/field dictionaries (the view shows numbers, not
-field names) and message editing from the view are out of scope.
+TLS does not check certificate revocation (CRL/OCSP), read an encrypted
+private key, a key held in a hardware token or the operating system's
+certificate store, or offer per-target TLS profiles (one `[hl7]` table serves
+every `mllps://` target). A long-lived listener (receiving messages), batch
+(`FHS/BHS`) files, per-version segment/field dictionaries (the view shows
+numbers, not field names) and message editing from the view are out of scope.
 
 ## Checked arithmetic
 

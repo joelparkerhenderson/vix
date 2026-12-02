@@ -22,6 +22,12 @@ impl App {
         debug_assert!(self.layout.fhir_bundle.width < u16::MAX);
     }
 
+    /// No FHIR write confirmation in this build (T807).
+    pub(super) fn fhir_confirm_key(&mut self, _key: vix_input::KeyEvent) -> bool {
+        debug_assert!(self.layout.fhir_bundle.width < u16::MAX);
+        false
+    }
+
     /// No paging in this build.
     pub(super) fn fhir_follow_next(&mut self) {
         debug_assert!(self.layout.fhir_bundle.width < u16::MAX);

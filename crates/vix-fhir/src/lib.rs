@@ -50,6 +50,7 @@ mod profile;
 mod request;
 mod secret;
 mod url;
+mod version;
 
 #[cfg(feature = "net")]
 pub mod net;
@@ -62,6 +63,7 @@ pub use panel::BundlePanel;
 pub use profile::{Auth, Profile, TokenRequest, parse_token_response};
 pub use request::{BuiltRequest, Interaction, Spec, pretty};
 pub use secret::Secret;
+pub use version::{body_version, etag, is_version_conflict};
 
 /// The largest reply body the App reads, in bytes: 32 MiB (T814).
 ///
@@ -153,8 +155,13 @@ pub enum FhirError {
     ForeignLink,
     /// The token endpoint's reply holds no `access_token`.
     BadTokenResponse,
-    /// The server could not be reached (no detail: URLs can carry PHI).
+    /// The server could not be reached, so nothing was sent (no detail: URLs
+    /// can carry PHI).
     Transport,
+    /// The request was sent (or may have been) but no complete reply came
+    /// back (T807): the server may have applied a write. Distinct from
+    /// [`FhirError::Transport`], where nothing was sent.
+    OutcomeUnknown,
 }
 
 impl std::fmt::Display for FhirError {
@@ -191,7 +198,10 @@ impl std::fmt::Display for FhirError {
             Self::NotOperationOutcome => f.write_str("not a FHIR OperationOutcome"),
             Self::ForeignLink => f.write_str("paging link points at a different server"),
             Self::BadTokenResponse => f.write_str("the token endpoint returned no access_token"),
-            Self::Transport => f.write_str("the server could not be reached"),
+            Self::Transport => f.write_str("the server could not be reached; nothing was sent"),
+            Self::OutcomeUnknown => f.write_str(
+                "the request was sent but no reply arrived; the server may have applied it",
+            ),
         }
     }
 }
@@ -276,6 +286,7 @@ mod tests {
             FhirError::ForeignLink,
             FhirError::BadTokenResponse,
             FhirError::Transport,
+            FhirError::OutcomeUnknown,
         ];
         let texts: Vec<String> = all.iter().map(ToString::to_string).collect();
         for (i, (err, text)) in all.iter().zip(&texts).enumerate() {

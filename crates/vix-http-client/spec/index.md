@@ -48,7 +48,14 @@ request now has two bounds (`Timeouts`, `#[non_exhaustive]`, built with
 
 `send_response` (and `send`) use the defaults; `send_response_with(req,
 timeouts)` takes explicit ones. A timeout that runs out is
-`HttpError::Timeout(stage)`. Per request, `rest::timeouts(block)` reads
+`HttpError::Timeout(stage)`. A failure before any connection was made (host
+not found, connection refused, a TLS or proxy requirement) is
+`HttpError::NotConnected`; `Transport` is kept for failures after it, when
+the server may have received the request. `HttpError::not_sent()` (T807)
+says whether the request certainly never reached the server: refused up
+front, `NotConnected`, or a resolve/connect timeout; anything it cannot
+place counts as possibly sent, so a caller that writes never mistakes an
+unknown outcome for a refusal. Per request, `rest::timeouts(block)` reads
 `# @timeout N` (read) and `# @connection-timeout N` comment lines, the
 JetBrains HTTP client's spelling: `N` is a positive whole number of seconds,
 or of `ms`, `s` or `m` after it (`500 ms`, `2m`); `//` comments work,

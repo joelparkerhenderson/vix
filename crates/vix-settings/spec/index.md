@@ -109,6 +109,7 @@ field is absent.
 | `code_lens` | bool | `true` | Draw code lenses (T726) -- a language server's "Run \| Debug \| 3 references" and local "Run test" lenses -- as dimmed rows above their lines. Toggled by **View → Editor → Code Lens** (`view.code_lens`). Held in `LanguageFeatureSettings` (`Settings::language_features`), flattened like every group. |
 | `document_colors` | bool | `true` | Draw a `■` swatch in each color a language server reports (`textDocument/documentColor`, T621; [lsp spec](../../vix-lsp/spec/index.md#document-colors-and-links-t621)). Held in `LanguageFeatureSettings`. |
 | `sticky_search_highlight` | bool | `true` | Keep [search-match highlights](../../vix-find-panel/spec/index.md) visible after the Find box closes, until toggled off. When `false`, closing Find clears them. |
+| `[hl7]` | table | see below | **Tools → HL7 Send** transport security (T810): `require_tls` (`false`; when `true`, plaintext MLLP may go only to a loopback host, the local end of a managed tunnel), and for `mllps://host:port` targets `tls_ca_file` (`""` = the bundled web roots; else a PEM CA bundle trusted instead), `tls_client_cert` and `tls_client_key` (`""`; both set for mutual TLS, the key unencrypted PEM) and `tls_pin_sha256` (`""`; the approved server certificate's SHA-256 in hex). Paths take `~/`; relative ones are read from the workspace root. See [HL7](../../vix-hl7/spec/index.md#transport-security-tls-feature-net-t810). |
 
 ### Indentation
 
