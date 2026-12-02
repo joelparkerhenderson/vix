@@ -9767,6 +9767,32 @@ free-floating chat does not; never pop up on your own.
     keys. `vhs_lite.py` gained `Shift+Up`/`Shift+Down`. **Left:** render
     the GIF (`scripts/render-demos.sh` needs VHS; the lite pipeline needs
     `agg`; neither is installed here) and put it on the features page.
+  - **Progress 2026-12-02** (`task/t757`): the GIF is rendered,
+    `docs/demos/im-share.gif`, with the lite pipeline (`vhs_lite.py`, then
+    `cast_to_gif.py` with pyte and Pillow, since `agg` is still not
+    installed) from a release `vix` built in the worktree, and is at the top
+    of the [IM guide](docs/im/index.md). Rendering it showed the tape no
+    longer worked: the Welcome screen opened after the fixed 1 s wait and a
+    "Trust Workspace?" question (rust-analyzer) opened over it, so the keys
+    went to them and lines 1–7 were shared instead of 22–28. The tape now
+    waits for the Welcome screen (`Wait+Screen`), presses Escape twice, and
+    hides the Messages and Output docks so the IM panel has room; the frames
+    show lines 22–28 selected, `rust-app/src/main.rs:22-28` in Notes, and
+    Enter back at `main.rs` Ln 22. Along the way the guide menu paths are now
+    checked: `tui/tests/cookbook.rs` runs the cookbook's menu-path check on
+    `docs/find`, `docs/bottom-dock`, `docs/im` and tutorial 01, which found
+    eight wrong paths, fixed: `docs/find` and `docs/bottom-dock` put **Search in
+    Workspace → Dock** on Edit → Find (it is palette-only, `search.workspace_dock`;
+    also fixed in `spec/index`), the bottom dock's toggle is under View →
+    Layout (also in tutorial 01, with the right dock, bottom status and
+    Markdown Preview… labels), and the IM Status and Notifications items were
+    written as one path. The bottom-dock guide and tutorial 01 also said the
+    dock is off or hidden by default; it is shown, and tutorial 01 sent
+    `Ctrl+Shift+F` results to the dock, which opens the search panel instead. **Left (outward, for the user):** put the GIF on the
+    site's features page beside the IM entry (vixide.github.io), and
+    optionally re-render it with real VHS (`scripts/render-demos.sh`) for
+    sharper text; the lite renderer draws one stray glyph near the bottom
+    right of each frame.
 - [x] **T758 — Matrix bridge (spike first).** Decide between
   `matrix-sdk` in-process (pre-1.0, heavy, but real Olm/Megolm E2EE)
   and talking to a local Pantalaimon or iamb out of process; behind its

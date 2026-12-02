@@ -6,9 +6,9 @@ bottom of the body, directly above the status bar.
 
 ## Show / Hide
 
-Toggle the dock with **View → Show/Hide Bottom Dock**, the command palette
-(action `view.bottom_dock`), or the `show_bottom_dock` setting. The setting is
-off by default, and your choice persists between sessions.
+Toggle the dock with **View → Layout → Show/Hide Bottom Dock**, the command
+palette (action `view.bottom_dock`), or the `show_bottom_dock` setting. The
+dock is shown by default, and your choice persists between sessions.
 
 When shown, the dock pins itself directly above the status bar; the explorer,
 editor, and message drawer share the space above it. When empty it displays a
@@ -42,9 +42,9 @@ Two features write into the bottom dock.
 
 ### Search in Workspace → Dock
 
-From **Edit → Find**, this prompts for a term, scans every workspace file, and
-lists hits in the dock as `relpath:line:col: text`. Each result is
-click-to-jumpable. In the prompt, `Alt+C` toggles case-sensitivity and `Alt+R`
+From the command palette (`search.workspace_dock`; it is not on a menu), this
+prompts for a term, scans every workspace file, and lists hits in the dock as
+`relpath:line:col: text`. Each result is click-to-jumpable. In the prompt, `Alt+C` toggles case-sensitivity and `Alt+R`
 toggles regex; the current state is shown under the input. The default is a
 case-insensitive literal search.
 

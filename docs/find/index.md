@@ -156,8 +156,9 @@ only a real text search's hits.
 
 ## Search in Workspace → Dock
 
-A variant lists results in the **bottom dock** instead of a panel: **Edit →
-Find → Search in Workspace → Dock** (or the palette). It prompts for a term —
+A variant lists results in the **bottom dock** instead of a panel. It is not
+on a menu: run *Search in Workspace → Dock* from the command palette
+(`search.workspace_dock`), or bind a key to it. It prompts for a term —
 **Alt+C** toggles case-sensitivity, **Alt+R** toggles regex (default:
 case-insensitive literal) — then pushes `relpath:line:col: text` lines into the
 dock, each click-to-jump to the match.

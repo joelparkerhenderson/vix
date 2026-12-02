@@ -122,7 +122,8 @@ command-palette file finder operate within it.
   above the status bar for logs/output/data
   - **Run Command** (`Tools ▸ Run Command…`) streams a shell command's output
     here; **Cancel Command** kills it
-  - **Search in Workspace → Dock** (`Edit ▸ Find`) lists `path:line:col` hits here
+  - **Search in Workspace → Dock** (command palette only, `search.workspace_dock`)
+    lists `path:line:col` hits here
   - Lines that name a `path:line[:col]` location are **click-to-jump**; the dock
     can be focused (click) and scrolled, and follows new output only at the bottom
 - Bottom status bar (toggle with `View ▸ Show/Hide Bottom Status`)
