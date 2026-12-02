@@ -86,6 +86,31 @@ A Bundle can hold records of different people with the same name, and the same `
 
 Nothing is logged, cached to disk or written to the session. Responses open in unsaved tabs; the last response (and, until the viewer opens, its rows) is held in memory only, for the Bundle viewer. A reply over the cap is not kept at all.
 
+## Result lifetime (T805)
+
+The promise above is the whole editor's, not only this crate's: a result stays in memory until the user saves it, through crash recovery, exports, the clipboard and Cowork.
+
+- **A lifetime on the tab.** Every tab the App opens from a reply is `vix_editor::Retention::MemoryOnly` (`Editor::new_memory_only_tab`): a resource, a Bundle, an `OperationOutcome`'s JSON and its issue lines, an incomplete or unreadable reply (the error views), and any other body. The lifetime follows a Bundle into its entries: the App remembers the lifetime of what the viewer was opened on (`App::fhir_retention`), a reply's entries open memory-only, and a Bundle read from an ordinary buffer (a saved fixture) opens ordinary entries.
+- **Hot exit skips it.** A memory-only tab is never eligible for a backup ([hot exit](../../vix-undo-store/spec/hot-exit/index.md)), at the idle pass or on quit, so a crash or a quit leaves nothing in the backup store and nothing is offered back on the next start; ordinary unsaved buffers are backed up and recovered as before. Closing or quitting still asks about the unsaved tab like any other.
+- **Deliberate exports.** Save As writes the tab as shown and makes it an ordinary file (`Retention::Ordinary`, after which it is backed up, shareable and so on like any file). Edit → Copy and Cut (in every keymap) put the selection on the system clipboard, where the system's clipboard history may keep it; that is the user's choice. Nothing else is an export:
+  - A Vi or Helix yank, delete or change in a memory-only tab writes the unnamed register inside Vix (`App::modal_private_unnamed`), never the system clipboard; `p` pastes it while the clipboard still holds what it held then, and a newer copy anywhere wins.
+  - Ghost-text completion never sends a memory-only tab to an AI provider on its own. Asking the assistant about it (a chat or an AI action) is deliberate.
+  - Cowork shares only saved files inside the root, so a result tab cannot be shared (`status.cowork_unsaved`).
+  - Sessions store file paths only; crash reports never hold buffer text.
+- **Clear Last FHIR Bundle.** **Tools → Clear Last FHIR Bundle** (`tools.fhir_clear`, the older id `tools.http_fhir_clear` still accepted; `status.fhir_cleared`) forgets the last response, its rows, the open viewer, the versions seen per `Type/id`, the server they came from, a write still waiting for its yes and the private Vi register (`App::fhir_forget`). Open result tabs stay until closed. The same happens on every change of context: opening another workspace (`App::switch_workspace` and the remote open), and a request to a different base URL than the last one, which also logs `msg.fhir_context_cleared`.
+- **Acceptance test.** `tui/tests/integration/fhir.rs` (`sensitive_results_are_not_retained_but_ordinary_work_is_recovered`) runs a loopback server whose Bundle and `OperationOutcome` carry a unique marker, opens the Bundle, an entry and the error view beside an ordinary unsaved document in an app whose every store (session, settings, backups, local history) is one isolated directory, then runs an idle pass, a crash and restart, and a quit and restart. After each step no file in the workspace or the storage holds the marker, the recovery prompt and the drawn screen do not either, and the ordinary document is offered back and recovered each time.
+
+HL7 replies open read-only with a synthetic title, so they are never backed up either; they are not memory-only tabs and are not covered further here.
+
+## Offline inspection (T811)
+
+Reading a Bundle is local work, so it does not need the `http` capability. A minimal build (`--no-default-features`) that views HL7 also views a local Bundle:
+
+- **Actions in every build.** `tools.fhir_bundle` (**Tools → FHIR Bundle…**) and `tools.fhir_clear` (**Tools → Clear Last FHIR Bundle**) own no capability: they are in the menu, the palette and `run_action` in every build. They open the viewer on the active buffer (a saved fixture, a pasted Bundle) or the last Bundle, open an entry in a tab and forget the last result exactly as described above.
+- **Old ids kept.** `tools.http_fhir_bundle` and `tools.http_fhir_clear`, the ids before T811, stay accepted for saved keybindings and scripts, in every build, as aliases of the same `run_action` arm (titled through the action catalog). They are exceptions to the `tools.http_` prefix in `tui/src/capability.rs` (`CORE_IDS`).
+- **Network gated separately.** `tools.http_fhir_request` stays under `http`. In the viewer, `n` (follow the `next` link) is remote paging: without `http` it sends nothing and warns `msg.capability_missing` naming `http`, and the viewer's key hint leaves `n` out (`ui.fhir_bundle_hint_local`).
+- **Tests.** `tui/tests/integration/fhir_local.rs` is compiled in every build and runs under both `cargo test -p vix-tui` (HTTP build) and `--no-default-features` (minimal build): both ids open the viewer and clear, the request action and `n` follow the build, and the menu lists exactly what the build can run.
+
 ## Acceptance tests (T813)
 
 The [App acceptance tests](../../../spec/acceptance/index.md) that keep this spec's promises to other

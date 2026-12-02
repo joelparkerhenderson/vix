@@ -194,6 +194,15 @@ impl App {
                 if self.ghost.ai_failed || self.ghost.ai.is_some() || !self.settings.ai_enabled() {
                     return false;
                 }
+                // A sensitive result (T805) is never sent to an AI provider
+                // on its own; asking the assistant about it is deliberate.
+                if self
+                    .editor
+                    .active_tab()
+                    .is_some_and(crate::editor::Tab::is_memory_only)
+                {
+                    return false;
+                }
                 let Some(content) = self.editor.active_tab().map(|t| t.editor.get_content()) else {
                     return false;
                 };

@@ -10663,7 +10663,7 @@ T805 passes; patient charting, treatment decisions and order entry are out of
 scope (they would need an intended use, clinical ownership, human-factors
 evaluation and a site safety assessment). FHIR R4 is the comparison point.
 
-- [ ] **T805 — Prove sensitive results are not retained.** The FHIR guide
+- [x] **T805 — Prove sensitive results are not retained.** (Done: `vix_editor::editor::Retention` on every `Tab`; every tab a FHIR reply opens (resource, Bundle, `OperationOutcome` JSON and issue lines, incomplete/unreadable replies) is `MemoryOnly` via `Editor::new_memory_only_tab`, and Bundle entries inherit the lifetime of what the viewer was opened on (`App::fhir_retention`); hot exit skips memory-only tabs; Save As (tab becomes `Ordinary`) and Edit → Copy/Cut are the defined deliberate exports; Vi/Helix registers in a result tab stay private (`App::modal_private_unnamed`), ghost AI never sends one, Cowork already refuses untitled tabs; **Tools → Clear Last FHIR Bundle** (`tools.http_fhir_clear`) and every context change (another workspace, another base URL, `msg.fhir_context_cleared`) run `App::fhir_forget`; 15 locales. Tests: `tui/tests/integration/fhir.rs` `sensitive_results_are_not_retained_but_ordinary_work_is_recovered` (loopback marker, isolated storage, idle, crash+restart, quit+restart, recovery prompt and screen, ordinary draft recovered), `tui/src/app/fhir_http_tests_r4.rs`, `ghost/tests.rs`, `integration/cowork.rs`, `crates/vix-editor/tests/editor_api.rs`. Not done: HL7 reply tabs are read-only and never backed up but are not memory-only tabs; explicit AI chat/actions on a result tab are treated as deliberate, not blocked.) The FHIR guide
   promises results stay in memory until saved; the whole editor must keep that
   promise (crash recovery of untitled work, exports, clipboard, Cowork).
   Give results an explicit lifetime that follows a Bundle into opened entries
@@ -10704,7 +10704,7 @@ evaluation and a site safety assessment). FHIR R4 is the comparison point.
   TCP. Document the approved route and peer identity for pilots (a managed
   tunnel is one option); consider native TLS with server verification and
   optional mutual TLS. [`crates/vix-hl7/spec`](crates/vix-hl7/spec/index.md)
-- [ ] **T811 — Offline FHIR Bundle inspection without `http`.** The action id
+- [x] **T811 — Offline FHIR Bundle inspection without `http`.** (Done: new core ids `tools.fhir_bundle` and `tools.fhir_clear` own the **Tools → FHIR Bundle…** and **Clear Last FHIR Bundle** leaves and run in every build; the old `tools.http_fhir_bundle` / `tools.http_fhir_clear` stay as aliases on the same `run_action` arm, exempted from the `tools.http_` prefix (`CORE_IDS` in `tui/src/capability.rs`) and titled through the action catalog; `tools.http_fhir_request` stays HTTP's, and paging (`n` in the viewer) without `http` warns `msg.capability_missing` with a hint that leaves `n` out (`ui.fhir_bundle_hint_local`, 15 locales). Spec § Offline inspection in `crates/vix-fhir/spec`, `spec/cargo-features` row, guide § Offline Bundles; tests: `capability.rs` unit, `tui/tests/integration/fhir_local.rs` (compiled in every build, run by the gate in the HTTP and the minimal build: a saved Bundle file, both old ids, request and paging per build, the menu).) The action id
   `tools.http_fhir_bundle` falls under the HTTP capability gate, so a minimal
   build can view HL7 but not a local Bundle. Expose local Bundle inspection
   independently, gate remote paging separately, keep the old action id for

@@ -1551,11 +1551,8 @@ const TOOLS: &[Item] = &[
         "tools.http_fhir_request",
         "",
     ),
-    Item::leaf(
-        "menu.item.tools.http_fhir_bundle",
-        "tools.http_fhir_bundle",
-        "",
-    ),
+    Item::leaf("menu.item.tools.fhir_bundle", "tools.fhir_bundle", ""),
+    Item::leaf("menu.item.tools.fhir_clear", "tools.fhir_clear", ""),
     Item::sub("menu.item.tools.cowork", TOOLS_COWORK),
     Item::sub("menu.item.tools.characters", TOOLS_CHARACTERS),
     Item::leaf("menu.item.tools.x11_colors", "tools.x11_colors", ""),

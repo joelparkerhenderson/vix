@@ -553,3 +553,185 @@ fn conflicts_and_failures_name_what_was_sent() {
         vix_input::KeyModifiers::NONE
     )));
 }
+
+// ---- T805: result lifetime ----------------------------------------------
+
+/// Every tab opened from tab index `from` on lives in memory only.
+fn all_memory_only_from(app: &App, from: usize) -> usize {
+    let opened = app.editor.tabs.get(from..).unwrap_or_default();
+    assert!(
+        opened.iter().all(crate::editor::Tab::is_memory_only),
+        "every result tab is memory-only"
+    );
+    opened.len()
+}
+
+#[test]
+fn every_kind_of_reply_opens_in_memory_only_tabs() {
+    let mut a = app_at(&temp("t805-kinds"));
+    let cases: [(u16, &str, BodyState); 6] = [
+        (
+            200,
+            r#"{"resourceType":"Patient","id":"p1"}"#,
+            BodyState::Complete,
+        ),
+        (200, BUNDLE, BodyState::Complete),
+        (404, OUTCOME, BodyState::Complete),
+        (200, "[1, 2]", BodyState::Complete),
+        (
+            200,
+            r#"{"resourceType":"Patient""#,
+            BodyState::Interrupted { received: 24 },
+        ),
+        (200, "<html>not json</html>", BodyState::Complete),
+    ];
+    for (status, body, state) in cases {
+        let from = a.editor.tabs.len();
+        a.fhir_show(with_state(status, body, false, state));
+        assert!(all_memory_only_from(&a, from) >= 1, "{body} opened a tab");
+    }
+    assert_eq!(a.fhir_retention, crate::editor::Retention::MemoryOnly);
+}
+
+#[test]
+fn entries_keep_the_lifetime_of_their_bundle() {
+    let mut a = app_at(&temp("t805-entries"));
+    a.fhir_show(reply(200, BUNDLE, false));
+    let reply_tab = a.editor.active;
+    a.run_action("tools.http_fhir_bundle");
+    assert!(a.fhir_bundle.is_some());
+    a.fhir_bundle_key(KeyEvent::new(KeyCode::Enter, vix_input::KeyModifiers::NONE));
+    let entry = a.editor.active_tab().unwrap();
+    assert!(entry.text().contains("\"id\": \"a\""));
+    assert!(entry.is_memory_only(), "an entry of a reply is memory-only");
+
+    // A Bundle in an ordinary buffer opens ordinary entries.
+    a.editor.new_tab();
+    buffer_with(&mut a, BUNDLE, 0);
+    a.run_action("tools.http_fhir_bundle");
+    assert_eq!(a.fhir_retention, crate::editor::Retention::Ordinary);
+    a.fhir_bundle_key(KeyEvent::new(KeyCode::Enter, vix_input::KeyModifiers::NONE));
+    assert!(!a.editor.active_tab().unwrap().is_memory_only());
+
+    // The viewer reopened on a reply tab is the reply's again.
+    a.editor.active = reply_tab;
+    a.run_action("tools.http_fhir_bundle");
+    assert_eq!(a.fhir_retention, crate::editor::Retention::MemoryOnly);
+}
+
+#[test]
+fn clear_last_bundle_forgets_the_result_but_keeps_open_tabs() {
+    let mut a = app_at(&temp("t805-clear"));
+    let ex = exchange(Interaction::Read, "Patient/a");
+    a.fhir_show(answered(
+        200,
+        r#"{"resourceType":"Patient","id":"a"}"#,
+        Some("W/\"1\""),
+        ex,
+    ));
+    let resource_tab = a.editor.active;
+    a.fhir_show(reply(200, BUNDLE, false));
+    a.run_action("tools.http_fhir_bundle");
+    a.fhir_net.last_destination = Some("https://example.org/fhir".to_string());
+    assert!(a.fhir_last.is_some() && a.fhir_bundle.is_some());
+    assert!(!a.fhir_net.versions.is_empty());
+    let tabs = a.editor.tabs.len();
+
+    a.run_action("tools.http_fhir_clear");
+    assert!(a.fhir_last.is_none() && a.fhir_bundle.is_none() && a.fhir_rows.is_none());
+    assert!(a.fhir_net.versions.is_empty() && a.fhir_net.last_destination.is_none());
+    assert_eq!(a.fhir_retention, crate::editor::Retention::Ordinary);
+    assert_eq!(a.status, t!("status.fhir_cleared").to_string());
+    assert_eq!(a.editor.tabs.len(), tabs, "open result tabs stay");
+    // From a tab that is not a Bundle, nothing is left to fall back on.
+    a.editor.active = resource_tab;
+    a.run_action("tools.http_fhir_bundle");
+    assert_eq!(a.status, t!("status.fhir_no_bundle").to_string());
+}
+
+#[test]
+fn another_server_or_workspace_is_a_change_of_context() {
+    let mut a = app_at(&temp("t805-context"));
+    a.fhir_show(reply(200, BUNDLE, false));
+    a.fhir_note_destination("https://one.example/fhir");
+    assert!(a.fhir_last.is_some(), "the first server is no change");
+    a.fhir_note_destination("https://one.example/fhir");
+    assert!(a.fhir_last.is_some(), "the same server is no change");
+    let info = t!(
+        "msg.fhir_context_cleared",
+        destination = "https://two.example/fhir"
+    )
+    .to_string();
+    a.fhir_note_destination("https://two.example/fhir");
+    assert!(a.fhir_last.is_none(), "another server clears it");
+    assert!(a.messages.items.iter().any(|m| m.text == info));
+    assert_eq!(
+        a.fhir_net.last_destination.as_deref(),
+        Some("https://two.example/fhir")
+    );
+
+    // A write waiting for its yes is dropped with its confirmation.
+    a.fhir_show(reply(200, BUNDLE, false));
+    let profile = Profile::parse(r#"{"base_url":"https://two.example/fhir"}"#).unwrap();
+    let spec = Spec::parse_command("delete Patient/a").unwrap();
+    let built = spec.build(&profile).unwrap();
+    a.fhir_confirm_write(profile, built, exchange(Interaction::Delete, "Patient/a"));
+    assert!(a.confirm.is_some());
+    let other = temp("t805-context-other");
+    a.reroot_workspace(&other, &[]);
+    assert!(a.fhir_last.is_none(), "another workspace clears it");
+    assert!(a.fhir_net.pending_write.is_none() && a.confirm.is_none());
+}
+
+#[test]
+fn a_result_tab_keeps_vi_registers_off_the_system_clipboard() {
+    let mut a = app_at(&temp("t805-register"));
+    vix_clipboard::set("before").unwrap();
+    a.fhir_show(reply(200, r#"{"resourceType":"Patient","id":"p1"}"#, false));
+    a.modal_write_register(
+        "secret".to_string(),
+        vix_modal::register::RegisterKind::Char,
+    );
+    assert_eq!(vix_clipboard::get().unwrap(), "before", "nothing left Vix");
+    assert_eq!(
+        a.modal_unnamed_text().as_deref(),
+        Some("secret"),
+        "p still pastes it"
+    );
+
+    // A newer copy anywhere wins, and the private copy is dropped.
+    vix_clipboard::set("newer").unwrap();
+    assert_eq!(a.modal_unnamed_text().as_deref(), Some("newer"));
+    assert!(a.modal_private_unnamed.is_none());
+
+    // From an ordinary buffer the unnamed register is the clipboard.
+    a.fhir_show(reply(200, r#"{"resourceType":"Patient","id":"p2"}"#, false));
+    a.modal_write_register("again".to_string(), vix_modal::register::RegisterKind::Char);
+    a.run_action("tools.http_fhir_clear");
+    assert!(a.modal_private_unnamed.is_none(), "clearing forgets it");
+    a.editor.new_tab();
+    a.modal_write_register("plain".to_string(), vix_modal::register::RegisterKind::Char);
+    assert_eq!(vix_clipboard::get().unwrap(), "plain");
+    assert!(a.modal_private_unnamed.is_none());
+}
+
+#[test]
+fn hot_exit_never_backs_up_a_result_tab() {
+    let dir = temp("t805-hot-exit");
+    let mut a = app_at(&dir).with_backup_dir(dir.join("backup"));
+    a.fhir_show(reply(
+        200,
+        r#"{"resourceType":"Patient","id":"MARK805"}"#,
+        false,
+    ));
+    a.editor.new_tab_with_content("ordinary draft\n");
+    a.poll_hot_exit();
+    a.flush_hot_exit();
+    let files: Vec<_> = std::fs::read_dir(dir.join("backup"))
+        .map_or_else(|_| Vec::new(), |d| d.flatten().map(|e| e.path()).collect());
+    assert_eq!(files.len(), 1, "only the ordinary draft: {files:?}");
+    for f in files {
+        let bytes = std::fs::read(f).unwrap();
+        assert!(!String::from_utf8_lossy(&bytes).contains("MARK805"));
+    }
+}

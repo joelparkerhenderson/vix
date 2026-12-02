@@ -1003,4 +1003,131 @@ mod net {
             )
         );
     }
+
+    // ---- T805: sensitive results are not retained ------------------------
+
+    /// An app whose every store (session, settings, hot-exit backups, local
+    /// history) is inside `state`, the isolated application storage.
+    fn isolated(root: &Path, state: &Path) -> App {
+        let mut app = App::new(root.to_path_buf(), Settings::default())
+            .with_session_path(state.join("session.toml"))
+            .with_settings_path(state.join("config.toml"))
+            .with_backup_dir(state.join("backup"));
+        app.local_history_root = Some(state.join("history"));
+        app.layout.editor = Rect::new(0, 0, 80, 24);
+        app
+    }
+
+    /// Every file under `dir` whose bytes contain `marker`.
+    fn files_holding(dir: &Path, marker: &str) -> Vec<PathBuf> {
+        let mut found = Vec::new();
+        let mut todo = vec![dir.to_path_buf()];
+        while let Some(at) = todo.pop() {
+            for entry in fs::read_dir(&at).into_iter().flatten().flatten() {
+                let path = entry.path();
+                if path.is_dir() {
+                    todo.push(path);
+                } else if fs::read(&path)
+                    .is_ok_and(|b| b.windows(marker.len()).any(|w| w == marker.as_bytes()))
+                {
+                    found.push(path);
+                }
+            }
+        }
+        found
+    }
+
+    /// Fetch a search Bundle, open one of its entries, and read a resource
+    /// the server answers with an `OperationOutcome` (an error view).
+    fn open_results(app: &mut App) {
+        app.run_action("tools.http_fhir_request");
+        type_str(app, "search Patient name=synthetic\n");
+        finish(app);
+        app.run_action("tools.http_fhir_bundle");
+        app.on_key(keycode(KeyCode::Down));
+        app.on_key(keycode(KeyCode::Enter));
+        app.run_action("tools.http_fhir_request");
+        type_str(app, "read Patient/zz\n");
+        finish(app);
+    }
+
+    /// T805 acceptance: synthetic results carrying a unique marker are opened
+    /// (a Bundle, an entry drilled into, an error view) beside an ordinary
+    /// unsaved document; through an idle pass, a crash and restart, and a
+    /// quit and restart, the isolated application storage and the recovery
+    /// prompt never hold the marker, while the ordinary document is
+    /// recovered each time.
+    #[test]
+    fn sensitive_results_are_not_retained_but_ordinary_work_is_recovered() {
+        let marker = format!("SYNTH-T805-{}", std::process::id());
+        let bundle = format!(
+            r#"{{"resourceType":"Bundle","type":"searchset","entry":[
+                {{"resource":{{"resourceType":"Patient","id":"s1","name":[{{"text":"{marker} Alpha"}}]}}}},
+                {{"resource":{{"resourceType":"Observation","id":"o1","valueString":"{marker} value"}}}}]}}"#
+        );
+        let outcome = format!(
+            r#"{{"resourceType":"OperationOutcome","issue":[{{"severity":"error","code":"not-found","diagnostics":"{marker} unknown"}}]}}"#
+        );
+        let (base, server) = serve(vec![
+            (200, bundle.clone()),
+            (404, outcome.clone()),
+            (200, bundle),
+            (404, outcome),
+        ]);
+        let dir = workspace(&base);
+        let state = dir.join("state");
+        let draft = "ordinary unsaved draft\n";
+
+        // Idle, then a crash.
+        let mut app = isolated(&dir, &state);
+        app.open_stdin_buffer(draft);
+        open_results(&mut app);
+        let results = app
+            .editor
+            .tabs
+            .iter()
+            .filter(|t| t.text().contains(&marker))
+            .count();
+        assert_eq!(results, 4, "Bundle, entry, outcome JSON and its issues");
+        assert!(
+            app.editor
+                .tabs
+                .iter()
+                .filter(|t| t.text().contains(&marker))
+                .all(vix::editor::Tab::is_memory_only)
+        );
+        app.poll_hot_exit();
+        assert_eq!(fs::read_dir(state.join("backup")).unwrap().count(), 1);
+        assert_eq!(files_holding(&dir, &marker), Vec::<PathBuf>::new());
+        drop(app);
+
+        // Restart: only the ordinary document is offered back.
+        let mut app = isolated(&dir, &state);
+        app.offer_untitled_recovery();
+        let offer = app.confirm.as_ref().expect("the draft is offered back");
+        assert!(!offer.message.contains(&marker));
+        let screen = draw_frame(&mut app, 100, 30);
+        assert!(!screen.contains(&marker), "{screen}");
+        app.on_key(key('r'));
+        assert!(!app.recovery_pending());
+        assert_eq!(app.editor.active_tab().unwrap().text(), draft);
+        assert!(app.editor.tabs.iter().all(|t| !t.text().contains(&marker)));
+
+        // The same results again, then a quit.
+        open_results(&mut app);
+        app.poll_hot_exit();
+        app.on_exit();
+        drop(app);
+        assert_eq!(files_holding(&dir, &marker), Vec::<PathBuf>::new());
+
+        // Restart: the draft (still unsaved) comes back once more.
+        let mut app = isolated(&dir, &state);
+        app.offer_untitled_recovery();
+        assert!(app.recovery_pending() || app.confirm.is_some());
+        app.on_key(key('r'));
+        assert!(app.editor.tabs.iter().any(|t| t.text() == draft));
+        assert!(app.editor.tabs.iter().all(|t| !t.text().contains(&marker)));
+        assert_eq!(files_holding(&dir, &marker), Vec::<PathBuf>::new());
+        assert_eq!(server.join().unwrap().len(), 4);
+    }
 }

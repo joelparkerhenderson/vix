@@ -314,6 +314,26 @@ pub struct Tab {
     /// Hot-exit bookkeeping (T629): the untitled buffer's session id and
     /// what was last backed up, so an idle pass skips an unchanged buffer.
     pub backup: BackupMark,
+    /// How long this buffer's text may live (T805): [`Retention::Ordinary`]
+    /// for everything except sensitive results (a FHIR reply and what is
+    /// opened from it), which stay in memory until saved.
+    pub retention: Retention,
+}
+
+/// How long a [`Tab`]'s text may live (T805).
+///
+/// A sensitive result (protected health information from a FHIR server) is
+/// held in memory only: hot exit never backs it up, so it is gone after a
+/// crash or a quit unless the user saved it. Saving it (Save As) is the
+/// deliberate export, after which the tab is an ordinary file.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum Retention {
+    /// An ordinary buffer: unsaved text is backed up for crash recovery.
+    #[default]
+    Ordinary,
+    /// In memory only until saved: never backed up, never restored.
+    MemoryOnly,
 }
 
 /// What hot exit (T629) knows about a [`Tab`]'s backup.
@@ -369,6 +389,12 @@ impl Tab {
     /// Whether this is a PDF tab (T803), in either view.
     pub fn is_pdf(&self) -> bool {
         self.pdf.is_some()
+    }
+
+    /// Whether this buffer's text lives in memory only until saved (T805):
+    /// hot exit skips it and nothing restores it.
+    pub fn is_memory_only(&self) -> bool {
+        self.retention == Retention::MemoryOnly
     }
 
     /// Whether this buffer belongs to someone else's Cowork session (its path
@@ -696,6 +722,7 @@ impl Editor {
             encoding: vix_encoding::TextEncoding::UTF8,
             disk_stamp: DiskStamp::Unknown,
             backup: BackupMark::default(),
+            retention: Retention::Ordinary,
         });
         self.active = self.tabs.len() - 1;
     }
@@ -708,7 +735,9 @@ impl Editor {
 
     /// Like [`Editor::new_tab_with_content`], but highlighted as the language of
     /// `name_hint` (a file name such as `response.json`) while the tab stays
-    /// untitled -- it has no path, so it is never written or restored.
+    /// untitled. Like any unsaved buffer it is backed up for crash recovery
+    /// (hot exit) unless its [`Tab::retention`] is [`Retention::MemoryOnly`]
+    /// (see [`Editor::new_memory_only_tab`]).
     pub fn new_tab_with_content_as(&mut self, content: &str, name_hint: Option<&str>) {
         let editor = make_editor(name_hint.map(Path::new), content, self.flags, &self.indent);
         self.tabs.push(Tab {
@@ -724,8 +753,19 @@ impl Editor {
             encoding: vix_encoding::TextEncoding::UTF8,
             disk_stamp: DiskStamp::Unknown,
             backup: BackupMark::default(),
+            retention: Retention::Ordinary,
         });
         self.active = self.tabs.len() - 1;
+    }
+
+    /// Like [`Editor::new_tab_with_content_as`], but the tab's text lives in
+    /// memory only until it is saved (T805: a sensitive result, never backed
+    /// up or restored). Becomes the active tab.
+    pub fn new_memory_only_tab(&mut self, content: &str, name_hint: Option<&str>) {
+        self.new_tab_with_content_as(content, name_hint);
+        if let Some(tab) = self.tabs.last_mut() {
+            tab.retention = Retention::MemoryOnly;
+        }
     }
 
     /// Open an image file in a tab, rendered with the given protocol.
@@ -757,6 +797,7 @@ impl Editor {
             encoding: vix_encoding::TextEncoding::UTF8,
             disk_stamp: DiskStamp::Unknown,
             backup: BackupMark::default(),
+            retention: Retention::Ordinary,
         });
         self.active = self.tabs.len() - 1;
     }
@@ -944,6 +985,7 @@ impl Editor {
             encoding,
             disk_stamp,
             backup: BackupMark::default(),
+            retention: Retention::Ordinary,
         };
 
         if preview && let Some(i) = self.tabs.iter().position(|t| t.preview) {
@@ -1159,6 +1201,9 @@ impl Editor {
         // Save As has its own overwrite question; no version check.
         self.write_to(idx, &path, opts, DiskStamp::Unknown)?;
         self.tabs[idx].path = Some(path.clone());
+        // Saved under a name the user chose: the deliberate export (T805),
+        // after which the buffer is an ordinary file.
+        self.tabs[idx].retention = Retention::Ordinary;
         Ok(path)
     }
 
