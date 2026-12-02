@@ -66,6 +66,9 @@ this only matters when two layers are open at once. The cases that moved:
   if/else-if chain and are now stacked in that same order.
 - A host's Cowork share confirmation is its own row (`CoworkConfirm`) just
   above the shared terminal, so it still answers before the terminal.
+- The notebook view (`Notebook`, T804) sits below `Prompt` and `Confirm`
+  too, after the rebase overlay: running a cell can ask the Jupyter trust
+  question and open the kernel picker, both of which must answer over it.
 - The Git changes panel (`GitPanel`) sits below `Prompt` and `Confirm`,
   beside the rebase overlay (T792). Its Discard (`d`) and smart-commit (`c`
   with nothing staged, T577) confirmations open while the panel stays up.

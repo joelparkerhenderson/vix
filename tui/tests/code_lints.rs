@@ -43,7 +43,7 @@ use std::path::{Path, PathBuf};
 const PRINT_ALLOWED: &[(&str, usize, &str)] = &[
     (
         "tui/src/entry.rs",
-        13,
+        15,
         "the `vix` command-line entry point: `--version`, `--json`, usage errors and \
          start-up failures print to stdout/stderr before or after the TUI owns the terminal",
     ),
