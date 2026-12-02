@@ -1045,3 +1045,13 @@ renameat
 wordcount
 asciinema
 charmbracelet
+# spec/lessons/openidea (OpenIDEA research, T900–T907)
+openidea
+evals
+specta
+expui
+WASI
+wasmtime
+Lezer
+vsdbg
+vtsls

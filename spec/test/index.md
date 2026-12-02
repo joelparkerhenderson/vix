@@ -311,6 +311,17 @@ benchmark what runs once at startup or what is dominated by I/O. See
 [`docs/performance/index.md`](../../docs/performance/index.md) for one
 machine's baseline numbers.
 
+**Planned, not built (T900, T901).** Everything above is measured from inside
+the process. Two additions are agreed as tasks, from
+[the OpenIDEA lessons](../lessons/openidea/index.md): an outside-in comparison
+(`scripts/bench-compare`, T900) that launches the release `vix` and other
+editors on the same project and records first frame, ready, memory of the
+whole process tree, CPU and quit time, keeping every attempt and stating the
+machine, versions and cache state beside every published number; and budgets
+for the user-facing Criterion bench ids with a relative tolerance and an
+absolute floor (`scripts/bench-budgets`, T901), set by the maintainer. Both run
+on demand; neither becomes a timing threshold in `scripts/check` or CI.
+
 A benchmark shows how fast a path is; whether work stays off the input
 thread is a correctness property and gets a deterministic test instead. The
 pattern (T869, `tui/tests/authority_search.rs`): install an authority whose

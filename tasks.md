@@ -11302,6 +11302,115 @@ Fix boundaries of everyday edits before adding Vi features.
 - [x] **T884 — Lost PTY output on macOS, and two order- or load-dependent tests.** (Done: (1) the child's exit was the last close of the PTY slave, because `spawn_pty` dropped Vix's copy right after spawning, and on macOS a line still unread then was gone (`/bin/echo` run directly lost 110 of 6000 under 32 busy loops; `sh -c echo` none, it starts slower). An exit watcher thread now holds the slave until the child has exited (checked every `EXIT_POLL`, 50 ms), then closes it, so the reader reads to EOF and `alive` turns false after the last byte; the child is shared behind a mutex so Drop and restart never signal a reaped pid. Every terminal tab, OC exec and SSH session goes through `Terminal::open_command`; the tasks runner and ACP terminals use pipes, not this PTY. New test `a_child_that_prints_and_exits_at_once_loses_nothing` (320 children): `scripts/flaky-hunt -l cpus` failed 9 of 10 runs (25 lines lost) before, 0 of 30 after. (2) The stand-in kernel set its SIGINT `trap` after publishing its connection file; a SIGINT that came while `sh` still waited for the publishing `mv` was ignored (bash ignores a SIGINT its foreground child does not die of), so the script looped for ever and the test saw no event. Not seen in 40 hunt runs under 32 busy loops (the window is the `mv`'s exit), but a 1 s pause after publishing failed 3 of 3 with the same "timed out; saw []"; the trap now comes first (`write_script_with_setup`) and the same pause passes. (3) `vix_menu::menus()` is cached on first use and filtered by build capability once `App::new` has called `set_action_filter`; a default build has no `ai-agents`, so the leaf vanished whenever a test that builds an `App` ran first. A test that sets the filter first failed every time with `--test-threads=1`; the catalog tests now read the new, never filtered `vix_menu::all_menus()`, and `the_menu_ids_ignore_the_build_action_filter` keeps it so.) Three problems the flake hunt (2ec7f154, spec/test "Flaky tests") and a later gate turned up. (1) Product bug: on macOS, output a short-lived child writes to a Vix PTY (`printenv`, a failing `ssh`, an OC `exec`) is lost now and then when the child exits and the PTY closes before Vix's reader thread has read it; `vix-terminal` (which every terminal tab, OC exec and SSH session goes through) should always deliver the last bytes and report the exit only after them, with a test that reproduces the loss. (2) `crates/vix-jupyter/tests/launched_kernel.rs` `interrupt_by_signal_reaches_the_launched_process` failed once under load ("timed out; saw []"): find the real cause with `scripts/flaky-hunt` and make it deterministic. (3) `tui/tests/action_catalog.rs` `every_dispatchable_action_is_titled_by_the_menu_the_catalog_or_the_palette` failed in a full gate with `["ai.agent_conversations"]` uncovered, though that id has a menu leaf and the test passes alone: find the global state another test in `vix-tui --test main` changes and make the test independent of it. No retries (spec/test "Flaky tests").
 - [x] **T885 — Two gate flakes at load ~10: `failed to openpty` in `vix-terminal` and a `launched_kernel.rs` timeout.** (Done, branch `test/flake-hunt-2`. (1) No PTY leak: no orphaned child held a PTY and `/dev/ttys*` stayed near 36 of `kern.tty.ptmx_max` 511 while twelve copies of the `vix-terminal` test binary looped at load 35; the failure was macOS `openpty` returning the kernel-internal `EREDRIVEOPEN` (-6) while other PTYs were being opened (6 runs in 120). Product fix: `spawn_pty` tries the open up to `OPENPTY_TRIES` (5) times with a doubling `OPENPTY_PAUSE` (25 ms), then reports "could not open a pseudo-terminal (tried 5 times): <cause>"; `open_retrying` is unit-tested with a fake opener. 0 in 1440 runs after. The same hunt found `typed_text_reaches_the_shell_and_echoes` failing 2 in 480 when `cat`'s copy of the pasted line landed between the echoed `z` and `q`; it now waits for both copies first (0 in 480). (2) Two causes. First the free-port race: Vix picks five TCP ports and releases them, and another socket took one before the fake kernel bound it (`AddrInUse`, 3 runs in 300, in three different tests); the tests now launch on IPC, Vix's Unix transport (scratch under `/tmp` when `TMPDIR` is too long for a socket path), and the restart tests bind a new fake after the relaunch because Vix clears the old socket files. Then a product bug, 7 in 2400 runs of `restarting_a_kernel_vix_did_not_launch_asks_it_to_restart` at load 50: `Worker::stop` for an attached kernel ended its grace wait on any `shutdown_reply`, so the restart's unread reply ended it at once and the sockets were dropped before the shutdown request was written. It now waits for the reply whose parent is its own request id; new test `shutting_down_an_attached_kernel_waits_for_its_own_reply` (restart and shutdown back to back, the fake answers the shutdown 500 ms late) failed 2 of 2 before, and the target test passed 2400 of 2400 after, the whole file 480 of 480. `next_control` reports the handle's events on a timeout. Hunt note: copies started as `sh` background jobs inherit an ignored SIGINT, which fails every SIGINT test; reset it with perl. spec/test "Flaky tests", crates/vix-terminal/spec, crates/vix-jupyter/spec.) Found in T803's gates; no retries in tests or CI.
 
+## Run AA — lessons from OpenIDEA (2026-12-02)
+
+Spec: [`spec/lessons/openidea`](spec/lessons/openidea/index.md). OpenIDEA
+(an IntelliJ-style IDE in Rust and Tauri) publishes measured, reproducible
+evidence: an outside-in benchmark against IntelliJ, budgets for every hot path,
+evals on real language servers with pinned versions, and per-language run and
+debug smoke on fixtures. Vix's evidence is in-process only. These tasks adopt
+the method, not the product. Ranked; T900–T902 first. None of them adds a
+timing threshold to `scripts/check` (spec/test "Benchmarking": timing on a
+shared machine is not a gate).
+
+- [ ] **T900 — Outside-in comparison benchmark.** A new `scripts/bench-compare`
+  launches real editors on the same project, from the outside and the same way
+  for each: release `vix` (in a PTY of a fixed size), and whichever of Helix,
+  Neovim and Zed are installed, listed in one data file with each app's
+  command, readiness marker and quit command. Per run it records time to the
+  first frame that shows the project (a screen-text marker for terminal
+  editors, the window title for GUIs), time to ready (the process tree's CPU
+  under a threshold for a quiet period), peak and final RSS (USS where the OS
+  reports it) summed over every process the launch started, language servers
+  included, CPU time until ready, idle CPU and time to quit. Apps run
+  interleaved in rotating order after warmups; every attempt, failed ones
+  included, is kept with its reason under a results directory as JSON and a
+  Markdown report giving median (min–max) and valid/attempted per metric; an
+  instance already running is refused, never killed. Acceptance: a self-test
+  drives a fake app (prints a marker, idles, exits on SIGTERM) on macOS and
+  Linux, including a crash and a timeout that each fail the run with a reason;
+  one run on this repository and on one mid-size open-source project, with
+  the machine, versions, cache state and run count, goes into
+  [`docs/performance`](docs/performance/index.md); no comparison number is
+  published anywhere without those conditions beside it. Spec: spec/test
+  "Benchmarking", [lessons](spec/lessons/openidea/index.md).
+- [ ] **T901 — Budgets for the Criterion benches.** A budgets file names an
+  upper bound (mean, microseconds) for each user-facing bench id
+  (`editor/keystroke`, `editor/open`, `workspace_search/first_result`,
+  `palette/fuzzy`, `render_ops` redraws, and the crate benches on the
+  keystroke path), with a relative regression tolerance (20 %) against a saved
+  local baseline and an absolute floor so noise in microsecond numbers does
+  not fail. `scripts/bench-budgets` reads `target/criterion/` and reports
+  over-budget and regressed ids; it never runs in `scripts/check` or CI.
+  Acceptance: self-tests with fabricated Criterion estimates (under budget,
+  over budget, a regression inside the floor, a missing bench); the budgets
+  are set from a measured run recorded in docs/performance; the file says
+  budgets are changed by the maintainer only, and AGENTS.md's topic guide on
+  benchmarks says the same. Spec: spec/test "Benchmarking".
+- [ ] **T902 — Real-server language smoke with pinned versions.** One file
+  pins the language server versions the smoke uses (rust-analyzer, basedpyright
+  or pyright, typescript-language-server or vtsls, gopls, clangd). An ignored
+  test per language drives the real `App` against a small fixture: completion
+  at a member, go to definition (in project and in a dependency), references,
+  hover, a diagnostic with its quick fix applied, rename across files and
+  format, checking the result, not just that a reply came. A script runs one
+  language or all, and skips a language whose pinned server is missing with a
+  line saying so. Acceptance: every language listed passes on the
+  maintainer's machine with the pinned versions; a deliberately broken
+  position mapping (UTF-16 column) fails at least one case; expected results
+  live beside the fixtures and are changed by people, not to make a run pass.
+  Spec: [`crates/vix-lsp/spec`](crates/vix-lsp/spec/index.md), spec/test.
+- [ ] **T903 — Language fixtures and real-adapter run and debug smoke.**
+  Fixture projects for Rust, Python, Go, C and TypeScript, each with passing
+  tests, an opt-in failing test (an environment variable), a `TODO` and one
+  intentional warning, so every feature has something to show. An ignored
+  smoke per language runs the fixture and its tests through `vix-tasks` and
+  the test runner (run, run tests, rerun failed) and debugs its entry point
+  with the real adapter (CodeLLDB or lldb-dap, debugpy, Delve, lldb-dap or
+  gdb, js-debug): set a breakpoint, stop at it, read frames and a variable,
+  evaluate an expression, step over, resume to exit. Acceptance: each step is
+  asserted on what the user would see; a missing adapter skips with its
+  install hint; the fixtures reuse or extend the demo workspace rather than
+  duplicating it where one fits. Spec: [`crates/vix-dap/spec`](crates/vix-dap/spec/index.md),
+  [`crates/vix-tasks/spec`](crates/vix-tasks/spec/index.md).
+- [ ] **T904 — Keymap parity against upstream definitions.** A test table of
+  IntelliJ macOS and Windows bindings checked against the action ids and
+  shortcuts in IntelliJ's own keymap files (Apache-2.0; cite the
+  intellij-community commit), and the VS Code keymaps against VS Code's
+  default keybindings (MIT; cite the release). Each deliberate deviation (a
+  terminal cannot send `Cmd`; a key Vix uses for something else) is a row
+  with its reason. Acceptance: the test fails when a listed binding changes;
+  [`docs/vix-for-intellij-users`](docs/vix-for-intellij-users/index.md) names
+  the upstream versions checked. Spec: [`crates/vix-keymap-model/spec`](crates/vix-keymap-model/spec/index.md).
+- [ ] **T905 — The IDE parity table becomes a ledger.** Each row of
+  [`spec/ide-parity`](spec/ide-parity/index.md) gets a status (covered,
+  partial, won't), the action id or test that proves "covered", and a reason
+  for every "won't"; a new "Won't do" section lists what Vix will not build
+  and why (GUI designers, profilers, a ReSharper-like engine). A test fails
+  when a "covered" row names an action id the catalog does not have.
+  Acceptance: the "signal, not an audit" caveat is gone because every row is
+  checked; the user-facing [IDE parity page](docs/ide-parity/index.md) shows
+  the same statuses.
+- [ ] **T906 — Evidence by kind of change.** A table in
+  [`agents/workflow.md`](agents/workflow.md) of what a task's "Done" note and
+  its merge message must cite: a bug fix, a test that failed before; a visible
+  change, a snapshot or a tmux capture before and after; a performance
+  change, before/after numbers on one machine with the command; LSP or DAP,
+  the smoke output (T902, T903); settings or persisted data, the behavior
+  starting from the previous release's files; docs or refactors, the commands
+  run and "no visible change". Acceptance: the maintainer agrees the table
+  (it changes the landing rules), and the next ten landed tasks follow it.
+- [ ] **T907 — Language server install hints, alternatives and additions.**
+  Verify first what `vix_lsp::defaults::BUILTINS` already supports. Then:
+  every built-in server has an install hint shown when it is missing (as the
+  rust-analyzer proxy message does), a language may list alternatives (the
+  first installed one runs; a setting can pick one) and additions that run
+  beside the main server only in projects that use them (Ruff beside
+  basedpyright when a Ruff configuration exists; Biome beside the TypeScript
+  server). Acceptance: a test per rule with fake servers on `PATH`; the
+  settings reference documents the choice; all locales for the new messages.
+  Spec: [`crates/vix-lsp/spec`](crates/vix-lsp/spec/index.md).
+
 ## Ideas backlog (unscoped)
 
 Bigger or more speculative than the tasks above — not yet sized, not yet

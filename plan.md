@@ -685,6 +685,29 @@ in the save-warning task. The [worldwide spec](spec/worldwide/index.md#acceptanc
 defines the outcomes and [Run X in the checklist](tasks.md#run-x--worldwide-editing)
 gives each change a reproducible acceptance case.
 
+## Lessons from OpenIDEA (2026-12-02)
+
+[OpenIDEA](https://github.com/l0ng-ai/openidea) rebuilds the IntelliJ way of
+working as a Tauri app with a Rust core. In six weeks it reached about 4,900
+commits and 11,700 stars. Its lesson for Vix is **how it proves what it
+claims**, not its feature list: an outside-in benchmark against the incumbent
+with the conditions stated, budgets for every hot path, evals on real language
+servers with pinned versions and human-owned goldens, per-language fixtures
+with run and debug smoke, and a rule for what evidence each kind of change
+carries. Full notes: [`spec/lessons/openidea`](spec/lessons/openidea/index.md).
+
+| Takeaway | Where it fits | Tasks |
+| --- | --- | --- |
+| Measure from the outside, against other editors, with conditions | Phase 0 safety net and the "core UX before breadth" focus: startup, memory and quit are what a first-hour user feels | T900, T901 |
+| Prove language features against real servers and adapters | Run Q IDE parity and the first-hour gaps (LSP, DAP) | T902, T903, T907 |
+| Parity as a checked ledger with a "won't do" list | [`spec/ide-parity`](spec/ide-parity/index.md), keymaps | T904, T905 |
+| Evidence by kind of change | The landing workflow in [`agents/workflow.md`](agents/workflow.md) | T906 |
+
+Not adopted: a webview front end, a WebAssembly plugin runtime (borrow its
+capability model only if a script ever gets file, network or process
+access), an incumbent's name in the product's name, and throughput as a goal.
+Timing checks stay out of `scripts/check`.
+
 ## Sequencing & dependencies
 
 - Phase 0 first, in full — it is cheap (~days) and everything else leans on
