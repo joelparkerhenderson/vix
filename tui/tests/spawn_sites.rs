@@ -64,6 +64,11 @@ const ALLOWED: &[(&str, &str, &str)] = &[
         "`ssh` feature (implies `process`), enabled only by root `tasks`",
     ),
     (
+        "crates/vix-authority/src/container/ssh_exec.rs",
+        "`SshContainerAuthority` (T798): every operation runs `ssh … HOST ENGINE exec` (argv only, no local shell), and `ENGINE start` on the host to restart a stopped container on reconnect",
+        "`ssh` feature (implies `process`), enabled only by root `tasks`",
+    ),
+    (
         "crates/vix-authority/src/agent/client.rs",
         "`AgentClient::spawn` (T717): starts the remote agent's transport (`ssh … vix --remote-agent`) from a caller-built `Command`",
         "`process` feature, enabled only by root `tasks` and each spawning crate's `process`",

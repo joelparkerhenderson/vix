@@ -14,6 +14,12 @@
 //! Dockerfile, features and lifecycle commands, so it is asked for first
 //! (the T714 trust gate for a workspace that is still local), and the
 //! container workspace that results counts as trusted.
+//!
+//! In an `ssh://` workspace (T798) the same command runs **on the host**,
+//! through the SSH authority, because the workspace is bind-mounted from the
+//! host's disk and the engine is the host's; the CLI and the engine are
+//! looked up there first, and the result opens as an `ssh+docker://`
+//! workspace whose transport chains both hops.
 
 #![cfg_attr(
     not(test),
@@ -30,8 +36,10 @@
 use std::path::PathBuf;
 use std::time::Instant;
 
-use vix_authority::container::{ContainerTarget, ExecKind};
+use vix_authority::container::{ContainerTarget, ExecKind, SshContainerTarget};
 use vix_authority::remote::RemoteTarget;
+use vix_authority::ssh::SshTarget;
+use vix_authority::{Authority, ProcessSpec};
 use vix_input::{KeyCode, KeyEvent};
 
 use crate::oci::devcontainer;
@@ -86,7 +94,10 @@ impl App {
     /// **OC → Reopen in Dev Container**: check for a configuration and the
     /// CLI, then ask before building.
     pub(in crate::app) fn oc_devcontainer_reopen(&mut self) {
-        if self.remote.session.is_some() {
+        // Locally, or on the host of an SSH workspace (T798); never from a
+        // container, nor while the connection is lost.
+        let host = self.remote_ssh_host();
+        if self.remote.session.is_some() && host.is_none() {
             self.status = t!("status.devcontainer_remote").to_string();
             return;
         }
@@ -102,7 +113,19 @@ impl App {
             self.status = t!("status.devcontainer_none").to_string();
             return;
         };
-        if self.devcontainer_cli().is_none() {
+        if let Some(host) = &host {
+            let name = vix_authority::remote::RemoteTarget::Ssh(host.clone()).label();
+            if !vix_authority::can_run(&*auth, &self.host_devcontainer_cli()) {
+                self.messages
+                    .error(t!("msg.devcontainer_cli_missing_host", host = name).to_string());
+                return;
+            }
+            if self.host_engine(&*auth).is_none() {
+                self.messages
+                    .error(t!("msg.devcontainer_engine_missing_host", host = name).to_string());
+                return;
+            }
+        } else if self.devcontainer_cli().is_none() {
             self.messages
                 .error(t!("msg.devcontainer_cli_missing").to_string());
             return;
@@ -125,6 +148,38 @@ impl App {
             .devcontainer_cli
             .clone()
             .or_else(|| crate::fileops::which_on_path("devcontainer"))
+    }
+
+    /// The `devcontainer` CLI on an SSH host (T798): the one a test set (a
+    /// path there), else the name, looked up on the host's `PATH`.
+    fn host_devcontainer_cli(&self) -> String {
+        self.remote
+            .devcontainer_cli
+            .as_ref()
+            .map_or_else(|| "devcontainer".to_string(), |p| p.display().to_string())
+    }
+
+    /// The engine on an SSH host (T798), and its program there: the
+    /// `oc_engine` setting when it names Docker or Podman, else `docker`
+    /// when the host has it, else `podman`. `None`: the host has neither.
+    /// A test's engine override is the program on the host.
+    fn host_engine(&self, auth: &dyn Authority) -> Option<(ExecKind, String)> {
+        let program = |kind: ExecKind| {
+            self.remote
+                .exec_options
+                .as_ref()
+                .and_then(|o| o.program.as_ref())
+                .map_or_else(|| kind.program().to_string(), |p| p.display().to_string())
+        };
+        let kinds: &[ExecKind] = match Engine::from_name(&self.settings.oc_engine) {
+            Some(Engine::Docker) => &[ExecKind::Docker],
+            Some(Engine::Podman) => &[ExecKind::Podman],
+            _ => &[ExecKind::Docker, ExecKind::Podman],
+        };
+        kinds.iter().find_map(|&kind| {
+            let p = program(kind);
+            vix_authority::can_run(auth, &p).then_some((kind, p))
+        })
     }
 
     /// `y` builds and opens the dev container; `n` or Esc doesn't. Keys
@@ -155,6 +210,10 @@ impl App {
     /// Run `devcontainer up` and connect to the container it reports, in
     /// the background.
     fn devcontainer_up(&mut self, config_path: &std::path::Path) {
+        if let Some(host) = self.remote_ssh_host() {
+            self.devcontainer_up_on_host(config_path, host);
+            return;
+        }
         let Some(cli) = self.devcontainer_cli() else {
             self.messages
                 .error(t!("msg.devcontainer_cli_missing").to_string());
@@ -211,19 +270,82 @@ impl App {
     }
 }
 
-/// A failed `devcontainer up`, in one line: its last line of output (the
-/// CLI logs to stderr and ends with the reason).
+impl App {
+    /// Run `devcontainer up` on the SSH host `host` (T798), in the remote
+    /// workspace root, and connect to the host's container it reports
+    /// through both hops, in the background.
+    fn devcontainer_up_on_host(&mut self, config_path: &std::path::Path, host: SshTarget) {
+        let auth = crate::authority::current();
+        let Some((kind, engine)) = self.host_engine(&*auth) else {
+            let name = vix_authority::remote::RemoteTarget::Ssh(host).label();
+            self.messages
+                .error(t!("msg.devcontainer_engine_missing_host", host = name).to_string());
+            return;
+        };
+        let cli = self.host_devcontainer_cli();
+        let docker_path = (kind == ExecKind::Podman).then_some(engine);
+        let config = auth
+            .read_to_string(config_path)
+            .ok()
+            .and_then(|text| devcontainer::parse_config(&text).ok())
+            .unwrap_or_default();
+        let root = self.root.clone();
+        let basename = root
+            .file_name()
+            .map_or_default(|n| n.to_string_lossy().into_owned());
+        let options = self.connect_options();
+        let label = config
+            .name
+            .clone()
+            .unwrap_or_else(|| t!("ui.devcontainer").to_string());
+        self.start_remote_job(label, false, move || {
+            let failed = |e: &dyn std::fmt::Display| {
+                t!("msg.devcontainer_failed", error = e.to_string()).to_string()
+            };
+            let args = devcontainer::up_argv(&root.to_string_lossy(), docker_path.as_deref())
+                .map_err(|e| failed(&e))?;
+            let spec = ProcessSpec::new(&cli).args(&args).current_dir(&root);
+            let out = auth
+                .command(&spec)
+                .and_then(|mut cmd| cmd.output())
+                .map_err(|e| failed(&e))?;
+            if !out.status.success() {
+                return Err(failed(&last_line(&String::from_utf8_lossy(&out.stderr))));
+            }
+            let up = devcontainer::parse_up(&String::from_utf8_lossy(&out.stdout))
+                .map_err(|e| failed(&e))?;
+            let folder = devcontainer::workspace_folder(&up, &config, &basename);
+            let user = up.remote_user.clone().or(config.remote_user);
+            let bad = |e: vix_authority::ssh::TargetError| failed(&e);
+            let mut container = ContainerTarget::new(kind, &up.container_id).map_err(bad)?;
+            if let Some(user) = user {
+                container = container.with_user(&user).map_err(bad)?;
+            }
+            let container = container.with_path(&folder).map_err(bad)?;
+            let target = SshContainerTarget::new(host, container).map_err(bad)?;
+            connect_worker(RemoteTarget::SshContainer(target), &options, true)
+        });
+        self.status = t!("status.devcontainer_building").to_string();
+    }
+}
+
+/// The last non-empty line of `text`, at most 300 characters (the
+/// `devcontainer` CLI logs to stderr and ends with the reason).
+fn last_line(text: &str) -> String {
+    let last = text
+        .lines()
+        .rev()
+        .find(|l| !l.trim().is_empty())
+        .unwrap_or_default();
+    last.chars().take(300).collect()
+}
+
+/// A failed `devcontainer up`, in one line: its last line of output.
 fn up_error(e: &OciError) -> String {
     match e {
         OciError::NotInstalled => t!("msg.devcontainer_cli_missing").to_string(),
         OciError::Failed { stderr, .. } => {
-            let last = stderr
-                .lines()
-                .rev()
-                .find(|l| !l.trim().is_empty())
-                .unwrap_or_default();
-            let last: String = last.chars().take(300).collect();
-            t!("msg.devcontainer_failed", error = last).to_string()
+            t!("msg.devcontainer_failed", error = last_line(stderr)).to_string()
         }
         other => t!("msg.devcontainer_failed", error = other).to_string(),
     }
@@ -328,7 +450,8 @@ mod tests {
             Some("done")
         );
 
-        // Already inside a remote workspace.
+        // An SSH workspace (T798) builds on the host: here the local
+        // authority stands in for it, and the CLI is not there.
         let target =
             vix_authority::ssh::SshTarget::parse(&format!("ssh://me@box{}", dir.display()))
                 .unwrap();
@@ -336,8 +459,61 @@ mod tests {
         b.adopt_remote(target);
         b.confirm = None;
         b.oc_devcontainer_reopen();
+        assert!(b.confirm.is_none());
+        assert_eq!(
+            b.messages.items.last().map(|m| m.text.clone()),
+            Some(t!("msg.devcontainer_cli_missing_host", host = "me@box").to_string())
+        );
+        // The CLI there, but no engine (the override names a missing one).
+        let mut b = app_at(&dir)
+            .with_devcontainer_cli("/bin/sh")
+            .with_exec_options(
+                vix_authority::container::ExecOptions::default()
+                    .with_program("/nonexistent/engine"),
+            );
+        b.adopt_remote(
+            vix_authority::ssh::SshTarget::parse(&format!("ssh://me@box{}", dir.display()))
+                .unwrap(),
+        );
+        b.confirm = None;
+        b.oc_devcontainer_reopen();
+        assert!(b.confirm.is_none());
+        assert_eq!(
+            b.messages.items.last().map(|m| m.text.clone()),
+            Some(t!("msg.devcontainer_engine_missing_host", host = "me@box").to_string())
+        );
+        // Both there: it asks.
+        let mut b = app_at(&dir)
+            .with_devcontainer_cli("/bin/sh")
+            .with_exec_options(
+                vix_authority::container::ExecOptions::default().with_program("/bin/sh"),
+            );
+        b.adopt_remote(
+            vix_authority::ssh::SshTarget::parse(&format!("ssh://me@box{}", dir.display()))
+                .unwrap(),
+        );
+        b.confirm = None;
+        b.oc_devcontainer_reopen();
+        assert_eq!(
+            b.confirm.as_ref().map(|c| c.kind),
+            Some(ConfirmKind::DevcontainerUp)
+        );
+        // A lost connection, or a workspace that is a container already:
+        // nothing to build from.
+        b.confirm = None;
+        b.note_remote_error(&std::io::Error::new(
+            std::io::ErrorKind::NotConnected,
+            "gone",
+        ));
+        b.oc_devcontainer_reopen();
         assert_eq!(b.status, t!("status.devcontainer_remote").to_string());
         assert!(b.confirm.is_none());
+        let mut c = app_at(&dir).with_devcontainer_cli("/bin/sh");
+        c.adopt_remote(vix_authority::container::ContainerTarget::parse("docker://web/x").unwrap());
+        c.confirm = None;
+        c.oc_devcontainer_reopen();
+        assert_eq!(c.status, t!("status.devcontainer_remote").to_string());
+        assert!(c.confirm.is_none());
     }
 
     /// Keys typed ahead of the question are ignored; `n` and Esc cancel; other

@@ -2,7 +2,8 @@
 
 **Status:** in progress (proposed 2026-10-28; T710–T717 and T719 done; T718
 containers, Kubernetes, WSL and dev containers done 2026-10-30, with real
-Kubernetes/WSL runs left as T718a/T718b). User guide:
+Kubernetes/WSL runs left as T718a/T718b; T798 dev containers on an SSH host
+done 2026-12-02). User guide:
 [`docs/remote-editing`](../../docs/remote-editing/index.md). Tasks T710–T719 in
 [`tasks.md`](../../tasks.md). Promotes the "Remote/SSH editing" Ideas-backlog
 entry, which already names Fresh's *authority* design as the model.
@@ -152,6 +153,7 @@ Done 2026-10-30. Details:
   `/workspaces/<name>`). Because the user just agreed to run its code, that
   workspace is trusted at once. Vix does not implement the Dev Container
   specification; `vix-oci::devcontainer` reads only those fields (JSONC).
+  In an SSH workspace it builds on the host instead (T798, below).
 - **Trust.** Every container workspace is untrusted until trusted, keyed by
   its name and path, exactly as an SSH one (except the dev container case
   above).
@@ -162,6 +164,58 @@ Done 2026-10-30. Details:
   actually prints, recorded in the container spec) and has a GitHub-only CI
   job that has not run yet; WSL is tested against the fake engine only, and
   T718b (a real WSL host) remains.
+
+## Dev containers on an SSH host (T798)
+
+Done 2026-12-02. The VS Code combination: connect to a host over SSH, find
+the `devcontainer.json` in the remote workspace, and work inside that
+host's container. Details:
+[`crates/vix-authority/spec/container`](../../crates/vix-authority/spec/container/index.md#containers-on-an-ssh-host-t798).
+
+- **Where it runs.** In an `ssh://` workspace, **OC → Reopen in Dev
+  Container** (`oc.devcontainer_reopen`) looks for the configuration through
+  the SSH authority (the host's files) and runs `devcontainer up
+  --workspace-folder <remote root>` **on the host**, through
+  `Authority::command` in the workspace root, because the workspace is
+  bind-mounted from the host's disk and the engine is the host's. Nothing
+  runs on this machine but `ssh`.
+- **Checks first, on the host.** The `devcontainer` CLI must be on the
+  host's `PATH` (`Authority::which`); otherwise
+  `msg.devcontainer_cli_missing_host` names the host and the `npm install
+  -g @devcontainers/cli` command to run there. The engine is the
+  `oc_engine` setting when it names Docker or Podman, else `docker` if the
+  host has it, else `podman`; none there is
+  `msg.devcontainer_engine_missing_host`, with the install commands. Podman
+  adds `--docker-path podman`.
+- **The same rules.** It asks first (`ConfirmKind::DevcontainerUp`, keys
+  within 250 ms ignored, T655), since building runs the project's
+  Dockerfile, features and lifecycle commands; the workspace that results is
+  trusted at once, as locally. A workspace whose connection is lost, or one
+  that is already a container, refuses (`status.devcontainer_remote`).
+- **The workspace.** The App connects to `ssh+docker://host/[user@]id/folder`
+  (`RemoteTarget::SshContainer`): one `SshContainerAuthority` whose transport
+  chains `ssh … HOST ENGINE exec -i [-u U] CTR /bin/sh -c …`. The scripts,
+  the remote agent, conflict-checked saves, tasks, git, search, LSP, DAP and
+  the terminal all go through it with no second copy. Trust and the session
+  are keyed by host, container and path (the whole name); the status bar
+  names both hops (`⇄ me@box → docker:dev@abc123`).
+- **A lost connection, by hop.** An operation that fails `NotConnected`
+  carries the hop (`vix_authority::ConnectionLost`). `ssh`'s 255 is the
+  host: `msg.remote_host_lost` says the SSH connection dropped and the
+  container is still running on the host. The engine's "no such container"
+  / "not running" is the container: `msg.remote_container_stopped`. Saves
+  wait either way (as T713).
+- **Reconnected separately.** **File → Reconnect Remote** always checks the
+  SSH hop alone first; while the host is unreachable nothing is attempted in
+  the container. Once SSH answers, the container is probed; if it stopped,
+  and the workspace is trusted, `ENGINE start <id>` runs on the host (no
+  rebuild: the same container and id, so the session key holds) and the
+  probe runs again. An untrusted workspace's stopped container is reported,
+  not started (starting runs the image's entrypoint). A host loss alone
+  never restarts the container.
+- **Tests.** The fake engine sits behind the fake `ssh` of the SSH suite,
+  so the whole path runs with no network; `VIX_TEST_SSH_DOCKER` runs the
+  conformance suite against a real SSH host with Docker.
 
 ## The hard part: the local-only model
 

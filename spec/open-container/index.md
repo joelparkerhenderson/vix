@@ -70,6 +70,9 @@ Remote…**'s prompt with `docker://name/` (or `podman://`) for the path inside.
 project's Dockerfile and lifecycle commands), runs `devcontainer up`, and
 opens the container it reports. Both land in a `ContainerAuthority`
 ([`vix-authority/spec/container`](../../crates/vix-authority/spec/container/index.md)).
+In an SSH workspace, **Reopen in Dev Container** runs `devcontainer up` on
+the host and opens the host's container through both hops (T798,
+[`spec/remote-editing`](../remote-editing/index.md#dev-containers-on-an-ssh-host-t798)).
 
 Panels follow the Git and DB panels: a list with a detail pane, `j/k` movement
 (`vix-list-state`), and per-row actions. Logs stream into the bottom dock.
