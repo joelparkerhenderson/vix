@@ -90,8 +90,17 @@ Agents can write files and run commands, so:
     it in between. The App records each such path with the root it was
     checked against, and its writer re-runs `contain_on_disk` on the final
     path right before it writes; a path that now leads out is not saved, and
-    Messages says why (`msg.acp_save_refused`). What is left is the gap
-    between that check and the write itself, a few system calls.
+    Messages says why (`msg.acp_save_refused`). The write itself is
+    contained too (T832): the App saves such a file with
+    `Editor::save_active_within`, through
+    `Authority::write_atomic_within` (`vix_fileops::write_atomic_within`),
+    which on Unix walks from the root to the file's directory with
+    `O_NOFOLLOW` directory descriptors, refuses a symlink now at the file's
+    name and renames the new file into the held directory, so a link swapped
+    in between the check and the write is refused, not followed. Only a save
+    that cannot rename (an unwritable directory, a hard-linked or
+    another owner's file) and saves off Unix still write by path after one
+    more check.
     Reads prefer the open buffer's unsaved text.
   - `fs/read_text_file` refuses a file that may hold secrets, by the MCP
     server's rule (`vix_mcp_server::workspace::is_secret`: `.env` and

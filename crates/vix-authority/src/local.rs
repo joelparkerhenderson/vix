@@ -81,6 +81,10 @@ impl Authority for LocalAuthority {
         vix_fileops::write_atomic(path, data)
     }
 
+    fn write_atomic_within(&self, root: &Path, path: &Path, data: &[u8]) -> io::Result<()> {
+        vix_fileops::write_atomic_within(root, path, data)
+    }
+
     fn write_text_in_file_encoding(&self, path: &Path, text: &str) -> io::Result<()> {
         vix_fileops::write_text_in_file_encoding(path, text)
     }
