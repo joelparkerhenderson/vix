@@ -1,6 +1,7 @@
 //! FHIR client (T684): the request prompt and the Bundle viewer overlay. The
 //! networking half lives in `fhir_http.rs` (feature `http`); everything here is
-//! terminal state only and compiles without it.
+//! terminal state only and compiles without it, so a minimal build inspects a
+//! local Bundle (T811).
 
 #![cfg_attr(
     not(test),
@@ -31,8 +32,11 @@ pub(super) struct FhirRows {
 }
 
 impl App {
-    /// Dispatch the FHIR actions. Returns `true` if handled. The `tools.http_`
-    /// prefix puts both under the `http` capability gate in `run_action`.
+    /// Dispatch the FHIR actions. Returns `true` if handled. Only
+    /// `tools.http_fhir_request` is under the `http` capability gate in
+    /// `run_action`; the Bundle viewer and Clear are local and run in every
+    /// build (T811), under their own ids and the older `tools.http_*` ones
+    /// kept for saved keybindings.
     pub(super) fn run_fhir_action(&mut self, action: &str) -> bool {
         match action {
             "tools.http_fhir_request" => {
@@ -41,8 +45,8 @@ impl App {
                     t!("prompt.fhir_request").to_string(),
                 ));
             }
-            "tools.http_fhir_bundle" => self.fhir_open_bundle(),
-            "tools.http_fhir_clear" => {
+            "tools.fhir_bundle" | "tools.http_fhir_bundle" => self.fhir_open_bundle(),
+            "tools.fhir_clear" | "tools.http_fhir_clear" => {
                 self.fhir_forget();
                 self.status = t!("status.fhir_cleared").to_string();
             }

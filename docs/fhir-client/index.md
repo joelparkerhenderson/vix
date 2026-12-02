@@ -2,8 +2,10 @@
 
 Talk to an HL7 FHIR server from the editor: build a request from a one-line
 command, read the result as pretty-printed JSON, and browse search results
-one row per Bundle entry. It builds on the [HTTP client](../http-client/index.md)
-and, like it, is part of the `http` capability.
+one row per Bundle entry. Sending requests builds on the
+[HTTP client](../http-client/index.md) and, like it, is part of the `http`
+capability; reading a Bundle you already have is local and works in every build,
+including the minimal one (see [Offline Bundles](#offline-bundles)).
 
 Menu: **Tools → FHIR Request…**, **Tools → FHIR Bundle…** and **Tools → Clear
 Last FHIR Bundle**.
@@ -136,8 +138,18 @@ first and the detail area wraps.
 | --------------- | ------------------------------------------------------------------- |
 | `↑` `↓` `PgUp` `PgDn` | Move the highlight (a click selects; click again to open)     |
 | `Enter`         | Open the entry's resource, pretty-printed, in a JSON tab            |
-| `n`             | Follow the Bundle's `next` link and replace the list with that page |
+| `n`             | Follow the Bundle's `next` link and replace the list with that page (needs the `http` capability) |
 | `Esc`           | Close                                                               |
+
+### Offline Bundles
+
+**Tools → FHIR Bundle…** (`tools.fhir_bundle`) and **Tools → Clear Last FHIR
+Bundle** (`tools.fhir_clear`) need no network, so they are in every build: open
+a Bundle saved as a file (or paste one into a tab) and run FHIR Bundle. A build
+without `http` has no **FHIR Request…**, and `n` in the viewer says the
+`http` capability is missing instead of fetching the next page. Keybindings
+saved with the older ids `tools.http_fhir_bundle` and `tools.http_fhir_clear`
+keep working, in every build.
 
 A `next` link is followed only if it is on the **same origin as `base_url`**
 (scheme, host and port); otherwise Vix refuses, so a hostile server cannot make

@@ -11,7 +11,7 @@
 //!   handled (`poll_http` reports nothing running) and a frame drawn.
 //! - **First usable row**: from the same Enter until the frame that shows the
 //!   Bundle viewer with its first row has been drawn (reply shown, plus
-//!   `tools.http_fhir_bundle` and its frame).
+//!   `tools.fhir_bundle` and its frame).
 //! - **Key response**: one `Down` in the open viewer plus the frame after
 //!   it, over [`KEYS`] presses (median and p90).
 //! - **Peak / retained memory**: the process's resident set size, sampled with
@@ -172,7 +172,7 @@ fn bundle_once(body: &Arc<String>) -> BundleRun {
     draw(&mut app);
     let reply_shown = start.elapsed();
     let status = app.status.clone();
-    app.run_action("tools.http_fhir_bundle");
+    app.run_action("tools.fhir_bundle");
     draw(&mut app);
     let first_row = app.fhir_bundle.is_some().then(|| start.elapsed());
     let peak = sampler.finish();

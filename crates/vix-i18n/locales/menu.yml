@@ -23850,7 +23850,7 @@ menu.item.tools.http_fhir_request:
   bn: "FHIR অনুরোধ…"
   zh: "FHIR 请求…"
   ja: "FHIRリクエスト…"
-menu.item.tools.http_fhir_bundle:
+menu.item.tools.fhir_bundle:
   en: "FHIR Bundle…"
   es: "Bundle FHIR…"
   fr: "Bundle FHIR…"
@@ -23882,7 +23882,7 @@ menu.item.tools.http_fhir_request.help:
   bn: ".vix/fhir.json-এর সার্ভারে FHIR অনুরোধ পাঠান: পড়া, খোঁজা, তৈরি, হালনাগাদ, মুছে ফেলা, ইতিহাস বা সক্ষমতা"
   zh: "向 .vix/fhir.json 中的服务器发送 FHIR 读取、搜索、创建、更新、删除、历史或能力请求"
   ja: ".vix/fhir.json のサーバーへ FHIR の読み取り・検索・作成・更新・削除・履歴・機能リクエストを送信"
-menu.item.tools.http_fhir_bundle.help:
+menu.item.tools.fhir_bundle.help:
   en: "Browse the Bundle in this buffer or the last FHIR response, one row per entry"
   es: "Explora el Bundle de este búfer o de la última respuesta FHIR, una fila por entrada"
   fr: "Parcourt le Bundle de ce tampon ou de la dernière réponse FHIR, une ligne par entrée"
@@ -23898,7 +23898,7 @@ menu.item.tools.http_fhir_bundle.help:
   bn: "এই বাফার বা সর্বশেষ FHIR প্রতিক্রিয়ার বান্ডেল দেখুন, প্রতি এন্ট্রিতে একটি সারি"
   zh: "浏览此缓冲区或最近一次 FHIR 响应中的 Bundle，每个条目一行"
   ja: "このバッファまたは直近の FHIR 応答の Bundle を、エントリごとに 1 行で閲覧"
-menu.item.tools.http_fhir_clear:
+menu.item.tools.fhir_clear:
   en: "Clear Last FHIR Bundle"
   es: "Borrar el último Bundle FHIR"
   fr: "Effacer le dernier Bundle FHIR"
@@ -23914,7 +23914,7 @@ menu.item.tools.http_fhir_clear:
   bn: "সর্বশেষ FHIR বান্ডেল মুছুন"
   zh: "清除最近的 FHIR Bundle 资源包"
   ja: "直近の FHIR Bundle を消去"
-menu.item.tools.http_fhir_clear.help:
+menu.item.tools.fhir_clear.help:
   en: "Forget the last FHIR response, its Bundle rows and the versions seen, from memory; open result tabs stay until closed"
   es: "Olvida de la memoria la última respuesta FHIR, las filas de su Bundle y las versiones vistas; las pestañas de resultados abiertas siguen hasta cerrarlas"
   fr: "Oublie en mémoire la dernière réponse FHIR, les lignes de son Bundle et les versions vues ; les onglets de résultats ouverts restent jusqu'à leur fermeture"

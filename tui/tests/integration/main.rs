@@ -37,6 +37,7 @@ mod dir_edit;
 mod editing;
 #[cfg(feature = "http")]
 mod fhir;
+mod fhir_local;
 mod find;
 #[cfg(feature = "ai")]
 mod ghost;
