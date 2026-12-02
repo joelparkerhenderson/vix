@@ -73,6 +73,7 @@ demand, with a chosen length). A failure uploads the crashing input as the
 | `org_parse` | `vix-org`: `fold_ranges`, `subtree_range`, `drawer_range`, `promote`, `demote`, `cycle_todo` | Structural Org operations are total for any buffer and line |
 | `snippets_json` | `vix-snippets`: `parse_json` and `to_json` | Parsing any snippet file is total; what `to_json` writes parses again |
 | `jupyter_wire` | `vix-jupyter-core`: the Jupyter wire codec (`wire::decode`/`encode`), typed contents, `Output`, `strip_ansi` | Decoding is total; frames not signed with the key never get as far as JSON parsing; signed attacker-chosen JSON types and renders without a panic; error text and stripped text hold no control character except newline and tab |
+| `notebook` | `vix-jupyter-core::notebook`: `Notebook::parse`/`to_text`, every cell edit, `plain_text`, `shown` (T804) | Reading an `.ipynb` is total; an unedited notebook saves back to exactly its own text; after any edit the saved text reads back with the same cells |
 
 ## Adding a target
 

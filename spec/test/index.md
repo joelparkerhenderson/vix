@@ -200,9 +200,9 @@ signal, not a formality — read *why* the screen changed before accepting it.
 
 `fuzz/` is a separate workspace (nightly + sanitizer instrumentation), so the
 root `cargo build` never touches it. Targets cover the code that parses input
-Vix did not write (28 targets): `textops`, `org_table`, `lsp_frame`, `vcard`, `conflict`,
+Vix did not write (29 targets): `textops`, `org_table`, `lsp_frame`, `vcard`, `conflict`,
 `http_request`, `query_replace`, `tabular_convert`, `structured_convert`,
-`macro_tokens`, `im_message`, `agent_frame`, `jupyter_wire`, `sql_split`, `edit_value`, `settings_toml`, `substitute`, `codeowners`,
+`macro_tokens`, `im_message`, `agent_frame`, `jupyter_wire`, `notebook`, `sql_split`, `edit_value`, `settings_toml`, `substitute`, `codeowners`,
 `acp_wire`, `cowork_invite`, `fhir_parse`, `hl7_message`, `irc_wire`, `jwt_decode`, `mcp_jsonrpc`, `modeline`, `org_parse`, `snippets_json`. See [`fuzz/README.md`](../../fuzz/README.md) for running them,
 minimizing a crash, and adding a target. `.github/workflows/fuzz.yml` runs every
 target for two minutes each week (see [`spec/ci`](../ci/index.md)); a new target

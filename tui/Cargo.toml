@@ -328,6 +328,9 @@ vix-cowork = { workspace = true, optional = true }
 vix-cowork-net = { workspace = true, optional = true }
 # Jupyter kernel transport (the `jupyter` feature; `process` adds ZeroMQ).
 vix-jupyter = { workspace = true, optional = true }
+# Notebooks (`.ipynb`, T804): reading, editing and saving them is pure and
+# always built; running their cells needs the `jupyter` feature.
+vix-jupyter-core = { workspace = true }
 # Decode a JSON Web Token's header and payload into readable JSON.
 vix-jwt-tool = { workspace = true }
 # Data and table state for the keybinding editor overlay (rebind/reset).

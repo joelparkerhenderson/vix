@@ -56,6 +56,21 @@ impl App {
         false
     }
 
+    /// Notebook cells cannot run in this build: say which capability is
+    /// missing.
+    pub(super) fn jupyter_run_notebook(
+        &mut self,
+        _cells: Vec<(u64, String)>,
+        _language: &str,
+        _spec: Option<&str>,
+        _path: Option<&std::path::PathBuf>,
+        _tab: usize,
+    ) {
+        let State(()) = &self.jupyter;
+        self.messages
+            .warn(t!("msg.capability_missing", name = "jupyter").to_string());
+    }
+
     /// No Jupyter confirmation can be open.
     pub(super) fn jupyter_confirm_key(&mut self, _key: KeyEvent) -> bool {
         let State(()) = &self.jupyter;

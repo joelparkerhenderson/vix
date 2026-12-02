@@ -55,6 +55,7 @@ mod lsp_file_ops;
 mod mcp;
 mod menu;
 mod modal;
+mod notebook;
 mod org;
 mod palette;
 mod panels;
