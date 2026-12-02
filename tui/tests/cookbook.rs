@@ -127,26 +127,26 @@ fn bound(keys: &str, action: &str, name: &str) -> bool {
     in_page || shared
 }
 
-#[test]
-fn cookbook_menu_paths_actions_and_keys_are_real() {
-    let text = read("docs/cookbook.md");
-    let menus = menu_paths();
-    let actions = listed_action_ids();
-    let mut problems = Vec::new();
-
-    // A bold span that holds a menu path must not wrap: the checks below
-    // read one line at a time, so a wrapped one would go unchecked.
+/// Checks every bold menu path in `text` (and the action id in parentheses
+/// after one) against `menus`, adding what is wrong to `problems`; returns
+/// how many menu paths it found. A bold span that holds a menu path must not
+/// wrap: the check reads one line at a time, so a wrapped one would go
+/// unchecked.
+fn check_menu_paths(
+    text: &str,
+    menus: &BTreeMap<String, BTreeSet<&'static str>>,
+    problems: &mut Vec<String>,
+) -> usize {
     let any_bold = Regex::new(r"(?s)\*\*(.+?)\*\*").unwrap();
-    for c in any_bold.captures_iter(&text) {
-        if c[1].contains(" → ") && c[1].contains('\n') {
-            problems.push(format!("menu path wraps across lines: **{}**", &c[1]));
+    for c in any_bold.captures_iter(text) {
+        let span = &c[1];
+        if (span.contains(" → ") || span.contains("→\n")) && span.contains('\n') {
+            problems.push(format!("menu path wraps across lines: **{span}**"));
         }
     }
-
-    // 1. Menu paths, and the action id after one.
     let menu_claim = Regex::new(r"\*\*([^*\n]+? → [^*\n]+?)\*\*(?:\s*\(`([^`]+)`\))?").unwrap();
     let mut menu_claims = 0_usize;
-    for c in menu_claim.captures_iter(&text) {
+    for c in menu_claim.captures_iter(text) {
         menu_claims += 1;
         let path = &c[1];
         match (menus.get(path), c.get(2)) {
@@ -157,6 +157,18 @@ fn cookbook_menu_paths_actions_and_keys_are_real() {
             _ => {}
         }
     }
+    menu_claims
+}
+
+#[test]
+fn cookbook_menu_paths_actions_and_keys_are_real() {
+    let text = read("docs/cookbook.md");
+    let menus = menu_paths();
+    let actions = listed_action_ids();
+    let mut problems = Vec::new();
+
+    // 1. Menu paths, and the action id after one.
+    let menu_claims = check_menu_paths(&text, &menus, &mut problems);
 
     // 2. Keys, with the keymap they belong to.
     let key_claim = Regex::new(r"`([^`\n]+)` \(`([^`]+)`(?:, ([A-Za-z]+))?\)").unwrap();
@@ -210,4 +222,42 @@ fn key_lookup_reads_top_level_chords_and_shared_bindings() {
     assert!(bound("C-c p c t", "project.test", "emacs"));
     assert!(!bound("C-s", "file.save", "emacs"), "C-s is Find in Emacs");
     assert!(!bound("C-x C-s", "file.save", "apple"));
+}
+
+/// User guides whose bold menu paths are checked like the cookbook's
+/// (T757): `docs/find` once named an Edit → Find → Search in Workspace → Dock
+/// item that no menu has.
+const CHECKED_GUIDES: &[&str] = &[
+    "docs/find/index.md",
+    "docs/bottom-dock/index.md",
+    "docs/im/index.md",
+    "docs/tutorials/01-your-first-session/index.md",
+];
+
+#[test]
+fn guide_menu_paths_are_real() {
+    let menus = menu_paths();
+    let mut problems = Vec::new();
+    for guide in CHECKED_GUIDES {
+        let mut found = Vec::new();
+        let claims = check_menu_paths(&read(guide), &menus, &mut found);
+        assert!(claims > 0, "{guide}: no bold menu paths found");
+        problems.extend(found.into_iter().map(|p| format!("{guide}: {p}")));
+    }
+    assert!(problems.is_empty(), "{}", problems.join("\n"));
+}
+
+#[test]
+fn a_wrapped_or_missing_menu_path_is_a_problem() {
+    let menus = menu_paths();
+    let mut problems = Vec::new();
+    let text = "Use **Edit →\nFind → Search in Workspace → Dock** or **File → No Such Item**.";
+    assert_eq!(check_menu_paths(text, &menus, &mut problems), 1);
+    assert_eq!(problems.len(), 2, "{problems:?}");
+    problems.clear();
+    assert_eq!(
+        check_menu_paths("**File → Save** (`file.save`)", &menus, &mut problems),
+        1
+    );
+    assert!(problems.is_empty(), "{problems:?}");
 }

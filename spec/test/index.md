@@ -439,6 +439,11 @@ Keys that belong to one panel or dialog (the Git Changes panel, the DB
 workbench, the terminal) are written in bold, not in that form, and are not
 checked.
 
+The same menu-path check runs on the user guides listed in `CHECKED_GUIDES`
+(`docs/find`, `docs/bottom-dock`, `docs/im`, tutorial 01; T757), each of which must
+hold at least one bold menu path. A palette-only command whose name holds an
+arrow (*Search in Workspace → Dock*) is written in italics there, not bold.
+
 ### Crate layering rules (T833)
 
 `tui/tests/crate_layering.rs` enforces the five layering rules of
