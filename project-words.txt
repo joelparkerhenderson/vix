@@ -1021,3 +1021,8 @@ Typometer
 libghostty
 rusage
 nettop
+# IntelliJ Community lessons (spec/lessons/intellij)
+NOASSERTION
+frontmatter
+modcommand
+backticked

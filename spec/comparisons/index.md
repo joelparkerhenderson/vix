@@ -73,6 +73,9 @@ Rules for every such page:
 
 - [dbjoy](dbjoy.md): a macOS PostgreSQL client, compared with the DB
   workbench (2026-11-07; Run W, T774–T786).
+- [Lessons from IntelliJ Community](../lessons/intellij/index.md): the
+  platform's process and architecture ideas, what to adopt and what not
+  to copy (2026-12-02; T920–T929).
 - [Coding agents](coding-agents.md) compares the Vix ACP host with Orbit and
   T3 Code and recommends an order for adding conversation and workspace controls.
 
