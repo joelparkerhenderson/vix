@@ -658,6 +658,14 @@ lifecycle resolution, Run, Test at Point and clangd through the real `App`).
 Code: `vix_tasks::cmake`, `tui/src/app/cmake.rs` (`App::run_cmake_action`),
 `App::resolve_lifecycle`, `ChoicePurpose::Cmake`.
 
+## Acceptance tests (T813)
+
+The [App acceptance tests](../../../spec/acceptance/index.md) that keep this spec's promises to other
+features:
+
+- **AT-3**: a task problem opens its file at the reported line and column, in the tab that already holds it with unsaved edits: `acceptance_task_problem_opens_the_open_unsaved_tab_at_its_line`.
+- **AT-7**: a failed test row leads by keyboard to its source line, its raw output and a rerun of only that case: `test_panel_keyboard_path_from_failed_row_to_source_rerun_and_output`.
+
 ## Checked arithmetic
 
 The crate follows the `rust-checked-arithmetic` spec and, outside tests, denies `arithmetic_side_effects`, `integer_division`, `modulo_arithmetic`, `as_conversions`, `indexing_slicing` and `string_slice` (RCA-ENF-3). Discovery scans, matcher stepping and test-at-point lookups use `get`, `windows`, `floor_char_boundary` and `checked_*`. **Declared (DISCOVERY-F1):** a stray Ruby `end` with nothing open leaves the block depth at 0; a configuration with no command is the empty command; brace depth that would overflow `i64` stays at its extreme (deeper than any real file).

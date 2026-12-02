@@ -181,6 +181,7 @@ the repo-root `spec/`. Notable ones:
 | `spec/overlay-priority`                 | One table orders overlay drawing and keys     |
 | `spec/tools`                            | The Tools menu and which crate owns each item |
 | `spec/test`                             | Test strategy: unit, integration, fuzz, bench |
+| `spec/acceptance`                       | One App acceptance test per cross-feature promise |
 | `spec/ci`                               | The gate, and the three forges that run it    |
 | `spec/rust-clippy-pedantic`             | `clippy::pedantic` on all targets             |
 | `spec/rust-msrv-n-minus-2`              | The MSRV policy: current stable minus two   |

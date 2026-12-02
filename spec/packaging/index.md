@@ -59,7 +59,11 @@ keeps three kinds of evidence apart:
   registry signatures and (only for versions published through OIDC)
   provenance, and crates.io's index checksums.
 
-SBOMs are listed as dependency evidence, not as integrity material. Every
+SBOMs are listed as dependency evidence, not as integrity material. The
+page's table gives each route's artifact, signer, trust source and command,
+and what a real download of a published release gave (T813), including the
+gaps those downloads found: no checksum for the installers or the SBOM, no
+minimal build since 2.0.2, no GUI SBOM and no npm provenance on 3.1.0. Every
 channel that is not published (winget, Scoop, AUR, `cargo binstall`, Nix,
 mise, the container image) is listed under "Not published" with no route.
 
@@ -67,9 +71,13 @@ mise, the container image) is listed under "Not published" with no route.
 signature of `SHA256SUMS` against an allowed-signers file before trusting any
 line of it, then every listed file against every manifest that names it
 (`SHA256SUMS`, `sha256.sum`, `linux-packages.sha256`, each `<file>.sha256`,
-which must name its own file). It rejects a missing listed file, a mismatch, a
-disagreement between manifests, a name that is not a plain file name, and any
-file in `DIR` that nothing covers. `--require-signature` also rejects every
+which must name its own file). It rejects a mismatch, a disagreement between
+manifests, a name that is not a plain file name, any file in `DIR` that
+nothing covers, a file missing beside its own `<file>.sha256`, and a `DIR`
+in which nothing verifies. A file only a whole-release manifest lists and
+that was not downloaded is reported and skipped (T813: the real download of
+one archive and `sha256.sum` failed before), unless `--complete` asks for a
+whole release. `--require-signature` also rejects every
 file the signed manifest does not list. It prints each file's SHA-256, target
 and coverage, and `--record FILE` writes them as tab-separated values with
 the version. When a release has both, the signed manifest decides the
