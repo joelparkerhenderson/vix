@@ -232,7 +232,7 @@ installed.
 Before committing, run the full quality gate:
 
 ```sh
-# Fast tier (fmt, clippy, tests of changed crates)
+# Fast tier (fmt, clippy, tests of changed crates and their dependents)
 scripts/check --tier fast
 
 # Push tier (full workspace build, clippy, tests)

@@ -219,7 +219,7 @@ impl SshTransport {
     /// The `ssh` command up to the destination; `tty` asks for a remote
     /// pseudo-terminal (`-t`, the integrated terminal) instead of none
     /// (`-T`, every other operation).
-    fn ssh_with(&self, batch: bool, tty: bool) -> Command {
+    pub(crate) fn ssh_with(&self, batch: bool, tty: bool) -> Command {
         let mut cmd = Command::new(&self.options.program);
         cmd.arg(if tty { "-t" } else { "-T" });
         let mut opt = |o: String| {
@@ -246,6 +246,78 @@ impl SshTransport {
         }
         cmd.arg("--").arg(&self.target.host);
         cmd
+    }
+}
+
+impl SshTransport {
+    /// The transport for `target`'s host, run as `options` says.
+    ///
+    /// # Errors
+    /// The control-socket directory could not be created, or exists but is
+    /// not a private (mode 0700) directory owned by this user.
+    pub(crate) fn build(target: SshTarget, options: SshOptions) -> io::Result<Self> {
+        let control_path = if options.multiplex && cfg!(unix) {
+            let dir = match &options.control_dir {
+                Some(dir) => dir.clone(),
+                None => default_control_dir()?,
+            };
+            private_dir(&dir)?;
+            control_pattern(&dir)
+        } else {
+            None
+        };
+        Ok(Self {
+            target,
+            options,
+            control_path,
+        })
+    }
+
+    /// The `ssh` command running `remote` (a command line for the remote
+    /// login shell), batch or not as the options say.
+    pub(crate) fn remote_command(&self, remote: &str, tty: bool) -> Command {
+        let mut cmd = self.ssh_with(self.options.batch_mode, tty);
+        cmd.arg(remote);
+        cmd
+    }
+
+    /// Check that the host answers, running nothing but `exit 0` there
+    /// (T798: the SSH hop alone). With `interactive`, `ssh` may prompt on
+    /// the terminal.
+    ///
+    /// # Errors
+    /// `ssh` failed (`NotConnected`, [`crate::LostHop::Host`]).
+    pub(crate) fn check(&self, interactive: bool) -> io::Result<()> {
+        let mut cmd = self.ssh_with(!interactive, false);
+        cmd.arg(envelope(b"exit 0\n"));
+        let out = if interactive {
+            cmd.stdin(Stdio::inherit()).stderr(Stdio::inherit());
+            cmd.output()?
+        } else {
+            cmd.stdin(Stdio::null()).output()?
+        };
+        finish(self, &out).map(|_| ())
+    }
+
+    /// Close the shared connection (`ssh -O exit`), if there is one.
+    pub(crate) fn close(&self) {
+        let Some(path) = &self.control_path else {
+            return;
+        };
+        let mut cmd = Command::new(&self.options.program);
+        cmd.arg("-o").arg(format!("ControlPath={path}"));
+        if let Some(port) = self.target.port {
+            cmd.arg("-p").arg(port.to_string());
+        }
+        if let Some(user) = &self.target.user {
+            cmd.arg("-l").arg(user);
+        }
+        cmd.args(["-O", "exit", "--"]).arg(&self.target.host);
+        let _ = cmd
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status();
     }
 }
 
@@ -298,21 +370,7 @@ impl ShellAuthority<SshTransport> {
     /// The control-socket directory could not be created, or exists but is
     /// not a private (mode 0700) directory owned by this user.
     pub fn with_options(target: SshTarget, options: SshOptions) -> io::Result<Self> {
-        let control_path = if options.multiplex && cfg!(unix) {
-            let dir = match &options.control_dir {
-                Some(dir) => dir.clone(),
-                None => default_control_dir()?,
-            };
-            private_dir(&dir)?;
-            control_pattern(&dir)
-        } else {
-            None
-        };
-        Ok(Self::over(SshTransport {
-            target,
-            options,
-            control_path,
-        }))
+        Ok(Self::over(SshTransport::build(target, options)?))
     }
 
     /// Whether commands share one connection. Off when
@@ -369,24 +427,7 @@ impl ShellAuthority<SshTransport> {
     /// Close the shared connection (`ssh -O exit`), if there is one.
     pub fn disconnect(&self) {
         self.set_agent(None);
-        let t = &self.transport;
-        let Some(path) = &t.control_path else {
-            return;
-        };
-        let mut cmd = Command::new(&t.options.program);
-        cmd.arg("-o").arg(format!("ControlPath={path}"));
-        if let Some(port) = t.target.port {
-            cmd.arg("-p").arg(port.to_string());
-        }
-        if let Some(user) = &t.target.user {
-            cmd.arg("-l").arg(user);
-        }
-        cmd.args(["-O", "exit", "--"]).arg(&t.target.host);
-        let _ = cmd
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .status();
+        self.transport.close();
     }
 }
 
@@ -825,7 +866,7 @@ fn is_env_name(name: &str) -> bool {
 }
 
 /// The stdout of a finished remote script, or the error its status names.
-fn finish(transport: &impl Transport, out: &Output) -> io::Result<Vec<u8>> {
+pub(crate) fn finish(transport: &impl Transport, out: &Output) -> io::Result<Vec<u8>> {
     use io::ErrorKind as K;
     let host = transport.label();
     let Some(status) = out.status.code() else {
@@ -840,8 +881,8 @@ fn finish(transport: &impl Transport, out: &Output) -> io::Result<Vec<u8>> {
     let stderr = String::from_utf8_lossy(&out.stderr).trim().to_string();
     let err = |kind: K, what: &str| io::Error::new(kind, format!("{host}: {what}"));
     if transport.lost(status, &stderr) {
-        return Err(io::Error::new(
-            K::NotConnected,
+        return Err(crate::ConnectionLost::error(
+            transport.lost_hop(status, &stderr),
             if stderr.is_empty() {
                 format!("{host}: {} failed", transport.name())
             } else {

@@ -64,6 +64,11 @@ const ALLOWED: &[(&str, &str, &str)] = &[
         "`ssh` feature (implies `process`), enabled only by root `tasks`",
     ),
     (
+        "crates/vix-authority/src/container/ssh_exec.rs",
+        "`SshContainerAuthority` (T798): every operation runs `ssh … HOST ENGINE exec` (argv only, no local shell), and `ENGINE start` on the host to restart a stopped container on reconnect",
+        "`ssh` feature (implies `process`), enabled only by root `tasks`",
+    ),
+    (
         "crates/vix-authority/src/agent/client.rs",
         "`AgentClient::spawn` (T717): starts the remote agent's transport (`ssh … vix --remote-agent`) from a caller-built `Command`",
         "`process` feature, enabled only by root `tasks` and each spawning crate's `process`",
@@ -127,6 +132,11 @@ const ALLOWED: &[(&str, &str, &str)] = &[
         "crates/vix-format-tool/src/run.rs",
         "the user's own Prettier (format document / on save)",
         "`process` feature, enabled only by root `tasks`",
+    ),
+    (
+        "crates/vix-editor/src/pdf/run.rs",
+        "Poppler's `pdfinfo`/`pdftoppm`/`pdftotext` for the PDF tab (T803; argv only, the document on stdin, killed after a deadline)",
+        "`pdf` feature, enabled only by root `image`",
     ),
     (
         "crates/vix-doctor/src/lib.rs",

@@ -119,6 +119,14 @@ pub(crate) struct Run {
     advance_to: Option<usize>,
     /// The Org `src` block the code is (trust-gated; writes `#+RESULTS:`).
     org: Option<OrgRun>,
+    /// The notebook cell (its session key) the code is (T804; trust-gated
+    /// like an Org block; its outputs go into the cell).
+    notebook: Option<u64>,
+    /// The kernelspec to prefer when no kernel serves the language yet (a
+    /// notebook's `metadata.kernelspec.name`).
+    spec: Option<String>,
+    /// Runs to send right after this one, to the same kernel (Run All).
+    then: Vec<Run>,
 }
 
 /// An Org `src` block run: where the block starts and its header arguments.
@@ -167,6 +175,8 @@ struct InFlight {
     code: String,
     /// The Org block, when the run is one.
     org: Option<OrgRun>,
+    /// The notebook cell, when the run is one.
+    notebook: Option<u64>,
     /// The outputs so far, kept only for an Org run that writes results.
     outputs: Vec<Output>,
     /// The bytes of text and data in `outputs`.
@@ -416,6 +426,9 @@ impl App {
             org: target.org,
             code: target.code,
             language: target.language,
+            notebook: None,
+            spec: None,
+            then: Vec::new(),
         };
         match self.jupyter_ask(&run) {
             Some(offer_always) => self.jupyter_confirm_block(run, offer_always),
@@ -430,18 +443,17 @@ impl App {
     /// run of each block in a session unless the workspace is trusted, and
     /// always for a file outside the workspace; `always`; `never`).
     fn jupyter_ask(&self, run: &Run) -> Option<bool> {
-        let org = run.org.as_ref()?;
-        if org.header.eval == Eval::Query {
-            return Some(false);
+        if run.notebook.is_none() {
+            let org = run.org.as_ref()?;
+            if org.header.eval == Eval::Query {
+                return Some(false);
+            }
         }
         match self.settings.jupyter_confirm_evaluate.as_str() {
             "never" => None,
             "always" => Some(false),
             _ => {
-                let approved = self
-                    .jupyter
-                    .approved
-                    .contains(&(run.path.clone(), run.code.clone()));
+                let approved = self.jupyter.approved.contains(&approval(run));
                 if approved {
                     None
                 } else if !self.jupyter_in_workspace(run.path.as_deref()) {
@@ -520,9 +532,7 @@ impl App {
                 .info(t!("msg.jupyter_trusted_always").to_string());
         }
         if let Some(run) = self.jupyter.pending_block.take() {
-            self.jupyter
-                .approved
-                .insert((run.path.clone(), run.code.clone()));
+            self.jupyter.approved.insert(approval(&run));
             self.jupyter_dispatch(run);
         }
     }
@@ -547,7 +557,12 @@ impl App {
             .iter()
             .find(|(lang, _)| normalize_language(lang) == language)
             .and_then(|(_, name)| specs.iter().find(|s| &s.name == name));
+        let named = run
+            .spec
+            .as_ref()
+            .and_then(|name| specs.iter().find(|s| &s.name == name));
         let chosen = configured
+            .or(named)
             .or_else(|| specs.iter().find(|s| s.runs(&language)))
             .cloned();
         match chosen {
@@ -747,11 +762,13 @@ impl App {
     }
 
     /// Send `run` to kernel `i` and open its dock section.
-    fn jupyter_execute(&mut self, i: usize, run: Run) {
+    fn jupyter_execute(&mut self, i: usize, mut run: Run) {
+        let then = std::mem::take(&mut run.then);
         let Some(kernel) = self.jupyter.kernels.get_mut(i) else {
             return;
         };
         let request = kernel.handle.execute(&run.code);
+        let started = run.notebook.map(|key| (run.path.clone(), run.tab, key));
         let name = kernel.spec.display_name.clone();
         kernel.runs.insert(
             request,
@@ -762,6 +779,7 @@ impl App {
                 hint: None,
                 code: run.code.clone(),
                 org: run.org,
+                notebook: run.notebook,
                 outputs: Vec::new(),
                 kept: 0,
             },
@@ -777,6 +795,49 @@ impl App {
             .unwrap_or("");
         self.bottom_dock
             .push(format!("  » {}", clip(first.trim_end(), HEADER_CODE_CHARS)));
+        if let Some((path, tab, key)) = started {
+            self.notebook_run_started(path.as_ref(), tab, key);
+        }
+        for next in then {
+            self.jupyter_execute(i, next);
+        }
+    }
+
+    /// Run notebook cells (T804): `cells` are `(session key, code)` in
+    /// order, sent to the kernel for `language` (preferring the kernelspec
+    /// `spec` when one must start). Trust-gated like an Org block, once for
+    /// the whole notebook.
+    pub(super) fn jupyter_run_notebook(
+        &mut self,
+        cells: Vec<(u64, String)>,
+        language: &str,
+        spec: Option<&str>,
+        path: Option<&PathBuf>,
+        tab: usize,
+    ) {
+        if self.jupyter_remote_refused() {
+            return;
+        }
+        let mut runs = cells.into_iter().map(|(key, code)| Run {
+            code,
+            language: language.to_owned(),
+            path: path.cloned(),
+            tab,
+            hint_line: 0,
+            advance_to: None,
+            org: None,
+            notebook: Some(key),
+            spec: spec.map(str::to_owned),
+            then: Vec::new(),
+        });
+        let Some(mut first) = runs.next() else {
+            return;
+        };
+        first.then = runs.collect();
+        match self.jupyter_ask(&first) {
+            Some(offer_always) => self.jupyter_confirm_block(first, offer_always),
+            None => self.jupyter_dispatch(first),
+        }
     }
 
     // ----- events --------------------------------------------------------------
@@ -821,10 +882,12 @@ impl App {
                     kernel.execution_count = None;
                     kernel.runs.clear();
                 }
+                self.notebook_runs_lost();
                 self.bottom_dock
                     .push(t!("ui.jupyter_restarted", name = name).to_string());
             }
             KernelEvent::Dead(reason) => {
+                self.notebook_runs_lost();
                 self.jupyter_died(&name, reason);
                 return true;
             }
@@ -839,22 +902,26 @@ impl App {
     /// for an Org block's results), and the hint so far.
     fn jupyter_output(&mut self, i: usize, request: &RequestId, output: Output) {
         let mut lines = output_lines(&output);
-        let (ours, writes_org) = self
+        let (ours, writes_org, cell) = self
             .jupyter
             .kernels
             .get(i)
             .and_then(|k| k.runs.get(request))
-            .map_or((false, false), |r| {
-                (true, r.org.as_ref().is_some_and(OrgRun::writes))
+            .map_or((false, false, None), |r| {
+                let cell = r.notebook.map(|key| (r.path.clone(), r.tab, key));
+                (true, r.org.as_ref().is_some_and(OrgRun::writes), cell)
             });
         let hint = lines
             .iter()
             .find(|l| !l.trim().is_empty())
             .map(|l| l.trim().to_owned());
         if let Some((mime, b64)) = babel::first_image(std::slice::from_ref(&output)) {
-            // An Org block's image is saved with its results; a kernel's
-            // image nobody asked for is not opened.
-            if !writes_org {
+            // An Org block's image is saved with its results, a notebook
+            // cell's in the cell; a kernel's image nobody asked for is not
+            // opened.
+            if cell.is_some() {
+                lines.insert(0, t!("ui.notebook_image_kept", mime = mime).to_string());
+            } else if !writes_org {
                 let note = if ours {
                     self.jupyter_show_image(mime, &b64)
                 } else {
@@ -863,6 +930,8 @@ impl App {
                 lines.insert(0, note);
             }
         }
+        let mut output = Some(output);
+        let mut keep_for_cell = false;
         if let Some(run) = self
             .jupyter
             .kernels
@@ -872,11 +941,24 @@ impl App {
             if hint.is_some() {
                 run.hint = hint;
             }
-            let weight = output_weight(&output);
-            if writes_org && run.kept.plus(weight) <= MAX_ORG_OUTPUT_BYTES {
+            let weight = output.as_ref().map_or(0, output_weight);
+            let keep =
+                (writes_org || cell.is_some()) && run.kept.plus(weight) <= MAX_ORG_OUTPUT_BYTES;
+            if keep {
                 run.kept = run.kept.plus(weight);
-                run.outputs.push(output);
             }
+            if keep && cell.is_none() {
+                run.outputs.extend(output.take());
+            }
+            keep_for_cell = keep && cell.is_some();
+        }
+        // A notebook cell keeps its outputs up to the same cap as an Org
+        // block; later ones still reach the dock.
+        if keep_for_cell
+            && let Some((path, tab, key)) = &cell
+            && let Some(output) = &output
+        {
+            self.notebook_run_output(path.as_ref(), *tab, *key, output);
         }
         for line in lines {
             self.bottom_dock.push(line);
@@ -911,7 +993,9 @@ impl App {
             }
         };
         self.bottom_dock.push(footer.to_string());
-        if run.org.as_ref().is_some_and(OrgRun::writes) {
+        if let Some(key) = run.notebook {
+            self.notebook_run_done(run.path.as_ref(), run.tab, key, execution_count);
+        } else if run.org.as_ref().is_some_and(OrgRun::writes) {
             self.jupyter_write_results(&run, status);
         } else if let Some(hint) = &run.hint {
             self.jupyter_set_hint(&run, hint);
@@ -1046,6 +1130,17 @@ fn block_target(text: &str, line: usize, language: &str) -> Option<Target> {
         last: end,
         org: Some(org),
     })
+}
+
+/// What a confirmed run is remembered by for the session: an Org block by
+/// its file and code, a notebook by its file alone (one question per
+/// notebook, so Run All asks once).
+fn approval(run: &Run) -> (Option<PathBuf>, String) {
+    if run.notebook.is_some() {
+        (run.path.clone(), String::new())
+    } else {
+        (run.path.clone(), run.code.clone())
+    }
 }
 
 /// A [`Target`], or `None` for blank code.

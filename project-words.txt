@@ -942,6 +942,18 @@ nbformat
 pascalcase
 pdftoppm
 
+# PDF preview (T803)
+CCITT
+hayro
+JBIG
+pdfinfo
+PDFium
+pdfium
+pdftotext
+Poppler
+rasterizer
+singlefile
+
 # Vim internals named in the modal-engine spec (T838)
 curswant
 nocompatible
@@ -1017,3 +1029,6 @@ OCSP
 rcgen
 noout
 EREDRIVEOPEN
+keepends
+splitlines
+textconv

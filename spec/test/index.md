@@ -200,9 +200,9 @@ signal, not a formality — read *why* the screen changed before accepting it.
 
 `fuzz/` is a separate workspace (nightly + sanitizer instrumentation), so the
 root `cargo build` never touches it. Targets cover the code that parses input
-Vix did not write (28 targets): `textops`, `org_table`, `lsp_frame`, `vcard`, `conflict`,
+Vix did not write (29 targets): `textops`, `org_table`, `lsp_frame`, `vcard`, `conflict`,
 `http_request`, `query_replace`, `tabular_convert`, `structured_convert`,
-`macro_tokens`, `im_message`, `agent_frame`, `jupyter_wire`, `sql_split`, `edit_value`, `settings_toml`, `substitute`, `codeowners`,
+`macro_tokens`, `im_message`, `agent_frame`, `jupyter_wire`, `notebook`, `sql_split`, `edit_value`, `settings_toml`, `substitute`, `codeowners`,
 `acp_wire`, `cowork_invite`, `fhir_parse`, `hl7_message`, `irc_wire`, `jwt_decode`, `mcp_jsonrpc`, `modeline`, `org_parse`, `snippets_json`. See [`fuzz/README.md`](../../fuzz/README.md) for running them,
 minimizing a crash, and adding a target. `.github/workflows/fuzz.yml` runs every
 target for two minutes each week (see [`spec/ci`](../ci/index.md)); a new target
@@ -415,6 +415,30 @@ checks what the contributor docs say about the workspace against it:
 Adding or removing a crate therefore fails this test until the counts are
 updated, which is the moment to place the crate in the crate map.
 
+### The cookbook's recipes are real (T828)
+
+`docs/cookbook.md` tells readers which menu item, action id and key does each
+job, in fixed forms that `tui/tests/cookbook.rs` checks against the source:
+
+- **A bold menu path** (`**File → Save**`) is a real menu, submenu or item
+  by its English label in `vix_menu::all_menus`; an action id in parentheses
+  after it is the one that item runs. A bold span holding a menu path must not
+  wrap across lines, so none goes unchecked.
+- **A key followed by an action id** (`` `C-s` (`file.save`) ``) is bound to
+  it in the generated `docs/reference/keybindings-apple.md`, or in the keymap
+  named after a comma (`` `C-x C-s` (`file.save`, Emacs) ``); a chord's last
+  key is looked up under its prefix's section. The shared bindings count for
+  every keymap.
+- **Every action id in parentheses** is in `docs/reference/actions.md`, or
+  starts with a dynamic prefix (`view.keymap:`, `view.locale:`, …).
+- The page keeps at least 80 recipes, and the test fails if it finds fewer
+  than 150 menu paths, 25 keys or 150 action ids, so a change in how recipes
+  are written cannot make the checks silently match nothing.
+
+Keys that belong to one panel or dialog (the Git Changes panel, the DB
+workbench, the terminal) are written in bold, not in that form, and are not
+checked.
+
 ### Crate layering rules (T833)
 
 `tui/tests/crate_layering.rs` enforces the five layering rules of
@@ -597,6 +621,59 @@ lint above enforces the form and that the task is still open; a quarantined
 test still runs with `--ignored` and under `scripts/flaky-hunt`
 (`-- --ignored`). Fixing it removes the attribute in the same change that
 ticks the task. Quarantine is the exception: no test is in it today.
+
+## Test impact
+
+`scripts/test-impact` (T831) answers "which crates' tests can this change
+break?": every workspace crate with a file changed since a base, plus every
+workspace crate that depends on one of them, directly or through another, by
+a normal, build or dev dependency (a change to `vix-git` can break a
+`vix-tui` test as surely as its own). It reads the dependency graph from
+`cargo metadata --no-deps` (no network, no build) and the changes from git.
+
+```sh
+scripts/test-impact                          # -p flags: changed crates + dependents
+scripts/test-impact --direct                 # only the changed crates
+scripts/test-impact --format names           # one crate per line
+scripts/test-impact --base origin/main --format markdown   # a pull request report
+```
+
+- **The base** is the merge base of `HEAD` and `main` unless `--base REF`
+  names another commit; committed, staged, unstaged and untracked files all
+  count, and a deleted file counts for the crate it was in.
+- **A file's crate** is the nearest `Cargo.toml` above it that names a
+  workspace member. `fuzz/`, `gui/` and `matrix/` are Cargo workspaces of
+  their own, so their files, like documentation, specs, scripts and CI
+  files, reach no workspace crate; the report lists them by top-level
+  directory.
+- **The whole workspace** (`ALL`) when a root `Cargo.toml` or `Cargo.lock`,
+  a toolchain or lint file (`rust-toolchain*`, `clippy.toml`, `rustfmt.toml`,
+  `deny.toml`), anything under `.cargo/`, `scripts/check` or
+  `scripts/test-impact` itself changed, or when there is nothing to compare
+  with (no `main`, a `--base` that is not a commit). Guessing small there
+  would skip tests a change can break.
+- **The markdown report** gives the base, the number of changed files, each
+  affected crate with why it is there (`changed`, or `depends on <crate>`
+  naming the crate it was reached through), the `cargo test -p …` command for
+  exactly those, and the files outside the crates.
+
+It is used in three places. The `fast` tier of `scripts/check` lints the
+changed crates and tests the whole set; `--scope changed` limits `cargo doc`
+and semver to the same set ([`spec/local-ci`](../local-ci/index.md)). And a
+GitHub pull request's `plan` job writes the markdown report to the run's
+summary through `scripts/ci test-impact` ([`spec/ci`](../ci/index.md)), a
+report only: CI still runs the whole workspace on every pull request, since
+the per-push `check` job is the one Linux job and splitting it would cost more
+than it saves. `scripts/test-test-impact` tests the script against a
+throwaway repository holding a four-crate workspace and the real
+`cargo metadata` (part of the `push` tier and the CI `scripts-tests` job);
+`scripts/test-check-groups` checks the `fast` tier's use of it.
+
+What it does not do: it maps files to crates, not to tests, so a change to one
+function still runs every test of every crate it reaches, and a crate that
+reads another's files at run time (a test reading `docs/`, the reference
+generator) is not linked to them; the `push` and `full` tiers and CI run
+everything for that reason.
 
 ## Manual scenarios
 

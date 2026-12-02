@@ -859,6 +859,68 @@ pub(super) fn draw_conflict_list(app: &mut App, frame: &mut Frame, area: Rect) {
     };
 }
 
+/// Render the notebook view (T804): each cell's header, source and outputs,
+/// the selected cell's header highlighted, and a hint line.
+pub(super) fn draw_notebook(app: &mut App, frame: &mut Frame, area: Rect) {
+    use crate::app::notebook::RowKind;
+    let tab_dirty = app.editor.active_tab().is_some_and(|t| t.dirty);
+    let Some(view) = app.notebook.as_mut().filter(|v| v.shown) else {
+        return;
+    };
+    frame.render_widget(Clear, area);
+    let dirty = if view.dirty || tab_dirty { " *" } else { "" };
+    let (major, minor) = view.nb.version();
+    let title = t!(
+        "ui.notebook_title",
+        version = format!("{major}.{minor}"),
+        language = view.language(),
+        count = view.nb.len()
+    );
+    let block = Block::default()
+        .style(theme::base())
+        .borders(Borders::ALL)
+        .border_type(BorderType::Rounded)
+        .border_style(theme::title(true))
+        .title(format!(" {} {title}{dirty} ", icon::CODE));
+    let inner = block.inner(area);
+    frame.render_widget(block, area);
+    let chunks = Layout::default()
+        .direction(Direction::Vertical)
+        .constraints([Constraint::Min(1), Constraint::Length(1)])
+        .split(inner);
+    let body = chunk(&chunks, 0);
+    let height = usize::from(body.height);
+    let width = usize::from(body.width);
+    view.ensure_visible(height);
+    let sel = view.sel;
+    let lines: Vec<Line> = view
+        .rows(height)
+        .into_iter()
+        .map(|row| {
+            let style = match row.kind {
+                RowKind::Header if row.cell == sel => theme::selected(),
+                RowKind::Header => theme::title(false),
+                RowKind::Split => theme::selected(),
+                RowKind::Source => theme::base(),
+                RowKind::Output | RowKind::Note | RowKind::Error => theme::dim(),
+            };
+            Line::from(Span::styled(super::trunc(&row.text, width), style))
+        })
+        .collect();
+    let hint = if view.nb.is_empty() {
+        t!("ui.notebook_empty")
+    } else if view.split.is_some() {
+        t!("ui.notebook_split_hint")
+    } else {
+        t!("ui.notebook_hint")
+    };
+    frame.render_widget(Paragraph::new(lines), body);
+    frame.render_widget(
+        Paragraph::new(Line::from(Span::styled(hint.to_string(), theme::dim()))),
+        chunk(&chunks, 1),
+    );
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

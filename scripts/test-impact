@@ -1,0 +1,336 @@
+#!/usr/bin/env python3
+"""Test-impact analysis (T831; spec/test "Test impact").
+
+    scripts/test-impact [--base REF] [--direct] [--format flags|names|markdown]
+
+Names the workspace crates whose tests a change can affect: every crate with a
+file changed since BASE, plus every workspace crate that depends on one of
+them, directly or through another (a normal, build or dev dependency), because
+a change to a crate can break its dependents' tests as well as its own.
+
+  --base REF   compare with REF (default: the merge base of HEAD and main).
+               Committed, staged, unstaged and untracked files all count.
+  --direct     only the changed crates, without their dependents
+  --format F   flags     "-p a -p b" on one line, nothing when no crate is
+                         affected (the default; scripts/check reads this)
+               names     one crate per line
+               markdown  a report for a pull request: each crate and why,
+                         the cargo test command, and the files outside the
+                         workspace's crates
+  -h, --help   print this and exit
+
+The whole workspace is affected when a root Cargo.toml or Cargo.lock, a
+toolchain or lint file, anything under .cargo/, scripts/check or this script
+changed, or when there is nothing to compare with (no main, an unknown REF):
+flags and names then print the single word ALL. fuzz/, gui/ and matrix/ are
+Cargo workspaces of their own, so their files are never workspace crates; the
+markdown report lists them with the other files.
+
+A file belongs to the crate of the nearest Cargo.toml above it that names a
+workspace member (from cargo metadata --no-deps, so no network). Exit status:
+0 on success, 2 on a usage error, 1 when git or cargo fails.
+"""
+
+import json
+import os
+import subprocess
+import sys
+
+# A change to one of these can change how every crate builds or is checked.
+ROOT_FILES = {
+    "Cargo.toml",
+    "Cargo.lock",
+    "clippy.toml",
+    "rustfmt.toml",
+    ".rustfmt.toml",
+    "deny.toml",
+    "scripts/check",
+    "scripts/test-impact",
+}
+SEPARATE_WORKSPACES = ("fuzz/", "gui/", "matrix/")
+TICK = chr(96)
+FENCE = TICK * 3
+
+
+def code(text):
+    return TICK + text + TICK
+
+
+def usage(status):
+    text = __doc__.strip("\n")
+    (sys.stdout if status == 0 else sys.stderr).write(text + "\n")
+    sys.exit(status)
+
+
+def usage_error(message):
+    sys.stderr.write("test-impact: " + message + "\n")
+    usage(2)
+
+
+def die(message):
+    sys.stderr.write("test-impact: " + message + "\n")
+    sys.exit(1)
+
+
+def git(*args):
+    try:
+        return subprocess.run(
+            ["git", *args], capture_output=True, text=True, check=False
+        )
+    except OSError as err:
+        die("cannot run git: " + str(err))
+    return None
+
+
+def parse_args(argv):
+    base = None
+    direct = False
+    fmt = "flags"
+    i = 0
+    while i < len(argv):
+        arg = argv[i]
+        if arg in ("-h", "--help"):
+            usage(0)
+        elif arg == "--direct":
+            direct = True
+        elif arg in ("--base", "--format"):
+            if i + 1 >= len(argv):
+                usage_error(arg + " needs a value")
+            i += 1
+            if arg == "--base":
+                base = argv[i]
+            else:
+                fmt = argv[i]
+        elif arg.startswith("--base="):
+            base = arg.split("=", 1)[1]
+        elif arg.startswith("--format="):
+            fmt = arg.split("=", 1)[1]
+        else:
+            usage_error("unknown argument '" + arg + "'")
+        i += 1
+    if fmt not in ("flags", "names", "markdown"):
+        usage_error("unknown format '" + fmt + "'")
+    if base == "":
+        usage_error("--base needs a value")
+    return base, direct, fmt
+
+
+def resolve_base(base):
+    """The commit to compare with and how to describe it, or (None, reason)."""
+    if base is None:
+        out = git("merge-base", "HEAD", "main")
+        if out.returncode != 0 or not out.stdout.strip():
+            return None, "there is no main branch to compare with"
+        return out.stdout.strip(), "the merge base with main"
+    out = git("rev-parse", "--verify", "--quiet", base + "^{commit}")
+    if out.returncode != 0 or not out.stdout.strip():
+        return None, code(base) + " is not a commit in this checkout"
+    return out.stdout.strip(), code(base)
+
+
+def changed_files(commit):
+    diff = git("diff", "--name-only", "-z", commit)
+    if diff.returncode != 0:
+        die("git diff failed: " + diff.stderr.strip())
+    untracked = git("ls-files", "--others", "--exclude-standard", "-z")
+    if untracked.returncode != 0:
+        die("git ls-files failed: " + untracked.stderr.strip())
+    names = diff.stdout.split("\0") + untracked.stdout.split("\0")
+    return sorted({n for n in names if n})
+
+
+def workspace():
+    """(member names, member -> the members it depends on)."""
+    try:
+        out = subprocess.run(
+            ["cargo", "metadata", "--no-deps", "--format-version", "1"],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+    except OSError as err:
+        die("cannot run cargo: " + str(err))
+    if out.returncode != 0:
+        die("cargo metadata failed: " + out.stderr.strip())
+    try:
+        meta = json.loads(out.stdout)
+    except ValueError as err:
+        die("cargo metadata printed no JSON: " + str(err))
+    packages = meta.get("packages", [])
+    names = {p["name"] for p in packages}
+    deps = {
+        p["name"]: {d["name"] for d in p.get("dependencies", []) if d["name"] in names}
+        for p in packages
+    }
+    return names, deps
+
+
+def is_root_file(path):
+    return (
+        path in ROOT_FILES
+        or path.startswith(".cargo/")
+        or path.startswith("rust-toolchain")
+    )
+
+
+def crate_name(manifest):
+    """The package name in a Cargo.toml, or None (a workspace-only manifest)."""
+    try:
+        with open(manifest, encoding="utf-8") as handle:
+            lines = handle.read().splitlines()
+    except OSError:
+        return None
+    section = None
+    for line in lines:
+        text = line.strip()
+        if text.startswith("["):
+            section = text
+            continue
+        if section == "[package]" and "=" in text:
+            key, value = text.split("=", 1)
+            if key.strip() == "name":
+                return value.strip().strip('"').strip("'")
+    return None
+
+
+def owning_crate(path, members, cache):
+    """The workspace member a file belongs to, or None."""
+    directory = os.path.dirname(path)
+    while directory:
+        if directory not in cache:
+            manifest = os.path.join(directory, "Cargo.toml")
+            cache[directory] = (
+                crate_name(manifest) if os.path.isfile(manifest) else None
+            )
+        name = cache[directory]
+        if name is not None:
+            return name if name in members else None
+        directory = os.path.dirname(directory)
+    return None
+
+
+def closure(direct, deps):
+    """Every member reached from direct by reverse dependency, mapped to the
+    member it was first reached through (None for a changed crate)."""
+    dependents = {}
+    for name, uses in deps.items():
+        for dep in uses:
+            dependents.setdefault(dep, set()).add(name)
+    via = {name: None for name in direct}
+    queue = sorted(direct)
+    while queue:
+        current = queue.pop(0)
+        for user in sorted(dependents.get(current, ())):
+            if user not in via:
+                via[user] = current
+                queue.append(user)
+    return via
+
+
+def area(path):
+    """A short label for a file outside the workspace's crates."""
+    for prefix in SEPARATE_WORKSPACES:
+        if path.startswith(prefix):
+            return code(prefix) + " (a separate Cargo workspace)"
+    head = path.split("/", 1)
+    return code(head[0] + "/" if len(head) == 2 else path)
+
+
+def plural(count, noun):
+    return str(count) + " " + noun + ("" if count == 1 else "s")
+
+
+def markdown(commit, described, files, whole, via, direct_only, members, others):
+    lines = ["## Test impact", ""]
+    if commit is None:
+        lines.append("Nothing to compare with: " + described + ".")
+    else:
+        lines.append(
+            "Compared with " + described + " (" + commit[:10] + "): "
+            + plural(len(files), "changed file") + "."
+        )
+    lines.append("")
+    if whole is not None:
+        lines.append(
+            "**The whole workspace** (" + plural(len(members), "crate") + "): "
+            + whole + "."
+        )
+        lines += ["", FENCE + "sh", "cargo test --workspace", FENCE]
+    elif not via:
+        lines.append("No workspace crate changed, so no crate's tests are affected.")
+    else:
+        changed = sorted(n for n, v in via.items() if v is None)
+        reached = sorted(n for n, v in via.items() if v is not None)
+        summary = (
+            str(len(via)) + " of " + plural(len(members), "workspace crate") + ": "
+            + str(len(changed)) + " changed"
+        )
+        if not direct_only:
+            summary += ", " + str(len(reached)) + " depending on them"
+        lines.append(summary + ".")
+        lines += ["", "| Crate | Why |", "| ----- | --- |"]
+        for name in changed:
+            lines.append("| " + code(name) + " | changed |")
+        for name in reached:
+            lines.append("| " + code(name) + " | depends on " + code(via[name]) + " |")
+        lines += [
+            "",
+            FENCE + "sh",
+            "cargo test " + " ".join("-p " + n for n in sorted(via)),
+            FENCE,
+        ]
+    if others:
+        lines += ["", "Changed outside the workspace's crates:", ""]
+        for label in sorted(others):
+            lines.append("- " + label + ": " + plural(others[label], "file"))
+    return "\n".join(lines) + "\n"
+
+
+def main(argv):
+    base, direct_only, fmt = parse_args(argv)
+    top = git("rev-parse", "--show-toplevel")
+    if top.returncode != 0:
+        die("not in a git checkout")
+    os.chdir(top.stdout.strip())
+    members, deps = workspace()
+    commit, described = resolve_base(base)
+    files = changed_files(commit) if commit is not None else []
+    whole = None
+    if commit is None:
+        whole = described
+    else:
+        roots = [f for f in files if is_root_file(f)]
+        if roots:
+            whole = code(roots[0]) + " changed"
+    direct = set()
+    others = {}
+    cache = {}
+    for path in files:
+        if is_root_file(path):
+            continue
+        name = None
+        if not path.startswith(SEPARATE_WORKSPACES):
+            name = owning_crate(path, members, cache)
+        if name is None:
+            label = area(path)
+            others[label] = others.get(label, 0) + 1
+        else:
+            direct.add(name)
+    via = {n: None for n in direct} if direct_only else closure(direct, deps)
+    if fmt == "markdown":
+        sys.stdout.write(
+            markdown(commit, described, files, whole, via, direct_only, members, others)
+        )
+    elif whole is not None:
+        print("ALL")
+    elif fmt == "flags":
+        if via:
+            print(" ".join("-p " + n for n in sorted(via)))
+    else:
+        for name in sorted(via):
+            print(name)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

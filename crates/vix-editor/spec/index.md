@@ -78,6 +78,10 @@ half blocks) the first time an image is opened, not at startup
 a round trip of terminal queries every launch used to pay for, ~250 ms on a
 terminal that doesn't answer them, although most sessions show no image.
 
+PDF files (`.pdf`) open in a read-only PDF tab that renders one page at a time
+through the same image path, with a text view for search and copy (T803); see
+[`pdf/index.md`](pdf/index.md).
+
 **Opening a file** reads it through the authority's `stream_text_guarded`
 (T749): plain UTF-8 streams straight into the new buffer's rope
 (`CodeEditor::from_rope`, language detection reading only the first line for

@@ -114,6 +114,8 @@ impl App {
         self.poll_native_agents();
         self.poll_dashboard();
         self.poll_pomodoro();
+        // PDF tabs (T803): finished opens, renders and text; renders to start.
+        self.poll_pdf();
         self.poll_terminal();
         self.refresh_inline_blame();
         self.refresh_outline_dock();

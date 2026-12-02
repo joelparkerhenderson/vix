@@ -167,6 +167,9 @@ fn draw_pane(app: &mut App, frame: &mut Frame, area: Rect, tab_index: usize) -> 
         )
     };
 
+    if draw_pdf(app, frame, text, tab_index) {
+        return text;
+    }
     if let Some(proto) = app
         .editor
         .tabs
@@ -242,6 +245,9 @@ fn tint_ruler(frame: &mut Frame, text: Rect, editor: &crate::editor::CodeEditor)
 /// Draw the centre column's content: an image preview for image tabs,
 /// otherwise the text editor with its scrollbar.
 fn draw_center(app: &mut App, frame: &mut Frame, text: Rect, scrollbar: Rect) {
+    if draw_pdf(app, frame, text, app.editor.active) {
+        return;
+    }
     if let Some(proto) = app.editor.active_tab_mut().and_then(|t| t.image.as_mut()) {
         render_image(frame, text, proto);
         return;
@@ -308,6 +314,68 @@ fn draw_center(app: &mut App, frame: &mut Frame, text: Rect, scrollbar: Rect) {
         app.editor_hmax = 0;
     }
     app.layout.editor_hscrollbar = hbar_rect.unwrap_or_default();
+}
+
+/// Draw tab `tab_index`'s PDF page view into `area` (T803); `false` when
+/// it is not a PDF tab showing its page. The rendered page is cropped to the
+/// view and handed to the image protocol, rebuilt only when the page, render
+/// width, scroll or view changed; until a page is rendered (or when it
+/// failed) a one-line notice stands in. No tool runs here: the view's size is
+/// recorded for `App::poll_pdf` to render at.
+#[cfg(feature = "image")]
+fn draw_pdf(app: &mut App, frame: &mut Frame, area: Rect, tab_index: usize) -> bool {
+    use vix_editor::pdf::{Mode, Shown};
+    let picker = app.picker.as_ref();
+    let Some(tab) = app.editor.tabs.get_mut(tab_index) else {
+        return false;
+    };
+    let Some(doc) = tab.pdf.as_mut().filter(|d| d.view.mode == Mode::Page) else {
+        return false;
+    };
+    let font = picker.map(ratatui_image::picker::Picker::font_size);
+    let (fw, fh) = font.map_or((10, 20), |f| (f.width, f.height));
+    let view = (
+        u32::from(area.width).saturating_mul(u32::from(fw)),
+        u32::from(area.height).saturating_mul(u32::from(fh)),
+    );
+    doc.view_px = view;
+    let page = doc.view.page();
+    let current = doc
+        .rendered
+        .as_ref()
+        .filter(|r| r.page == page && doc.notice.is_none());
+    if let (Some(r), Some(picker)) = (current, picker) {
+        let crop = doc.view.crop((r.image.width(), r.image.height()), view);
+        let shown = Shown {
+            page: r.page,
+            width: r.width,
+            crop,
+            view,
+        };
+        if doc.shown != Some(shown) || tab.image.is_none() {
+            let part = r.image.crop_imm(crop.x, crop.y, crop.width, crop.height);
+            tab.image = Some(picker.new_resize_protocol(part));
+            doc.shown = Some(shown);
+        }
+        if let Some(proto) = tab.image.as_mut() {
+            render_image(frame, area, proto);
+        }
+    } else {
+        let notice = doc.notice.clone().unwrap_or_else(|| {
+            t!("ui.pdf_rendering", page = page, pages = doc.view.pages()).to_string()
+        });
+        frame.render_widget(
+            ratatui::widgets::Paragraph::new(notice).style(theme::dim()),
+            area,
+        );
+    }
+    true
+}
+
+/// Without the `image` feature no PDF tab exists.
+#[cfg(not(feature = "image"))]
+fn draw_pdf(_app: &mut App, _frame: &mut Frame, _area: Rect, _tab_index: usize) -> bool {
+    false
 }
 
 /// Draw an image tab's terminal-graphics protocol into `area`.

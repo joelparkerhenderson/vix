@@ -95,7 +95,7 @@ PATH and `RUSTC_WRAPPER` and sets `HOST_CC=cc HOST_CXX=c++` itself (opt out with
 and wants one private `CARGO_TARGET_DIR` per concurrent gate/worktree, never a
 shared one (see [`spec/local-ci`](spec/local-ci/index.md) "Build caching").
 `scripts/check --tier fast|push|full` (T760) picks how much to run while you
-iterate (`fast`: fmt, clippy and tests of changed crates; `push`: the whole
+iterate (`fast`: fmt and clippy of changed crates, tests of them and their dependents; `push`: the whole
 workspace plus docs; `full`, the default, is the landing bar). Only the `full`
 tier proves a change is ready; the others print their own distinct `OK (tier …)`
 line, and every step reports its wall-clock time. `scripts/attest` (T761) runs

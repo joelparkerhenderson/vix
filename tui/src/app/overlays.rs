@@ -52,6 +52,9 @@ pub(crate) enum OverlayId {
     GitPanel,
     /// The `GitRebase` layer (below `Prompt`: its reword prompt opens over it).
     GitRebase,
+    /// The `Notebook` layer (T804; below `Prompt` and `Confirm`: the
+    /// Jupyter trust question and the kernel picker open over it).
+    Notebook,
     /// The `Prompt` layer.
     Prompt,
     /// The `QueryReplace` layer.
@@ -365,6 +368,14 @@ pub(crate) const OVERLAYS: &[Overlay] = &[
     // Below `Prompt`: `r` opens a reword prompt over the rebase overlay, and the
     // prompt has to win the key.
     unit!(GitRebase, git_rebase, git_rebase_key),
+    Overlay {
+        id: OverlayId::Notebook,
+        open: App::notebook_open,
+        key: Key::Handler(|a, k| {
+            a.notebook_key(k);
+            true
+        }),
+    },
     unit!(Prompt, prompt, prompt_key),
     unit!(QueryReplace, query_replace, qr_key),
     unit!(Confirm, confirm, confirm_key),

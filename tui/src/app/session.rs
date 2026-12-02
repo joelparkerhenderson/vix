@@ -287,11 +287,9 @@ impl App {
         // untitled/image tabs), so the split's pane index can be translated.
         let mut tab_to_file: Vec<Option<usize>> = Vec::with_capacity(self.editor.tabs.len());
         for (i, tab) in self.editor.tabs.iter().enumerate() {
-            let Some(path) = tab
-                .path
-                .as_ref()
-                .filter(|p| !tab.is_image() && !tab.is_remote() && !ephemeral.matches(p))
-            else {
+            let Some(path) = tab.path.as_ref().filter(|p| {
+                !tab.is_image() && !tab.is_pdf() && !tab.is_remote() && !ephemeral.matches(p)
+            }) else {
                 tab_to_file.push(None);
                 continue;
             };

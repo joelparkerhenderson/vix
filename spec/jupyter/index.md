@@ -9,7 +9,8 @@ targets and dock output (T734c, T734d), Org babel evaluation (T734e), the
 trust rules (T734f) and images (T734g) are described in
 [App wiring](#app-wiring-t734c-t734d) and the sections after it, which say
 where the build differs from the design above them. The size measurement
-and the recommendation on `full` are in [Size](#size-t734h). The user guide
+and the recommendation on `full` are in [Size](#size-t734h). Notebooks
+(`.ipynb`, T804, 2026-12-02) are in [Notebooks](#notebooks-t804). The user guide
 is [`docs/jupyter`](../../docs/jupyter/index.md). This page records the
 decision and the v1 design.
 
@@ -270,9 +271,10 @@ segment; i18n for every string; the opt-in `jupyter` feature.
 
 **Out (later):** the stdin channel (`input()`), `update_display_data` in
 place, comms and widgets, kernel completion and inspection (`complete_request`
-could feed the completion popup), `.ipynb` editing, Jupyter-server or
+could feed the completion popup), Jupyter-server or
 websocket and remote kernels, the kernel debugger, SVG and HTML rendering,
-and one kernel per file.
+and one kernel per file. (`.ipynb` editing, once on this list, is
+[Notebooks](#notebooks-t804).)
 
 ## App wiring (T734c, T734d)
 
@@ -423,6 +425,131 @@ the pure parts in `vix-jupyter-core`'s `babel` and `org` modules.
   link to it. A `:file` that is absolute or has a `..` component is refused
   with a message, and the text forms are written instead. Saving needs no
   `image` capability.
+
+## Notebooks (T804)
+
+An `.ipynb` file opens as a **notebook**: its cells, each a code, Markdown
+or raw cell, with a code cell's saved outputs beneath it, instead of the raw
+JSON. The pure model is `vix_jupyter_core::notebook`
+([`vix-jupyter-core`](../../crates/vix-jupyter-core/spec/index.md#notebooks));
+the view is `tui/src/app/notebook.rs`, drawn by
+`tui/src/ui/edit_surfaces.rs` (`draw_notebook`). Viewing, editing and
+saving notebooks are always built (they are pure and need no kernel);
+running cells needs the `jupyter` capability.
+
+**Saving must not damage a notebook.** Vix reads the file into
+`serde_json::Value`s but keeps the text it read: every top-level field
+but `cells` and every cell nobody edited is written back byte for byte,
+`nbformat`, `nbformat_minor`, the notebook, cell and output metadata and
+every field Vix does not know included. A notebook nobody edited saves to
+exactly the bytes it was read from. Edited and new cells are written the
+way Jupyter writes (`json.dumps(sort_keys=True, indent=1,
+ensure_ascii=False)` and a final newline), in the file's own indentation
+and line ending, so `git diff` shows only the change. nbformat 4.0 to 4.5
+is supported (cell `id`s from 4.5, 8 hex digits, as Jupyter makes them); a
+newer 4.x minor is read the same way and its unknown fields kept; any other
+major version is refused with a message and the file stays open as JSON,
+as does a file that is not a notebook. A notebook buffer is saved without
+format-on-save and without trimming whitespace or adding a final newline
+(`App::save`, `App::save_options`), which would rewrite the JSON.
+
+**Opening.** Opening an `.ipynb` (not a preview) shows the view over its
+buffer. **Edit → Mode → Notebook…** (`tools.edit_notebook`, palette **Edit
+Notebook**) shows it again, from any buffer that holds a notebook. `Esc`
+(or `q`) closes the view, writing the notebook into the buffer, which then
+shows the JSON; the buffer is saved like any other. The view sits below
+`Prompt` and `Confirm` in the [overlay table](../overlay-priority/index.md),
+so the trust question and the kernel picker open over it. If the buffer
+changed outside the view while it was hidden (a reload from disk), the
+buffer wins: the view is read again and a warning says its changes were
+dropped.
+
+**Drawn.** A title with the nbformat version, the kernel language and the
+cell count (and `*` when unsaved); for each cell a header (`[n] code
+In [5]:`, `In [ ]:` before a run, `In [*]:` while it runs; `[n] Markdown`,
+`[n] raw`), its source (up to 40 lines, then a count of the rest), and each
+output (up to 20 lines each): streams and text results as plain text with
+ANSI codes removed, errors as `ename: evalue` and the traceback, a PNG or
+JPEG as a note that `o` opens it (with its `text/plain` form), a richer
+form such as HTML falling back to `text/plain` with a note, and anything
+else (a widget view) as a note naming its output type. Text over 4 MiB is
+cut in the view; the file keeps it all.
+
+**Keys** (the hint line lists them):
+
+| Key | Does |
+| --- | ---- |
+| `↑`/`↓`, `k`/`j`, `PgUp`/`PgDn`, `Home`/`End` | Select a cell |
+| `Enter`, `e` | Edit the cell's source in a tab of its own (highlighted as the notebook's language, or Markdown); **Save** there (or **Edit → Mode → Notebook…**) writes it back into the cell, closes the tab and shows the notebook again |
+| `a` / `b` | Add a code cell above / below |
+| `d`, `Delete` | Delete the cell |
+| `K`/`J`, `Alt+↑`/`Alt+↓` | Move the cell up / down |
+| `y` / `m` / `r` | Make it code / Markdown / raw (Jupyter's keys); a code cell loses its outputs, a cell that becomes code loses its attachments |
+| `s` | Split mode: `↑`/`↓` choose the line the new cell starts at (marked `✂`), `Enter` splits, `Esc` cancels. The cell keeps the lines above, its id, metadata and outputs |
+| `M` | Merge the cell below into this one (sources joined by a blank line; a code cell's outputs are cleared) |
+| `x`, `Ctrl+Enter` | Run the cell |
+| `n`, `Shift+Enter` | Run the cell and select the next |
+| `R` | Run every code cell, in order |
+| `I` | Interrupt the kernel (`jupyter.interrupt`) |
+| `c` / `C` | Clear this cell's / every cell's outputs and execution counts |
+| `o` | Open the cell's first PNG or JPEG output in an image tab (written to a private `0700` scratch directory that goes with the view) |
+| `v` | The plain-text view in a read-only tab |
+| `u` / `Ctrl+R` | Undo / redo (100 steps; running a cell is not an undo step) |
+| `Ctrl+S` | Write the notebook into the buffer and save it |
+| `Esc`, `q` | Close the view (the buffer keeps the changes) |
+
+**Running cells** goes through the existing kernel machinery
+(`App::jupyter_run_notebook`): the workspace's kernel for the notebook's
+language (`metadata.kernelspec.language`, else `language_info.name`, else
+Python) is reused, or started (preferring the kernelspec named by
+`metadata.kernelspec.name`, after the `jupyter_kernels` setting), with the
+same launch, remote refusal, dock output and status-bar segment as **Run**.
+When a cell is sent, its outputs and execution count are cleared and it
+shows `In [*]`; each output is added to it as it arrives, as nbformat saves
+it (a stream continues the cell's last output of the same stream; an
+`update_display_data` is not saved), and the reply sets its execution
+count. **Run All** sends every non-empty code cell to the kernel in order.
+An image stays in the cell (the dock says so) instead of opening a tab.
+**Trust** follows the Org rule (`jupyter_confirm_evaluate`): in an untrusted
+workspace (or for a notebook outside it) the first run of a notebook in a
+session asks, quoting the first cell's code, and "always in this workspace"
+is offered as for a block; after a yes, the notebook's cells (Run All too)
+run without asking again. Results that arrive while a cell is being edited
+in its tab land in the hidden view; while the view is closed they go
+straight into the buffer. A restart or a dead kernel clears the running
+marks. Without the `jupyter` capability, running says so.
+
+**Plain text and `git diff`.** `v` shows `notebook::plain_text`: each cell as
+`# %% [<type>] In[<n>] id=<id>` (Jupytext's "percent" style), its source,
+then its outputs after `# > `. `vix --notebook-text PATH` prints the same
+text and exits (1 with a message on stderr when the file is not a
+notebook), for a git `textconv` driver:
+
+```ini
+# .gitattributes
+*.ipynb diff=ipynb
+# git config
+[diff "ipynb"]
+	textconv = vix --notebook-text
+```
+
+An `nbdime`-style cell-by-cell diff and merge are later work.
+
+**Size caps.** A notebook over 64 MiB is not opened as a notebook (and the
+editor's own `large_file_mb` limit asks first, as for any file). The view
+shows at most 4 MiB of one output's text; a run keeps at most 4 MiB of a
+cell's outputs (the Org results cap; later outputs still reach the dock);
+images are decoded under the [Images](#images-t734g) caps (16 MiB, 16,384
+pixels a side, 16 Mi pixels).
+
+**Tests.** `crates/vix-jupyter-core/tests/notebooks.rs` (a corpus written
+by nbformat 5.11.1 with widgets metadata, an attachment and large outputs:
+unedited saves are byte-identical, rewritten cells match nbformat's writer,
+edits match the file nbformat wrote after the same edits), the `notebook`
+fuzz target, `tui/tests/integration/notebook.rs` (open, draw, every key,
+the cell tab, plain text, an nbformat 3 file refused, a save with
+trimming and format-on-save on), and `tui/tests/jupyter.rs` (Run All and
+the trust question against the stub kernel, then the saved file).
 
 ## Size (T734h)
 

@@ -16,11 +16,8 @@
 use std::fs;
 use std::path::PathBuf;
 
-use clap::CommandFactory;
-use vix::cli::Cli;
-
 fn main() {
-    let cmd = Cli::command();
+    let cmd = vix::cli::command();
     let man = clap_mangen::Man::new(cmd);
     let mut buffer = Vec::new();
     man.render(&mut buffer).expect("rendering the man page");

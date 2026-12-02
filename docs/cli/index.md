@@ -24,6 +24,7 @@ list; this page adds usage detail and the `git` integration snippets.
 | `--doctor` | Check the environment for common setup friction (`git` on `PATH`, configured LSP servers spawnable, the active locale's spellcheck dictionary loadable, terminal color support) and print a plain pass/fail report, then exit without starting the editor. Also reachable via **Help → Run Diagnostics** — see `crates/vix-doctor/spec/index.md`. |
 | `--export-settings <PATH>` | Bundle `config.toml`, macros, keybindings, the user dictionary, and the active custom theme into one file at `PATH`, then exit. Also reachable via **Vix → Export Settings…** — see `crates/vix-settings-bundle/spec/index.md`. |
 | `--import-settings <PATH>` | Restore a bundle written by `--export-settings` from `PATH` (backing up any file it replaces first), then exit. Also reachable via **Vix → Import Settings…**. |
+| `--notebook-text <PATH>` | Print the Jupyter notebook at `PATH` as plain text (cells, sources and outputs) and exit; for a git `textconv` driver — see [below](#git-diff-for-notebooks). |
 | `--mcp [DIR]` | Serve the Model Context Protocol over stdin/stdout instead of starting the editor, so an AI agent can read the workspace (`DIR`, or the current directory) as Vix sees it: open buffers, symbols, outline, offline diagnostics and SQLite schemas. Read-only — see [MCP server](../mcp-server/index.md). |
 | `--remote-agent` | Serve Vix's remote-agent protocol over stdin/stdout instead of starting the editor. A Vix on another machine starts this over SSH to work on this machine's files faster; not for interactive use — see [Remote editing](../remote-editing/index.md#the-remote-agent). |
 | `--plugin <COMMAND> [ARG]` | Manage Rhai plugins, then exit: `install <git-url>[@rev]`, `list`, `update [name]`, `remove <name>`. A new plugin is disabled until enabled in **Vix → Plugins…** — see `docs/scripting/index.md` and `crates/vix-script/spec/index.md`. |
@@ -82,6 +83,23 @@ unresolved outcome via its exit code (a TUI editor's exit code reflects
 whether it launched and ran, not whether the user finished resolving
 anything), so `git` should ask whether the merge succeeded rather than
 trust the process result — its normal behavior for `trustExitCode = false`.
+
+## `git diff` for notebooks
+
+A notebook's JSON makes a poor diff. Have git show its cells instead:
+
+```ini
+# .gitattributes (in the repository)
+*.ipynb diff=ipynb
+
+# ~/.gitconfig
+[diff "ipynb"]
+	textconv = vix --notebook-text
+```
+
+`git diff` and `git log -p` then show each cell as `# %% [code] In[3] id=…`,
+its source, and its outputs after `# > `. The file itself is unchanged; see
+[Jupyter → Notebooks](../jupyter/index.md#notebooks).
 
 ## Man page
 

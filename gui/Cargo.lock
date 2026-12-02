@@ -12505,6 +12505,7 @@ name = "vix-editor"
 version = "3.1.0"
 dependencies = [
  "bitflags 2.13.2",
+ "image",
  "ratatui",
  "ratatui-core",
  "ratatui-image",
@@ -12787,6 +12788,17 @@ version = "3.1.0"
 dependencies = [
  "bitflags 2.13.2",
  "crossterm",
+]
+
+[[package]]
+name = "vix-jupyter-core"
+version = "3.1.0"
+dependencies = [
+ "base64 0.23.1",
+ "hmac 0.13.0",
+ "serde",
+ "serde_json",
+ "sha2 0.11.1",
 ]
 
 [[package]]
@@ -13321,6 +13333,7 @@ dependencies = [
  "vix-im-irc",
  "vix-im-panel",
  "vix-input",
+ "vix-jupyter-core",
  "vix-jwt-tool",
  "vix-keybinding-editor-panel",
  "vix-keybindings",

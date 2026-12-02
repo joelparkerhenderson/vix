@@ -54,7 +54,7 @@ fail "no job is a usage error" scripts/ci
 fail "unknown job is rejected" scripts/ci nonsense
 has "unknown job"
 pass "list works" scripts/ci list
-for j in fmt clippy build test examples doc reference-docs man-page licenses check feature-combos docs-check docs-links docs-links-external docs verify release-verify; do
+for j in fmt clippy build test examples doc reference-docs man-page licenses check feature-combos docs-check docs-links docs-links-external docs test-impact verify release-verify; do
 	if grep -qx "$j" "$work/out"; then ok "list names $j"; else bad "list names $j"; fi
 done
 pass "fmt" scripts/ci fmt
@@ -70,6 +70,10 @@ has "scripts/check-docs"
 has "lychee --offline"
 pass "external links are not offline" scripts/ci docs-links-external
 lacks "--offline"
+fail "test-impact needs a base" scripts/ci test-impact
+has "VIX_IMPACT_BASE is not set"
+pass "test-impact reports against the base" env VIX_IMPACT_BASE=abc123 scripts/ci test-impact
+has "scripts/test-impact --base abc123 --format markdown"
 unset VIX_CI_DRY_RUN
 
 echo "== no drift: forge files call scripts/ci with real jobs"

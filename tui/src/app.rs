@@ -103,6 +103,7 @@ mod jupyter;
 mod jupyter_off;
 mod memory;
 mod menu_pointer;
+pub(crate) mod notebook;
 mod workspace_search_input;
 mod workspace_search_job;
 #[cfg(feature = "jupyter")]
@@ -146,6 +147,7 @@ mod oc;
 mod oc_off;
 mod org;
 mod org_table;
+pub(crate) mod pdf;
 mod picker_panels;
 mod pipe;
 mod prettier;
@@ -204,7 +206,7 @@ pub enum ImagePicker {}
 use crate::workspace_search::tool::ToolQuery;
 use regex::Regex;
 
-use crate::editor::{Editor, SEARCH_MARK, SplitDir, Tab, is_image_path};
+use crate::editor::{Editor, SEARCH_MARK, SplitDir, Tab, is_image_path, is_pdf_path};
 use crate::explorer::Explorer;
 use crate::lsp::HierarchyDirection;
 use crate::lsp_core::file_ops::{FileOp, FileOpItem};
@@ -521,6 +523,9 @@ pub enum PromptKind {
     /// Enter the `host:port` to send the active HL7 message to over MLLP.
     #[cfg(feature = "http")]
     Hl7Send,
+    /// The page to show in the active PDF tab (T803). Last, so no earlier
+    /// variant's discriminant moves.
+    PdfGoToPage,
 }
 
 /// A single-line input prompt (open / save-as).
@@ -2395,6 +2400,8 @@ pub struct App {
     edit_bytes_file: Option<PathBuf>,
     /// The Large File Viewer overlay (T733), when open.
     pub(crate) large_file: Option<crate::large_file::Viewer>,
+    /// PDF preview (T803): Poppler, the limits and the worker channel.
+    pub(crate) pdf: pdf::State,
     /// DB workbench overlay (`spec/db`), when open.
     pub db: Option<crate::db::Browser>,
     /// X11 color palette overlay, when open.
@@ -2729,6 +2736,11 @@ pub struct App {
     agenda_restriction: Option<PathBuf>,
     /// In-progress dedicated source-block edit (Org `C-c '`), if any.
     src_edit: Option<SrcEdit>,
+    /// The notebook view (T804): open over an `.ipynb` buffer, or hidden
+    /// while one of its cells is edited in a tab.
+    pub(crate) notebook: Option<notebook::View>,
+    /// The notebook cell being edited in a tab of its own, if any.
+    notebook_cell: Option<notebook::CellEdit>,
     /// Org table rectangle clipboard (`C-c C-x M-w`/`C-w`/`C-y`), separate from
     /// the normal text clipboard, matching Emacs's own dedicated table
     /// rectangle clipboard. Row-major cell text.
@@ -3239,6 +3251,7 @@ impl App {
             capture_review: None,
             edit_bytes_file: None,
             large_file: None,
+            pdf: pdf::State::default(),
             db: None,
             qrcode: None,
             x11_panel: None,
@@ -3369,6 +3382,8 @@ impl App {
             stored_org_link: None,
             agenda_restriction: None,
             src_edit: None,
+            notebook: None,
+            notebook_cell: None,
             table_rectangle_clip: None,
             emacs_chord: EmacsChord::None,
             table_chord: None,
@@ -4853,6 +4868,10 @@ impl App {
     /// files, then format on save through Prettier or the language server (a second save lands
     /// when the formatting edits arrive).
     fn save(&mut self) {
+        // A notebook cell's own tab (T804) saves into its notebook.
+        if self.notebook_cell_finish() {
+            return;
+        }
         // A buffer shared in from a Cowork host is saved by the host.
         if self.cowork_intercept_save() {
             return;
@@ -4916,6 +4935,14 @@ impl App {
             let s = self.buffer_settings();
             (s.save.format_on_save, s.tab_width)
         };
+        // A notebook is saved exactly as written (T804): a formatter would
+        // re-indent its JSON and turn every line into a diff.
+        if self
+            .active_path()
+            .is_some_and(|p| notebook::is_notebook_path(&p))
+        {
+            return;
+        }
         if format_on_save && self.prettier_format_on_save() {
             return;
         }
@@ -5103,6 +5130,16 @@ impl App {
         // And the file's own modelines win over its .editorconfig.
         if let Some(v) = self.active_modeline().insert_final_newline {
             opts.ensure_final_newline = v;
+        }
+        // A notebook is saved exactly as written (T804).
+        if self
+            .editor
+            .active_tab()
+            .and_then(|t| t.path.as_deref())
+            .is_some_and(notebook::is_notebook_path)
+        {
+            opts.trim_trailing_whitespace = false;
+            opts.ensure_final_newline = false;
         }
         opts
     }
@@ -6330,7 +6367,7 @@ impl App {
             .editor
             .tabs
             .iter()
-            .filter(|tab| tab.image.is_none())
+            .filter(|tab| tab.image.is_none() && !tab.is_pdf())
             .filter_map(|tab| tab.path.as_ref().map(|p| (p, tab.dirty)))
             .collect();
         let paths: Vec<&std::path::Path> = watched.iter().map(|(p, _)| p.as_path()).collect();
@@ -9154,6 +9191,7 @@ impl App {
         if let Some(node) = self.explorer.selected_node()
             && !node.is_dir
             && !is_image_path(&node.path)
+            && !is_pdf_path(&node.path)
         {
             let path = node.path.clone();
             if let Err(e) = self.editor.open(&path, true) {
@@ -9233,6 +9271,13 @@ impl App {
             }
             return;
         }
+        if is_pdf_path(path) {
+            if !preview {
+                self.open_pdf(path);
+                self.record_recent(path);
+            }
+            return;
+        }
         // Which files were open before, so a file counts as newly opened even
         // when it takes over the empty starting tab (tab count unchanged).
         let open_before: Vec<PathBuf> = self
@@ -9283,6 +9328,8 @@ impl App {
                 // (not for a preview, such as arrowing through the explorer).
                 if !preview {
                     self.maybe_prompt_lsp_trust(path);
+                    // An `.ipynb` opens as a notebook (T804).
+                    self.notebook_after_open(path);
                 }
             }
             Err(e) => self.report_open_failure(path, preview, &e),
@@ -11660,6 +11707,7 @@ impl App {
             "tools.edit_json" => self.open_edit_value(crate::edit_value::Format::Json),
             "tools.edit_yaml" => self.open_edit_value(crate::edit_value::Format::Yaml),
             "tools.edit_bytes" => self.open_edit_bytes(),
+            "tools.edit_notebook" => self.open_edit_notebook(),
             _ => return false,
         }
         true
@@ -14200,6 +14248,7 @@ impl App {
                     self.open_large_file_viewer(&path);
                 }
             }
+            PromptKind::PdfGoToPage => self.pdf_go_to_page(&prompt.input),
             PromptKind::Rename => self.rename_file(&prompt.input),
             PromptKind::RunCommand => self.run_command(&prompt.input),
             PromptKind::CoworkHost

@@ -23,6 +23,7 @@ decides what they mean. The feature design and the choice of ZeroMQ are in
 | `cell` | `# %%` code cells (T734d): `is_marker` (the language's line-comment prefix, then `%%`) and `cell_at`, the `Cell` around a line (its marker and body range; lines above the first marker are a cell of their own; `None` when the text has no marker). |
 | `org` | `results_block`, `find_results`, `results_edit`, `results_append_edit`, `apply`. |
 | `babel` | Org header arguments (T734e): `Header::parse` (`:results` as `Collect` and `Handling`, `:file`, `:eval` as `Eval`), `result_text`, `first_image`. |
+| `notebook` | Notebooks (T804): `Notebook` (`parse`, `to_text`, `cells`, `language`, `kernel_name`, `snapshot`/`restore`, and the edits `set_source`, `set_kind`, `insert`, `remove`, `move_cell`, `split`, `merge_next`, `clear_outputs`, `clear_all_outputs`, `push_output`, `set_execution_count`, `set_id`), `Cell`, `CellKind`, `NotebookError`, `output_json`, `output_of`, `shown`/`Shown`, `plain_text`, `split_lines`, `MAX_NOTEBOOK_BYTES`, `MAX_OUTPUT_TEXT_BYTES`. |
 | `image` | Kernel images (T734g): `decode` (base64 `image/png`/`image/jpeg` with size caps), `Image` (`extension`, `file_name`), `ImageError`, `MAX_IMAGE_BYTES`, `MAX_SIDE`, `MAX_PIXELS`. |
 
 ## Wire codec
@@ -191,6 +192,61 @@ small file claiming a huge image is refused without decoding it.
 `Image::file_name` is the first 16 hex digits of the bytes' SHA-256 plus the
 extension (`png` or `jpg`), so the same image always gets the same name.
 
+## Notebooks
+
+`notebook` reads and writes `.ipynb` files (nbformat 4; the feature is in
+[`spec/jupyter`](../../../spec/jupyter/index.md#notebooks-t804)). The rule is
+that saving must not damage a notebook:
+
+- **Read.** `Notebook::parse` refuses a file over `MAX_NOTEBOOK_BYTES`
+  (64 MiB), text that is not a JSON object with a `cells` list, a missing or
+  non-numeric `nbformat`/`nbformat_minor` (`NoVersion`), and any
+  `nbformat` other than 4 (`Unsupported`). Minors 0 to 5 are what Vix knows;
+  a newer 4.x is read the same way, its unknown fields kept. The top level
+  is read as `(key, raw text)` pairs in file order (`serde_json`'s
+  `RawValue`), and each cell is kept both as a `serde_json::Value` and as
+  the exact text it was read from.
+- **Write.** `to_text` returns the original text when nothing changed
+  (`is_unchanged`: the same cells, in the same order, none edited; undoing
+  back to that state counts). Otherwise it writes the top level in its file
+  order, every field but `cells` as its original text, every unedited cell
+  as its original text, and every edited or new cell the way nbformat
+  writes it: `json.dumps(sort_keys=True, indent=1, ensure_ascii=False)`
+  (keys sorted by code point, `", "` and `": "` separators, only `"`, `\`
+  and control characters escaped, `[]` and `{}` for empty lists and
+  objects). The indentation, the line ending (LF or CRLF) and the final
+  newline come from the file, so a notebook written by another tool keeps
+  its layout. Numbers in an edited cell are printed by `serde_json`, which
+  matches Python for integers and ordinary decimals (`1e-05` would become
+  `1e-5`; untouched cells and metadata keep theirs).
+- **Edits.** A source keeps its form: nbformat's list of lines (split as
+  Python's `str.splitlines(keepends=True)`, `split_lines`) or, if the file
+  had one string, a string. `set_kind` follows nbformat's schema: a cell
+  that becomes code gains `execution_count: null` and `outputs: []` and
+  loses `attachments`; one that stops being code loses both. `insert`
+  writes the fields Jupyter writes for a new cell, with an `id` (8 hex
+  digits, unique in the notebook) only from nbformat 4.5. `split` cuts
+  before a source line: the cell keeps the lines above and its id, metadata
+  and outputs; a new cell of the same type gets the rest. `merge_next`
+  joins two sources with a blank line, keeps the first cell's id, type and
+  metadata, merges Markdown attachments, and clears a code cell's outputs.
+  `clear_outputs` sets `outputs: []` and `execution_count: null` and
+  changes nothing on a cell that has neither.
+- **Outputs.** `output_json` turns a kernel `Output` into the object nbformat
+  saves (`stream`, `execute_result` with empty `metadata`, `display_data`,
+  `error` with the traceback as sent); text MIME types (`text/*`, JavaScript,
+  SVG) are split into lines, JSON and base64 images are not. `push_output`
+  continues the cell's last output when it is the same stream, as Jupyter
+  does, and skips `update_display_data`. `output_of` reads a saved output
+  back as an `Output`, and `shown` says how to show it: text with ANSI
+  removed and cut at `MAX_OUTPUT_TEXT_BYTES` (4 MiB; the file keeps it
+  all), a PNG or JPEG image, or nothing (a widget view alone).
+- **Plain text.** `plain_text` is the notebook for reading and for
+  `git diff`: each cell starts with `# %% [<type>]`, then ` In[<n>]` and
+  ` id=<id>` when it has them (the Jupytext "percent" style), then its source,
+  then each output's lines after `# > ` (an image as
+  `<image/png, ~N bytes>`). Metadata is not shown.
+
 ## Testing
 
 Unit tests in each module; `crates/vix-jupyter-core/tests/properties.rs` has property tests (codec
@@ -201,6 +257,19 @@ ipykernel 7 sends. The `jupyter_wire` fuzz target
 ([`fuzz/README.md`](../../../fuzz/README.md)) fuzzes the decoder, typed
 contents, outputs and `strip_ansi`.
 
+`crates/vix-jupyter-core/tests/notebooks.rs` round-trips a corpus of
+notebooks written by Jupyter's own `nbformat` 5.11.1 (`tests/notebooks/`:
+every output type, an attachment, Unicode and floats in metadata, widget
+state and a widget view, a 4,000-line stream and a larger image, nbformat
+4.0 and 4.4 without cell ids, and fields nbformat does not define at the
+top level, in a cell and in an output). It checks that each saves back
+byte for byte when nothing is edited, that rewriting every cell gives the
+same bytes (so Vix's writer matches Jupyter's), and that a set of edits
+gives exactly the file nbformat wrote after the same edits
+(`basic-4.5.edited.ipynb`). The `notebook` fuzz target reads arbitrary
+text, checks the unedited round trip, and saves and rereads after every
+kind of edit.
+
 ## Checked arithmetic
 
-The crate follows the `rust-checked-arithmetic` spec and, outside tests, denies `arithmetic_side_effects`, `integer_division`, `modulo_arithmetic`, `as_conversions`, `indexing_slicing` and `string_slice` (RCA-ENF-3). Header parsing, cell lookup, image sizing, Org results editing, the wire codec and the connection file use `get`, `split_once`, `split_first_chunk`, `try_into` and `checked_*`. **Declared (WIRE-F1):** a bundle with no text form has empty text; a connection value that cannot be serialized is empty text; an edit range past the end of the buffer reads as empty text; frame totals stop at the top of `usize` (and then exceed the cap).
+The crate follows the `rust-checked-arithmetic` spec and, outside tests, denies `arithmetic_side_effects`, `integer_division`, `modulo_arithmetic`, `as_conversions`, `indexing_slicing` and `string_slice` (RCA-ENF-3). Header parsing, cell lookup, image sizing, Org results editing, the wire codec and the connection file use `get`, `split_once`, `split_first_chunk`, `try_into` and `checked_*`. **Declared (WIRE-F1):** a bundle with no text form has empty text; a notebook line with no indentation counts as indented by one space; a cell key that cannot grow stays where it is; a connection value that cannot be serialized is empty text; an edit range past the end of the buffer reads as empty text; frame totals stop at the top of `usize` (and then exceed the cap).

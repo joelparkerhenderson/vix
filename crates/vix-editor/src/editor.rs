@@ -127,6 +127,14 @@ pub fn is_image_path(path: &Path) -> bool {
     )
 }
 
+/// Whether `path` names a PDF, opened in a PDF tab (T803) rather than as text.
+#[must_use]
+pub fn is_pdf_path(path: &Path) -> bool {
+    path.extension()
+        .and_then(|e| e.to_str())
+        .is_some_and(|e| e.eq_ignore_ascii_case("pdf"))
+}
+
 /// Marker passed to the code editor for search hits. The monochrome theme
 /// renders marks as underlines, so the specific value is not shown as a color.
 pub const SEARCH_MARK: &str = "search";
@@ -280,8 +288,12 @@ pub struct Tab {
     pub dirty: bool,
     /// Ephemeral preview tab (single-click / arrow-scan from the explorer).
     pub preview: bool,
-    /// When set, this tab shows an image instead of the text editor.
+    /// When set, this tab shows an image instead of the text editor. A PDF
+    /// tab keeps its current page crop here (T803).
     pub image: Option<ImageProtocol>,
+    /// When set, this is a read-only PDF tab (T803): the document, its page
+    /// view and rendered page. Its text view lives in `editor`.
+    pub pdf: Option<Box<crate::pdf::PdfDoc>>,
     /// When set, the buffer is locked against edits (view-only).
     pub read_only: bool,
     /// When set, the file on disk isn't writable by this user (T572).
@@ -364,9 +376,19 @@ impl DiskStamp {
 }
 
 impl Tab {
-    /// Whether this tab displays an image rather than editable text.
+    /// Whether this tab displays an image rather than editable text: an
+    /// image tab, or a PDF tab showing its page (not its text view).
     pub fn is_image(&self) -> bool {
         self.image.is_some()
+            || self
+                .pdf
+                .as_ref()
+                .is_some_and(|d| d.view.mode == crate::pdf::Mode::Page)
+    }
+
+    /// Whether this is a PDF tab (T803), in either view.
+    pub fn is_pdf(&self) -> bool {
+        self.pdf.is_some()
     }
 
     /// Whether this buffer's text lives in memory only until saved (T805):
@@ -693,6 +715,7 @@ impl Editor {
             dirty: false,
             preview: false,
             image: None,
+            pdf: None,
             read_only: false,
             fs_access: FsAccess::Writable,
             path_access: PathAccess::Normal,
@@ -723,6 +746,7 @@ impl Editor {
             dirty: true,
             preview: false,
             image: None,
+            pdf: None,
             read_only: false,
             fs_access: FsAccess::Writable,
             path_access: PathAccess::Normal,
@@ -766,6 +790,7 @@ impl Editor {
             dirty: false,
             preview: false,
             image: Some(proto),
+            pdf: None,
             read_only: false,
             fs_access: FsAccess::Writable,
             path_access: PathAccess::Normal,
@@ -775,6 +800,68 @@ impl Editor {
             retention: Retention::Ordinary,
         });
         self.active = self.tabs.len() - 1;
+    }
+
+    /// Open `doc` in a read-only PDF tab for `path` (T803), or replace the
+    /// document of the tab already showing it, and focus that tab.
+    pub fn open_pdf(&mut self, path: &Path, doc: crate::pdf::PdfDoc) {
+        let canon = vix_authority::current()
+            .canonicalize(path)
+            .unwrap_or_else(|_| path.to_path_buf());
+        if let Some(i) = self
+            .tabs
+            .iter()
+            .position(|t| t.path.as_deref() == Some(canon.as_path()))
+            && let Some(tab) = self.tabs.get_mut(i)
+        {
+            tab.pdf = Some(Box::new(doc));
+            tab.image = None;
+            tab.read_only = true;
+            tab.dirty = false;
+            self.active = i;
+            return;
+        }
+        let editor = make_editor(None, "", self.flags, &self.indent);
+        let tab = Tab {
+            editor,
+            path: Some(canon),
+            dirty: false,
+            preview: false,
+            image: None,
+            pdf: Some(Box::new(doc)),
+            read_only: true,
+            fs_access: FsAccess::Writable,
+            path_access: PathAccess::Normal,
+            encoding: vix_encoding::TextEncoding::UTF8,
+            disk_stamp: DiskStamp::Unknown,
+            backup: BackupMark::default(),
+            retention: Retention::Ordinary,
+        };
+        // The starting empty "untitled" tab gives way, as for any file.
+        if self.tabs.len() == 1
+            && let Some(first) = self.tabs.first_mut()
+            && first.is_pristine_scratch()
+        {
+            *first = tab;
+            self.active = 0;
+            return;
+        }
+        self.tabs.push(tab);
+        self.active = self.tabs.len().saturating_sub(1);
+    }
+
+    /// Put `text` (a PDF's extracted text) in tab `index`'s read-only buffer
+    /// and mark it loaded (T803). No-op unless that tab is a PDF tab.
+    pub fn set_pdf_text(&mut self, index: usize, text: &str) {
+        let (flags, indent) = (self.flags, self.indent.clone());
+        let Some(tab) = self.tabs.get_mut(index).filter(|t| t.is_pdf()) else {
+            return;
+        };
+        tab.editor = make_editor(None, text, flags, &indent);
+        tab.read_only = true;
+        if let Some(doc) = tab.pdf.as_mut() {
+            doc.text = crate::pdf::TextState::Loaded;
+        }
     }
 
     /// Apply the current line-number settings (visibility + relative) to every
@@ -884,6 +971,7 @@ impl Editor {
             dirty: false,
             preview,
             image: None,
+            pdf: None,
             read_only: lossy || protected,
             fs_access: if fs_read_only {
                 FsAccess::ReadOnly
@@ -938,7 +1026,7 @@ impl Editor {
         let auth = vix_authority::current();
         let check = self.flags.contains(Flags::CHECK_CONFLICTS);
         for tab in &mut self.tabs {
-            if tab.dirty || tab.image.is_some() {
+            if tab.dirty || tab.image.is_some() || tab.pdf.is_some() {
                 continue;
             }
             let Some(path) = tab.path.clone() else {
@@ -1010,7 +1098,11 @@ impl Editor {
         let Some(tab) = self.tabs.get_mut(self.active) else {
             return Err(io::ErrorKind::NotFound.into());
         };
-        let Some(path) = tab.path.clone().filter(|_| tab.image.is_none()) else {
+        let Some(path) = tab
+            .path
+            .clone()
+            .filter(|_| tab.image.is_none() && tab.pdf.is_none())
+        else {
             return Err(io::ErrorKind::NotFound.into());
         };
         if tab.dirty {

@@ -452,7 +452,7 @@ impl App {
                 break;
             }
             // Skip obviously-binary or oversized files cheaply by extension/size.
-            if is_image_path(path) {
+            if is_image_path(path) || crate::editor::is_pdf_path(path) {
                 continue;
             }
             if auth.metadata(path).is_ok_and(|m| m.len > MAX_FILE_BYTES) {
@@ -799,7 +799,10 @@ impl App {
         let PreviewSource::File(path) = source else {
             return None;
         };
-        if crate::editor::is_remote_path(path) || is_image_path(path) {
+        if crate::editor::is_remote_path(path)
+            || is_image_path(path)
+            || crate::editor::is_pdf_path(path)
+        {
             return None;
         }
         let auth = crate::authority::current();
