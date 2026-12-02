@@ -102,6 +102,13 @@ The promise above is the whole editor's, not only this crate's: a result stays i
 
 HL7 replies open read-only with a synthetic title, so they are never backed up either; they are not memory-only tabs and are not covered further here.
 
+## Acceptance tests (T813)
+
+The [App acceptance tests](../../../spec/acceptance/index.md) that keep this spec's promises to other
+features:
+
+- **AT-8**: a FHIR Bundle entry opens in its own path-less tab, and the viewer reopens from it: `bundle_viewer_lists_entries_and_opens_one_in_a_tab`.
+
 ## Checked arithmetic
 
 The crate follows the `rust-checked-arithmetic` spec and, outside tests, denies `arithmetic_side_effects`, `integer_division`, `modulo_arithmetic`, `as_conversions`, `indexing_slicing` and `string_slice` (RCA-ENF-3). The authority slice in URL parsing uses `get`. The five `unwrap_or_default` calls are now explicit: an absent optional text field is the empty string, which this crate already treats as "not stated" (the reference builder tests `is_empty`).

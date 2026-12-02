@@ -296,9 +296,11 @@ it.
   advisories and licenses, dependency review, the history secret scan, the
   threat model and its file-system audit table, and the claims in this
   section.
-- **Release integrity.** Each release publishes a SHA-256 checksum for every
-  artifact (and a combined `sha256.sum`) and a CycloneDX SBOM for each
-  program it releases (`vix-tui.cdx.xml` and one per desktop GUI). Those
+- **Release integrity.** Each release publishes a SHA-256 checksum for each
+  archive, MSI, Linux package and desktop app bundle (and a combined
+  `sha256.sum`; the installer scripts and the SBOM have none yet) and a
+  CycloneDX SBOM, `vix-tui.cdx.xml` (one per desktop GUI is planned; 3.1.0
+  has none). Those
   checksums come from the release page itself, so they show a download is
   intact, not who made it. Only a release made with `scripts/release-local`
   (so far 2.0.0) also carries a `SHA256SUMS` signed with the maintainer's SSH

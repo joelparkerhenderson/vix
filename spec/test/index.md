@@ -12,6 +12,7 @@ no sleeps, no screen scraping.
 | **Unit** | `#[cfg(test)] mod tests` beside the code | One pure function: the transform, the parser, the boundary case | `cargo test` |
 | **Property** | Same, with `proptest` | Invariants over generated input — "the cursor a rewrite returns is always inside the text it returns" | `cargo test` |
 | **Integration** | `tui/tests/integration/main.rs` | A real `App`: keys in, state out. Menus, actions, keymaps, overlays, files | `cargo test` |
+| **Acceptance** | `tui/tests/integration/acceptance.rs`, and the tests [`spec/acceptance`](../acceptance/index.md) names | One named test per cross-feature promise (a tab one feature makes for another, one action reached by several routes, work kept across a restart), linked from both owning specs; `tui/tests/acceptance_links.rs` checks the table, the tests and the links agree (T813) | `cargo test` |
 | **Snapshot** | `tui/tests/snapshots.rs` | Golden text screens — the actual rendered frame, not just state, for scenarios where the layout itself is the thing being tested | `cargo test` |
 | **Repo invariants** | `tui/tests/i18n_keys.rs`, `tui/tests/code_lints.rs`, `tui/tests/spawn_sites.rs`, `tui/tests/secret_scan.rs` | Facts about the repository itself — every `t!` key exists, every call fills exactly the `%{name}` placeholders its string declares, every catalog entry has an `en` fallback | `cargo test` |
 | **Action sweep** | `tui/tests/action_sweep.rs` | Every action id the dispatch scan finds (`vix_action_catalog::dispatch_scan`) runs once on a fresh `App`, its frame drawn wide and narrow, then any prompt it opened answered (`sweep`, Enter), then poked (hover, click and scroll over a grid of points, the navigation keys), then Enter on whatever is highlighted and Esc pressed twice — no panic, no hang. Runs in a sandbox like the chaos monkey (a `PATH` holding only a link to `git` and a fake `docker` that prints canned JSON listings with shell built-ins, a throwaway `HOME` and git config, no `SHELL`) over a workspace that is a throwaway repository with history, a branch, a stash and a change but no remote, re-executing its own test binary, killed after 10 minutes with the action it was on named. It is the cheapest way to draw every overlay under test and coverage | `cargo test` |
@@ -507,8 +508,22 @@ output to the end (the unit tests used to sleep 100 ms for that). And a PTY test
 ran `printenv`, which printed and exited at once: on macOS, a line the child
 wrote is lost if it closes the PTY before Vix's reader thread reads it (1 child
 in 400 under load), so the screen stayed empty (`vix-terminal`); the child now
-reports both variables in one line and stays alive. That loss is real for any
-short-lived command in a Vix terminal on macOS, not only in the test.
+reports both variables in one line and stays alive. That loss was real for any
+short-lived command in a Vix terminal on macOS, not only in the test, and was
+fixed in Vix (T884): it keeps its own copy of the PTY slave open until the
+child has exited, so the child's exit is no longer the last close of the
+terminal (`crates/vix-terminal/spec`). T884 found two more. A stand-in
+Jupyter kernel set its SIGINT `trap` only after publishing its connection
+file, so an interrupt sent as soon as the kernel was ready could reach `sh`
+while it still waited for the `mv` that published the file, and `sh` ignores
+a SIGINT its foreground child does not die of
+(`crates/vix-jupyter/tests/launched_kernel.rs`); the trap now comes first. And
+a test read `vix_menu::menus()`, which is filtered by the build's
+capabilities once any test in the binary has built an `App`
+(`tui/tests/action_catalog.rs`); it now reads the unfiltered
+`vix_menu::all_menus()`. A test that reads process-wide state another test
+can set first is order-dependent even when it passes alone: give it state of
+its own, or read the version that does not depend on the order.
 
 **No automatic retries.** `scripts/check`, `scripts/ci` and the forge CI run
 each test once, and `.config/nextest.toml` sets `retries = 0` in both of its

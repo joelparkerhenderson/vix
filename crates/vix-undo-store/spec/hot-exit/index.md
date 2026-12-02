@@ -145,3 +145,11 @@ paths) and the `ConfirmKind::RecoverBackup` prompt. The store directory is
 file, else beside an overridden session file, else `<config>/backup/`, so a
 test run never writes to the user's config. `vix_editor::editor::BackupMark`
 is the per-tab bookkeeping. Integration tests: `tui/tests/integration/hot_exit.rs`.
+
+## Acceptance tests (T813)
+
+The [App acceptance tests](../../../../spec/acceptance/index.md) that keep this spec's promises to other
+features:
+
+- **AT-4**: after a crash, the restored session reopens every tab and offers the dirty file's backup: `acceptance_restart_restores_tabs_and_offers_unsaved_work`.
+- **AT-5**: a save that fails part-way leaves the buffer dirty and a recovery record, and the next start restores the old bytes: `a_failed_in_place_save_is_restored_after_a_restart`.

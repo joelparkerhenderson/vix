@@ -3,7 +3,7 @@
 # download"; how-to: docs/verify-release).
 #
 #   scripts/verify-release DIR [--allowed-signers FILE] [--require-signature]
-#                              [--version VERSION] [--record FILE]
+#                              [--complete] [--version VERSION] [--record FILE]
 #
 # DIR holds files downloaded from one release (a new, empty directory per
 # release) and the verification material that came with them:
@@ -17,9 +17,13 @@
 #   linux-packages.sha256        the checksums of the Linux packages.
 #   <file>.sha256                one checksum beside each asset.
 #
-# Every listed file must be present and match, every manifest that names a
-# file must agree, and every other file in DIR must be covered by at least one
-# of them. A listed name must be a plain file name ([A-Za-z0-9._+-], no
+# Every file present must match, every manifest that names a file must agree,
+# and every other file in DIR must be covered by at least one of them. A file
+# that only a whole-release manifest (SHA256SUMS, sha256.sum,
+# linux-packages.sha256) lists and that is not in DIR was simply not
+# downloaded: it is reported and skipped, so one archive and sha256.sum verify
+# (T813). A file whose own <file>.sha256 is in DIR must be there too, at least
+# one file must verify, and --complete requires every listed file. A listed name must be a plain file name ([A-Za-z0-9._+-], no
 # directory part). With --require-signature every file must also be in the
 # signed SHA256SUMS. Each verified file is printed with its SHA-256, its target
 # (read from the asset name) and what covered it; --record FILE also writes
@@ -37,7 +41,7 @@ die() {
 fail() { die "VERIFY FAILED: $*"; }
 usage() { sed -n '2,/^set -eu/p' "$0" | sed '$d' | sed 's/^# \{0,1\}//'; }
 
-dir='' allowed=${VIX_ALLOWED_SIGNERS:-} require=0 version=- record=''
+dir='' allowed=${VIX_ALLOWED_SIGNERS:-} require=0 complete=0 version=- record=''
 while [ $# -gt 0 ]; do
 	case "$1" in
 	--allowed-signers)
@@ -46,6 +50,7 @@ while [ $# -gt 0 ]; do
 		shift
 		;;
 	--require-signature) require=1 ;;
+	--complete) complete=1 ;;
 	--version)
 		[ $# -ge 2 ] || die "--version needs a value"
 		version=$2
@@ -140,11 +145,17 @@ target_of() {
 
 # ---- every listed file ------------------------------------------------------
 : >"$work/records"
-signed=0 total=0
+signed=0 total=0 skipped=0
 awk '{ print $1 }' "$work/expect" | sort -u >"$work/names"
 while read -r name; do
 	if [ ! -f "$d/$name" ]; then
-		fail "$name is listed in $(awk -v n="$name" '$1 == n { sub(/^[a-z]*:/, "", $3); print $3 }' "$work/expect" | tr '\n' ' ')but is missing"
+		listed=$(awk -v n="$name" '$1 == n { sub(/^[a-z]*:/, "", $3); print $3 }' "$work/expect" | tr '\n' ' ')
+		if [ "$complete" = 1 ] || [ -f "$d/$name.sha256" ]; then
+			fail "$name is listed in ${listed}but is missing"
+		fi
+		echo "--  $name  not downloaded (listed in ${listed% })"
+		skipped=$((skipped + 1))
+		continue
 	fi
 	have=$(sha256 "$d/$name")
 	sources=
@@ -184,6 +195,8 @@ if [ -n "$record" ]; then
 		cat "$work/records"
 	} >"$record"
 fi
+[ "$total" -gt 0 ] || fail "nothing to verify: no file a manifest lists is in $d"
 checked=$((total - signed))
 echo "scripts/verify-release: OK $total file(s) in $d: $signed in the signed SHA256SUMS${principal:+ (signer $principal)}, $checked by checksums only"
+[ "$skipped" = 0 ] || echo "scripts/verify-release: $skipped listed file(s) not downloaded, so not checked (--complete requires them)"
 [ "$checked" = 0 ] || echo "scripts/verify-release: a checksum from the release page proves the download is intact, not who made it"

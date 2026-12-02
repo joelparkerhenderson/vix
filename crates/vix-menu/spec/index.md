@@ -348,6 +348,14 @@ With `ai = "off"` (T730) the whole AI menu is hidden: `Menu::ai_hidden` makes
 `Menu::defs` return `menus_without_ai()`, the menu bar minus every `ai.*` leaf
 and any menu left empty. Indices in `Menu` always refer to `Menu::defs`.
 
+`menus()` is the menu bar as this build shows it: once the host has called
+`set_action_filter` (the App does, with the build's capabilities), leaves of a
+capability compiled out are gone, and whether `menus()` was first built before
+or after that call is process-wide state. `all_menus()` (T884) is the menu bar
+as the source defines it, never filtered: what tests and tools that check the
+menus' contents read (`tui/tests/action_catalog.rs`), so their result does not
+depend on which test in the binary ran first.
+
 Summarize / Explain / Annotate / Improve act on the selection, or the whole file
 when nothing is selected. **Define** instead acts on the selection, or the word
 at the cursor (or the next word when the cursor is between words) — never the
@@ -517,6 +525,13 @@ cannot portably resize the font, so Vix emits the font-resize escape for
 terminals that support one (xterm `OSC 50`, urxvt `OSC 720/721`, chosen by
 `$TERM`) and otherwise reports that font size is controlled by the terminal
 itself.
+
+## Acceptance tests (T813)
+
+The [App acceptance tests](../../../spec/acceptance/index.md) that keep this spec's promises to other
+features:
+
+- **AT-1**: Find from the menu bar, the command palette and its key is one action, `edit.find`, with one effect: `acceptance_find_from_menu_palette_and_key_is_one_action`.
 
 ## Checked arithmetic
 

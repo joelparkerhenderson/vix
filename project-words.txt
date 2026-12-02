@@ -1009,6 +1009,7 @@ subshell
 García
 Lucía
 Sukarno
+cksum
 # T810 (HL7 over TLS: the mllps:// scheme, revocation, test certificates, openssl flag)
 mllps
 OCSP

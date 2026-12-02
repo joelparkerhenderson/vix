@@ -162,6 +162,13 @@ running program and are not saved.
 
 - Per-workspace "reopen last session" command for the disabled-by-default case.
 
+## Acceptance tests (T813)
+
+The [App acceptance tests](../../../spec/acceptance/index.md) that keep this spec's promises to other
+features:
+
+- **AT-4**: after a crash, the restored session reopens every tab and offers the dirty file's backup: `acceptance_restart_restores_tabs_and_offers_unsaved_work`.
+
 ## Checked arithmetic
 
 The crate follows the `rust-checked-arithmetic` spec and, outside tests, denies `arithmetic_side_effects`, `integer_division`, `modulo_arithmetic`, `as_conversions`, `indexing_slicing` and `string_slice` (RCA-ENF-3). Visit counts and ages use `checked_*`; the one product that remains is bounded by construction and carries an `RCA-EXC-2` expectation. A workspace whose age cannot be computed (a stored `last_visit` too far from `now` for `i64`) has no score and ranks after every workspace that does, as unknown rather than as oldest.
