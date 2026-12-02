@@ -30,7 +30,20 @@ development — so they are checked like code. This script fails on:
    (`https://github.com/vixide/vix/blob/main/<path>`) must name a file that
    exists, and a link to the published book
    (`https://vixide.github.io/vix/<page>.html`) a page `docs/SUMMARY.md` lists.
-7. **Spelling.** CSpell (`cspell.json`, words in `project-words.txt`) finds no
+7. **Code cited by line, or by a symbol that is gone.** A code span
+   `<path>.rs::<symbol>` (`tui/src/app/keymap.rs::on_key`, or
+   `crates/x/src/lib.rs::Type::method`) names a Rust file, from the
+   repository root or relative to the page, and something it defines: each
+   `::`-separated name must be declared there (`fn`, `struct`, `enum`,
+   `trait`, `const`, `static`, `type`, `mod`, `union`, `macro_rules!`,
+   or the type of an `impl`). It fails when the file is gone or no longer
+   defines the name (T894). A code span that cites Vix code by line number
+   (`tui/src/app.rs:2519`, `crates/x/src/lib.rs:32-37`) fails too: line
+   numbers drift with every edit, a symbol does not. A `path:line:col`
+   example of the open-at-line syntax is not a citation and passes. The
+   check runs a self-test first, so a checker that stopped catching a
+   renamed symbol fails the gate.
+8. **Spelling.** CSpell (`cspell.json`, words in `project-words.txt`) finds no
    unknown word in any markdown file. A genuine term goes in
    `project-words.txt`; don't reword around it. When CSpell isn't installed the
    check is skipped with a notice, unless `VIX_REQUIRE_CSPELL=1` (set in CI)
@@ -105,6 +118,100 @@ def check_references():
             if not any(os.path.exists(c) for c in candidates):
                 bad.append((os.path.relpath(path, ROOT), ref))
     return bad
+
+
+# `<path>.rs::<symbol>` in a code span (T894).
+SYMBOL_REF = re.compile(
+    r"`([A-Za-z0-9_./-]+\.rs)::([A-Za-z_][A-Za-z0-9_]*(?:::[A-Za-z_][A-Za-z0-9_]*)*)`"
+)
+# A code span citing Vix code by line (`tui/src/app.rs:2519`, `…:32-37`); a
+# `path:line:col` example of the open-at-line syntax has a second number.
+LINE_CITE = re.compile(r"`((?:tui|crates|gui)/[A-Za-z0-9_./-]+\.rs):(\d+(?:-\d+)?)`")
+
+
+def defines(source, name):
+    """Whether Rust `source` declares `name` (or implements a type of that name)."""
+    word = re.escape(name)
+    pattern = (
+        rf"\b(?:fn|struct|enum|trait|const|static|type|mod|union)\s+{word}\b"
+        rf"|\bmacro_rules!\s*{word}\b"
+        rf"|\bimpl\b[^{{;]*\b{word}\b"
+    )
+    return re.search(pattern, source) is not None
+
+
+def symbol_problems(text, here, read):
+    """The broken symbol citations and line citations in one page's `text`.
+
+    `here` is the page's directory; `read(path)` returns a file's text or
+    None when it does not exist, so the self-test can run on files in memory.
+    """
+    bad = []
+    for m in SYMBOL_REF.finditer(text):
+        ref, symbol = m.group(1), m.group(2)
+        if is_exempt(ref):
+            continue
+        candidates = [os.path.normpath(os.path.join(here, ref))]
+        if not ref.startswith(("./", "../", "/")):
+            candidates.append(os.path.normpath(os.path.join(ROOT, ref)))
+        source = next((s for s in map(read, candidates) if s is not None), None)
+        if source is None:
+            bad.append(f"{ref}::{symbol}: {ref} does not exist")
+            continue
+        missing = [n for n in symbol.split("::") if not defines(source, n)]
+        if missing:
+            bad.append(f"{ref}::{symbol}: {ref} defines no {missing[0]}")
+    for m in LINE_CITE.finditer(text):
+        bad.append(f"{m.group(1)}:{m.group(2)}: cite a symbol (<path>::<symbol>), not a line")
+    return bad
+
+
+def read_file(path):
+    """A file's text, or None when it is not there."""
+    try:
+        with open(path, encoding="utf-8") as handle:
+            return handle.read()
+    except (OSError, UnicodeDecodeError):
+        return None
+
+
+def check_symbol_refs():
+    """Every `<path>.rs::<symbol>` citation resolves; no line citations."""
+    bad = []
+    for path in markdown_files():
+        text = open(path, encoding="utf-8").read()
+        rel = os.path.relpath(path, ROOT)
+        bad.extend((rel, msg) for msg in symbol_problems(text, os.path.dirname(path), read_file))
+    return bad
+
+
+def self_test_symbol_refs():
+    """The symbol check on files in memory: a renamed symbol must fail.
+
+    Returns a list of what the checker got wrong (empty when it works).
+    """
+    files = {
+        os.path.join(ROOT, "planted", "lib.rs"): (
+            "pub fn kept() {}\n"
+            "pub struct Shape;\n"
+            "impl Shape {\n    pub fn area(&self) -> u32 { 0 }\n}\n"
+            "macro_rules! planted { () => {} }\n"
+            "pub const LIMIT: usize = 3;\n"
+        )
+    }
+    page = (
+        "Kept: `planted/lib.rs::kept`, `planted/lib.rs::Shape::area`,\n"
+        "`planted/lib.rs::planted`, `planted/lib.rs::LIMIT`.\n"
+        "Renamed: `planted/lib.rs::renamed_away`. Gone: `planted/gone.rs::kept`.\n"
+        "By line: `crates/planted/src/lib.rs:12`. Open-at-line: `tui/src/main.rs:42:10`.\n"
+    )
+    got = symbol_problems(page, os.path.join(ROOT, "planted"), files.get)
+    want = [
+        "planted/lib.rs::renamed_away: planted/lib.rs defines no renamed_away",
+        "planted/gone.rs::kept: planted/gone.rs does not exist",
+        "crates/planted/src/lib.rs:12: cite a symbol (<path>::<symbol>), not a line",
+    ]
+    return [] if got == want else [f"expected {want}, got {got}"]
 
 
 INCLUDE = re.compile(r"\{\{#include\s+([^}\s:]+)")
@@ -475,6 +582,21 @@ def main():
             print(f"  {path}: {ref}")
     else:
         print("OK: every documentation reference resolves")
+
+    self_test = self_test_symbol_refs()
+    bad_symbols = check_symbol_refs()
+    if self_test:
+        failures += 1
+        print("FAIL: the symbol-citation check failed its self-test")
+        for msg in self_test:
+            print(f"  {msg}")
+    elif bad_symbols:
+        failures += 1
+        print(f"FAIL: {len(bad_symbols)} code citation(s) by a missing symbol or by line")
+        for path, msg in bad_symbols:
+            print(f"  {path}: {msg}")
+    else:
+        print("OK: every <path>.rs::<symbol> citation names a defined symbol, none cites a line")
 
     bad_includes = check_included_links()
     if bad_includes:

@@ -360,6 +360,18 @@ These Helix features are not implemented in Vix yet:
   rather than extend the selection.
 - The block cursor and per-mode cursor shape.
 
+## Parity with upstream (T904)
+
+The IntelliJ and VS Code keymaps promise those editors' default keys, so the
+promise is checked against the editors' own definitions:
+[Keymaps: parity with IntelliJ upstream](upstream/index.md) lists each
+IntelliJ action with its key at a pinned intellij-community commit, and the
+key rows of the [VS Code migration ledger](../../../spec/vscode-migration/index.md)
+list each VS Code command with its keys in VS Code 1.144.0's default
+keybindings (vendored in `keymaps/`). `tui/tests/keymap_upstream.rs` fails
+when a listed Vix binding changes, when a VS Code key moves upstream, or when
+a deviation has no reason.
+
 ## As implemented in Vix
 
 The list of keymaps is pure data in the `keymap_model` module

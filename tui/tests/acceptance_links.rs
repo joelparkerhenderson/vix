@@ -5,11 +5,15 @@
 //! names one cross-feature promise, the `#[test]` in
 //! `tui/tests/integration/<module>.rs` that keeps it, and at least two owning
 //! specs, each of which must name the test and link the table. Every test in
-//! `tui/tests/integration/acceptance.rs` must be in the table.
+//! `tui/tests/integration/acceptance.rs` must be in the table. The link and
+//! test readers are shared with the other documentation checks
+//! (`support/spec_refs.rs`).
 
 use std::collections::BTreeSet;
 use std::fs;
 use std::path::{Path, PathBuf};
+
+use crate::spec_refs::{links, repo, test_fns};
 
 /// One promise of the table.
 struct Row {
@@ -17,26 +21,6 @@ struct Row {
     module: String,
     test: String,
     specs: Vec<PathBuf>,
-}
-
-fn repo() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR"))
-        .parent()
-        .expect("tui/ has a parent")
-        .to_path_buf()
-}
-
-/// The targets of the markdown links in `cell`.
-fn links(cell: &str) -> Vec<&str> {
-    let mut out = Vec::new();
-    let mut rest = cell;
-    while let Some(start) = rest.find("](") {
-        let after = &rest[start + 2..];
-        let Some(end) = after.find(')') else { break };
-        out.push(&after[..end]);
-        rest = &after[end..];
-    }
-    out
 }
 
 fn rows(page: &Path) -> Vec<Row> {
@@ -67,29 +51,6 @@ fn rows(page: &Path) -> Vec<Row> {
             }
         })
         .collect()
-}
-
-/// The names of the `#[test]` functions in `source`.
-fn test_fns(source: &str) -> BTreeSet<String> {
-    let lines: Vec<&str> = source.lines().collect();
-    let mut out = BTreeSet::new();
-    for (i, line) in lines.iter().enumerate() {
-        let Some(rest) = line.trim_start().strip_prefix("fn ") else {
-            continue;
-        };
-        let Some(name) = rest.split('(').next() else {
-            continue;
-        };
-        let attrs = lines[..i]
-            .iter()
-            .rev()
-            .map(|l| l.trim())
-            .take_while(|l| l.starts_with("#[") || l.starts_with("///"));
-        if attrs.into_iter().any(|l| l == "#[test]") {
-            out.insert(name.to_string());
-        }
-    }
-    out
 }
 
 #[test]

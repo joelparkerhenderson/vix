@@ -87,6 +87,13 @@ From the [IntelliJ Windows reference](../reference/keybindings-intellij-windows.
 The two keymaps differ in the "go to" family: `Ctrl+O` / `Ctrl+L` on macOS,
 `Ctrl+N` / `Ctrl+G` on Windows.[^intellij-go-to]
 
+These keys are checked against IntelliJ's own keymap files, as of
+intellij-community commit `dbf3592016dc` (December 2026): a table lists each
+IntelliJ action, its default key there, the key Vix uses, and why where they
+differ (for example, macOS Debug is `Ctrl+D`, which a terminal cannot tell
+apart from `Cmd+D` Duplicate Line, so Vix debugs with `Shift+F9`). See
+[Keymaps: parity with IntelliJ upstream](../../crates/vix-keymap-model/spec/upstream/index.md).[^upstream]
+
 ## What is different
 
 - **Language features come from language servers.** Completion, rename,
@@ -132,6 +139,7 @@ The two keymaps differ in the "go to" family: `Ctrl+O` / `Ctrl+L` on macOS,
 [^keymap-menu]: **View → Keymap…** sets the `keymap` setting: `tui/tests/integration/keymaps.rs`, `view_keymap_submenu_actions_set_the_keymap`.
 [^f1]: `F1` lists the active keymap's keys: `tui/tests/integration/keymaps.rs`, `help_overlay_includes_the_active_keymap_chords`.
 [^intellij-go-to]: `tui/tests/integration/keymaps.rs`, `intellij_go_to_family_differs_by_platform`.
+[^upstream]: `tui/tests/keymap_upstream.rs`, `intellij_keys_match_upstream_and_vix`.
 [^lsp]: Every LSP action against a mock server: `tui/tests/integration/lsp.rs`, `every_lsp_action_applies_a_mock_servers_reply`; servers start only in a trusted workspace: `a_builtin_language_server_starts_only_in_a_trusted_workspace`.
 [^dap]: Breakpoints and the debugger actions: `tui/tests/integration/debugger.rs`, `edit_breakpoint_sets_condition_hit_count_and_log_message`.
 [^undo]: `persistent_undo` defaults to `true` in `crates/vix-settings/src/lib.rs`; the tree view: `tui/tests/integration/undo_tree.rs`, `moving_the_selection_previews_and_enter_keeps_the_state`.
