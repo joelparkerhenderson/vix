@@ -90,7 +90,18 @@ The request is sent on a background thread. The response opens in a new
 Opens the Bundle viewer on the **active buffer** if it holds a Bundle, else on
 the **last FHIR response**. One row per entry: the `Type/id` reference, the
 search mode or transaction-response status, and a short label (a patient's name,
-an observation's code, a title…).
+an observation's code, a title…), followed by the first identifier with its type
+(`MRN A-100`).
+
+Names are shown the way the record supplies them: a `HumanName.text` (or a plain
+`name`) as written, in its own order and script. A name given only as parts
+labels each part, for example `García (family), Lucía (given)` or
+`Sukarno (given)`, rather than guessing an order. Below the list, the
+highlighted entry shows its whole name, every identifier with its type and
+system (or "no system"), and its reference, status, `fullUrl` and `meta.source`
+together, so two records with the same name, or the same `Patient/id` from two
+servers, can be told apart. In a narrow terminal the status column is dropped
+first and the detail area wraps.
 
 | Key             | Action                                                              |
 | --------------- | ------------------------------------------------------------------- |

@@ -10690,7 +10690,7 @@ evaluation and a site safety assessment). FHIR R4 is the comparison point.
   show the destination/state of the one outstanding exchange, and add a
   delayed-loopback test (submit twice → server receives one write, first
   result shown). [FHIR R4 update and concurrency rules](https://hl7.org/fhir/R4/http.html)
-- [ ] **T808 — HL7 acknowledgment stage and outcome matrix.** Remaining test
+- [x] **T808 — HL7 acknowledgment stage and outcome matrix.** (Done: `vix_hl7::StageOutcome` / `Correlation` with `AckCode::commit_outcome`, `application_outcome` and `Ack::correlation`; the reply tab labels the `MSA-2` check, the commit stage and the application stage on separate lines, and an empty `MSA-2` has its own status line. Tests: the matrix in `ack.rs` unit tests, over the wire in `crates/vix-hl7/tests/loopback.rs`, and through the App in `tui/tests/integration/hl7.rs` (matching/missing/differing `MSA-2`, `AE/AR/CE/CR` NAKs, `CA`, a silent peer timing out with no tab) plus `tui/src/app/tests_r3_hl7.rs`.) Remaining test
   cases: matching, missing and differing `MSA-2`, a negative acknowledgment, a
   timeout; label commit and application outcomes separately in the reply
   summary tab (status line is done).
@@ -10731,7 +10731,8 @@ evaluation and a site safety assessment). FHIR R4 is the comparison point.
   Bundles of increasing size on a named machine, then choose paging, lazy row
   formatting or a size cap. Treat a partial or unreadable response as its own
   result state.
-- [ ] **T815 — Bundle summaries for worldwide names and same-name records.**
+- [x] **T815 — Bundle summaries for worldwide names and same-name records.**
+  (Done: `vix_fhir::Entry::context()` gives an `EntryContext` {`PersonName` (supplied text from any current name, else unordered `Parts`), labelled `Identifier`s with system, `meta.source`}; `summary` prefers text from any current name; the viewer labels name parts (`García (family), Lucía (given)`), shows the first identifier per row and a detail area with every identifier + system and reference/status/`fullUrl`/`meta.source` together; columns narrow and cut by screen width; two-space gaps keep the right-to-left pass per field. Tests: `crates/vix-fhir/src/bundle.rs` unit, `tui/src/ui/fhir.rs` unit, e2e `tui/tests/integration/fhir.rs` (same-name records from two sources, a single-part name, an Arabic supplied name, keyboard selection at 40 columns).)
   The summary prefers the first supplied name, else "family, given" (one
   imposed ordering). Prefer supplied display text, label identifier systems,
   show resource reference and source context together. Test same-name

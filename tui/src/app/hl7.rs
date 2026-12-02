@@ -172,8 +172,8 @@ impl App {
         let control_id = crate::hl7::control_id_of(&crate::hl7::Message::parse(&text));
         let (tx, rx) = std::sync::mpsc::channel();
         let target = ep.clone();
+        let opts = self.hl7_send_options;
         std::thread::spawn(move || {
-            let opts = crate::hl7::net::SendOptions::default();
             let _ = tx.send(crate::hl7::net::send(&target, &payload, &opts));
         });
         self.hl7_rx = Some(Hl7Pending {
@@ -265,7 +265,9 @@ impl App {
     }
 
     /// Open the reply as a read-only tab: an acknowledgement summary line,
-    /// the character set it was read in, the numbered field view of the
+    /// the outcome lines (whether `MSA-2` names the message sent, then the
+    /// commit and application stages each on its own line, T808), the
+    /// character set it was read in, the numbered field view of the
     /// reply, and its original bytes as a hex dump (T809).
     fn show_hl7_reply(&mut self, endpoint: &str, sent_id: Option<&str>, bytes: &[u8]) {
         let reply = crate::hl7::decode_message(bytes);
@@ -280,13 +282,16 @@ impl App {
             .to_string(),
             None => t!("ui.hl7_ack_none").to_string(),
         };
+        let outcome = ack
+            .as_ref()
+            .map_or_else(String::new, |a| hl7_outcome_lines(a, sent_id));
         let charset = hl7_charset_line(&reply);
         if let crate::hl7::Declared::Unsupported(name) = &reply.declared {
             self.messages
                 .warn(t!("msg.hl7_reply_charset_unsupported", charset = name.as_str()).to_string());
         }
         let content = format!(
-            "{summary}\n{charset}\n\n{}\n\n{}\n{}",
+            "{summary}\n{outcome}{charset}\n\n{}\n\n{}\n{}",
             crate::hl7::pretty(&msg),
             t!("ui.hl7_reply_bytes", count = bytes.len()),
             crate::hl7::hex_dump(bytes)
@@ -295,6 +300,11 @@ impl App {
         self.open_readonly_text_tab(&title, &content);
         self.status = match ack {
             // A reply that does not name the message we sent is never success.
+            Some(a) if a.correlation(sent_id) == crate::hl7::Correlation::Missing => t!(
+                "status.hl7_reply_unnamed",
+                expected = sent_id.unwrap_or("-")
+            )
+            .to_string(),
             Some(a) if !a.acknowledges(sent_id.unwrap_or_default()) => t!(
                 "status.hl7_reply_mismatch",
                 expected = sent_id.unwrap_or("-"),
@@ -314,6 +324,43 @@ impl App {
             None => t!("ui.hl7_ack_none").to_string(),
         };
     }
+}
+
+/// The reply tab's outcome lines, each ending in a newline: whether `MSA-2`
+/// names the message sent, then the commit stage and the application stage
+/// labelled separately (T808), so a commit-only `CA` never reads as the
+/// application having accepted the message.
+#[cfg(feature = "http")]
+fn hl7_outcome_lines(ack: &crate::hl7::Ack, sent_id: Option<&str>) -> String {
+    use crate::hl7::{Correlation, StageOutcome};
+    let expected = sent_id.unwrap_or("-");
+    let got = ack.control_id.trim();
+    let id = match ack.correlation(sent_id) {
+        Correlation::Matches => t!("ui.hl7_ack_id_match", id = got),
+        Correlation::Missing => t!("ui.hl7_ack_id_missing", expected = expected),
+        Correlation::Differs => t!("ui.hl7_ack_id_differs", got = got, expected = expected),
+        _ => t!("ui.hl7_ack_id_unchecked", got = got),
+    };
+    let stage = |s: StageOutcome, not_reported: &str| match s {
+        StageOutcome::Accepted => t!("ui.hl7_stage_accepted").to_string(),
+        StageOutcome::Error => t!("ui.hl7_stage_error").to_string(),
+        StageOutcome::Rejected => t!("ui.hl7_stage_rejected").to_string(),
+        StageOutcome::NotReported => not_reported.to_string(),
+        _ => t!("ui.hl7_stage_unrecognized").to_string(),
+    };
+    let commit = stage(
+        ack.code.commit_outcome(),
+        &t!("ui.hl7_stage_commit_not_reported"),
+    );
+    let application = stage(
+        ack.code.application_outcome(),
+        &t!("ui.hl7_stage_application_not_reported"),
+    );
+    format!(
+        "{id}\n{}\n{}\n",
+        t!("ui.hl7_ack_commit", outcome = commit),
+        t!("ui.hl7_ack_application", outcome = application)
+    )
 }
 
 /// The reply tab's character-set line: what `MSH-18` declared, how the

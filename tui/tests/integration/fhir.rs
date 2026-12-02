@@ -61,6 +61,74 @@ fn bundle_viewer_lists_entries_and_opens_one_in_a_tab() {
     assert!(app.fhir_bundle.is_none());
 }
 
+/// Synthetic records for T815: one name from two sources (same `Type/id`),
+/// a single-part name and a right-to-left name with supplied text.
+const WORLDWIDE: &str = r##"{
+  "resourceType": "Bundle", "type": "searchset",
+  "entry": [
+    {"fullUrl": "https://a.example/fhir/Patient/p1", "resource": {"resourceType": "Patient", "id": "p1",
+      "meta": {"source": "#clinic-a"},
+      "identifier": [{"type": {"text": "MRN"}, "system": "https://a.example/mrn", "value": "A-100"}],
+      "name": [{"family": "García", "given": ["Lucía"]}]}},
+    {"fullUrl": "https://b.example/fhir/Patient/p1", "resource": {"resourceType": "Patient", "id": "p1",
+      "meta": {"source": "#clinic-b"},
+      "identifier": [{"type": {"text": "MRN"}, "value": "B-200"}],
+      "name": [{"family": "García", "given": ["Lucía"]}]}},
+    {"resource": {"resourceType": "Patient", "id": "m", "name": [{"given": ["Sukarno"]}]}},
+    {"resource": {"resourceType": "Patient", "id": "r",
+      "name": [{"family": "عبد الله", "given": ["محمد"], "text": "محمد عبد الله"}]}}
+  ]
+}"##;
+
+#[test]
+fn same_name_records_are_told_apart_by_keyboard_in_a_narrow_terminal() {
+    let mut app = app_at(Path::new("."));
+    buffer_with(&mut app, WORLDWIDE, 0);
+    app.run_action("tools.http_fhir_bundle");
+    assert_eq!(app.fhir_bundle.as_ref().unwrap().len(), 4);
+
+    // Wide: parts are labelled, never joined as "family, given".
+    let wide = draw_frame(&mut app, 120, 40);
+    assert!(wide.contains("García (family), Lucía (given)"), "{wide}");
+    assert!(wide.contains("MRN A-100"), "{wide}");
+    assert!(!wide.contains("García, Lucía"), "{wide}");
+
+    // 40 columns: the highlighted record's identifiers, system and source.
+    let first = draw_frame(&mut app, 40, 20);
+    assert!(first.contains("A-100"), "{first}");
+    assert!(first.contains("#clinic-a"), "{first}");
+    assert!(first.contains("a.example/mrn"), "{first}");
+    for line in first.lines() {
+        assert!(line.chars().count() <= 40, "{line}");
+    }
+
+    app.on_key(keycode(KeyCode::Down));
+    let second = draw_frame(&mut app, 40, 20);
+    assert!(second.contains("B-200"), "{second}");
+    assert!(second.contains("(no system)"), "{second}");
+    assert!(second.contains("#clinic-b"), "{second}");
+    assert!(!second.contains("#clinic-a"), "{second}");
+
+    // A single-part name is that one part, labelled.
+    app.on_key(keycode(KeyCode::Down));
+    let mono = draw_frame(&mut app, 40, 20);
+    assert!(mono.contains("Sukarno (given)"), "{mono}");
+
+    // Right-to-left: the supplied text, as written.
+    app.on_key(keycode(KeyCode::Down));
+    let rtl = draw_frame(&mut app, 40, 20);
+    assert!(rtl.contains("محمد عبد الله"), "{rtl}");
+    assert!(!rtl.contains("عبد الله, محمد"), "{rtl}");
+
+    // Back up to the second record and open it: the one selected opens.
+    app.on_key(keycode(KeyCode::Up));
+    app.on_key(keycode(KeyCode::Up));
+    app.on_key(keycode(KeyCode::Enter));
+    let text = active_text(&app);
+    assert!(text.contains("B-200"), "{text}");
+    assert!(text.contains("#clinic-b"), "{text}");
+}
+
 #[test]
 fn a_buffer_whose_bundle_stops_early_says_so() {
     let mut app = app_at(Path::new("."));
