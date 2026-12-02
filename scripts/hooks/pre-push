@@ -9,8 +9,8 @@
 #   VIX_ALLOW_UNATTESTED=1 git push origin my-branch     (non-main branches only)
 #
 # An unattested push still runs the fast tier of the gate once (T833:
-# `scripts/check --tier fast`: fmt, clippy and the tests of the crates changed
-# since main) when the pushed commit is HEAD, since that is what the working
+# `scripts/check --tier fast`: fmt and clippy of the crates changed since main,
+# tests of those and their dependents) when the pushed commit is HEAD, since that is what the working
 # tree holds; a failing fast tier refuses the push. Pushing another commit
 # unattested prints that the fast tier was not run.
 #
