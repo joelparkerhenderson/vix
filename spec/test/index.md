@@ -525,6 +525,41 @@ capabilities once any test in the binary has built an `App`
 can set first is order-dependent even when it passes alone: give it state of
 its own, or read the version that does not depend on the order.
 
+T885 hunted two that failed in gates at a load of about 10, with twelve
+to sixteen copies of each test binary looping side by side. The
+`launched_kernel.rs` tests launched their kernels on loopback TCP, where Vix
+picks five free ports and lets them go for the kernel to bind; another socket
+on the machine took one first in 3 runs of 300 (the fake kernel's bind failed
+with `AddrInUse`, so the kernel never became ready and the test timed out, in
+whichever test drew the short straw). They now use IPC, Vix's own transport
+on Unix, whose socket files in a private directory nobody else can take; TCP
+stays covered by the fakes that bind port 0 before Vix connects. That left
+`restarting_a_kernel_vix_did_not_launch_asks_it_to_restart` failing 7 runs in
+2400 at a load of 50, and this one was Vix's: shutting down a kernel it had
+not launched waited for any `shutdown_reply`, so the reply to the test's
+earlier restart request, still unread, ended the wait at once, and the
+sockets closed before the shutdown request had been written. The wait now
+takes only the reply to its own request (0 in 2400 after), and
+`shutting_down_an_attached_kernel_waits_for_its_own_reply` sends the two back
+to back against a fake that answers the shutdown late (it failed every run
+before the fix). A helper that waits on a fake now reports the handle's
+events when it times out, which is what showed the early `Dead`. And
+`vix-terminal`'s PTY tests failed with "failed to openpty: Unknown error:
+-6" in 6 runs of 120: no PTY was leaked (no orphaned child held one, and the
+count of `/dev/ttys*` stayed near 36 of `kern.tty.ptmx_max`'s 511), but
+macOS's `openpty` sometimes returns the kernel's internal `EREDRIVEOPEN`
+while other PTYs are being opened, and the next open succeeds. That failure
+was Vix's to handle, not the test's: opening a terminal now tries the PTY
+open up to five times with a growing pause (0 in 1440 after). This is not a
+test retry; the test still runs once and fails on any error Vix reports. The
+same hunt turned up `cat`'s late copy of a pasted line once more, landing
+between two echoed keys (2 in 480); the test now waits for both copies of the
+line before it types.
+
+A hunt that starts its copies as background jobs of `sh` (`cmd &`) runs
+them with SIGINT ignored, which a child cannot undo with a `trap`, so every
+SIGINT test fails; reset it first (`perl -e '$SIG{INT}="DEFAULT"; exec @ARGV'`).
+
 **No automatic retries.** `scripts/check`, `scripts/ci` and the forge CI run
 each test once, and `.config/nextest.toml` sets `retries = 0` in both of its
 profiles (it used to retry once locally and twice in CI, which passed the run
