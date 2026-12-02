@@ -11551,7 +11551,7 @@ and T925, then T924, T926, T927 and T928; T923 and T929 last.
   with no test and is counted in `docs/reference/quality-metrics.md`; the
   check fails on at least one planted broken name in its own unit test;
   [`spec/test`](spec/test/index.md) "Repository invariants" documents it.
-- [ ] **T921 — An always-on stall record.** IntelliJ's freeze watchdog runs in
+- [x] **T921 — An always-on stall record.** IntelliJ's freeze watchdog runs in
   every session and keeps a dump of each freeze. Vix times frames only with
   `VIX_PROFILE`. Acceptance: with no environment variable, an input that
   takes longer than a threshold (a setting, default 500 ms) to reach the
@@ -11562,7 +11562,15 @@ and T925, then T924, T926, T927 and T928; T923 and T929 last.
   `render_ops` and stays under 1% of a frame; a test with a deliberately
   slow action proves the record and the message, and one without proves
   nothing is written; [`docs/performance`](docs/performance/index.md) and the
-  owning spec describe it.
+  owning spec describe it. (Done: `tui/src/stall.rs` `StallWatch` in the
+  event loop of every terminal session; `stall_threshold_ms` (default 500,
+  `0` off); `stalls.log` in the new `vix_fileops::state_dir()`, `0600`,
+  rotated to `stalls.log.1` past 256 KiB; `msg.stall_recorded` once per
+  session in 15 locales and a privacy-statement sentence; `stall/quiet_frame`
+  38.8 ns against a 236 µs cheapest `after_keystroke` frame (0.016%); tests
+  `stall::tests::a_slow_action_is_recorded_and_announced_once` and
+  `a_quick_input_writes_nothing`; `docs/performance` § The stall record and
+  `tui/spec` § Stall record. The GUI front ends do not record stalls yet.)
 - [ ] **T922 — One inventory of blocking work on the input thread.** Specs
   name work that still runs on the UI thread in several places (Git for
   agent worktrees, agent conversation saves, `$aadToken`, `diff_marks`).
