@@ -8,15 +8,22 @@ repository.workspace = true
 description = "HL7 v2 (ER7, pipe-and-hat) message parser, viewer model and MLLP framing, with an optional blocking TCP sender."
 
 [features]
-# The blocking TCP sender (`net`). Off by default so a build without the
-# `http` capability carries no socket code from this crate.
-net = []
+# The blocking TCP sender (`net`), plaintext or TLS-wrapped (T810: rustls with
+# ring, as `vix-im-irc` uses; sha2 for the certificate fingerprint). Off by
+# default so a build without the `http` capability carries no socket or TLS
+# code from this crate.
+net = ["dep:rustls", "dep:webpki-roots", "dep:sha2"]
 
 [dependencies]
 vix-list-state = { workspace = true }
+rustls = { workspace = true, optional = true }
+webpki-roots = { workspace = true, optional = true }
+sha2 = { workspace = true, optional = true }
 
 [dev-dependencies]
 proptest = { workspace = true }
+rcgen = { workspace = true }
+rustls = { workspace = true }
 
 [lints]
 workspace = true

@@ -30,6 +30,9 @@ pub enum EndpointError {
     BadPort,
     /// The host is empty or contains whitespace or control characters.
     BadHost,
+    /// A `scheme://` prefix other than `mllp`, `tcp`, `mllps` or `tls`
+    /// (see `crate::tls::Target::parse`).
+    UnknownScheme,
 }
 
 impl fmt::Display for EndpointError {
@@ -40,6 +43,7 @@ impl fmt::Display for EndpointError {
             EndpointError::MissingPort => "missing port",
             EndpointError::BadPort => "bad port",
             EndpointError::BadHost => "bad host",
+            EndpointError::UnknownScheme => "unknown scheme",
         })
     }
 }
@@ -129,6 +133,8 @@ pub enum SendError {
     Closed,
     /// The reply was not well-framed.
     Framing(MllpError),
+    /// The TLS session could not be used (T810; see `crate::tls::send_tls`).
+    Tls(crate::tls::TlsFailure),
 }
 
 impl SendError {
@@ -142,6 +148,7 @@ impl SendError {
             SendError::Write(_) | SendError::Read(_) => "io",
             SendError::Closed => "closed",
             SendError::Framing(_) => "framing",
+            SendError::Tls(failure) => failure.code(),
         }
     }
 }
@@ -156,7 +163,7 @@ impl fmt::Display for SendError {
 impl std::error::Error for SendError {}
 
 /// Both `WouldBlock` and `TimedOut` mean a socket read/write timeout fired (which one the OS reports differs by platform).
-fn is_timeout(kind: ErrorKind) -> bool {
+pub(crate) fn is_timeout(kind: ErrorKind) -> bool {
     matches!(kind, ErrorKind::WouldBlock | ErrorKind::TimedOut)
 }
 
@@ -166,6 +173,35 @@ fn is_timeout(kind: ErrorKind) -> bool {
 /// # Errors
 /// A [`SendError`] describing which step failed.
 pub fn send(ep: &Endpoint, payload: &[u8], opts: &SendOptions) -> Result<Vec<u8>, SendError> {
+    let mut stream = connect(ep, opts)?;
+    stream
+        .write_all(&mllp::frame(payload))
+        .and_then(|()| stream.flush())
+        .map_err(|e| {
+            if is_timeout(e.kind()) {
+                SendError::Timeout
+            } else {
+                SendError::Write(e.kind())
+            }
+        })?;
+    read_reply(&mut stream, opts, plain_read_error)
+}
+
+/// A plaintext read error: a timeout, or the I/O kind.
+fn plain_read_error(e: &std::io::Error) -> SendError {
+    if is_timeout(e.kind()) {
+        SendError::Timeout
+    } else {
+        SendError::Read(e.kind())
+    }
+}
+
+/// Resolve `ep` and connect to the first address that answers, with the
+/// connect timeout per address and the I/O timeouts set on the stream.
+///
+/// # Errors
+/// [`SendError::Resolve`], [`SendError::Connect`] or [`SendError::Timeout`].
+pub(crate) fn connect(ep: &Endpoint, opts: &SendOptions) -> Result<TcpStream, SendError> {
     let addrs = (ep.host.as_str(), ep.port)
         .to_socket_addrs()
         .map_err(|_| SendError::Resolve)?;
@@ -181,7 +217,7 @@ pub fn send(ep: &Endpoint, payload: &[u8], opts: &SendOptions) -> Result<Vec<u8>
             Err(e) => last = e.kind(),
         }
     }
-    let Some(mut stream) = stream else {
+    let Some(stream) = stream else {
         return Err(if last == ErrorKind::TimedOut {
             SendError::Timeout
         } else {
@@ -190,25 +226,20 @@ pub fn send(ep: &Endpoint, payload: &[u8], opts: &SendOptions) -> Result<Vec<u8>
     };
     let _ = stream.set_read_timeout(Some(opts.io_timeout));
     let _ = stream.set_write_timeout(Some(opts.io_timeout));
-    stream
-        .write_all(&mllp::frame(payload))
-        .and_then(|()| stream.flush())
-        .map_err(|e| {
-            if is_timeout(e.kind()) {
-                SendError::Timeout
-            } else {
-                SendError::Write(e.kind())
-            }
-        })?;
-    read_reply(&mut stream, opts)
+    Ok(stream)
 }
 
 /// Read from `stream` until the first complete MLLP frame arrives and return its payload.
 ///
 /// The overall `reply_timeout` is enforced with a deadline in addition to the
 /// per-read socket timeout, so a peer that trickles bytes cannot keep us waiting
-/// forever. Anything after the first frame is ignored.
-fn read_reply(stream: &mut impl Read, opts: &SendOptions) -> Result<Vec<u8>, SendError> {
+/// forever. Anything after the first frame is ignored. A read error other
+/// than an interruption or an early end is mapped by `on_error`.
+pub(crate) fn read_reply(
+    stream: &mut impl Read,
+    opts: &SendOptions,
+    on_error: impl Fn(&std::io::Error) -> SendError,
+) -> Result<Vec<u8>, SendError> {
     // A timeout too long to be a deadline leaves no overall deadline; the
     // per-read socket timeout still applies.
     let deadline = Instant::now().checked_add(opts.reply_timeout);
@@ -232,8 +263,9 @@ fn read_reply(stream: &mut impl Read, opts: &SendOptions) -> Result<Vec<u8>, Sen
                 }
             }
             Err(e) if e.kind() == ErrorKind::Interrupted => {}
-            Err(e) if is_timeout(e.kind()) => return Err(SendError::Timeout),
-            Err(e) => return Err(SendError::Read(e.kind())),
+            // A TLS peer that hangs up without `close_notify`.
+            Err(e) if e.kind() == ErrorKind::UnexpectedEof => return Err(SendError::Closed),
+            Err(e) => return Err(on_error(&e)),
         }
     }
 }
@@ -322,7 +354,10 @@ mod tests {
         let mid = framed.len() / 2;
         let mut reader =
             ChunkedReader(vec![Ok(framed[..mid].to_vec()), Ok(framed[mid..].to_vec())]);
-        assert_eq!(read_reply(&mut reader, &opts).unwrap(), b"MSA|AA|1\r");
+        assert_eq!(
+            read_reply(&mut reader, &opts, plain_read_error).unwrap(),
+            b"MSA|AA|1\r"
+        );
 
         // Non-timeout read error maps to SendError::Read.
         let mut err_reader = ChunkedReader(vec![Err(std::io::Error::new(
@@ -330,8 +365,20 @@ mod tests {
             "pipe broken",
         ))]);
         assert_eq!(
-            read_reply(&mut err_reader, &opts),
+            read_reply(&mut err_reader, &opts, plain_read_error),
             Err(SendError::Read(ErrorKind::BrokenPipe))
+        );
+
+        // A TLS peer's early end reads as a closed connection; a timeout as a timeout.
+        let mut eof = ChunkedReader(vec![Err(ErrorKind::UnexpectedEof.into())]);
+        assert_eq!(
+            read_reply(&mut eof, &opts, plain_read_error),
+            Err(SendError::Closed)
+        );
+        let mut slow = ChunkedReader(vec![Err(ErrorKind::WouldBlock.into())]);
+        assert_eq!(
+            read_reply(&mut slow, &opts, plain_read_error),
+            Err(SendError::Timeout)
         );
 
         // Zero reply_timeout hits the overall deadline immediately.
@@ -340,6 +387,9 @@ mod tests {
             ..opts
         };
         let mut empty = ChunkedReader(Vec::new());
-        assert_eq!(read_reply(&mut empty, &zero_opts), Err(SendError::Timeout));
+        assert_eq!(
+            read_reply(&mut empty, &zero_opts, plain_read_error),
+            Err(SendError::Timeout)
+        );
     }
 }

@@ -526,6 +526,13 @@ terminals that support one (xterm `OSC 50`, urxvt `OSC 720/721`, chosen by
 `$TERM`) and otherwise reports that font size is controlled by the terminal
 itself.
 
+## Acceptance tests (T813)
+
+The [App acceptance tests](../../../spec/acceptance/index.md) that keep this spec's promises to other
+features:
+
+- **AT-1**: Find from the menu bar, the command palette and its key is one action, `edit.find`, with one effect: `acceptance_find_from_menu_palette_and_key_is_one_action`.
+
 ## Checked arithmetic
 
 The crate follows the `rust-checked-arithmetic` spec and, outside tests, denies `arithmetic_side_effects`, `integer_division`, `modulo_arithmetic`, `as_conversions`, `indexing_slicing` and `string_slice` (RCA-ENF-3). Menu navigation, type-ahead and activation reach items through `get`, a ring-step helper (`wrap_next`/`wrap_prev`, `None` for an empty ring) and `items_of`. **Declared (MENU-F1):** a top-level index with no menu has no items; stepping in a ring with no selectable item stays on the current index; with the theme names unset the Theme submenu offers Dark and Light.

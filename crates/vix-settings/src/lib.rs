@@ -365,6 +365,10 @@ pub struct Settings {
     /// an `[im]` table. Passwords are never stored here: an account's SASL
     /// password comes from the `VIX_IM_PASSWORD_<NAME>` environment variable.
     pub im: ImSettings,
+    /// **Tools → HL7 Send** transport security (T810): whether plaintext
+    /// may leave this machine, and the TLS material for `mllps://` targets.
+    /// Written as an `[hl7]` table. See `crates/vix-hl7/spec/index.md`.
+    pub hl7: Hl7Settings,
     /// When running an Org `src` block in a Jupyter kernel asks first
     /// (T734f, `spec/jupyter`): `"untrusted"` (the default) asks before a
     /// block's first run in a session unless the workspace is trusted, and
@@ -426,6 +430,32 @@ impl Default for ImSettings {
             matrix_helper: String::new(),
         }
     }
+}
+
+/// The `[hl7]` table: transport security for **Tools → HL7 Send** (T810).
+/// Paths may start with `~/`; a relative path is read from the workspace
+/// root. Only the paths are stored, never key material.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+#[non_exhaustive]
+pub struct Hl7Settings {
+    /// Refuse plaintext MLLP to any host but loopback (the local end of a
+    /// managed tunnel), so only `mllps://` reaches another machine. Off by
+    /// default.
+    pub require_tls: bool,
+    /// PEM CA bundle that verifies the server *instead of* the bundled web
+    /// roots (a pilot's private CA). Empty uses the web roots.
+    pub tls_ca_file: String,
+    /// PEM client certificate chain for mutual TLS. Set with
+    /// `tls_client_key`, or neither.
+    pub tls_client_cert: String,
+    /// Unencrypted PEM private key (PKCS#8, PKCS#1 or SEC1) for
+    /// `tls_client_cert`.
+    pub tls_client_key: String,
+    /// The approved server certificate's SHA-256 in hex (colons optional):
+    /// any other certificate is refused before the message is written.
+    /// Empty checks the certificate chain and host name only.
+    pub tls_pin_sha256: String,
 }
 
 /// One IRC or Matrix account (an `[[im.accounts]]` table).
@@ -1103,6 +1133,7 @@ impl Default for Settings {
             db_environments: std::collections::BTreeMap::new(),
             db_mcp_shared: std::collections::BTreeMap::new(),
             im: ImSettings::default(),
+            hl7: Hl7Settings::default(),
             jupyter_confirm_evaluate: "untrusted".to_string(),
             jupyter_kernels: std::collections::BTreeMap::new(),
             languages: std::collections::BTreeMap::new(),

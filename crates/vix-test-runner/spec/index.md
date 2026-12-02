@@ -122,6 +122,13 @@ buffers lines and calls `finish_test_run` on exit; `cancel_command` sets
 `AppFlags::TEST_CANCELLED`), renders the panel with `ui::draw_test_panel`, and
 routes row clicks and **Next Failed Test** to `jump_to_test`.
 
+## Acceptance tests (T813)
+
+The [App acceptance tests](../../../spec/acceptance/index.md) that keep this spec's promises to other
+features:
+
+- **AT-7**: a failed test row leads by keyboard to its source line, its raw output and a rerun of only that case: `test_panel_keyboard_path_from_failed_row_to_source_rerun_and_output`.
+
 ## Checked arithmetic
 
 The crate follows the `rust-checked-arithmetic` spec and, outside tests, denies `arithmetic_side_effects`, `integer_division`, `modulo_arithmetic`, `as_conversions`, `indexing_slicing` and `string_slice` (RCA-ENF-3). `tally` counts each status with `filter(..).count()`, the panic location is split with `rsplit_once`, output offsets are shifted with `saturating_add`, and binary paths are walked with `get`, so no slicing or bare counters remain.
