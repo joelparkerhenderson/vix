@@ -741,6 +741,15 @@ pub const CATALOG: &[Action] = &[
         id: "toggle_key_menu",
         title: "action.toggle_key_menu",
     },
+    // Pre-T811 ids of local Bundle inspection, kept for saved keybindings.
+    Action {
+        id: "tools.http_fhir_bundle",
+        title: "menu.item.tools.fhir_bundle",
+    },
+    Action {
+        id: "tools.http_fhir_clear",
+        title: "menu.item.tools.fhir_clear",
+    },
     Action {
         id: "tools.line_numbers",
         title: "action.tools.line_numbers",

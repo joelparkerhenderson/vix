@@ -147,6 +147,7 @@ mod oc;
 mod oc_off;
 mod org;
 mod org_table;
+pub(crate) mod pdf;
 mod picker_panels;
 mod pipe;
 mod prettier;
@@ -205,7 +206,7 @@ pub enum ImagePicker {}
 use crate::workspace_search::tool::ToolQuery;
 use regex::Regex;
 
-use crate::editor::{Editor, SEARCH_MARK, SplitDir, Tab, is_image_path};
+use crate::editor::{Editor, SEARCH_MARK, SplitDir, Tab, is_image_path, is_pdf_path};
 use crate::explorer::Explorer;
 use crate::lsp::HierarchyDirection;
 use crate::lsp_core::file_ops::{FileOp, FileOpItem};
@@ -522,6 +523,9 @@ pub enum PromptKind {
     /// Enter the `host:port` to send the active HL7 message to over MLLP.
     #[cfg(feature = "http")]
     Hl7Send,
+    /// The page to show in the active PDF tab (T803). Last, so no earlier
+    /// variant's discriminant moves.
+    PdfGoToPage,
 }
 
 /// A single-line input prompt (open / save-as).
@@ -2396,6 +2400,8 @@ pub struct App {
     edit_bytes_file: Option<PathBuf>,
     /// The Large File Viewer overlay (T733), when open.
     pub(crate) large_file: Option<crate::large_file::Viewer>,
+    /// PDF preview (T803): Poppler, the limits and the worker channel.
+    pub(crate) pdf: pdf::State,
     /// DB workbench overlay (`spec/db`), when open.
     pub db: Option<crate::db::Browser>,
     /// X11 color palette overlay, when open.
@@ -2447,6 +2453,10 @@ pub struct App {
     /// to the tab it opened in, so opening the viewer on that tab does not
     /// read the Bundle again (T814). Used once, then dropped.
     fhir_rows: Option<fhir::FhirRows>,
+    /// The lifetime of what `fhir_last` and the open Bundle viewer came
+    /// from (T805): a reply is memory-only, and so is every entry opened
+    /// from it; a Bundle read from an ordinary buffer keeps that buffer's.
+    fhir_retention: crate::editor::Retention,
     /// Receiver of an in-flight FHIR exchange (background thread).
     #[cfg(feature = "http")]
     fhir_rx: Option<std::sync::mpsc::Receiver<Result<fhir_http::Reply, crate::fhir::FhirError>>>,
@@ -3036,6 +3046,12 @@ pub struct App {
     /// register was used instead, which carries its own
     /// [`vix_modal::register::RegisterKind`].
     modal_unnamed_kind: vix_modal::register::RegisterKind,
+    /// The unnamed register's text when it was last written from a buffer
+    /// that lives in memory only (T805: a sensitive result), kept here
+    /// instead of on the system clipboard, beside what the clipboard held at
+    /// that moment. `p` reads it while the clipboard is unchanged; a newer
+    /// copy anywhere replaces it.
+    modal_private_unnamed: Option<(String, Option<String>)>,
     /// The Vi keymap's preferred display column for `j`/`k` (T838, Vim's
     /// `curswant`): `(column, cursor, buffer length)` as the last vertical
     /// motion or `$` left them; used only while the cursor and the length
@@ -3235,6 +3251,7 @@ impl App {
             capture_review: None,
             edit_bytes_file: None,
             large_file: None,
+            pdf: pdf::State::default(),
             db: None,
             qrcode: None,
             x11_panel: None,
@@ -3258,6 +3275,7 @@ impl App {
             hot_exit: hot_exit::HotExitState::default(),
             fhir_last: None,
             fhir_rows: None,
+            fhir_retention: crate::editor::Retention::Ordinary,
             #[cfg(feature = "http")]
             fhir_rx: None,
             #[cfg(feature = "http")]
@@ -3474,6 +3492,7 @@ impl App {
             modal_active_register: None,
             modal_registers: vix_modal::register::Registers::default(),
             modal_unnamed_kind: vix_modal::register::RegisterKind::Char,
+            modal_private_unnamed: None,
             modal_curswant: None,
             modal_pending_text_object: None,
             modal_recording: Vec::new(),
@@ -6348,7 +6367,7 @@ impl App {
             .editor
             .tabs
             .iter()
-            .filter(|tab| tab.image.is_none())
+            .filter(|tab| tab.image.is_none() && !tab.is_pdf())
             .filter_map(|tab| tab.path.as_ref().map(|p| (p, tab.dirty)))
             .collect();
         let paths: Vec<&std::path::Path> = watched.iter().map(|(p, _)| p.as_path()).collect();
@@ -9172,6 +9191,7 @@ impl App {
         if let Some(node) = self.explorer.selected_node()
             && !node.is_dir
             && !is_image_path(&node.path)
+            && !is_pdf_path(&node.path)
         {
             let path = node.path.clone();
             if let Err(e) = self.editor.open(&path, true) {
@@ -9247,6 +9267,13 @@ impl App {
         if is_image_path(path) {
             if !preview {
                 self.open_image(path);
+                self.record_recent(path);
+            }
+            return;
+        }
+        if is_pdf_path(path) {
+            if !preview {
+                self.open_pdf(path);
                 self.record_recent(path);
             }
             return;
@@ -14221,6 +14248,7 @@ impl App {
                     self.open_large_file_viewer(&path);
                 }
             }
+            PromptKind::PdfGoToPage => self.pdf_go_to_page(&prompt.input),
             PromptKind::Rename => self.rename_file(&prompt.input),
             PromptKind::RunCommand => self.run_command(&prompt.input),
             PromptKind::CoworkHost

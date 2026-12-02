@@ -508,8 +508,22 @@ output to the end (the unit tests used to sleep 100 ms for that). And a PTY test
 ran `printenv`, which printed and exited at once: on macOS, a line the child
 wrote is lost if it closes the PTY before Vix's reader thread reads it (1 child
 in 400 under load), so the screen stayed empty (`vix-terminal`); the child now
-reports both variables in one line and stays alive. That loss is real for any
-short-lived command in a Vix terminal on macOS, not only in the test.
+reports both variables in one line and stays alive. That loss was real for any
+short-lived command in a Vix terminal on macOS, not only in the test, and was
+fixed in Vix (T884): it keeps its own copy of the PTY slave open until the
+child has exited, so the child's exit is no longer the last close of the
+terminal (`crates/vix-terminal/spec`). T884 found two more. A stand-in
+Jupyter kernel set its SIGINT `trap` only after publishing its connection
+file, so an interrupt sent as soon as the kernel was ready could reach `sh`
+while it still waited for the `mv` that published the file, and `sh` ignores
+a SIGINT its foreground child does not die of
+(`crates/vix-jupyter/tests/launched_kernel.rs`); the trap now comes first. And
+a test read `vix_menu::menus()`, which is filtered by the build's
+capabilities once any test in the binary has built an `App`
+(`tui/tests/action_catalog.rs`); it now reads the unfiltered
+`vix_menu::all_menus()`. A test that reads process-wide state another test
+can set first is order-dependent even when it passes alone: give it state of
+its own, or read the version that does not depend on the order.
 
 **No automatic retries.** `scripts/check`, `scripts/ci` and the forge CI run
 each test once, and `.config/nextest.toml` sets `retries = 0` in both of its

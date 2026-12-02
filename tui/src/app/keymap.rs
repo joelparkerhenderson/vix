@@ -255,7 +255,9 @@ impl App {
         }
         // Modal layers, in priority order; then Enter / Esc in the diff tab
         // of a previewed multi-file edit (T819).
-        if self.route_overlay_key(key) || self.pending_preview_key(key) {
+        // A PDF tab's page view then takes its plain keys (T803) before any
+        // keymap.
+        if self.route_overlay_key(key) || self.pending_preview_key(key) || self.pdf_key(key) {
             return;
         }
         // The IM panel takes plain keys while it has focus; chords fall

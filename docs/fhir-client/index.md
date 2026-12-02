@@ -2,10 +2,13 @@
 
 Talk to an HL7 FHIR server from the editor: build a request from a one-line
 command, read the result as pretty-printed JSON, and browse search results
-one row per Bundle entry. It builds on the [HTTP client](../http-client/index.md)
-and, like it, is part of the `http` capability.
+one row per Bundle entry. Sending requests builds on the
+[HTTP client](../http-client/index.md) and, like it, is part of the `http`
+capability; reading a Bundle you already have is local and works in every build,
+including the minimal one (see [Offline Bundles](#offline-bundles)).
 
-Menu: **Tools → FHIR Request…** and **Tools → FHIR Bundle…**.
+Menu: **Tools → FHIR Request…**, **Tools → FHIR Bundle…** and **Tools → Clear
+Last FHIR Bundle**.
 
 ## 1. Server profile — `.vix/fhir.json`
 
@@ -135,8 +138,18 @@ first and the detail area wraps.
 | --------------- | ------------------------------------------------------------------- |
 | `↑` `↓` `PgUp` `PgDn` | Move the highlight (a click selects; click again to open)     |
 | `Enter`         | Open the entry's resource, pretty-printed, in a JSON tab            |
-| `n`             | Follow the Bundle's `next` link and replace the list with that page |
+| `n`             | Follow the Bundle's `next` link and replace the list with that page (needs the `http` capability) |
 | `Esc`           | Close                                                               |
+
+### Offline Bundles
+
+**Tools → FHIR Bundle…** (`tools.fhir_bundle`) and **Tools → Clear Last FHIR
+Bundle** (`tools.fhir_clear`) need no network, so they are in every build: open
+a Bundle saved as a file (or paste one into a tab) and run FHIR Bundle. A build
+without `http` has no **FHIR Request…**, and `n` in the viewer says the
+`http` capability is missing instead of fetching the next page. Keybindings
+saved with the older ids `tools.http_fhir_bundle` and `tools.http_fhir_clear`
+keep working, in every build.
 
 A `next` link is followed only if it is on the **same origin as `base_url`**
 (scheme, host and port); otherwise Vix refuses, so a hostile server cannot make
@@ -149,6 +162,16 @@ FHIR data is protected health information, so by default Vix:
 - **never logs or caches it to disk** — responses live in unsaved tabs and in
   one in-memory slot (the last Bundle, for the viewer); sessions store file
   paths only;
+- keeps **results in memory until you save them** — every tab a reply opens
+  (a resource, a Bundle, an entry opened from the Bundle viewer, an
+  OperationOutcome and its issue lines, an incomplete or unreadable reply) is
+  never backed up by crash recovery, so after a crash or a quit no copy is
+  left and none is offered back; your ordinary unsaved files are still backed
+  up and recovered. Closing or quitting still asks about each unsaved tab;
+- keeps **Vi and Helix registers inside Vix** in a result tab: a yank or
+  delete there does not reach the system clipboard, and ghost-text completion
+  never sends a result to an AI provider on its own. Cowork cannot share a
+  result tab (it has no file);
 - keeps **tokens in memory for one request** and never writes them anywhere;
   the `Secret` type prints as `Secret(***)`;
 - puts **no request URL, body or token in a status or error message** — a
@@ -157,9 +180,17 @@ FHIR data is protected health information, so by default Vix:
   Writes name only the profile's base URL and the `Type/id` you typed.
 
 Anything you save from a tab (Save As) is, of course, then on disk: Save As
-is the one deliberate export, and it writes the tab exactly as shown —
+is the deliberate export, and it writes the tab exactly as shown —
 numbers keep the tokens the server sent (`2`, `2.0`, `2.00` and long
-fractions are never rounded or re-formatted).
+fractions are never rounded or re-formatted). The saved tab is then an
+ordinary file. **Edit → Copy** and **Cut** are the other deliberate export:
+they put the selection on the system clipboard, where your system's clipboard
+history may keep it.
+
+**Tools → Clear Last FHIR Bundle** forgets the last response, its Bundle rows
+and the versions seen; open result tabs stay until you close them. Vix does
+the same on its own when you open another workspace, or send a request to a
+different server than the last one (Messages says so).
 
 ## See also
 

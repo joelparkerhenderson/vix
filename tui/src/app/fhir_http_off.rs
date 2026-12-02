@@ -1,6 +1,7 @@
 //! The `http` capability's absent half for the FHIR client (T684): no network
-//! layer, so sending and paging are no-ops (the actions are also refused up
-//! front by `run_action`'s capability check).
+//! layer, so sending is a no-op (the request action is also refused up front by
+//! `run_action`'s capability check) and paging says `http` is missing (T811).
+//! The Bundle viewer itself is in every build.
 
 #![cfg_attr(
     not(test),
@@ -28,8 +29,20 @@ impl App {
         false
     }
 
-    /// No paging in this build.
-    pub(super) fn fhir_follow_next(&mut self) {
+    /// No network state to forget in this build (T805).
+    pub(super) fn fhir_net_forget(&mut self) {
         debug_assert!(self.layout.fhir_bundle.width < u16::MAX);
+    }
+
+    /// No paging in this build: following a `next` link is remote, so `n`
+    /// in the Bundle viewer says the `http` capability is missing (T811).
+    pub(super) fn fhir_follow_next(&mut self) {
+        self.messages.warn(
+            t!(
+                "msg.capability_missing",
+                name = crate::capability::Capability::Http.name()
+            )
+            .to_string(),
+        );
     }
 }

@@ -78,6 +78,10 @@ half blocks) the first time an image is opened, not at startup
 a round trip of terminal queries every launch used to pay for, ~250 ms on a
 terminal that doesn't answer them, although most sessions show no image.
 
+PDF files (`.pdf`) open in a read-only PDF tab that renders one page at a time
+through the same image path, with a text view for search and copy (T803); see
+[`pdf/index.md`](pdf/index.md).
+
 **Opening a file** reads it through the authority's `stream_text_guarded`
 (T749): plain UTF-8 streams straight into the new buffer's rope
 (`CodeEditor::from_rope`, language detection reading only the first line for
@@ -359,6 +363,20 @@ writing nothing when the length or modification time (whole seconds) moved;
 `save_active_overwriting` skips the check (the user chose to overwrite). Save
 As never checks (it has its own overwrite question). With the flag off no
 stat is taken and saves are exactly as before.
+
+## A buffer's lifetime (T805)
+
+Each `Tab` carries a `Retention`: `Ordinary` (every buffer by default) or
+`MemoryOnly`, a sensitive result whose text stays in memory until it is
+saved. `Editor::new_memory_only_tab(content, name_hint)` opens an untitled,
+dirty tab like `new_tab_with_content_as` with that lifetime, and
+`Tab::is_memory_only` reads it. The App's hot exit never backs such a buffer
+up, its Vi and Helix registers stay off the system clipboard, and ghost-text
+completion does not send it to an AI provider (see
+[the FHIR spec](../../vix-fhir/spec/index.md#result-lifetime-t805), which
+opens these tabs). `save_active_as` that succeeds is the deliberate export:
+the tab becomes `Ordinary` with its new path; a failed one leaves it as it
+was. `Retention` is `#[non_exhaustive]`.
 
 ## `image` feature (T589)
 

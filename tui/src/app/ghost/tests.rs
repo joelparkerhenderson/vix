@@ -323,3 +323,18 @@ fn an_ai_request_is_refused_after_a_failure_or_when_ai_is_disabled() {
         assert!(!app.ghost.ai_failed, "disabled AI is not a failure");
     }
 }
+
+/// T805: a sensitive result is never sent to an AI provider on its own.
+#[test]
+fn a_memory_only_result_is_never_sent_for_an_ai_suggestion() {
+    let mut app = lsp_app("ghost-ai-memory-only", "");
+    app.editor
+        .new_memory_only_tab("{\"id\": ", Some("resource.json"));
+    app.editor.active_tab_mut().unwrap().editor.set_cursor(7);
+    app.settings.inline_completion = "ai".to_string();
+    app.settings.ai = "on".to_string();
+    let c = app.ghost_cursor().unwrap();
+    assert!(!app.request_ghost(Source::Ai, &c, true));
+    assert!(app.ghost.ai.is_none(), "no request went out");
+    assert!(!app.ghost.ai_failed, "refusing is not a failure");
+}

@@ -1149,7 +1149,7 @@ impl App {
             refuse(self, ErrorCode::BadPath);
             return;
         };
-        if crate::editor::is_image_path(&abs) {
+        if crate::editor::is_image_path(&abs) || crate::editor::is_pdf_path(&abs) {
             refuse(self, ErrorCode::BadPath);
             return;
         }

@@ -1552,11 +1552,8 @@ const TOOLS: &[Item] = &[
         "tools.http_fhir_request",
         "",
     ),
-    Item::leaf(
-        "menu.item.tools.http_fhir_bundle",
-        "tools.http_fhir_bundle",
-        "",
-    ),
+    Item::leaf("menu.item.tools.fhir_bundle", "tools.fhir_bundle", ""),
+    Item::leaf("menu.item.tools.fhir_clear", "tools.fhir_clear", ""),
     Item::sub("menu.item.tools.cowork", TOOLS_COWORK),
     Item::sub("menu.item.tools.characters", TOOLS_CHARACTERS),
     Item::leaf("menu.item.tools.x11_colors", "tools.x11_colors", ""),
@@ -2782,6 +2779,21 @@ pub fn menus() -> &'static [MenuDef] {
             }
         })
         .as_slice()
+}
+
+/// The menu bar before any action filter, cached on first use (see
+/// [`all_menus`]).
+static ALL_MENUS_CELL: std::sync::OnceLock<Vec<MenuDef>> = std::sync::OnceLock::new();
+
+/// Every menu and leaf the source defines, whatever [`set_action_filter`] says
+/// (T884): for tests and tools that ask what the menus define rather than what
+/// this build shows. [`menus`] is filtered once a host has set a filter, and
+/// which of the two happens first is process-wide state: a test that read
+/// [`menus`] saw the `ai-agents` leaf when it ran alone and lost it when
+/// another test in the same binary had built an `App` first.
+#[must_use]
+pub fn all_menus() -> &'static [MenuDef] {
+    ALL_MENUS_CELL.get_or_init(build_menus).as_slice()
 }
 
 /// The menu bar with AI hidden, cached on first use (see [`menus_without_ai`]).

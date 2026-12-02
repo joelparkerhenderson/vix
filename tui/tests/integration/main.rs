@@ -37,6 +37,7 @@ mod dir_edit;
 mod editing;
 #[cfg(feature = "http")]
 mod fhir;
+mod fhir_local;
 mod find;
 #[cfg(feature = "ai")]
 mod ghost;
@@ -58,6 +59,8 @@ mod notebook;
 mod org;
 mod palette;
 mod panels;
+#[cfg(feature = "image")]
+mod pdf;
 // The Project menu (and so `project.reload_env`) needs the `tasks` capability.
 #[cfg(feature = "tasks")]
 mod project_env;

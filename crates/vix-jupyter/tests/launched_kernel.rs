@@ -73,10 +73,20 @@ fn to_zmq(frames: Vec<Vec<u8>>) -> ZmqMessage {
 /// A stand-in kernel script: copies its connection file to `$DEST`, then
 /// runs `body`. Returns the script's path.
 fn write_script(dir: &Path, body: &str) -> PathBuf {
+    write_script_with_setup(dir, "", body)
+}
+
+/// [`write_script`] that runs `setup` first, before the connection file is
+/// published: what a real kernel does before it binds its ports, such as
+/// installing its SIGINT handler. The tests wait for the file, so whatever
+/// `setup` does is in place by the time they act on the kernel.
+fn write_script_with_setup(dir: &Path, setup: &str, body: &str) -> PathBuf {
     let path = dir.join("kernel.sh");
     std::fs::write(
         &path,
-        format!("#!/bin/sh\ncp \"$1\" \"$DEST.tmp\" && mv \"$DEST.tmp\" \"$DEST\"\n{body}\n"),
+        format!(
+            "#!/bin/sh\n{setup}\ncp \"$1\" \"$DEST.tmp\" && mv \"$DEST.tmp\" \"$DEST\"\n{body}\n"
+        ),
     )
     .must();
     std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).must();
@@ -233,9 +243,15 @@ fn is_ready(e: &KernelEvent) -> bool {
 fn interrupt_by_signal_reaches_the_launched_process() {
     let dir = Scratch::new("sig");
     let dest = dir.0.join("conn.json");
-    let script = write_script(
+    // The trap goes in before the connection file is published (T884). Set
+    // after it, the SIGINT could arrive first: while `sh` still waited for
+    // the `mv` that published the file, it ignored the signal (the child did
+    // not die of it, so `sh` took it as handled), then set the trap and looped
+    // for ever, and the test timed out having seen no event at all.
+    let script = write_script_with_setup(
         &dir.0,
-        "trap 'echo got-sigint >&2; exit 9' INT\nwhile :; do sleep 0.05; done",
+        "trap 'echo got-sigint >&2; exit 9' INT",
+        "while :; do sleep 0.05; done",
     );
     let handle = KernelHandle::launch(
         &spec_for(&script, &dest, "signal"),

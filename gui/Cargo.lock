@@ -12505,6 +12505,7 @@ name = "vix-editor"
 version = "3.1.0"
 dependencies = [
  "bitflags 2.13.2",
+ "image",
  "ratatui",
  "ratatui-core",
  "ratatui-image",

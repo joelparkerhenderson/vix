@@ -8,7 +8,7 @@ the focused tab, and each tab's cursor position.
 ## Behavior
 
 - **Save** — on exit (`App::on_exit`), Vix captures the current session and
-  writes it to the per-workspace store. Untitled buffers and image tabs are
+  writes it to the per-workspace store. Untitled buffers, image tabs and PDF tabs are
   skipped; only saved files are recorded. So are files matching an
   `ephemeral_paths` glob (default `**/.git/**`, T662), so `COMMIT_EDITMSG` and
   rebase todo lists never reopen at a stale cursor.

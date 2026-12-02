@@ -87,7 +87,7 @@ syntax-all = ["vix-editor-core/syntax-all"]
 # build is unchanged. They start empty (no `dep:` yet) and gate nothing but the
 # runtime filter in `src/capability.rs`; later tasks (T588+) attach crates.
 sql = ["dep:vix-db", "dep:vix-edit-sql", "dep:keyring-core", "dep:apple-native-keyring-store", "dep:windows-native-keyring-store"]
-image = ["dep:image", "dep:ratatui-image", "vix-editor/image"]
+image = ["dep:image", "dep:ratatui-image", "vix-editor/image", "vix-editor/pdf"]
 script = ["dep:vix-script"]
 terminal = ["dep:vix-terminal", "dep:vt100"]
 http = ["dep:vix-http-client", "vix-hl7/net", "vix-fhir/net"]

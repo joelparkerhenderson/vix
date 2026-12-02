@@ -232,6 +232,23 @@ does:
   bind-parameter values) and is made owner-only on Unix. Do not put literal
   secrets in query text you would not want kept there.
 
+### Sensitive results
+
+- A FHIR reply, and every tab opened from it (a Bundle entry, an
+  `OperationOutcome`'s JSON and issue lines, an incomplete or unreadable
+  reply), lives in memory only until you save it (T805): hot exit never backs
+  it up, so a crash or a quit leaves no copy in Vix's storage, and nothing
+  offers it back on the next start. The session stores file paths only.
+- The deliberate exports are **Save As** (after which the tab is an ordinary
+  file) and **Edit → Copy / Cut**, which reach the system clipboard and so
+  whatever clipboard history your system keeps. A Vi or Helix yank or delete
+  in a result tab stays inside Vix. Ghost-text completion never sends a
+  result tab to an AI provider on its own, and Cowork cannot share it (it has
+  no file).
+- **Tools → Clear Last FHIR Bundle** forgets the last response, its rows and
+  the versions seen; opening another workspace, or sending to another server,
+  does the same. See [the FHIR guide](https://github.com/vixide/vix/blob/main/docs/fhir-client/index.md#privacy).
+
 ## Accepted risks
 
 These are known and accepted, not oversights:
