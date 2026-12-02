@@ -49,7 +49,7 @@ not opt in sees a change. An unknown tier prints usage and exits 2.
 
 | Tier | Runs | For |
 | ---- | ---- | --- |
-| `fast` | `cargo fmt --check`, clippy (pedantic, `-D warnings`) and `cargo test` on only the packages with files changed since the merge base with `main` (committed, staged, unstaged or untracked, mapped to the nearest `Cargo.toml`). If a root `Cargo.toml`, `Cargo.lock`, toolchain, lint config, `.cargo/` file or `scripts/check` changed, or there is no `main`, it uses the whole workspace; if no crate changed it skips clippy and tests. | the edit loop |
+| `fast` | `cargo fmt --check` and clippy (pedantic, `-D warnings`) on only the packages with files changed since the merge base with `main` (committed, staged, unstaged or untracked, mapped to the nearest `Cargo.toml`), and `cargo test` on those packages plus every workspace package that depends on them (T831, `scripts/test-impact`: a change can break a dependent's tests as well as its own). If a root `Cargo.toml`, `Cargo.lock`, toolchain, lint config, `.cargo/` file, `scripts/check` or `scripts/test-impact` changed, or there is no `main`, it uses the whole workspace; if no crate changed it skips clippy and tests. | the edit loop |
 | `push` | `fast`'s checks on the whole workspace, plus `cargo build`, the full test suite, `cargo doc`, the generated reference docs and man page, and `scripts/check-docs`. | before a push to a branch |
 | `full` | `push` plus the feature combinations (`--no-default-features` for `vix-tui` and, as a check of every target, for the whole workspace; `syntax-all`, `cowork`, `jupyter`, `matrix`, `ai-agents`, and the whole `vix-tui` lib suite once with all four opt-in features on; each-feature with tests and examples), the headless examples and chaos smoke, semver, packaging templates and the per-binary license check. | the landing bar |
 
@@ -97,8 +97,10 @@ The landing bar is unchanged; these make the same checks wait less.
   `VIX_SCOPE=all`, widens it). It limits `cargo doc` and semver to the crates
   changed since the merge base with `main` plus every workspace crate that
   depends on them (the dependency closure), because a crate's doc warnings and
-  public API can only change through itself or something it re-exports. A
-  change to a root manifest, lockfile, toolchain, lint or `scripts/check` file,
+  public API can only change through itself or something it re-exports
+  (`scripts/test-impact` computes it, the same closure the `fast` tier tests). A
+  change to a root manifest, lockfile, toolchain, lint, `scripts/check` or
+  `scripts/test-impact` file,
   or no `main` to compare with, widens it to the whole workspace, and the run then says so (`… ran on the whole workspace -- full pass`). Otherwise the run ends
   with `OK (scope changed, tier …)`. CI (the forge workflows and `scripts/ci`)
   runs the whole workspace and the attestation runs `--scope all` explicitly,
@@ -364,8 +366,9 @@ tag being pushed it runs `scripts/attest --verify <pushed sha>`. A push of
 setting overrides that. Another branch is also refused, unless the explicit,
 documented escape `VIX_ALLOW_UNATTESTED=1` is set for that push (it prints a
 warning). An unattested push of a branch whose commit is `HEAD` still runs
-`scripts/check --tier fast` once per push (fmt, clippy and the tests of the
-crates changed since `main`, on the working tree), and a failing fast tier
+`scripts/check --tier fast` once per push (fmt and clippy of the crates
+changed since `main` and the tests of those and their dependents, on the
+working tree), and a failing fast tier
 refuses it (T833); an unattested push of another commit says the fast tier was
 not run on it, since the working tree does not hold that commit. Deleting a ref
 and pushing other refs (such as `refs/notes/vix-gate`) are not gated.

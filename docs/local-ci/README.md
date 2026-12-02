@@ -11,7 +11,7 @@ yourself, before a tag finds the problem. The design is in
 
 ```sh
 scripts/check-linux                  # the push tier, in a Linux container
-scripts/check-linux --tier fast      # fmt, clippy, tests of changed crates
+scripts/check-linux --tier fast      # fmt, clippy, tests of changed crates + dependents
 scripts/check-linux --shell          # a shell in the same container, for debugging
 ```
 

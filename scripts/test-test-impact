@@ -1,0 +1,177 @@
+#!/bin/sh
+# Tests for scripts/test-impact (T831, spec/test "Test impact").
+#
+#     scripts/test-test-impact
+#
+# No network, no build. A throwaway git repository holds a small Cargo
+# workspace (b depends on a, c has b as a dev-dependency, d stands alone, and
+# fuzz/ is a separate workspace) and the real cargo reads it with
+# cargo metadata --no-deps, so the test proves: a changed crate brings in its
+# dependents through normal and dev dependencies, --direct leaves them out,
+# untracked and deleted files count, a docs-only or fuzz-only change affects
+# no crate, a root manifest, lint or .cargo/ change (a toolchain file is
+# left out: rustup itself would read it) or nothing to compare with (no
+# main, an unknown --base) means the whole workspace, --base compares with
+# any commit, the markdown report says why each crate is there, it works from
+# a subdirectory, and usage errors exit 2. The developer's git config is
+# never read and nothing outside a temp directory is touched.
+# shellcheck disable=SC2016 # the patterns below hold literal backticks
+set -u
+
+src=$(cd "$(dirname "$0")" && pwd)
+impact="$src/test-impact"
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+unset CARGO_TARGET_DIR
+export CARGO_NET_OFFLINE=true GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 GIT_TERMINAL_PROMPT=0
+
+fails=0
+ok() { echo "  ok   $1"; }
+bad() {
+	fails=$((fails + 1))
+	echo "  FAIL $1"
+}
+# same NAME WANT GOT
+same() {
+	if [ "$2" = "$3" ]; then ok "$1"; else bad "$1 (got '$3', wanted '$2')"; fi
+}
+has() { # NAME FILE PATTERN
+	if grep -q -- "$3" "$2"; then ok "$1"; else bad "$1 (no '$3' in $2)"; fi
+}
+hasnt() { # NAME FILE PATTERN
+	if grep -q -- "$3" "$2"; then bad "$1 ('$3' found in $2)"; else ok "$1"; fi
+}
+
+repo="$work/repo"
+crate() { # NAME [DEPENDENCY-SECTION DEP]
+	mkdir -p "$repo/crates/$1/src"
+	printf '[package]\nname = "%s"\nversion = "0.1.0"\nedition = "2021"\n' "$1" >"$repo/crates/$1/Cargo.toml"
+	if [ $# -eq 3 ]; then
+		printf '\n[%s]\n%s = { path = "../%s" }\n' "$2" "$3" "$3" >>"$repo/crates/$1/Cargo.toml"
+	fi
+	echo "// $1" >"$repo/crates/$1/src/lib.rs"
+	echo "// $1, more" >"$repo/crates/$1/src/more.rs"
+}
+mkdir -p "$repo/docs" "$repo/fuzz/fuzz_targets" "$repo/.cargo"
+printf '[workspace]\nmembers = ["crates/*"]\nexclude = ["fuzz"]\nresolver = "2"\n' >"$repo/Cargo.toml"
+crate a
+crate b dependencies a
+crate c dev-dependencies b
+crate d
+printf '[package]\nname = "fuzzing"\nversion = "0.0.0"\nedition = "2021"\n' >"$repo/fuzz/Cargo.toml"
+echo "// target" >"$repo/fuzz/fuzz_targets/one.rs"
+echo "# Docs" >"$repo/docs/index.md"
+echo "[build]" >"$repo/.cargo/config.toml"
+echo "target/" >"$repo/.gitignore"
+g() { git -C "$repo" "$@"; }
+commit() { g add -A && g -c user.name=t -c user.email=t@t commit -q --no-gpg-sign -m "$1"; }
+
+# imp ARGS...: run the script in the repo, output in $out, status in $st.
+out="$work/out"
+imp() {
+	(cd "$repo" && python3 "$impact" "$@") >"$out" 2>"$work/err"
+	st=$?
+}
+reset() {
+	g checkout -q -f "$1" && g clean -q -fd
+}
+
+echo "== nothing to compare with"
+g init -q -b trunk || exit 2
+commit base || exit 2
+imp
+same "no main branch means the whole workspace" ALL "$(cat "$out")"
+imp --format markdown
+has "...and the report says why" "$out" "Nothing to compare with: there is no main branch"
+has "...and names the workspace command" "$out" "cargo test --workspace"
+g branch -q -m trunk main
+
+echo "== a clean branch"
+g checkout -q -b topic
+imp
+same "no change, no crate" "" "$(cat "$out")"
+same "...and exit 0" 0 "$st"
+imp --format markdown
+has "the report says no crate is affected" "$out" "No workspace crate changed"
+
+echo "== a changed crate and its dependents"
+echo "// edit" >>"$repo/crates/a/src/lib.rs"
+imp
+same "a reaches b (dependency) and c (dev-dependency)" "-p a -p b -p c" "$(cat "$out")"
+imp --direct
+same "--direct is only the changed crate" "-p a" "$(cat "$out")"
+imp --format names
+same "names are one per line" "a b c" "$(tr '\n' ' ' <"$out" | sed 's/ $//')"
+imp --format markdown
+has "the report counts the crates" "$out" "3 of 4 workspace crates: 1 changed, 2 depending on them"
+has "a is there because it changed" "$out" '| `a` | changed |'
+has "b depends on a" "$out" '| `b` | depends on `a` |'
+has "c depends on b" "$out" '| `c` | depends on `b` |'
+has "the command tests exactly those" "$out" "^cargo test -p a -p b -p c$"
+hasnt "d is not there" "$out" '`d`'
+(cd "$repo/crates/b" && python3 "$impact") >"$out" 2>&1
+same "it works from a subdirectory" "-p a -p b -p c" "$(cat "$out")"
+
+echo "== untracked, deleted and leaf changes"
+reset topic
+echo "// new" >"$repo/crates/d/src/extra.rs"
+imp
+same "an untracked file counts" "-p d" "$(cat "$out")"
+reset topic
+rm "$repo/crates/c/src/more.rs"
+imp
+same "a deleted file counts, and c has no dependents" "-p c" "$(cat "$out")"
+
+echo "== files outside the crates"
+reset topic
+echo "more" >>"$repo/docs/index.md"
+echo "// more" >>"$repo/fuzz/fuzz_targets/one.rs"
+imp
+same "docs and fuzz affect no crate" "" "$(cat "$out")"
+imp --format markdown
+has "the report lists docs" "$out" '`docs/`: 1 file'
+has "...and fuzz as its own workspace" "$out" '`fuzz/` (a separate Cargo workspace): 1 file'
+
+echo "== the whole workspace"
+for f in Cargo.toml .cargo/config.toml; do
+	reset topic
+	echo "# x" >>"$repo/$f"
+	imp
+	same "a change to $f means ALL" ALL "$(cat "$out")"
+done
+reset topic
+echo "msrv = \"1.80\"" >"$repo/clippy.toml"
+imp
+same "a new lint file means ALL" ALL "$(cat "$out")"
+imp --format markdown
+has "the report names the file" "$out" 'The whole workspace.*clippy.toml` changed'
+
+echo "== --base"
+reset topic
+echo "// edit" >>"$repo/crates/b/src/lib.rs"
+commit "change b" || exit 2
+imp --base main
+same "--base main sees the committed change" "-p b -p c" "$(cat "$out")"
+imp --base=HEAD
+same "--base HEAD sees nothing" "" "$(cat "$out")"
+imp --base no-such-ref
+same "an unknown --base means ALL" ALL "$(cat "$out")"
+imp --base no-such-ref --format markdown
+has "...and says why" "$out" "is not a commit in this checkout"
+
+echo "== usage"
+imp --format nonsense
+same "an unknown format exits 2" 2 "$st"
+imp --base
+same "--base with no value exits 2" 2 "$st"
+imp --what
+same "an unknown argument exits 2" 2 "$st"
+imp --help
+same "--help exits 0" 0 "$st"
+has "...and prints the usage" "$out" "scripts/test-impact \[--base REF\]"
+
+if [ "$fails" -ne 0 ]; then
+	echo "scripts/test-test-impact: $fails failed"
+	exit 1
+fi
+echo "OK: scripts/test-test-impact all passed"

@@ -88,7 +88,7 @@ Follow the [development guidelines](#development-guidelines) below.
 ./scripts/check
 
 # Or for faster iteration
-./scripts/check --tier fast  # fmt, clippy, tests of changed crates
+./scripts/check --tier fast  # fmt, clippy, tests of changed crates + dependents
 ./scripts/check --tier push  # full workspace + docs
 ```
 

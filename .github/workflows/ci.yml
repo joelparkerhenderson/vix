@@ -96,6 +96,17 @@ jobs:
           echo "full=$full" >> "$GITHUB_OUTPUT"
           echo "rust=$rust" >> "$GITHUB_OUTPUT"
           echo "full=$full rust=$rust"
+      # T831 (spec/test "Test impact"): which crates' tests this pull request
+      # can affect (the changed crates and every crate depending on them), in
+      # the run's summary. A report only: it never fails or skips anything.
+      - if: github.event_name == 'pull_request'
+        uses: dtolnay/rust-toolchain@stable
+      - name: test impact (report)
+        if: github.event_name == 'pull_request'
+        continue-on-error: true
+        env:
+          VIX_IMPACT_BASE: ${{ github.event.pull_request.base.sha }}
+        run: scripts/ci test-impact >> "$GITHUB_STEP_SUMMARY"
 
   # The one Linux job on every push and pull request (T762): format, lint,
   # build, test, rustdoc, generated references and the binary-license check,
@@ -258,7 +269,8 @@ jobs:
             scripts/test-desktop-apps \
             scripts/test-clean-room \
             scripts/test-check-groups \
-            scripts/test-flaky-hunt; do
+            scripts/test-flaky-hunt \
+            scripts/test-test-impact; do
             echo "==> $t"
             sh "$t"
           done

@@ -40,8 +40,8 @@ implements it. Cross-cutting / app-level specs live at the repo-root `spec/`.
    at the same time its own `CARGO_TARGET_DIR` (one per worktree, never one
    shared; cargo's lock serializes a shared directory), and read the
    `==> environment:` line in the log to see what it ran in. While iterating,
-`scripts/check --tier fast` (fmt, clippy and tests of the crates changed
-since `main`) or `--tier push` is quicker, but only the default `full` tier
+`scripts/check --tier fast` (fmt and clippy of the crates changed since
+`main`, tests of those and their dependents) or `--tier push` is quicker, but only the default `full` tier
 counts as the landing gate; the shorter tiers end in `OK (tier …)`, never
 the full pass line. Run all of it right before
    every commit you intend to land, not a hand-picked subset: `cargo doc`,

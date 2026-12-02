@@ -222,7 +222,13 @@ documented Windows VM recipe, in [`spec/local-ci`](../local-ci/index.md)
 ## GitHub
 
 Jobs in `ci.yml`. `plan` decides what this run needs (`full`: schedule, tag or
-dispatch; `rust`: not a docs-only change).
+dispatch; `rust`: not a docs-only change). On a pull request it also writes
+the test-impact report to the run's summary (T831, `scripts/ci test-impact`
+with the pull request's base as `VIX_IMPACT_BASE`; see
+[`spec/test`](../test/index.md#test-impact)): the changed crates and every
+crate depending on them, each with the reason, and the `cargo test` command
+for them. It is a report only (`continue-on-error`), changes nothing the run
+does and exists on GitHub only; GitLab and Codeberg can call the same job.
 
 - **check** — the one per-push Linux job: `fmt`, `clippy`, `build`,
   `nextest`, headless examples, `doc`, generated references and the binary
@@ -235,7 +241,7 @@ dispatch; `rust`: not a docs-only change).
   `test-check-alpine`, `test-build-linux-packages`,
   `test-build-package-repos`, `test-release-local`, `test-verify-release`,
   `test-desktop-apps`, `test-clean-room`, `test-check-groups`,
-  `test-flaky-hunt`), on `ubuntu-latest` with nothing installed beyond the
+  `test-flaky-hunt`, `test-test-impact`), on `ubuntu-latest` with nothing installed beyond the
   runner image: each one works offline in a temporary directory with stub
   commands (no Docker, nfpm, createrepo_c or real key), and skips its optional
   checks when a tool (`plutil`, `lipo`, `ruby`, `brew`, …) is missing.
