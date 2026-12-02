@@ -12,8 +12,9 @@
     "dev": "node scripts/copy-lily-themes.js && vite dev",
     "build": "node scripts/copy-lily-themes.js && vite build",
     "preview": "vite preview",
+    "demos": "node scripts/sync-demos.js",
     "check:i18n": "node scripts/check-i18n.js",
-    "check": "node scripts/check-i18n.js && svelte-kit sync && svelte-check --tsconfig ./tsconfig.json"
+    "check": "node scripts/check-i18n.js && node scripts/sync-demos.js --check && svelte-kit sync && svelte-check --tsconfig ./tsconfig.json"
   },
   "devDependencies": {
     "@sveltejs/adapter-static": "^4.0.1",
@@ -30,7 +31,8 @@
     "@lilydesignsystem/svelte-picker-bar": "^0.9.0",
     "@lilydesignsystem/svelte-share-picker": "^0.3.2",
     "@lilydesignsystem/svelte-theme-picker": "^0.4.0",
-    "@lilydesignsystem/themes": "^0.8.0"
+    "@lilydesignsystem/themes": "^0.8.0",
+    "asciinema-player": "^3.19.0"
   },
   "license": "Apache-2.0 OR BSD-3-Clause OR MIT OR GPL-2.0-only OR GPL-3.0-only OR OGL-UK-3.0 OR CC-BY-SA-4.0",
   "author": "Joel Parker Henderson <joel@joelparkerhenderson.com>",

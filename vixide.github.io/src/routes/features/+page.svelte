@@ -1,5 +1,7 @@
 <script lang="ts">
+  import DemoFigure from '#lib/DemoFigure.svelte';
   import ThemeGallery from '#lib/ThemeGallery.svelte';
+  import { availableDemos } from '#lib/demos.ts';
 
   const docs = 'https://vixide.github.io/vix/';
 
@@ -19,7 +21,6 @@
     { id: 'demos', label: 'Demos' }
   ];
 
-  // Every recording in the main repo's docs/demos/, copied verbatim.
   // Every bundled theme (the main repo's tui/themes/*.json), the default
   // Dark first, then by name; each slug names its screenshot,
   // docs/demos/themes/<slug>.png, copied verbatim.
@@ -47,16 +48,10 @@
     { slug: 'turbo', name: 'Turbo' }
   ];
 
-  const demos = [
-    { file: 'overview', title: 'Overview', text: 'Open a file, edit, save, find, and browse the keyboard shortcuts.' },
-    { file: 'palette', title: 'Command palette', text: 'Fuzzy file search across the workspace, then command mode.' },
-    { file: 'multi-cursor', title: 'Multiple cursors', text: 'Select every occurrence of a word and edit them all at once.' },
-    { file: 'git-hunks', title: 'Git hunk staging', text: 'Two changes in one file, staged one hunk at a time.' },
-    { file: 'db-workbench', title: 'Database workbench', text: 'Connect to a SQLite database, run a join, view the grid.' },
-    { file: 'org-roam', title: 'Org-roam', text: 'Follow a link between notes, check backlinks, view the node graph.' },
-    { file: 'edit-surfaces', title: 'Table editor', text: 'Edit a CSV file as an interactive table.' },
-    { file: 'themes', title: 'Syntax highlighting', text: 'The default theme across a range of Rust constructs.' }
-  ];
+  // Recordings shown beside their feature above; the Demos section lists
+  // the rest. /demos/ has every one, with its steps and replay.
+  const inline = ['palette', 'find', 'git-hunks', 'lsp', 'db-workbench', 'im-share'];
+  const moreDemos = availableDemos.filter((d) => !inline.includes(d.file));
 </script>
 
 <section class="section prose centered">
@@ -94,7 +89,9 @@
     <ul>
       <li><strong><a href={`${docs}remote-editing/index.html`}>Remote editing over SSH</a></strong> (experimental) — <code>vix ssh://user@host/path</code> or <strong>File → Open Remote…</strong> works on a folder on another machine with nothing installed there. Search, Git and the terminal run on the remote machine, and once you trust the workspace so do language servers, the debugger and tasks; a <code>vix</code> of the same version on the remote side is used as a faster remote agent if it is there.</li>
       <li><strong><a href={`${docs}cowork/index.html`}>Cowork</a></strong> — edit the same files together in real time from <strong>Tools → Cowork</strong>: single-use invites, the host approves each guest, everyone's cursors in their own color, conflict-free merging, a session chat and shared notes, and a terminal shared read-only by default. Everything travels encrypted, with no server in between. Not in the default build or the prebuilt releases: build with the <code>cowork</code> feature (see <a href="/install/#source">Install</a>).</li>
-      <li><strong><a href={`${docs}im/index.html`}>IM menu</a></strong> — code-aware chat: a local Notes conversation, IRC (IRCv3 over TLS), <code>path:line</code> references that open on Enter, and threads anchored to lines of your files, stored in <code>.vix/im/threads/</code> so they can be shared through Git. Matrix is planned, not done.</li>
+      <li><strong><a href={`${docs}im/index.html`}>IM menu</a></strong> — code-aware chat: a local Notes conversation, IRC (IRCv3 over TLS), <code>path:line</code> references that open on Enter, and threads anchored to lines of your files, stored in <code>.vix/im/threads/</code> so they can be shared through Git. Matrix is planned, not done.
+        <DemoFigure file="im-share" />
+      </li>
       <li><strong>IDE features</strong> — <a href={`${docs}ide-parity/index.html`}>Local History</a> (a snapshot on every save, with diff and restore), Search Everywhere, a Refactor menu, Organize Imports and Code Cleanup, named run configurations in <code>.vix/run.toml</code>, Peek Definition, CodeLens, and postfix completion.</li>
       <li><strong>Large File Viewer</strong> — <strong>File → Open in Large File Viewer…</strong> views a multi-gigabyte file read-only without loading it, with go to line, percentage or byte offset and background search. On an Apple M4 Max with a warm cache, a 4 GiB log opens to its first screen in under a millisecond and is fully indexed in about half a second, in under 5 MiB of memory (<a href={`${docs}performance/index.html#large-file-viewer-t733`}>measured</a>).</li>
       <li><strong><a href={`${docs}oc/index.html`}>OC menu</a></strong> — containers, images, volumes, networks and Podman pods on Docker, Podman or nerdctl, with Compose and image builds; every removing or running command shows its exact command first, and <code>oc_mode = "read-only"</code> limits it to viewing.</li>
@@ -139,8 +136,12 @@
   </header>
   <div class="prose centered">
     <ul>
-      <li><strong>Command palette</strong> (<kbd>Ctrl+P</kbd>) — five modes by prefix: files, <code>&gt;</code> commands, <code>#</code> open buffers, <code>:</code> go to line, <code>@</code> go to symbol.</li>
-      <li><strong>Find and replace</strong> — incremental search with case, smart-case, whole-word and regex toggles and capture groups; workspace-wide search and replace, and interactive query-replace.</li>
+      <li><strong>Command palette</strong> (<kbd>Ctrl+P</kbd>) — five modes by prefix: files, <code>&gt;</code> commands, <code>#</code> open buffers, <code>:</code> go to line, <code>@</code> go to symbol.
+        <DemoFigure file="palette" />
+      </li>
+      <li><strong>Find and replace</strong> — incremental search with case, smart-case, whole-word and regex toggles and capture groups; workspace-wide search and replace, and interactive query-replace.
+        <DemoFigure file="find" />
+      </li>
       <li><strong>Go to definition</strong> (<kbd>F12</kbd>) — through a language server, or a language-agnostic heuristic without one.</li>
       <li><strong>Moving around</strong> — leap-style jump labels, matching HTML/XML tag, go to percent or byte, structural selection that grows to the enclosing syntax node, and back/forward position history (<kbd>Alt+Left</kbd>/<kbd>Alt+Right</kbd>).</li>
       <li><strong>Highlights and hints</strong> — every occurrence of the word under the cursor, and a which-key popup while a chord is pending.</li>
@@ -169,9 +170,13 @@
   </header>
   <div class="prose centered">
     <ul>
-      <li><strong>Language Server Protocol</strong> — diagnostics, hover, completion, go to definition, references, call hierarchy, rename, code actions, code lens and inlay hints, configured per language.</li>
+      <li><strong>Language Server Protocol</strong> — diagnostics, hover, completion, go to definition, references, call hierarchy, rename, code actions, code lens and inlay hints, configured per language.
+        <DemoFigure file="lsp" />
+      </li>
       <li><strong>Debugger</strong> — a Debug Adapter Protocol client with breakpoints, stepping, call stack, variables, watches and an evaluate REPL. New in 2.0: conditional, hit-count and log-message breakpoints, function and exception breakpoints, an attach mode (Run → Attach, driven by a <code>debug_adapters.attach</code> table) and variable expansion that survives stepping.</li>
-      <li><strong>Git</strong> — status, diff and blame; stage, unstage or revert one hunk at a time; branch switch and merge, stash, amend, log and file history, and a merge-conflict resolver.</li>
+      <li><strong>Git</strong> — status, diff and blame; stage, unstage or revert one hunk at a time; branch switch and merge, stash, amend, log and file history, and a merge-conflict resolver.
+        <DemoFigure file="git-hunks" />
+      </li>
       <li><strong>Jujutsu</strong> — a JJ menu for status, diff, log and operation log, bookmarks, new, describe, commit, squash, abandon, restore, rebase, undo, and <code>jj git push</code>/<code>fetch</code>.</li>
       <li><strong>Test runner</strong> — turns <code>cargo test</code> or pytest-style output into a pass/fail panel with jump-to-failure.</li>
       <li><strong>TODO finder</strong> — collects TODO, FIXME, HACK, XXX, BUG and NOTE comments into a jump list.</li>
@@ -197,6 +202,7 @@
         with a generated migration, connection environments such as
         production that confirm every write, a table's relations, row search
         run on the server, and whole-table export to CSV, JSON or SQL.
+        <DemoFigure file="db-workbench" />
       </li>
       <li><strong>Edit surfaces</strong> — view and edit the active buffer as a CSV/TSV table, a folding prose outline, a JSON or YAML tree, a hex byte dump, or a list of SQL statements.</li>
       <li><strong>HTTP client</strong> — send a request from a <code>.http</code> buffer and read the response in a tab.</li>
@@ -298,21 +304,18 @@
   <header class="section-heading">
     <h2 id="demos-heading">Demos</h2>
   </header>
+  <p class="prose centered">
+    Six of the features above show their recording beside them; these are
+    the rest. The <a href="/demos/">demos page</a> has every recording, with
+    a step-by-step description of each.
+  </p>
   <div class="demo-grid">
-    {#each demos as demo (demo.file)}
-      <figure class="demo">
-        <img
-          src={`/assets/demos/${demo.file}.gif`}
-          width="1171"
-          height="784"
-          loading="lazy"
-          alt={`Vix demo, ${demo.title}: ${demo.text}`}
-        />
-        <figcaption><strong>{demo.title}.</strong> {demo.text}</figcaption>
-      </figure>
+    {#each moreDemos as demo (demo.file)}
+      <DemoFigure file={demo.file} />
     {/each}
   </div>
   <p class="section-more">
+    <a class="button button-secondary" href="/demos/">All demos</a>
     <a class="button button-primary" href="/install/">Install Vix</a>
   </p>
 </section>

@@ -28,7 +28,11 @@ comparison, the desktop GUIs, and the open-source/licensing facts.
 an honest "not in 2.0 yet" list, drawn only from `CHANGELOG.md` and `tasks.md`.
 A version is labelled as not released until it is; 2.0 shipped on
 2026-11-06 and 2.0.2 is the current release. `/features/` is the grouped feature list with an on-page contents nav, a
-"New in 2.0" section, a theme gallery and every demo; `/install/` has every
+"New in 2.0" section, a theme gallery, six demos beside the features they
+show (command palette, find and replace, language server, Git hunk staging,
+database workbench, IM share) and the rest in a Demos section; `/demos/`
+has every recording with its steps written out and, once the main repo
+ships `.cast` files, an in-page replay (see "Demos" below); `/install/` has every
 published install route (Homebrew, installer script, Linux packages,
 PowerShell, npm, cargo, direct download, the minimal build, the desktop
 GUIs, building from source, with or without Cowork), a short list of the
@@ -46,6 +50,50 @@ copied verbatim into `static/assets/demos/` (the site is exported as its
 own repository, so it can't read them from `../docs` at build time).
 Every image carries `width`/`height` and alt text; all but the hero image
 and the theme gallery's first slide load lazily.
+
+## Demos
+
+The recordings are rendered in the main repo from its `docs/demos/*.tape`
+VHS scripts, against its demo workspace: `<name>.gif` for each, and, from
+the real-VHS re-render on, `<name>.cast`, the same terminal session as an
+asciicast. The site never edits them.
+
+- **Sync** — `pnpm run demos` (`scripts/sync-demos.js`) mirrors
+  `../docs/demos/*.gif` and `*.cast` into `static/assets/demos/`,
+  `../docs/demos/themes/*.png` into `static/assets/demos/themes/` and
+  `../docs/demos/social-card.png` to `static/assets/social-card.png`,
+  verbatim, and deletes any the source no longer has. `../docs/demos` is
+  the main repo's directory when this site is its `vixide.github.io/`
+  subproject; another path can be given as an argument or in `VIX_DEMOS`.
+- **Stills** — for each GIF the sync also writes `<name>.png`, the GIF's
+  last frame (made with `ffmpeg`, redone only when the GIF changed). It is
+  what a visitor who asks for reduced motion sees instead of the
+  animation, chosen by a `<picture>` media query, so it works without
+  JavaScript.
+- **Description** — the sync writes `src/lib/demo-media.json` (each
+  recording's GIF size and whether its still and `.cast` exist; never
+  edited by hand). `src/lib/demos.ts` holds the words: title, one-line
+  caption (also the alt text) and the steps, each taken from the
+  recording's `.tape`; a recording whose feature is in the changelog's
+  `[Unreleased]` section says so. A GIF with no entry there is not shown.
+  `pnpm run check` runs `sync-demos.js --check`, which fails when the JSON
+  does not match the files.
+- **Features page** — `src/lib/DemoFigure.svelte` puts a recording inside
+  the feature's list item, its caption linking to `/demos/#<name>`.
+- **Demos page** — `src/lib/DemoReplay.svelte` shows, per recording, the
+  heading, caption and numbered steps (the text alternative, read before
+  the media and tied to it with `aria-describedby`), and the GIF or still.
+  When a `.cast` exists the figure becomes an
+  [asciinema-player](https://github.com/asciinema/asciinema-player) replay:
+  the player is a pnpm dependency that Vite bundles into its own chunk, so
+  it is served from this site, never a CDN, and is loaded only when a
+  replay starts. Without reduced motion a replay starts when it scrolls
+  into view and pauses when it scrolls out; with reduced motion nothing
+  moves until the visitor presses **Play the recording**, which then moves
+  focus into the player. The player's own keys work once it has focus
+  (Space, arrow keys, F). Without JavaScript, with no `.cast`, or if the
+  cast fails to load, the GIF or still stays. The page's intro only
+  describes replays once some `.cast` exists.
 
 The theme gallery (`src/lib/ThemeGallery.svelte`) shows one real
 screenshot of Vix per bundled theme — the main repo's
@@ -157,13 +205,15 @@ pnpm install
 pnpm run dev       # http://localhost:5173
 pnpm run build     # copies the Lily themes, then prerenders to build/
 pnpm run preview   # serve the prerendered build locally
-pnpm run check     # i18n catalog check, then svelte-check
+pnpm run check     # i18n catalog check, demo media check, then svelte-check
+pnpm run demos     # copy the demos from ../docs/demos and describe them
 ```
 
 ## Routes
 
 - `/` — home
-- `/features/` — the grouped feature list and every demo
+- `/features/` — the grouped feature list, with demos beside six features
+- `/demos/` — every recorded demo, its steps, and its replay where there is a `.cast`
 - `/whats-new/` — what is new in 2.0: highlights, upgrading, and what is not done yet (launch kit, T745)
 - `/install/` — every install option, the minimal build, desktop GUIs, and first run
 

@@ -387,6 +387,61 @@ kbd {
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 24rem), 1fr));
   gap: 2rem;
 }
+.section-more .button + .button { margin-inline-start: 0.75rem; }
+
+/* A recording beside its feature (src/lib/DemoFigure.svelte), inside a
+   feature list item. */
+.site-demo-figure { margin: 0.75rem 0 1.25rem; }
+.site-demo-figure figcaption a { margin-inline-start: 0.25rem; }
+
+/* /demos/: one recording per row, the replay beside its steps
+   (src/lib/DemoReplay.svelte). The player draws its own terminal; this
+   only frames it like the GIFs and keeps its controls on the theme's
+   tokens. */
+.site-demo-list {
+  display: grid;
+  gap: 3.5rem;
+}
+.site-demo-replay {
+  display: grid;
+  grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+  gap: 1.5rem 2rem;
+  align-items: start;
+  /* Clear the sticky header when a #recording link scrolls here. */
+  scroll-margin-top: 7rem;
+}
+/* The heading and steps come first in the source, so they are read
+   first; on a wide screen the recording sits to their left. */
+.site-demo-media { grid-column: 1; grid-row: 1; }
+.site-demo-text { grid-column: 2; grid-row: 1; }
+.site-demo-stage img,
+.site-demo-player .ap-wrapper {
+  display: block;
+  width: 100%;
+  height: auto;
+  border: 1px solid var(--vix-border-strong);
+  border-radius: var(--vix-radius);
+  box-shadow: var(--vix-shadow-lg);
+  background: #262626;
+  overflow: hidden;
+}
+.site-demo-player .ap-wrapper:focus-visible,
+.site-demo-player .ap-player:focus-visible {
+  outline: 3px solid var(--vix-primary);
+  outline-offset: 2px;
+}
+.site-demo-text h2 { margin: 0 0 0.5rem; }
+.site-demo-text p { margin: 0 0 0.75rem; }
+.site-demo-steps { padding-inline-start: 1.25rem; margin: 0 0 0.75rem; }
+.site-demo-steps li { margin-bottom: 0.4rem; }
+.site-demo-actions { margin: 0.75rem 0 0; }
+.site-demo-note,
+.site-demo-links { font-size: 0.95rem; color: var(--vix-text-muted); }
+.site-demo-note { margin: 0.75rem 0 0; }
+@media (max-width: 900px) {
+  .site-demo-replay { grid-template-columns: 1fr; }
+  .site-demo-media, .site-demo-text { grid-column: 1; grid-row: auto; }
+}
 
 /* Theme gallery (src/lib/ThemeGallery.svelte). The slides sit in Lily's
    `.carousel`, which the themes already style as a scroll-snap row; this
