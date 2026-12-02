@@ -282,6 +282,7 @@ impl App {
     /// The SSH host of the open workspace when it is a plain `ssh://` one
     /// whose connection is up: where **Reopen in Dev Container** builds
     /// (T798).
+    #[cfg(feature = "oc")]
     pub(super) fn remote_ssh_host(&self) -> Option<vix_authority::ssh::SshTarget> {
         match self.remote.session.as_ref() {
             Some(s) if !s.lost => match &s.target {
