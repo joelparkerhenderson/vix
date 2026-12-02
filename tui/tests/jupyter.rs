@@ -1087,3 +1087,136 @@ fn real_ipykernel_writes_org_results() {
         a.jupyter_kernels().is_empty()
     });
 }
+
+// ----- T804: notebooks ------------------------------------------------------------
+
+/// A notebook (nbformat 4.5) whose kernelspec is the fake kernel.
+fn notebook(cells: &[(&str, &str)]) -> String {
+    let cells: Vec<Value> = cells
+        .iter()
+        .enumerate()
+        .map(|(i, (kind, source))| {
+            let mut cell = json!({
+                "cell_type": kind,
+                "id": format!("c{i}"),
+                "metadata": {},
+                "source": [source],
+            });
+            if *kind == "code" {
+                cell["execution_count"] = Value::Null;
+                cell["outputs"] = json!([]);
+            }
+            cell
+        })
+        .collect();
+    let nb = json!({
+        "cells": cells,
+        "metadata": {"kernelspec": {"display_name": "Fake", "language": "python", "name": "fake"}},
+        "nbformat": 4,
+        "nbformat_minor": 5,
+    });
+    format!("{}\n", serde_json::to_string_pretty(&nb).must())
+}
+
+fn press(app: &mut App, c: char) {
+    app.on_key(KeyEvent::new(KeyCode::Char(c), KeyModifiers::NONE));
+}
+
+#[test]
+fn run_all_fills_each_cell_and_saves_like_jupyter() {
+    let _guard = lock();
+    let root = scratch("notebook");
+    let (info, log, kernel) = fake_kernel();
+    let mut app = app_with(&root, info, no_prompts());
+    let text = notebook(&[
+        ("code", "print('hi')"),
+        ("code", "1/0"),
+        ("markdown", "# Notes"),
+        ("code", "img"),
+        ("code", "both"),
+    ]);
+    let path = root.join("run.ipynb");
+    std::fs::write(&path, &text).must();
+    app.open_initial(&path);
+    assert!(app.notebook_open());
+
+    press(&mut app, 'R');
+    pump(&mut app, "every code cell's reply", |a| {
+        [0, 1, 3, 4]
+            .iter()
+            .all(|&i| a.notebook_cell_at(i).is_some_and(|c| c.2.is_some()))
+    });
+    assert_eq!(seen(&log), ["print('hi')", "1/0", "img", "both"]);
+    let cell = |i: usize| app.notebook_cell_at(i).must();
+    assert_eq!(
+        cell(0).3,
+        [json!({"name": "stdout", "output_type": "stream", "text": ["hi\n"]})]
+    );
+    assert_eq!(cell(0).2, Some(1));
+    assert_eq!(cell(1).3[0]["ename"], "ZeroDivisionError");
+    // The traceback is saved as the kernel sent it, colors and all.
+    assert_eq!(
+        cell(1).3[0]["traceback"],
+        json!(["\u{1b}[31mZeroDivisionError\u{1b}[39m: division by zero"])
+    );
+    assert_eq!(cell(3).3[0]["output_type"], "display_data");
+    assert_eq!(cell(3).3[0]["data"]["image/png"], PNG);
+    assert_eq!(cell(3).3[0]["data"]["text/plain"], json!(["<Image>"]));
+    assert_eq!(
+        cell(4).3[1],
+        json!({"data": {"text/plain": ["=both"]}, "execution_count": 4, "metadata": {}, "output_type": "execute_result"})
+    );
+    // The image stayed in the cell: no image tab took over.
+    assert!(app.notebook_open());
+    assert!(app.editor.tabs.iter().all(|t| !t.is_image()));
+
+    // Save: the Markdown cell, untouched, keeps its bytes; the file reads
+    // back with the outputs.
+    app.on_key(KeyEvent::new(KeyCode::Char('s'), KeyModifiers::CONTROL));
+    let saved = std::fs::read_to_string(&path).must();
+    let markdown = "{\n      \"cell_type\": \"markdown\",\n      \"id\": \"c2\",\n      \"metadata\": {},\n      \"source\": [\n        \"# Notes\"\n      ]\n    }";
+    assert!(
+        text.contains(markdown) && saved.contains(markdown),
+        "{saved}"
+    );
+    let back: Value = serde_json::from_str(&saved).must();
+    assert_eq!(back["cells"][4]["execution_count"], 4);
+    assert_eq!(back["cells"][0]["outputs"][0]["text"], json!(["hi\n"]));
+    shut_down(app, kernel);
+}
+
+#[test]
+fn a_notebook_asks_once_in_an_untrusted_workspace() {
+    let _guard = lock();
+    let root = scratch("notebook-trust");
+    let (info, log, kernel) = fake_kernel();
+    let mut app = app(&root, info);
+    let path = root.join("ask.ipynb");
+    std::fs::write(&path, notebook(&[("code", "1 + 1"), ("code", "2 + 2")])).must();
+    app.open_initial(&path);
+
+    // x runs the selected cell: asked first; n cancels.
+    press(&mut app, 'x');
+    assert!(app.jupyter_confirm_open());
+    press(&mut app, 'n');
+    assert!(app.jupyter_kernels().is_empty());
+    // y runs it; after that the whole notebook runs without asking.
+    press(&mut app, 'x');
+    press(&mut app, 'y');
+    pump(&mut app, "the first cell", |a| {
+        a.notebook_cell_at(0).is_some_and(|c| c.2.is_some())
+    });
+    press(&mut app, 'R');
+    assert!(!app.jupyter_confirm_open());
+    pump(&mut app, "both cells", |a| {
+        a.notebook_cell_at(1).is_some_and(|c| c.2.is_some())
+    });
+    assert_eq!(seen(&log), ["1 + 1", "1 + 1", "2 + 2"]);
+    assert_eq!(
+        app.notebook_cell_at(1).must().3,
+        [
+            json!({"data": {"text/plain": ["=2 + 2"]}, "execution_count": 3, "metadata": {}, "output_type": "execute_result"})
+        ]
+    );
+    shut_down(app, kernel);
+}

@@ -7474,6 +7474,7 @@ dependencies = [
  "vix-im-panel",
  "vix-input",
  "vix-jupyter",
+ "vix-jupyter-core",
  "vix-jwt-tool",
  "vix-keybinding-editor-panel",
  "vix-keybindings",

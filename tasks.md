@@ -10615,7 +10615,7 @@ every task does; none is started.
   size cap. Tests: a small fixture PDF in `tests/`, with the page count, the
   rendered size and the extracted text asserted; a run with no renderer
   available shows the install hint instead of failing.
-- [ ] **T804 — Jupyter notebooks (`.ipynb`).** The kernel REPL is done
+- [x] **T804 — Jupyter notebooks (`.ipynb`).** (Done: an `.ipynb` opens as its cells in a notebook view (`tui/src/app/notebook.rs`) over its buffer, from the pure `vix_jupyter_core::notebook`; edit a cell in its own tab, add/delete/move/split/merge, change type, clear outputs, undo; run a cell or all cells on the workspace kernel with outputs and counts in place (`jupyter` feature, the Org trust rule once per notebook); unedited saves are byte-identical, untouched cells, metadata and unknown fields keep their bytes, edited cells are written as nbformat writes them; nbformat 4.0–4.5, other majors refused; no format-on-save or trimming for `.ipynb`; plain-text view `v` and `vix --notebook-text` for a git `textconv` driver; **Edit → Mode → Notebook…** (`tools.edit_notebook`); 15 locales. Tests: an nbformat-5.11.1-written corpus with widgets, attachments and large outputs in `crates/vix-jupyter-core/tests/notebooks.rs`, the `notebook` fuzz target, `tui/tests/integration/notebook.rs`, and Run All/trust against the stub kernel in `tui/tests/jupyter.rs`. Later: an `nbdime`-style cell diff, `update_display_data` in place.) The kernel REPL is done
   ([`spec/jupyter`](spec/jupyter/index.md)); the spec lists `.ipynb` editing
   under "Out (later)". Open an `.ipynb` as a notebook: a list of cells, each
   a code, Markdown or raw cell, with the saved outputs shown beneath the

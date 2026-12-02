@@ -103,6 +103,7 @@ mod jupyter;
 mod jupyter_off;
 mod memory;
 mod menu_pointer;
+pub(crate) mod notebook;
 mod workspace_search_input;
 mod workspace_search_job;
 #[cfg(feature = "jupyter")]
@@ -2725,6 +2726,11 @@ pub struct App {
     agenda_restriction: Option<PathBuf>,
     /// In-progress dedicated source-block edit (Org `C-c '`), if any.
     src_edit: Option<SrcEdit>,
+    /// The notebook view (T804): open over an `.ipynb` buffer, or hidden
+    /// while one of its cells is edited in a tab.
+    pub(crate) notebook: Option<notebook::View>,
+    /// The notebook cell being edited in a tab of its own, if any.
+    notebook_cell: Option<notebook::CellEdit>,
     /// Org table rectangle clipboard (`C-c C-x M-w`/`C-w`/`C-y`), separate from
     /// the normal text clipboard, matching Emacs's own dedicated table
     /// rectangle clipboard. Row-major cell text.
@@ -3358,6 +3364,8 @@ impl App {
             stored_org_link: None,
             agenda_restriction: None,
             src_edit: None,
+            notebook: None,
+            notebook_cell: None,
             table_rectangle_clip: None,
             emacs_chord: EmacsChord::None,
             table_chord: None,
@@ -4841,6 +4849,10 @@ impl App {
     /// files, then format on save through Prettier or the language server (a second save lands
     /// when the formatting edits arrive).
     fn save(&mut self) {
+        // A notebook cell's own tab (T804) saves into its notebook.
+        if self.notebook_cell_finish() {
+            return;
+        }
         // A buffer shared in from a Cowork host is saved by the host.
         if self.cowork_intercept_save() {
             return;
@@ -4904,6 +4916,14 @@ impl App {
             let s = self.buffer_settings();
             (s.save.format_on_save, s.tab_width)
         };
+        // A notebook is saved exactly as written (T804): a formatter would
+        // re-indent its JSON and turn every line into a diff.
+        if self
+            .active_path()
+            .is_some_and(|p| notebook::is_notebook_path(&p))
+        {
+            return;
+        }
         if format_on_save && self.prettier_format_on_save() {
             return;
         }
@@ -5091,6 +5111,16 @@ impl App {
         // And the file's own modelines win over its .editorconfig.
         if let Some(v) = self.active_modeline().insert_final_newline {
             opts.ensure_final_newline = v;
+        }
+        // A notebook is saved exactly as written (T804).
+        if self
+            .editor
+            .active_tab()
+            .and_then(|t| t.path.as_deref())
+            .is_some_and(notebook::is_notebook_path)
+        {
+            opts.trim_trailing_whitespace = false;
+            opts.ensure_final_newline = false;
         }
         opts
     }
@@ -9271,6 +9301,8 @@ impl App {
                 // (not for a preview, such as arrowing through the explorer).
                 if !preview {
                     self.maybe_prompt_lsp_trust(path);
+                    // An `.ipynb` opens as a notebook (T804).
+                    self.notebook_after_open(path);
                 }
             }
             Err(e) => self.report_open_failure(path, preview, &e),
@@ -11648,6 +11680,7 @@ impl App {
             "tools.edit_json" => self.open_edit_value(crate::edit_value::Format::Json),
             "tools.edit_yaml" => self.open_edit_value(crate::edit_value::Format::Yaml),
             "tools.edit_bytes" => self.open_edit_bytes(),
+            "tools.edit_notebook" => self.open_edit_notebook(),
             _ => return false,
         }
         true

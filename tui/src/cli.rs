@@ -104,6 +104,14 @@ pub struct Cli {
     #[arg(long, value_name = "PATH")]
     pub import_settings: Option<std::path::PathBuf>,
 
+    /// Print the Jupyter notebook at `PATH` as plain text (each cell's type,
+    /// source and outputs; T804), then exit without starting the editor.
+    /// Made for `git diff`: with `*.ipynb diff=ipynb` in `.gitattributes`
+    /// and `git config diff.ipynb.textconv "vix --notebook-text"`, a diff
+    /// shows the cells instead of JSON. See `spec/jupyter`, "Notebooks".
+    #[arg(long, value_name = "PATH")]
+    pub notebook_text: Option<std::path::PathBuf>,
+
     /// Serve the Model Context Protocol over stdin/stdout instead of
     /// starting the editor, so an AI agent can read this workspace as Vix
     /// sees it: open buffers, symbols, outline, offline diagnostics and

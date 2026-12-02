@@ -149,6 +149,13 @@ doc = false
 bench = false
 
 [[bin]]
+name = "notebook"
+path = "fuzz_targets/notebook.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
 name = "sql_split"
 path = "fuzz_targets/sql_split.rs"
 test = false

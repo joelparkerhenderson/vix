@@ -845,6 +845,7 @@ A handful of ids are dynamically suffixed (`view.theme:Dark`, `script:my_script`
 | `tools.draw.storage` | Storage | Menu |
 | `tools.edit_bytes` | Bytes… | Menu |
 | `tools.edit_json` | JSON… | Menu |
+| `tools.edit_notebook` | Notebook… | Menu |
 | `tools.edit_outline` | Outline… | Menu |
 | `tools.edit_sql` | SQL… | Menu |
 | `tools.edit_table` | Table… | Menu |
@@ -1039,4 +1040,4 @@ A handful of ids are dynamically suffixed (`view.theme:Dark`, `script:my_script`
 | `workspace.open` | Open Workspace from File… | Menu |
 | `workspace.save` | Save Workspace into File… | Menu |
 
-**1032 actions.**
+**1033 actions.**

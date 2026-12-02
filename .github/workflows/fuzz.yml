@@ -52,6 +52,7 @@ jobs:
           - im_message
           - irc_wire
           - jupyter_wire
+          - notebook
           - jwt_decode
           - lsp_frame
           - macro_tokens

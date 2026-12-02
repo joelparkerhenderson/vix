@@ -4,7 +4,7 @@
 .SH NAME
 vix \- Vix: Simple Terminal Rust IDE
 .SH SYNOPSIS
-\fBvix\fR [\fB\-l\fR|\fB\-\-locale\fR] [\fB\-\-diff\fR] [\fB\-\-version\fR] [\fB\-\-json\fR] [\fB\-\-tutor\fR] [\fB\-\-doctor\fR] [\fB\-\-export\-settings\fR] [\fB\-\-import\-settings\fR] [\fB\-\-mcp\fR] [\fB\-\-remote\-agent\fR] [\fB\-\-plugin\fR] [\fB\-h\fR|\fB\-\-help\fR] [\fIFILES\fR] 
+\fBvix\fR [\fB\-l\fR|\fB\-\-locale\fR] [\fB\-\-diff\fR] [\fB\-\-version\fR] [\fB\-\-json\fR] [\fB\-\-tutor\fR] [\fB\-\-doctor\fR] [\fB\-\-export\-settings\fR] [\fB\-\-import\-settings\fR] [\fB\-\-notebook\-text\fR] [\fB\-\-mcp\fR] [\fB\-\-remote\-agent\fR] [\fB\-\-plugin\fR] [\fB\-h\fR|\fB\-\-help\fR] [\fIFILES\fR] 
 .SH DESCRIPTION
 Vix: Simple Terminal Rust IDE
 .SH OPTIONS
@@ -32,6 +32,9 @@ Bundle `config.toml`, `macros.toml`, `keybindings.toml`, the user dictionary, an
 .TP
 \fB\-\-import\-settings\fR \fI<PATH>\fR
 Restore a bundle written by `\-\-export\-settings` (or **Vix → Export Settings…**) from `PATH`, then exit without starting the editor — any file about to be overwritten is renamed to `<name>.bak` first. Also reachable from a running session via **Vix → Import Settings…**
+.TP
+\fB\-\-notebook\-text\fR \fI<PATH>\fR
+Print the Jupyter notebook at `PATH` as plain text (each cell\*(Aqs type, source and outputs; T804), then exit without starting the editor. Made for `git diff`: with `*.ipynb diff=ipynb` in `.gitattributes` and `git config diff.ipynb.textconv "vix \-\-notebook\-text"`, a diff shows the cells instead of JSON. See `spec/jupyter`, "Notebooks"
 .TP
 \fB\-\-mcp\fR
 Serve the Model Context Protocol over stdin/stdout instead of starting the editor, so an AI agent can read this workspace as Vix sees it: open buffers, symbols, outline, offline diagnostics and SQLite schemas. Read\-only. The workspace is the one directory given as an argument, or the current directory. See `spec/mcp\-server`

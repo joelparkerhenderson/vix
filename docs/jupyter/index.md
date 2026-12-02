@@ -211,6 +211,31 @@ A kernel runs code as you, with your files and your network. So:
   signed and checked. Kernels cannot ask for input (`input()` raises an
   error instead of waiting).
 
+## Notebooks
+
+Open an `.ipynb` file and Vix shows it as a notebook: its cells, with each
+code cell's saved outputs beneath it (text, errors, and PNG or JPEG images,
+which `o` opens in an image tab). Viewing and editing notebooks works in
+every build; running cells needs the `jupyter` feature.
+
+- `↑`/`↓` select a cell; `Enter` edits it in a tab of its own, and **Save**
+  there puts it back into the notebook.
+- `a`/`b` add a cell above/below, `d` deletes, `J`/`K` move, `y`/`m`/`r`
+  make it code, Markdown or raw, `s` splits it (choose the line with
+  `↑`/`↓`, then `Enter`), `M` merges the cell below into it, `u` undoes.
+- `x` (or `Ctrl+Enter`) runs the cell, `n` (or `Shift+Enter`) runs it and
+  moves on, `R` runs them all, on the same kernel **Run** uses; outputs and
+  the `In [n]` count update as they arrive. `c`/`C` clear outputs.
+- `Ctrl+S` saves; `Esc` shows the JSON (**Edit → Mode → Notebook…** brings
+  the notebook back); `v` shows it as plain text.
+
+Saving never damages a notebook: cells you did not touch, the metadata
+(widgets included) and fields Vix does not know are written back byte for
+byte, and edited cells are written the way Jupyter writes them, so
+`git diff` shows only your change. nbformat 4 (4.0 to 4.5) is supported; an
+older or newer format stays open as JSON. For readable notebook diffs in
+git, see [`vix --notebook-text`](../cli/index.md#git-diff-for-notebooks).
+
 ## Settings
 
 ```toml
@@ -229,6 +254,6 @@ rust = "rust"
 ## Not yet
 
 Remote kernels, `input()`, widgets, HTML and SVG output, updating a display
-in place, kernel completion, `.ipynb` editing, `#+header:` lines and
+in place, kernel completion, a cell-by-cell notebook diff, `#+header:` lines and
 `header-args` properties, and Org's table and raw result formats are out of
 scope for now. The design is in [`spec/jupyter`](../../spec/jupyter/index.md).
