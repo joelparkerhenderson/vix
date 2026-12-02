@@ -217,6 +217,24 @@ symlink rather than following it into some other file:
   temp is removed, the target untouched, and that error returned without
   trying the fallback, which is how `vix-undo-store` cancels a superseded
   hot-exit backup.
+- `write_atomic_within(root, path, data)` — `write_atomic` for a file that
+  must stay inside `root` (T832): an edit an ACP agent proposed, saved
+  later. The path is resolved (links inside the root followed, a dangling
+  link refused) and must land strictly under the canonical root
+  (`PermissionDenied` otherwise). On Unix the write then never looks the
+  path up by name again: it opens the root and each directory below it with
+  `openat(O_DIRECTORY | O_NOFOLLOW)`, holding each open, refuses a symlink
+  now at the file's name (`fstatat(AT_SYMLINK_NOFOLLOW)`), creates the temp
+  with `O_CREAT | O_EXCL | O_NOFOLLOW` in the held directory and
+  `renameat`s it over the name, so a link swapped in for the file or a
+  directory on its way after the check is refused, never followed. Modes
+  are kept as `write_atomic` keeps them. When the rename route is not
+  available (the temp cannot be created, the rename is refused, or a rename
+  would split a hard link or change the owner), the path is resolved once
+  more, must name the same file, and `write_atomic` writes it; off Unix
+  that is the only route. A test-only hook
+  (`fault::between_check_and_write`, `fault-injection` feature) runs
+  between the check and the pinned write, where the tests swap a link in.
 - `restrict_to_owner(path)` — best-effort, narrow an *already-written*
   file to owner-only on Unix. For persisted files written through
   [confy](https://docs.rs/confy) rather than this crate (`config.toml`,

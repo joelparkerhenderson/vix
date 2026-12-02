@@ -5043,7 +5043,15 @@ impl App {
         if self.acp_save_refused() {
             return false;
         }
-        let saved = if overwrite {
+        // T832: and written through the contained writer, so a link swapped
+        // in between that check and the write is refused too.
+        let within = path_before
+            .as_ref()
+            .and_then(|p| self.acp_written.get(p))
+            .cloned();
+        let saved = if let Some(root) = within {
+            self.editor.save_active_within(opts, &root, overwrite)
+        } else if overwrite {
             self.editor.save_active_overwriting(opts)
         } else {
             self.editor.save_active(opts)

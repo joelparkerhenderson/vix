@@ -188,6 +188,45 @@ pub trait Authority: Send + Sync + std::fmt::Debug {
         self.write_atomic(path, data)
     }
 
+    /// [`Authority::write_atomic`] for a file that must stay inside `root`
+    /// (T832): an edit an ACP agent proposed. The containment check and the
+    /// write are one step, so a symlink swapped in for the file or a
+    /// directory on its way after the check is refused, never followed
+    /// (`vix_fileops::write_atomic_within`). Only the local authority
+    /// implements it; the default refuses, since the check is made against
+    /// this machine's disk.
+    ///
+    /// # Errors
+    /// `PermissionDenied` for a path that leads out of `root`,
+    /// `Unsupported` from an authority without it, or as
+    /// [`Authority::write_atomic`].
+    fn write_atomic_within(&self, root: &Path, path: &Path, data: &[u8]) -> io::Result<()> {
+        let _ = (root, path, data);
+        Err(io::Error::new(
+            io::ErrorKind::Unsupported,
+            "a contained write needs the local file system",
+        ))
+    }
+
+    /// [`Authority::write_atomic_within`], but only if the file is still the
+    /// version the caller last saw, as [`Authority::write_atomic_if_unchanged`].
+    ///
+    /// # Errors
+    /// A [`WriteConflict`], or as [`Authority::write_atomic_within`].
+    fn write_atomic_within_if_unchanged(
+        &self,
+        root: &Path,
+        path: &Path,
+        data: &[u8],
+        expected: Option<&FileStat>,
+    ) -> io::Result<()> {
+        let now = self.metadata(path).ok();
+        if !same_version(expected, now.as_ref()) {
+            return Err(WriteConflict::error());
+        }
+        self.write_atomic_within(root, path, data)
+    }
+
     /// Atomically replace a text file's contents in the encoding it already
     /// has (`vix_fileops::write_text_in_file_encoding`).
     ///

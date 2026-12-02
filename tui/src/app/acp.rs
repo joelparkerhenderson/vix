@@ -1514,6 +1514,36 @@ mod tests {
 
     #[test]
     #[cfg(unix)]
+    fn a_link_swapped_in_during_the_save_is_refused() {
+        // T832: the save re-checks the path (T857), then writes it; a link
+        // swapped in between that check and the write was followed. The
+        // write is now pinned to the workspace and refuses it.
+        let (mut app, dir) = trusted_app("save-race", &[]);
+        let outside = dir.with_extension("outside");
+        let _ = std::fs::remove_dir_all(&outside);
+        std::fs::create_dir_all(&outside).unwrap();
+        let victim = outside.join("victim.txt");
+        std::fs::write(&victim, "precious\n").unwrap();
+        std::fs::write(dir.join("a.txt"), "old\n").unwrap();
+        assert!(app.acp_write(&abs(&dir, "a.txt"), "new\n").is_none());
+        app.ai_diff = None;
+        let tab = app.editor.active_tab_mut().unwrap();
+        tab.editor.set_content("new\n");
+        tab.dirty = true;
+        let (file, target) = (dir.join("a.txt"), victim.clone());
+        vix_fileops::fault::between_check_and_write(move || {
+            std::fs::remove_file(&file).unwrap();
+            std::os::unix::fs::symlink(&target, &file).unwrap();
+        });
+        assert!(!app.write_active_to_disk());
+        assert_eq!(std::fs::read_to_string(&victim).unwrap(), "precious\n");
+        assert!(app.editor.active_tab().unwrap().dirty);
+        let _ = std::fs::remove_dir_all(&dir);
+        let _ = std::fs::remove_dir_all(&outside);
+    }
+
+    #[test]
+    #[cfg(unix)]
     fn a_link_swapped_in_after_the_agent_asked_is_refused_at_save_time() {
         // T857: the path is checked when the agent asks, but the save runs
         // later; an agent with its own write access could swap the file for

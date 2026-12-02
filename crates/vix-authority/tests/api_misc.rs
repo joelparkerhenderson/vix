@@ -284,6 +284,37 @@ fn a_remote_authority_has_no_default_terminal() {
 }
 
 #[test]
+fn only_the_local_authority_writes_within_a_root() {
+    // T832: the contained writer checks against this machine's disk, so an
+    // authority without it refuses; the default still checks the version.
+    let dir = scratch("within");
+    let auth = NotLocal(FakeAuthority::new(&dir).unwrap());
+    auth.write(Path::new("/a.txt"), b"one").unwrap();
+    let root = Path::new("/");
+    let a = Path::new("/a.txt");
+    let e = auth.write_atomic_within(root, a, b"x").unwrap_err();
+    assert_eq!(e.kind(), io::ErrorKind::Unsupported);
+    let stale = FileStat::new(FileKind::File, 99);
+    let e = auth
+        .write_atomic_within_if_unchanged(root, a, b"x", Some(&stale))
+        .unwrap_err();
+    assert!(vix_authority::WriteConflict::is(&e));
+    let now = auth.metadata(a).unwrap();
+    let e = auth
+        .write_atomic_within_if_unchanged(root, a, b"x", Some(&now))
+        .unwrap_err();
+    assert_eq!(e.kind(), io::ErrorKind::Unsupported);
+    // The local one writes inside its root.
+    let local = dir.join("local");
+    std::fs::create_dir_all(&local).unwrap();
+    LocalAuthority
+        .write_atomic_within(&local, &local.join("b.txt"), b"two")
+        .unwrap();
+    assert_eq!(std::fs::read_to_string(local.join("b.txt")).unwrap(), "two");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn the_slot_hands_back_what_it_replaced() {
     let dir = scratch("slot");
     let fake: Arc<dyn Authority> = Arc::new(FakeAuthority::new(&dir).unwrap());
