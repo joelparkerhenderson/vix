@@ -6,7 +6,10 @@
 //! capability, goes only to a `host:port` the user types, runs on a
 //! background thread (a channel polled each event-loop tick, like the HTTP
 //! client), and keeps nothing -- message text and replies are never logged or
-//! written to disk, and the last endpoint is remembered in memory only.
+//! written to disk, and the last endpoint is remembered in memory only. An
+//! `mllps://host:port` target goes inside TLS (T810) with the material the
+//! `[hl7]` settings table names; `hl7.require_tls` keeps plaintext on
+//! loopback (the local end of a managed tunnel).
 
 #![cfg_attr(
     not(test),
@@ -32,9 +35,15 @@ pub(super) struct Hl7Pending {
     endpoint: String,
     /// `MSH-10` of the outbound message; the reply's `MSA-2` must equal it.
     control_id: Option<String>,
-    /// The background thread's outcome.
-    rx: std::sync::mpsc::Receiver<Result<Vec<u8>, crate::hl7::net::SendError>>,
+    /// The background thread's outcome: the reply and, for a TLS target,
+    /// what was learned about the session.
+    rx: std::sync::mpsc::Receiver<Hl7Outcome>,
 }
+
+/// What a background HL7 send hands back.
+#[cfg(feature = "http")]
+type Hl7Outcome =
+    Result<(Vec<u8>, Option<crate::hl7::tls::TlsSession>), crate::hl7::net::SendError>;
 
 impl App {
     /// Dispatch the HL7 actions. Returns `true` if handled.
@@ -148,7 +157,7 @@ impl App {
     /// The prompt's accept handler: validate the endpoint (the port is
     /// required) and start the send on a background thread.
     pub(super) fn accept_hl7_send(&mut self, input: &str) {
-        let Ok(ep) = crate::hl7::net::Endpoint::parse(input) else {
+        let Ok(target) = crate::hl7::tls::Target::parse(input) else {
             self.status = t!("status.hl7_bad_endpoint").to_string();
             return;
         };
@@ -159,7 +168,24 @@ impl App {
             self.status = t!("status.hl7_no_message").to_string();
             return;
         }
-        self.hl7_endpoint = ep.to_string();
+        self.hl7_endpoint = target.to_string();
+        // The approved route (T810): with `hl7.require_tls`, plaintext stays
+        // on this machine (a tunnel's local end); anything else needs TLS.
+        if !target.tls && self.settings.hl7.require_tls && !target.is_loopback() {
+            self.status = t!("status.hl7_tls_required", endpoint = target.to_string()).to_string();
+            return;
+        }
+        let policy = if target.tls {
+            match self.hl7_tls_policy() {
+                Ok(policy) => Some(policy),
+                Err(why) => {
+                    self.status = why;
+                    return;
+                }
+            }
+        } else {
+            None
+        };
         // Encode in the set MSH-18 declares; never guess (T809).
         let payload = match crate::hl7::encode_message(&text) {
             Ok(p) => p,
@@ -168,19 +194,68 @@ impl App {
                 return;
             }
         };
-        self.status = t!("status.hl7_sending", endpoint = ep.to_string()).to_string();
+        self.status = t!("status.hl7_sending", endpoint = target.to_string()).to_string();
         let control_id = crate::hl7::control_id_of(&crate::hl7::Message::parse(&text));
         let (tx, rx) = std::sync::mpsc::channel();
-        let target = ep.clone();
+        let ep = target.endpoint.clone();
         let opts = self.hl7_send_options;
         std::thread::spawn(move || {
-            let _ = tx.send(crate::hl7::net::send(&target, &payload, &opts));
+            let outcome = match &policy {
+                Some(policy) => crate::hl7::tls::send_tls(&ep, &payload, &opts, policy)
+                    .map(|(reply, session)| (reply, Some(session))),
+                None => crate::hl7::net::send(&ep, &payload, &opts).map(|reply| (reply, None)),
+            };
+            let _ = tx.send(outcome);
         });
         self.hl7_rx = Some(Hl7Pending {
-            endpoint: ep.to_string(),
+            endpoint: target.to_string(),
             control_id,
             rx,
         });
+    }
+
+    /// Build the TLS policy from the `[hl7]` settings: read each named PEM
+    /// file (`~/` from the home directory, a relative path from the
+    /// workspace root). On failure, the translated reason for the status
+    /// line; nothing is sent.
+    fn hl7_tls_policy(&self) -> Result<crate::hl7::tls::TlsPolicy, String> {
+        use crate::hl7::tls::{TlsMaterial, TlsPolicy, TlsSetupError};
+        let hl7 = &self.settings.hl7;
+        let read = |setting: &str, value: &str| -> Result<Option<Vec<u8>>, String> {
+            let value = value.trim();
+            if value.is_empty() {
+                return Ok(None);
+            }
+            let path = hl7_setting_path(&self.root, value);
+            std::fs::read(&path).map(Some).map_err(|_| {
+                t!(
+                    "status.hl7_tls_unreadable",
+                    setting = setting,
+                    path = path.display().to_string()
+                )
+                .to_string()
+            })
+        };
+        let mut material = TlsMaterial::new();
+        material.ca_pem = read("hl7.tls_ca_file", &hl7.tls_ca_file)?;
+        material.client_cert_pem = read("hl7.tls_client_cert", &hl7.tls_client_cert)?;
+        material.client_key_pem = read("hl7.tls_client_key", &hl7.tls_client_key)?;
+        let pin = hl7.tls_pin_sha256.trim();
+        if !pin.is_empty() {
+            material = material.with_pin_sha256(pin);
+        }
+        TlsPolicy::new(&material).map_err(|e| {
+            let unusable = |setting: &str| t!("status.hl7_tls_unusable", setting = setting);
+            match e {
+                TlsSetupError::Ca => unusable("hl7.tls_ca_file"),
+                TlsSetupError::ClientCert => unusable("hl7.tls_client_cert"),
+                TlsSetupError::ClientKey => unusable("hl7.tls_client_key"),
+                TlsSetupError::Pin => unusable("hl7.tls_pin_sha256"),
+                TlsSetupError::ClientIncomplete => t!("status.hl7_tls_client_incomplete"),
+                _ => t!("status.hl7_tls_client_mismatch"),
+            }
+            .to_string()
+        })
     }
 
     /// Say why the active message cannot be put into bytes, and nothing is
@@ -246,8 +321,8 @@ impl App {
         let control_id = pending.control_id.clone();
         self.hl7_rx = None;
         match outcome {
-            Ok(bytes) => {
-                self.show_hl7_reply(&endpoint, control_id.as_deref(), &bytes);
+            Ok((bytes, session)) => {
+                self.show_hl7_reply(&endpoint, control_id.as_deref(), &bytes, session.as_ref());
             }
             Err(e) => {
                 let why = match e.code() {
@@ -256,6 +331,11 @@ impl App {
                     "timeout" => t!("msg.hl7_err_timeout"),
                     "closed" => t!("msg.hl7_err_closed"),
                     "framing" => t!("msg.hl7_err_framing"),
+                    "tls_certificate" => t!("msg.hl7_err_tls_certificate"),
+                    "tls_refused" => t!("msg.hl7_err_tls_refused"),
+                    "tls_handshake" => t!("msg.hl7_err_tls_handshake"),
+                    "tls_pin" => t!("msg.hl7_err_tls_pin"),
+                    "tls_server_name" => t!("msg.hl7_err_tls_server_name"),
                     _ => t!("msg.hl7_err_io"),
                 };
                 self.messages
@@ -268,8 +348,16 @@ impl App {
     /// the outcome lines (whether `MSA-2` names the message sent, then the
     /// commit and application stages each on its own line, T808), the
     /// character set it was read in, the numbered field view of the
-    /// reply, and its original bytes as a hex dump (T809).
-    fn show_hl7_reply(&mut self, endpoint: &str, sent_id: Option<&str>, bytes: &[u8]) {
+    /// reply, and its original bytes as a hex dump (T809). The transport
+    /// lines (T810) say whether it travelled in plaintext or inside TLS, and
+    /// how the peer was identified.
+    fn show_hl7_reply(
+        &mut self,
+        endpoint: &str,
+        sent_id: Option<&str>,
+        bytes: &[u8],
+        session: Option<&crate::hl7::tls::TlsSession>,
+    ) {
         let reply = crate::hl7::decode_message(bytes);
         let msg = crate::hl7::Message::parse(&reply.decoded.text);
         let ack = crate::hl7::Ack::from_message(&msg);
@@ -286,12 +374,13 @@ impl App {
             .as_ref()
             .map_or_else(String::new, |a| hl7_outcome_lines(a, sent_id));
         let charset = hl7_charset_line(&reply);
+        let transport = hl7_transport_lines(session);
         if let crate::hl7::Declared::Unsupported(name) = &reply.declared {
             self.messages
                 .warn(t!("msg.hl7_reply_charset_unsupported", charset = name.as_str()).to_string());
         }
         let content = format!(
-            "{summary}\n{outcome}{charset}\n\n{}\n\n{}\n{}",
+            "{summary}\n{outcome}{charset}\n{transport}\n\n{}\n\n{}\n{}",
             crate::hl7::pretty(&msg),
             t!("ui.hl7_reply_bytes", count = bytes.len()),
             crate::hl7::hex_dump(bytes)
@@ -361,6 +450,61 @@ fn hl7_outcome_lines(ack: &crate::hl7::Ack, sent_id: Option<&str>) -> String {
         t!("ui.hl7_ack_commit", outcome = commit),
         t!("ui.hl7_ack_application", outcome = application)
     )
+}
+
+/// The reply tab's transport lines (T810): plaintext, or the TLS version,
+/// cipher suite and server certificate fingerprint, then how the peer was
+/// identified (which trust anchors, the pin, the client certificate).
+#[cfg(feature = "http")]
+fn hl7_transport_lines(session: Option<&crate::hl7::tls::TlsSession>) -> String {
+    let Some(s) = session else {
+        return t!("ui.hl7_transport_plain").to_string();
+    };
+    let trust = if s.private_ca {
+        t!("ui.hl7_tls_trust_ca")
+    } else {
+        t!("ui.hl7_tls_trust_web")
+    };
+    let pin = if s.pinned {
+        t!("ui.hl7_tls_pin_matched")
+    } else {
+        t!("ui.hl7_tls_pin_none")
+    };
+    let client = if s.client_certificate {
+        t!("ui.hl7_tls_client_sent")
+    } else {
+        t!("ui.hl7_tls_client_none")
+    };
+    format!(
+        "{}\n{}",
+        t!(
+            "ui.hl7_transport_tls",
+            protocol = s.protocol.as_str(),
+            cipher = s.cipher_suite.as_str(),
+            sha256 = s.peer_sha256.as_str()
+        ),
+        t!("ui.hl7_tls_peer", trust = trust, pin = pin, client = client)
+    )
+}
+
+/// A path from the `[hl7]` settings: `~/` from the home directory, an
+/// absolute path as itself, anything else from the workspace root.
+#[cfg(feature = "http")]
+fn hl7_setting_path(root: &std::path::Path, value: &str) -> std::path::PathBuf {
+    let home = std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" });
+    if let Some(rest) = value
+        .strip_prefix("~/")
+        .or_else(|| value.strip_prefix("~\\"))
+        && let Some(home) = home
+    {
+        return std::path::PathBuf::from(home).join(rest);
+    }
+    let path = std::path::Path::new(value);
+    if path.is_absolute() {
+        path.to_path_buf()
+    } else {
+        root.join(path)
+    }
 }
 
 /// The reply tab's character-set line: what `MSH-18` declared, how the
