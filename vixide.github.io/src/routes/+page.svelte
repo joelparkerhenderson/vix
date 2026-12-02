@@ -200,7 +200,7 @@
       </figure>
     {/each}
   </div>
-  <p class="section-more"><a href="/features/#demos">More demos on the features page</a></p>
+  <p class="section-more"><a href="/demos/">Every demo, step by step</a></p>
 </section>
 
 <section class="section" aria-labelledby="who-heading">

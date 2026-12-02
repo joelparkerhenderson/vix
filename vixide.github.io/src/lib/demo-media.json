@@ -1,0 +1,74 @@
+{
+  "ai-agents": {
+    "width": 1220,
+    "height": 700,
+    "poster": true,
+    "cast": false
+  },
+  "db-workbench": {
+    "width": 1220,
+    "height": 700,
+    "poster": true,
+    "cast": false
+  },
+  "edit-surfaces": {
+    "width": 1171,
+    "height": 784,
+    "poster": true,
+    "cast": false
+  },
+  "find": {
+    "width": 1220,
+    "height": 700,
+    "poster": true,
+    "cast": false
+  },
+  "git-hunks": {
+    "width": 1220,
+    "height": 700,
+    "poster": true,
+    "cast": false
+  },
+  "im-share": {
+    "width": 1220,
+    "height": 700,
+    "poster": true,
+    "cast": false
+  },
+  "lsp": {
+    "width": 1220,
+    "height": 700,
+    "poster": true,
+    "cast": false
+  },
+  "multi-cursor": {
+    "width": 1171,
+    "height": 784,
+    "poster": true,
+    "cast": false
+  },
+  "org-roam": {
+    "width": 1171,
+    "height": 784,
+    "poster": true,
+    "cast": false
+  },
+  "overview": {
+    "width": 1171,
+    "height": 784,
+    "poster": true,
+    "cast": false
+  },
+  "palette": {
+    "width": 1220,
+    "height": 700,
+    "poster": true,
+    "cast": false
+  },
+  "themes": {
+    "width": 1171,
+    "height": 784,
+    "poster": true,
+    "cast": false
+  }
+}

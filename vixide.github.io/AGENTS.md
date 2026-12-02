@@ -77,12 +77,16 @@ covers how this subproject publishes.
   parts, …) in `@layer lily`; give site-only blocks a `site-` prefix (as
   `.site-hero` does) so a theme's rule for a same-named Lily hook can't
   leak in.
-- Demo GIFs in `static/assets/demos/` are verbatim copies of the main
-  repo's `docs/demos/*.gif`, the theme screenshots in
-  `static/assets/demos/themes/` of its `docs/demos/themes/*.png`, and
-  `static/assets/social-card.png` of its `docs/demos/social-card.png`;
-  re-copy them when those are re-rendered (`scripts/render-theme-gallery.py`
-  makes the PNGs). The theme list in `src/routes/features/+page.svelte`
+- Demo GIFs and `.cast` recordings in `static/assets/demos/` are verbatim
+  copies of the main repo's `docs/demos/*.gif` and `*.cast`, the theme
+  screenshots in `static/assets/demos/themes/` of its
+  `docs/demos/themes/*.png`, and `static/assets/social-card.png` of its
+  `docs/demos/social-card.png`; re-copy them with `pnpm run demos`
+  (`scripts/sync-demos.js`) whenever those are re-rendered, never by hand
+  — it also makes the reduced-motion stills and `src/lib/demo-media.json`,
+  which `pnpm run check` verifies (`scripts/render-theme-gallery.py`
+  makes the theme PNGs). A new recording also needs its words in
+  `src/lib/demos.ts`; see "Demos" in [index.md](index.md). The theme list in `src/routes/features/+page.svelte`
   must match the main repo's `tui/themes/*.json`.
 - Keep feature copy in sync with the `vix` repo's own `index.md` — this site
   paraphrases it, not the other way round; when `vix`'s feature list changes,
