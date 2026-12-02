@@ -11302,6 +11302,125 @@ Fix boundaries of everyday edits before adding Vi features.
 - [x] **T884 — Lost PTY output on macOS, and two order- or load-dependent tests.** (Done: (1) the child's exit was the last close of the PTY slave, because `spawn_pty` dropped Vix's copy right after spawning, and on macOS a line still unread then was gone (`/bin/echo` run directly lost 110 of 6000 under 32 busy loops; `sh -c echo` none, it starts slower). An exit watcher thread now holds the slave until the child has exited (checked every `EXIT_POLL`, 50 ms), then closes it, so the reader reads to EOF and `alive` turns false after the last byte; the child is shared behind a mutex so Drop and restart never signal a reaped pid. Every terminal tab, OC exec and SSH session goes through `Terminal::open_command`; the tasks runner and ACP terminals use pipes, not this PTY. New test `a_child_that_prints_and_exits_at_once_loses_nothing` (320 children): `scripts/flaky-hunt -l cpus` failed 9 of 10 runs (25 lines lost) before, 0 of 30 after. (2) The stand-in kernel set its SIGINT `trap` after publishing its connection file; a SIGINT that came while `sh` still waited for the publishing `mv` was ignored (bash ignores a SIGINT its foreground child does not die of), so the script looped for ever and the test saw no event. Not seen in 40 hunt runs under 32 busy loops (the window is the `mv`'s exit), but a 1 s pause after publishing failed 3 of 3 with the same "timed out; saw []"; the trap now comes first (`write_script_with_setup`) and the same pause passes. (3) `vix_menu::menus()` is cached on first use and filtered by build capability once `App::new` has called `set_action_filter`; a default build has no `ai-agents`, so the leaf vanished whenever a test that builds an `App` ran first. A test that sets the filter first failed every time with `--test-threads=1`; the catalog tests now read the new, never filtered `vix_menu::all_menus()`, and `the_menu_ids_ignore_the_build_action_filter` keeps it so.) Three problems the flake hunt (2ec7f154, spec/test "Flaky tests") and a later gate turned up. (1) Product bug: on macOS, output a short-lived child writes to a Vix PTY (`printenv`, a failing `ssh`, an OC `exec`) is lost now and then when the child exits and the PTY closes before Vix's reader thread has read it; `vix-terminal` (which every terminal tab, OC exec and SSH session goes through) should always deliver the last bytes and report the exit only after them, with a test that reproduces the loss. (2) `crates/vix-jupyter/tests/launched_kernel.rs` `interrupt_by_signal_reaches_the_launched_process` failed once under load ("timed out; saw []"): find the real cause with `scripts/flaky-hunt` and make it deterministic. (3) `tui/tests/action_catalog.rs` `every_dispatchable_action_is_titled_by_the_menu_the_catalog_or_the_palette` failed in a full gate with `["ai.agent_conversations"]` uncovered, though that id has a menu leaf and the test passes alone: find the global state another test in `vix-tui --test main` changes and make the test independent of it. No retries (spec/test "Flaky tests").
 - [x] **T885 — Two gate flakes at load ~10: `failed to openpty` in `vix-terminal` and a `launched_kernel.rs` timeout.** (Done, branch `test/flake-hunt-2`. (1) No PTY leak: no orphaned child held a PTY and `/dev/ttys*` stayed near 36 of `kern.tty.ptmx_max` 511 while twelve copies of the `vix-terminal` test binary looped at load 35; the failure was macOS `openpty` returning the kernel-internal `EREDRIVEOPEN` (-6) while other PTYs were being opened (6 runs in 120). Product fix: `spawn_pty` tries the open up to `OPENPTY_TRIES` (5) times with a doubling `OPENPTY_PAUSE` (25 ms), then reports "could not open a pseudo-terminal (tried 5 times): <cause>"; `open_retrying` is unit-tested with a fake opener. 0 in 1440 runs after. The same hunt found `typed_text_reaches_the_shell_and_echoes` failing 2 in 480 when `cat`'s copy of the pasted line landed between the echoed `z` and `q`; it now waits for both copies first (0 in 480). (2) Two causes. First the free-port race: Vix picks five TCP ports and releases them, and another socket took one before the fake kernel bound it (`AddrInUse`, 3 runs in 300, in three different tests); the tests now launch on IPC, Vix's Unix transport (scratch under `/tmp` when `TMPDIR` is too long for a socket path), and the restart tests bind a new fake after the relaunch because Vix clears the old socket files. Then a product bug, 7 in 2400 runs of `restarting_a_kernel_vix_did_not_launch_asks_it_to_restart` at load 50: `Worker::stop` for an attached kernel ended its grace wait on any `shutdown_reply`, so the restart's unread reply ended it at once and the sockets were dropped before the shutdown request was written. It now waits for the reply whose parent is its own request id; new test `shutting_down_an_attached_kernel_waits_for_its_own_reply` (restart and shutdown back to back, the fake answers the shutdown 500 ms late) failed 2 of 2 before, and the target test passed 2400 of 2400 after, the whole file 480 of 480. `next_control` reports the handle's events on a timeout. Hunt note: copies started as `sh` background jobs inherit an ignored SIGINT, which fails every SIGINT test; reset it with perl. spec/test "Flaky tests", crates/vix-terminal/spec, crates/vix-jupyter/spec.) Found in T803's gates; no retries in tests or CI.
 
+## Run AA — lessons from VSRustium (2026-12-02)
+
+From the study of [VSRustium](https://github.com/rokartur/vsrustium), VS Code
+rebuilt in Rust on GPUI by AI agents. What to adopt, what not to copy and why,
+with evidence: [`spec/lessons/vsrustium`](spec/lessons/vsrustium/index.md).
+Ranked there by value over effort; the order below follows the ranking.
+
+- [ ] **T886 — Benchmark budgets that fail.** `scripts/bench-editors` measures
+  startup, memory and idle CPU from outside (T744, T830), but nothing fails
+  when a number moves. Add a budgets file (one entry per case and metric: the
+  budget, a noise margin taken from the spread of the published samples, the
+  machine and commit it came from) and `scripts/bench-editors --check FILE`,
+  which reads a `--json` run and exits 1 when a median is over its budget by
+  more than its margin. Acceptance: a timing verdict on a run whose highest
+  1-minute load was over a configured limit is printed as "no result" and
+  does not pass or fail; memory and idle CPU are judged at any load; a
+  self-test (`scripts/test-bench-editors` or similar, in the gate) feeds
+  planted runs (within budget, over budget, over budget on a loaded machine)
+  and checks the three outcomes without timing anything; the gate and hosted
+  CI never run a timing check; a budget changes only with a new measurement
+  in [`docs/performance`](docs/performance/index.md) in the same commit, and
+  [`spec/test`](spec/test/index.md#whole-app-budgets-planned) says so. Lesson 1.
+- [ ] **T887 — Peak and settled memory, sampled from launch.** Today memory is
+  sampled every 0.25 s for 3 s *after* the first screen, so a startup peak
+  before it is seen only for single-process editors (`wait4`). Sample the
+  process tree from the fork, every 0.25 s and again whenever a process of the
+  tree starts or exits, and report the **peak** (the largest sum of one scan)
+  and the **settled** figure (the last scan) as separate columns; on macOS
+  also the footprint (`proc_pid_rusage`'s `ri_phys_footprint`, what Activity
+  Monitor calls Memory) beside RSS. Acceptance: a fixture child that
+  allocates and frees 200 MiB before its first screen shows a peak of at least
+  200 MiB and a settled figure under it; a child that forks and exits a helper
+  between two timed scans is still counted; the T744 and T830 tables are
+  re-measured with both columns and the method section updated. Lesson 2.
+- [ ] **T888 — Generate the run status in `tasks.md`.** The "Suggested
+  execution order" status ("350 tasks ticked, 17 open", dated 2026-11-08) is
+  written by hand and stale. Generate the counts (ticked, open and partial
+  tasks overall and per run heading) between `<!-- status:start -->` and
+  `<!-- status:end -->` markers, with a command that rewrites the block and a
+  test in the gate that fails when the block differs from what the command
+  would write. Acceptance: ticking a box without regenerating fails the gate
+  with the command to run; the counts match a hand count of two runs. Lesson 3.
+- [x] **T889 — A brief contract for worktree agents.** (Done in the Run AA
+  branch: [`agents/workflow.md`](agents/workflow.md#briefing-a-worktree-agent)
+  "Briefing a worktree agent" has the template: the task ids and their
+  acceptance criteria, the files other agents own, the worktree and branch,
+  no push, merge or stash, small signed commits, done-when, and a final answer
+  that gives, per acceptance item, the command and its real result or why it
+  stays open, then the branch and commits.) Vix runs many worktree agents and
+  each brief was improvised; a fixed contract makes every report checkable.
+  Lesson 4.
+- [ ] **T890 — A VS Code migration ledger.** One table, in the style of
+  [`spec/acceptance`](spec/acceptance/index.md), of what a VS Code user relies
+  on: each default keybinding of the `vscode-macos` and `vscode-windows`
+  keymaps by command, `project.import_vscode`'s `tasks.json` and
+  `launch.json` fields, and the settings a VS Code user changes first. Each
+  row has a status (`same`, `different key`, `left out by decision`,
+  `missing`) and, for `same`, the narrowest test that proves it; a `left out`
+  row links its decision. A test (like `tui/tests/acceptance_links.rs`) fails
+  when a row cites a test function that does not exist, names an unknown
+  status or a command Vix does not have; a generated summary (counts per
+  status) sits between markers in
+  [`docs/vix-for-visual-studio-code-users`](docs/vix-for-visual-studio-code-users/index.md)
+  and is checked for staleness. Facts about VS Code cite its documentation,
+  per [`spec/comparisons`](spec/comparisons/index.md); nothing is copied from
+  VS Code's source without its MIT notice. Acceptance: the table covers every
+  row of Run Z's VS Code migration audit (T817, T818); a planted citation of a
+  missing test fails. Lesson 5.
+- [ ] **T891 — No network without the user, checked.** Vix sends no telemetry,
+  but nothing proves it makes no unprompted request. (1) A repository
+  invariant, like `tui/tests/spawn_sites.rs`, lists every network call site
+  (the HTTP client, AI providers, database drivers, SSH and remote authority,
+  Cowork, IM, MCP) with the user action that starts it, and fails on a new
+  site that is not listed. (2) An opt-in outside-in capture
+  (`scripts/network-capture`): `vix` in a 120 × 40 pseudo-terminal on a
+  throwaway `HOME` and a git workspace, no input for a configurable time
+  (default 10 minutes), every process of its tree watched (`nettop` on
+  macOS, `ss`/`strace -f -e connect` or a network namespace on Linux);
+  passes when no non-loopback connection is attempted. Acceptance: a planted
+  unprompted request (a test-only build flag) makes both fail; the result and
+  method are in [`spec/security`](spec/security/index.md). Lesson 6.
+- [ ] **T892 — Outside-in numbers for the desktop GUIs.** Extend the harness
+  (or add `scripts/bench-guis`) to launch `vix-egui` (the qualified front end,
+  T871) and `vix-gpui` with a folder and a file, and measure from outside:
+  time to the first on-screen window of the launched process, "ready" (the
+  first 2 s with the tree under 10% of a core), CPU until ready, idle CPU,
+  quit time, peak and settled memory (T887). Measure the GUI editors installed
+  on the same machine the same way (Zed, VS Code with AI features off), runs
+  alternating between apps, median of 5 after a warm-up, and publish every
+  app measured, including the ones that beat Vix, with the method and raw
+  samples in [`docs/performance`](docs/performance/index.md). Acceptance:
+  macOS first; the run prints machine, load and versions; budgets join T886's
+  file. Lesson 7.
+- [ ] **T893 — Draw only when something changed.** T749 found the TUI drawing
+  every 500 ms with no input (the whole idle CPU then). Find what the event
+  loop draws today with no input and nothing pending (cursor blink, clocks,
+  status refresh), write the rule into the App spec, and add a deterministic
+  test that counts frames drawn over a simulated idle interval (no real
+  sleep) and fails above what the rule allows. Acceptance: the test fails on a
+  planted unconditional redraw; `scripts/bench-editors` idle CPU stays 0.
+  Lesson 8.
+- [ ] **T894 — Docs cite code as path plus symbol, checked.** Extend
+  `scripts/check-docs` so a code span of the form `<path>::<symbol>` (for
+  example a Rust file and a function in it) fails when the file is gone or no
+  longer defines the symbol (`fn`, `struct`, `enum`, `trait`, `const`,
+  `static`, `type`, `mod`, `macro_rules!`). Acceptance: a self-test with a
+  renamed symbol fails; the AGENTS guide says to cite symbols, not line
+  numbers; existing docs that cite a line number for Vix code are converted.
+  Lesson 9.
+- [ ] **T895 — Agent cost and session accounting (needs the maintainer's
+  decision).** Decide whether Vix records what its agent work cost and, if so,
+  whether the totals are published (for example in `AI_STATEMENT.md`) or kept
+  private. Then a script reads the local agent session logs, counts sessions,
+  model calls and tokens by type and model, once per call, prices them from a
+  dated price table, and prints totals only: no prompts, paths or file content
+  leave the logs, and nothing is sent anywhere. Acceptance: the decision is
+  recorded first; on a fixture log with a duplicated call the totals count it
+  once. Lesson 10.
+
 ## Ideas backlog (unscoped)
 
 Bigger or more speculative than the tasks above — not yet sized, not yet
@@ -11587,6 +11706,12 @@ CI-discovered rounds to get genuinely right on Windows).
     The Vim audit (T837–T844): T837, T839 first (wrong repeat and an
     over-broad quit are data-loss-adjacent), then T838, T840, T843; then
     T841, T842, T844.
+
+27. **Run AA (lessons from VSRustium, 2026-12-02):** T886 and T887 first
+    (small, and T892 builds on both), then T888; T889 is done. Then T890,
+    T891 and T893 in any order, T892 after T887, T894 when convenient. T895
+    waits for the maintainer's decision. See
+    [`spec/lessons/vsrustium`](spec/lessons/vsrustium/index.md).
 
 When a task is finished: check its box here, note the branch/merge commit,
 and record anything learned that changes later tasks.

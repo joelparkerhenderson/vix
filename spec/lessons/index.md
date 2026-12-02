@@ -1,0 +1,14 @@
+# Lessons from other projects
+
+Studies of other projects, written to decide what Vix should adopt, what it
+should not copy, and why. Each page cites its evidence, ranks its lessons by
+value over effort, and names the tasks that adopt them. A lesson becomes a
+requirement only through a task and the spec that task changes; these pages
+are advice, not specs of Vix's behavior.
+
+For feature-by-feature comparisons of one Vix area with one product, see
+[`spec/comparisons`](../comparisons/index.md).
+
+| Project | Studied | Page | Tasks |
+| ------- | ------- | ---- | ----- |
+| [VSRustium](https://github.com/rokartur/vsrustium) (VS Code rebuilt in Rust on GPUI, agent-written) | 2026-12-02 | [vsrustium](vsrustium/index.md) | Run AA, T886–T895 |
