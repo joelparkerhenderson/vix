@@ -38,7 +38,15 @@ A language server may run the project's own code or tools to analyze it
 the Go toolchain), so built-ins wait for **workspace trust**: they start only in a local workspace
 whose trust decision is yes (`App::add_builtin_lsp_servers`, at start-up and
 when the prompt is accepted; `Lsp::add_configs` adds them without restarting
-running servers). Opening a file a built-in would serve in a workspace with
+running servers). Each language's built-in is looked up on `PATH` only when
+the first file of that language opens (`App::add_builtin_lsp_server_for`,
+from the file open and, for a file made active any other way, before each
+language-server poll), once per language until the workspace or its trust
+changes, found or not (`defaults::for_extension`, `Builtin::resolve`);
+start-up looks up only the files already open, none for an empty
+workspace or a `.txt`. Looking up all twelve programs at start-up took
+about 100 ms with a 123-entry `PATH` in every trusted workspace (T830). So
+View → LSP Status lists a built-in once a file of its language has opened. Opening a file a built-in would serve in a workspace with
 no decision yet shows the trust prompt, naming the server
 (`ui.workspace_trust_lsp_message`) in words true of every server ("may run
 this project's own code or tools"), not one server's mechanisms; a no is

@@ -690,7 +690,8 @@ fn git_graph_file_browser_scrollbars_clangd_org_dblocks_rebase_and_ai_branches()
     app.script_trust_key(key('y'));
     app.settings.subsystems.lsp_enabled = true;
     app.lsp_probe = Some(|p| p == "clangd");
-    let servers = app.builtin_lsp_servers();
+    app.add_builtin_lsp_servers();
+    let servers = app.builtin_lsp_servers_for("cpp");
     assert!(
         servers
             .iter()

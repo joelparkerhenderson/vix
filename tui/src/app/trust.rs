@@ -100,17 +100,32 @@ impl App {
         self.lsp_probe.is_some_and(|probe| probe(name))
     }
 
-    /// The built-in language servers ([`crate::lsp::defaults`]) to add for
-    /// this workspace: none unless it is a trusted local workspace with
+    /// Whether this workspace gets the built-in language servers
+    /// ([`crate::lsp::defaults`]): only a trusted local workspace with
     /// language servers on, since a server like rust-analyzer runs the
     /// project's build scripts.
-    pub(super) fn builtin_lsp_servers(&self) -> Vec<vix_settings::LspServer> {
-        if !self.lsp_allowed() || self.remote_host().is_some() || !self.project_scripts_trusted() {
+    fn builtin_lsp_allowed(&self) -> bool {
+        self.lsp_allowed() && self.remote_host().is_none() && self.project_scripts_trusted()
+    }
+
+    /// The built-in language servers to add for a file with extension `ext`:
+    /// those of its languages not looked up yet since the last
+    /// [`App::add_builtin_lsp_servers`] (each is marked looked up, found or
+    /// not), when this workspace gets built-ins at all. Only that language's
+    /// candidates are looked up on `PATH`, each a `stat` per `PATH` entry
+    /// (T830).
+    pub(super) fn builtin_lsp_servers_for(&mut self, ext: &str) -> Vec<vix_settings::LspServer> {
+        let Some(resolved) = self.builtin_lsp.as_mut() else {
             return Vec::new();
-        }
-        let mut servers = crate::lsp::defaults::available(&self.settings.lsp_servers, |p| {
-            self.program_on_path(p)
-        });
+        };
+        let fresh: Vec<&'static crate::lsp::defaults::Builtin> =
+            crate::lsp::defaults::for_extension(ext)
+                .filter(|b| resolved.insert(b.language_id))
+                .collect();
+        let mut servers: Vec<vix_settings::LspServer> = fresh
+            .iter()
+            .filter_map(|b| b.resolve(&self.settings.lsp_servers, |p| self.program_on_path(p)))
+            .collect();
         // A CMake workspace points clangd at its build directory's
         // `compile_commands.json` (T799).
         if servers
@@ -128,13 +143,63 @@ impl App {
         servers
     }
 
-    /// Start the built-in language servers once the workspace is trusted
-    /// (at startup, or when the trust prompt is accepted).
+    /// Decide whether this workspace gets the built-in language servers (at
+    /// startup, when the trust prompt is accepted, on a workspace switch or a
+    /// language-server rebuild) and add those for the files already open.
+    ///
+    /// Nothing is looked up on `PATH` for a language with no open file:
+    /// [`App::add_builtin_lsp_server_for`] adds a language's server when its
+    /// first file opens. Looking up all twelve programs at startup cost a
+    /// trusted workspace tens of milliseconds on a long `PATH` (T830).
     pub(super) fn add_builtin_lsp_servers(&mut self) {
-        let builtins = self.builtin_lsp_servers();
-        if !builtins.is_empty() {
-            self.lsp.add_configs(builtins);
+        self.builtin_lsp = self
+            .builtin_lsp_allowed()
+            .then(std::collections::HashSet::new);
+        if self.builtin_lsp.is_none() {
+            return;
         }
+        let open: Vec<std::path::PathBuf> = self
+            .editor
+            .tabs
+            .iter()
+            .filter_map(|t| t.path.clone())
+            .collect();
+        for path in open {
+            self.add_builtin_lsp_server_for(&path);
+        }
+    }
+
+    /// Add the built-in language server for `path`'s language, if this
+    /// workspace gets built-ins and that language was not looked up yet.
+    pub(super) fn add_builtin_lsp_server_for(&mut self, path: &std::path::Path) {
+        let Some(ext) = path.extension().and_then(|e| e.to_str()) else {
+            return;
+        };
+        let servers = self.builtin_lsp_servers_for(ext);
+        if !servers.is_empty() {
+            self.lsp.add_configs(servers);
+        }
+    }
+
+    /// Before each language-server poll: add the built-in server for the
+    /// active file's language if it was not looked up yet, whatever opened
+    /// the file (a session restore, a jump, a script). Allocates nothing
+    /// once the language has been looked up.
+    pub(super) fn add_builtin_lsp_server_for_active(&mut self) {
+        let Some(resolved) = self.builtin_lsp.as_ref() else {
+            return;
+        };
+        let Some(path) = self.editor.active_tab().and_then(|t| t.path.as_deref()) else {
+            return;
+        };
+        let Some(ext) = path.extension().and_then(|e| e.to_str()) else {
+            return;
+        };
+        if crate::lsp::defaults::for_extension(ext).all(|b| resolved.contains(b.language_id)) {
+            return;
+        }
+        let path = path.to_path_buf();
+        self.add_builtin_lsp_server_for(&path);
     }
 
     /// After a file opens: if a built-in language server would handle it but

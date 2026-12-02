@@ -710,6 +710,8 @@ impl App {
             self.settings.lsp_servers.clone(),
             &self.workspace_folders,
         );
+        // The new manager has no built-ins; re-decide (none while remote).
+        self.add_builtin_lsp_servers();
     }
 
     /// Persist `session`, reporting a failure as a warning.

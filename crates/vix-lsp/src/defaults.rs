@@ -78,25 +78,53 @@ pub const BUILTINS: &[Builtin] = &[
     },
 ];
 
+impl Builtin {
+    /// Whether this built-in handles files with extension `ext` (any case).
+    #[must_use]
+    pub fn handles(&self, ext: &str) -> bool {
+        self.extensions.iter().any(|e| e.eq_ignore_ascii_case(ext))
+    }
+
+    /// The server to add for this built-in: `None` when one of `user`'s
+    /// servers handles any of its extensions, or none of its candidates'
+    /// programs is on `PATH` by `on_path`; otherwise the first candidate
+    /// that is. `user` is checked first, so a covered built-in looks up
+    /// nothing.
+    #[must_use]
+    pub fn resolve(&self, user: &[LspServer], on_path: impl Fn(&str) -> bool) -> Option<LspServer> {
+        if covered_by(user, self) {
+            return None;
+        }
+        let command = self
+            .candidates
+            .iter()
+            .find(|c| c.first().is_some_and(|program| on_path(program)))?;
+        Some(LspServer {
+            language_id: self.language_id.to_string(),
+            extensions: self.extensions.iter().map(|e| (*e).to_string()).collect(),
+            command: command.iter().map(|a| (*a).to_string()).collect(),
+        })
+    }
+}
+
+/// The built-ins that handle extension `ext` (any case), in [`BUILTINS`]
+/// order; none for an extension no built-in serves, such as `log`.
+pub fn for_extension(ext: &str) -> impl Iterator<Item = &'static Builtin> + '_ {
+    BUILTINS.iter().filter(move |b| b.handles(ext))
+}
+
 /// The built-in servers to add to `user`: one per built-in language whose
 /// extensions none of `user` handles, using its first candidate whose
 /// program `on_path` finds.
+///
+/// This looks up every built-in's programs on `PATH`; the App instead
+/// resolves one language at a time with [`for_extension`] and
+/// [`Builtin::resolve`], when a file of that language first opens (T830).
 #[must_use]
 pub fn available(user: &[LspServer], on_path: impl Fn(&str) -> bool) -> Vec<LspServer> {
     BUILTINS
         .iter()
-        .filter(|b| !covered_by(user, b))
-        .filter_map(|b| {
-            let command = b
-                .candidates
-                .iter()
-                .find(|c| c.first().is_some_and(|program| on_path(program)))?;
-            Some(LspServer {
-                language_id: b.language_id.to_string(),
-                extensions: b.extensions.iter().map(|e| (*e).to_string()).collect(),
-                command: command.iter().map(|a| (*a).to_string()).collect(),
-            })
-        })
+        .filter_map(|b| b.resolve(user, &on_path))
         .collect()
 }
 
@@ -122,9 +150,7 @@ pub fn program_for(
     ext: &str,
     on_path: impl Fn(&str) -> bool,
 ) -> Option<String> {
-    BUILTINS
-        .iter()
-        .filter(|b| b.extensions.iter().any(|e| e.eq_ignore_ascii_case(ext)))
+    for_extension(ext)
         .filter(|b| !covered_by(user, b))
         .find_map(|b| {
             b.candidates
@@ -260,6 +286,65 @@ mod tests {
             *asked.borrow(),
             ["pyright-langserver", "basedpyright-langserver", "pylsp"]
         );
+    }
+
+    /// Resolving one extension at a time, as the App does when each
+    /// language's first file opens (T830), adds exactly what [`available`]
+    /// adds up front, and each built-in only once.
+    #[test]
+    fn resolving_per_extension_matches_available() {
+        let users = [
+            Vec::new(),
+            vec![server("rust", &["rs"], &["my-ra"])],
+            vec![server("js", &["JS"], &["my-js"])],
+        ];
+        let installs: [&[&str]; 3] = [
+            &[
+                "rust-analyzer",
+                "pylsp",
+                "clangd",
+                "typescript-language-server",
+            ],
+            &[],
+            &["gopls", "taplo", "yaml-language-server"],
+        ];
+        for user in &users {
+            for installed in installs {
+                let on_path = |p: &str| installed.contains(&p);
+                let mut seen: Vec<&str> = Vec::new();
+                let mut lazily = Vec::new();
+                for ext in BUILTINS.iter().flat_map(|b| b.extensions.iter()) {
+                    for b in for_extension(ext) {
+                        if seen.contains(&b.language_id) {
+                            continue;
+                        }
+                        seen.push(b.language_id);
+                        lazily.extend(b.resolve(user, on_path));
+                    }
+                }
+                assert_eq!(lazily, available(user, on_path), "{installed:?} {user:?}");
+            }
+        }
+        assert_eq!(for_extension("log").count(), 0);
+        assert_eq!(
+            for_extension("PY")
+                .map(|b| b.language_id)
+                .collect::<Vec<_>>(),
+            ["python"]
+        );
+    }
+
+    #[test]
+    fn a_covered_builtin_looks_up_nothing() {
+        let asked = std::cell::RefCell::new(Vec::new());
+        let on_path = |p: &str| {
+            asked.borrow_mut().push(p.to_string());
+            true
+        };
+        let user = [server("rust", &["rs"], &["my-ra"])];
+        let rust = for_extension("rs").next().unwrap();
+        assert_eq!(rust.resolve(&user, on_path), None);
+        assert!(asked.borrow().is_empty(), "{:?}", asked.borrow());
     }
 
     #[test]

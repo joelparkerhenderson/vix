@@ -639,12 +639,18 @@ What the numbers say:
   buffer cannot fit in 50 MB without paging the text from disk, a different
   buffer design. Whether the target means the viewer or the buffer is a
   product decision left open in `tasks.md`.
-- **Not fixed: a trusted workspace still looks up every built-in at
-  startup.** `App::add_builtin_lsp_servers` registers the installed
-  built-ins once, before the first frame, so a trusted workspace pays the
-  twelve lookups (tens of milliseconds on a very long `PATH`, a few on a
-  typical one) once per launch. Making that lazy (look up a language's
-  server when its first file opens) is left as a follow-up.
+- **Fixed since (2026-12-02): a trusted workspace looked up every built-in
+  at startup.** `App::add_builtin_lsp_servers` registered the installed
+  built-ins once, before the first frame, so a trusted workspace paid the
+  twelve lookups once per launch: 102 ms median (83–221 ms, 20 runs, debug
+  build, load average around 12) with this 123-entry `PATH`. Now startup
+  only decides whether the workspace gets built-ins and looks up the
+  languages of the files already open (none for an empty workspace or a
+  `.txt`); each language's server is looked up when its first file opens
+  (`App::add_builtin_lsp_server_for`), once: 9.2 ms for `.rs` here (one
+  program, not installed, every `PATH` entry tried). Guarded by
+  `a_trusted_workspace_looks_up_each_language_server_when_its_first_file_opens`
+  (`tui/tests/integration/lsp.rs`), which counts the lookups.
 
 Reproduce: `cargo build --release -p vix-tui && scripts/bench-editors
 --targets` (`--runs`, `--big-runs`, `--json PATH`). It needs about 100 MB
