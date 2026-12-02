@@ -11309,7 +11309,7 @@ rebuilt in Rust on GPUI by AI agents. What to adopt, what not to copy and why,
 with evidence: [`spec/lessons/vsrustium`](spec/lessons/vsrustium/index.md).
 Ranked there by value over effort; the order below follows the ranking.
 
-- [ ] **T886 — Benchmark budgets that fail.** `scripts/bench-editors` measures
+- [x] **T886 — Benchmark budgets that fail.** (Done: every `--json` run of `scripts/bench-editors` records the 1-minute load at the start and end of each launch, the highest (`max_load_1m`) and the commit; `scripts/bench-editors-budgets.json` holds a budget (the median) and a margin (the spread, with a floor of 2 ms, 1 MiB or 1 % of a core) per `--targets` case and metric, the machine, commit and load it came from, and `load_limit_1m` 10; `scripts/bench-editors --check RUN.json` exits 1 when a median is over budget plus margin, prints "no result" (exit 3) for a time measured over the load limit or with no load recorded, and judges memory and idle CPU at any load; `--propose-budgets RUN.json` prints a budgets file by that rule. Self-test `scripts/test-bench-editors` (planted runs: within budget 0, over 1, over on a loaded machine 3, memory over on a loaded machine 1, no load recorded 3, a case missing, the comparison format, propose) runs in the push tier and CI's `scripts-tests`; it times nothing. Budgets measured 2026-12-02 with `--targets` on an M4 Max at load 39.5, recorded in docs/performance "Budgets": memory verdicts ok, time verdicts "no result" (exit 3), so the time budgets come from a loaded run and want a re-measure on a quiet machine, the maintainer's call. Found on the way: rust-analyzer on `PATH` made the trust question cover the 10k-line file, so no run rendered; the harness now answers No once in its throwaway HOME. spec/test "Whole-app budgets", agents/conventions.md.) `scripts/bench-editors` measures
   startup, memory and idle CPU from outside (T744, T830), but nothing fails
   when a number moves. Add a budgets file (one entry per case and metric: the
   budget, a noise margin taken from the spread of the published samples, the
@@ -11323,7 +11323,7 @@ Ranked there by value over effort; the order below follows the ranking.
   and checks the three outcomes without timing anything; the gate and hosted
   CI never run a timing check; a budget changes only with a new measurement
   in [`docs/performance`](docs/performance/index.md) in the same commit, and
-  [`spec/test`](spec/test/index.md#whole-app-budgets-planned) says so. Lesson 1.
+  [`spec/test`](spec/test/index.md#whole-app-budgets) says so. Lesson 1.
 - [ ] **T887 — Peak and settled memory, sampled from launch.** Today memory is
   sampled every 0.25 s for 3 s *after* the first screen, so a startup peak
   before it is seen only for single-process editors (`wait4`). Sample the
@@ -11453,7 +11453,7 @@ shared machine is not a gate).
   [`docs/performance`](docs/performance/index.md); no comparison number is
   published anywhere without those conditions beside it. Spec: spec/test
   "Benchmarking", [lessons](spec/lessons/openidea/index.md).
-- [ ] **T901 — Budgets for the Criterion benches.** A budgets file names an
+- [x] **T901 — Budgets for the Criterion benches.** (Done: `scripts/bench-budgets.json` bounds 42 ids (`editor/keystroke`, `editor/open`, `workspace_search/first_result`, `palette/fuzzy`, `render/frame`, and the crate benches `core/render`, `palette/rank`, `greedy_wrap/words`) at 1.5 × the mean of a run saved as the Criterion baseline `budget` (2026-12-02, M4 Max, load 12–19, table in docs/performance "Criterion budgets"), with 20 % tolerance and a 5 µs floor; `scripts/bench-budgets` reads `target/criterion/` and reports over-budget, regressed and missing ids, exits 3 with no verdict over the load limit, and never runs in scripts/check or CI. Self-test `scripts/test-bench-budgets` (fabricated estimates: under budget, over budget, a regression past tolerance and floor, one inside the floor, a missing bench, `--strict`, a loaded machine). The file and agents/conventions.md (with a line in AGENTS.md) say the budgets are the maintainer's. The budgets come from a loaded run; a quiet re-measure would tighten the ones whose mean is well over the median.) A budgets file names an
   upper bound (mean, microseconds) for each user-facing bench id
   (`editor/keystroke`, `editor/open`, `workspace_search/first_result`,
   `palette/fuzzy`, `render_ops` redraws, and the crate benches on the
@@ -11635,7 +11635,7 @@ and T925, then T924, T926, T927 and T928; T923 and T929 last.
   is gone; [`spec/test`](spec/test/index.md) "End to end" states the rule
   that a new end-to-end test is first run with its action removed and seen
   to fail.
-- [ ] **T929 — A benchmark baseline per machine.** IntelliJ keeps
+- [x] **T929 — A benchmark baseline per machine.** (Done: `scripts/bench-baseline record` keeps the mean and median of every bench of the last Criterion run (or `--from` a saved baseline) with the date, commit and rustc in `bench-baselines/<machine>.json`, ignored by Git (`git add -f` to commit one); `compare` prints a table of the change per bench and flags changes over `--threshold` (default 10 %) as SLOWER or faster, exit 0 whatever it finds; `list` names the recorded machines. Tested in `scripts/test-bench-budgets` on fixture estimates; docs/performance "A baseline per machine" explains recording and comparing.) IntelliJ keeps
   micro-benchmarks so the decisions made on them can be reviewed later.
   Criterion compares only with the last local run. Acceptance: a script
   records the Criterion estimates of a run under a machine name (outside

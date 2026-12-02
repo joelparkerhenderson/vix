@@ -660,6 +660,16 @@ if in_tier push; then
 	step_begin "scripts/test-test-impact (T831)" test-test-impact
 	sh "$(dirname "$0")/test-test-impact"
 	step_end
+
+	# T886, T901, T929: the budget checkers and the baseline report, on planted
+	# numbers. They time nothing; no timing check ever runs in the gate.
+	step_begin "scripts/test-bench-editors (T886)" test-bench-editors
+	sh "$(dirname "$0")/test-bench-editors"
+	step_end
+
+	step_begin "scripts/test-bench-budgets (T901, T929)" test-bench-budgets
+	sh "$(dirname "$0")/test-bench-budgets"
+	step_end
 fi
 
 if in_tier full; then

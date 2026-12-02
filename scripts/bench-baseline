@@ -1,0 +1,162 @@
+#!/usr/bin/env python3
+"""A Criterion baseline per machine (T929, spec/test "Benchmarking").
+
+Criterion compares a run only with the run before it. This keeps the
+estimates of a chosen run under a machine name, outside target/, so a later
+run on the same machine can be compared with it, and a decision made on a
+number can be reviewed later.
+
+    scripts/bench-baseline record [--machine NAME] [--from SET]
+    scripts/bench-baseline compare [--machine NAME] [--threshold PCT] [--from SET]
+    scripts/bench-baseline list
+
+record writes bench-baselines/<NAME>.json (ignored by Git; the maintainer
+may commit one with `git add -f`) with the mean and median of every bench
+in target/criterion's last run (or the saved Criterion baseline SET), and the
+machine, date, commit and rustc version. compare prints, per bench, the
+recorded mean, the current one and the change, and flags a change larger
+than the threshold (default 10 %) either way. It reports only: it exits 0
+whatever the numbers say (2 on a usage error or a missing baseline), and it
+never runs in scripts/check or CI. NAME defaults to VIX_BENCH_MACHINE, else
+the host name.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import platform
+import re
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+REPO = Path(__file__).resolve().parent.parent
+
+
+def criterion_dir() -> Path:
+    """target/criterion of this checkout (or of CARGO_TARGET_DIR)."""
+    target = os.environ.get("CARGO_TARGET_DIR")
+    return (Path(target) if target else REPO / "target") / "criterion"
+
+
+def estimates(root: Path, which: str) -> dict[str, dict[str, float]]:
+    """{full bench id: {"mean_ns", "median_ns"}} for one of Criterion's sets
+    under root ("new" is the last run)."""
+    out: dict[str, dict[str, float]] = {}
+    if not root.is_dir():
+        return out
+    for bench in root.rglob("new/benchmark.json"):
+        try:
+            full_id = json.loads(bench.read_text())["full_id"]
+            est = json.loads((bench.parent.parent / which / "estimates.json").read_text())
+            out[full_id] = {"mean_ns": float(est["mean"]["point_estimate"]),
+                            "median_ns": float(est["median"]["point_estimate"])}
+        except (OSError, ValueError, KeyError, TypeError):
+            continue
+    return out
+
+
+def output(cmd: list[str]) -> str:
+    """A command's first output line, or "unknown"."""
+    try:
+        out = subprocess.run(cmd, capture_output=True, text=True, check=False,
+                             timeout=20)
+    except (OSError, subprocess.SubprocessError):
+        return "unknown"
+    lines = out.stdout.strip().splitlines()
+    return lines[0] if lines else "unknown"
+
+
+def fmt_ns(ns: float) -> str:
+    """A duration in the unit that reads best."""
+    for unit, scale in (("s", 1e9), ("ms", 1e6), ("µs", 1e3)):
+        if ns >= scale:
+            return f"{ns / scale:.2f} {unit}"
+    return f"{ns:.1f} ns"
+
+
+def main() -> int:
+    """record, compare or list."""
+    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    ap.add_argument("command", choices=["record", "compare", "list"])
+    ap.add_argument("--machine", default=os.environ.get("VIX_BENCH_MACHINE")
+                    or platform.node().split(".")[0] or "this-machine")
+    ap.add_argument("--from", dest="source", default="new",
+                    help="Criterion's set to read (default new, the last run)")
+    ap.add_argument("--threshold", type=float, default=10.0,
+                    help="flag a change over this percentage (default 10)")
+    ap.add_argument("--criterion", type=Path, default=criterion_dir())
+    ap.add_argument("--dir", type=Path, default=REPO / "bench-baselines",
+                    help="where baselines are kept (default bench-baselines/)")
+    args = ap.parse_args()
+    if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]*", args.machine):
+        print(f"bench-baseline: bad machine name {args.machine!r}", file=sys.stderr)
+        return 2
+    path = args.dir / f"{args.machine}.json"
+
+    if args.command == "list":
+        for p in sorted(args.dir.glob("*.json")):
+            try:
+                b = json.loads(p.read_text())
+                print(f"{p.stem}: {b['date']}, commit {b['commit']}, "
+                      f"{len(b['benches'])} benches")
+            except (OSError, ValueError, KeyError) as e:
+                print(f"{p.stem}: unreadable ({e})")
+        return 0
+
+    current = estimates(args.criterion, args.source)
+    if args.command == "record":
+        if not current:
+            print(f"bench-baseline: no Criterion estimates ({args.source!r}) under "
+                  f"{args.criterion}; run cargo bench first", file=sys.stderr)
+            return 2
+        args.dir.mkdir(parents=True, exist_ok=True)
+        record = {
+            "machine": args.machine,
+            "date": time.strftime("%Y-%m-%d"),
+            "commit": output(["git", "-C", str(REPO), "rev-parse", "--short=8", "HEAD"]),
+            "rustc": output(["rustc", "--version"]),
+            "os": f"{platform.system()} {platform.release()} {platform.machine()}",
+            "benches": dict(sorted(current.items())),
+        }
+        path.write_text(json.dumps(record, indent=2, ensure_ascii=False) + "\n")
+        print(f"recorded {len(current)} benches as {path}")
+        return 0
+
+    try:
+        recorded = json.loads(path.read_text())
+        old = recorded["benches"]
+    except (OSError, ValueError, KeyError) as e:
+        print(f"bench-baseline: no baseline for {args.machine!r} ({e}); "
+              f"record one with: scripts/bench-baseline record --machine "
+              f"{args.machine}", file=sys.stderr)
+        return 2
+    print(f"Baseline {args.machine}: {recorded.get('date')}, commit "
+          f"{recorded.get('commit')}, {recorded.get('rustc')}; flagged: a change "
+          f"over {args.threshold:g} %")
+    print("| Benchmark | Baseline mean | Now | Change | |")
+    print("| --------- | ------------- | --- | ------ | - |")
+    flagged = 0
+    for bench_id in sorted(set(old) | set(current)):
+        was, now = old.get(bench_id), current.get(bench_id)
+        if was is None or now is None:
+            side = "only now" if was is None else "not run now"
+            print(f"| {bench_id} | {fmt_ns(was['mean_ns']) if was else '—'} | "
+                  f"{fmt_ns(now['mean_ns']) if now else '—'} | — | {side} |")
+            continue
+        change = 100 * (now["mean_ns"] / was["mean_ns"] - 1)
+        flag = ""
+        if abs(change) > args.threshold:
+            flagged += 1
+            flag = "SLOWER" if change > 0 else "faster"
+        print(f"| {bench_id} | {fmt_ns(was['mean_ns'])} | {fmt_ns(now['mean_ns'])} | "
+              f"{change:+.1f} % | {flag} |")
+    print(f"{flagged} change(s) over {args.threshold:g} %")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
