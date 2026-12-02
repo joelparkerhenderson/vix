@@ -9,66 +9,66 @@
     "width": 1220,
     "height": 700,
     "poster": true,
-    "cast": false
+    "cast": true
   },
   "edit-surfaces": {
-    "width": 1171,
-    "height": 784,
+    "width": 1200,
+    "height": 700,
     "poster": true,
-    "cast": false
+    "cast": true
   },
   "find": {
-    "width": 1220,
+    "width": 1200,
     "height": 700,
     "poster": true,
-    "cast": false
+    "cast": true
   },
   "git-hunks": {
-    "width": 1220,
+    "width": 1200,
     "height": 700,
     "poster": true,
-    "cast": false
+    "cast": true
   },
   "im-share": {
-    "width": 1220,
+    "width": 1200,
     "height": 700,
     "poster": true,
-    "cast": false
+    "cast": true
   },
   "lsp": {
-    "width": 1220,
+    "width": 1200,
     "height": 700,
     "poster": true,
-    "cast": false
+    "cast": true
   },
   "multi-cursor": {
-    "width": 1171,
-    "height": 784,
-    "poster": true,
-    "cast": false
-  },
-  "org-roam": {
-    "width": 1171,
-    "height": 784,
-    "poster": true,
-    "cast": false
-  },
-  "overview": {
-    "width": 1171,
-    "height": 784,
-    "poster": true,
-    "cast": false
-  },
-  "palette": {
-    "width": 1220,
+    "width": 1200,
     "height": 700,
     "poster": true,
-    "cast": false
+    "cast": true
+  },
+  "org-roam": {
+    "width": 1200,
+    "height": 700,
+    "poster": true,
+    "cast": true
+  },
+  "overview": {
+    "width": 1200,
+    "height": 700,
+    "poster": true,
+    "cast": true
+  },
+  "palette": {
+    "width": 1200,
+    "height": 700,
+    "poster": true,
+    "cast": true
   },
   "themes": {
-    "width": 1171,
-    "height": 784,
+    "width": 1200,
+    "height": 700,
     "poster": true,
-    "cast": false
+    "cast": true
   }
 }
