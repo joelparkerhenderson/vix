@@ -131,7 +131,7 @@ fn bearer_token_is_sent_from_the_environment() {
 }
 
 #[test]
-fn smart_backend_fetches_a_token_then_uses_it() {
+fn oauth_client_secret_fetches_a_token_then_uses_it() {
     let (base, server) = serve(vec![
         (
             "200 OK",
@@ -140,7 +140,7 @@ fn smart_backend_fetches_a_token_then_uses_it() {
         ("200 OK", r#"{"resourceType":"Patient"}"#.to_string()),
     ]);
     let profile = Profile::parse(&format!(
-        r#"{{"base_url":"{base}/fhir","auth":{{"type":"smart_backend","token_url":"{base}/token",
+        r#"{{"base_url":"{base}/fhir","auth":{{"type":"oauth_client_secret","token_url":"{base}/token",
         "client_id_env":"FHIR_ID","client_secret_env":"FHIR_SECRET","scope":"system/*.read"}}}}"#
     ))
     .unwrap();
@@ -162,6 +162,7 @@ fn smart_backend_fetches_a_token_then_uses_it() {
     assert!(seen[1].contains("Bearer tok123"), "{}", seen[1]);
 }
 
+/// Also a profile written with the earlier name `smart_backend` (T812).
 #[test]
 fn token_failure_surfaces_as_a_typed_error() {
     let (base, server) = serve(vec![(

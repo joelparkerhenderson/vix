@@ -33,7 +33,7 @@ mod panel;
 mod path;
 mod view;
 
-pub use ack::{Ack, AckCode, control_id_of};
+pub use ack::{Ack, AckCode, Correlation, StageOutcome, control_id_of};
 pub use charset::{
     Charset, Declared, Decoded, Reply, Unencodable, WireError, decode_message, encode_message,
     hex_dump,

@@ -45,6 +45,15 @@ this crate and its App glue:
   `pretty` renders the rows as text.
 - `Ack::from_message` reads `MSA-1` (`AA/AE/AR/CA/CE/CR` -> `AckCode`, with
   `is_accept`/`is_nak`/`is_commit_stage`), `MSA-2`, `MSA-3` and the first `ERR` code.
+- **Acknowledgement stages (T808).** `AckCode::commit_outcome` and
+  `AckCode::application_outcome` give a `StageOutcome` (`Accepted`, `Error`,
+  `Rejected`, `NotReported`, `Unrecognized`) for each stage separately:
+  `CA/CE/CR` report only the commit stage (application `NotReported`),
+  `AA/AE/AR` only the application stage (commit `NotReported`), any other
+  code `Unrecognized` for both. `Ack::correlation(sent_id)` compares `MSA-2`
+  with the sent `MSH-10`: `Matches`, `Missing` (empty or absent `MSA-2`),
+  `Differs`, or `Unchecked` (the message sent had no `MSH-10`); only
+  `Matches` agrees with `Ack::acknowledges`.
 - `Panel` is the overlay's state: all rows, a case-insensitive filter over label
   and value, and a highlight/scroll over the filtered rows via `vix-list-state`.
   `Panel::open(msg, cursor_line)` starts on the segment at the cursor.
@@ -110,11 +119,16 @@ stable `code()` the App maps to a translated message.
   one); on Enter validate the endpoint, then send on a background thread. The
   outcome comes back over a channel polled each event-loop tick (`poll_hl7`, the
   same shape as `poll_http`). A reply opens in a **read-only** tab titled with
-  the endpoint, holding an acknowledgement summary line, a character-set line
+  the endpoint, holding an acknowledgement summary line, three outcome lines
+  (T808: the `MSA-2` check, the commit stage and the application stage, each
+  labelled on its own line from the matrix above, so a commit-only `CA` reads
+  as "application stage: not reported"), a character-set line
   (the reply's `MSH-18`, or that none was declared, plus the count of
   undecodable bytes when there are any), the numbered view of the reply and its
-  original bytes as a hex dump; the status line shows the ack code. A failure
-  shows a translated error and opens no tab.
+  original bytes as a hex dump; the status line shows the ack code. The status
+  line is never success unless `MSA-2` matches: an empty `MSA-2` says the
+  reply names no message, a different one names both ids. A failure (including
+  no reply within the reply timeout) shows a translated error and opens no tab.
 - **Character sets** (T809): the message is encoded in the set its `MSH-18`
   declares (`encode_message`). An unsupported declaration is refused before
   anything is sent, with a status line naming it and the supported sets; a
@@ -127,13 +141,16 @@ stable `code()` the App maps to a translated message.
 
 Unit tests in each module; `crates/vix-hl7/tests/robustness.rs` (proptest: parse/escape/path
 never panic, ER7 and MLLP round-trip); `crates/vix-hl7/tests/loopback.rs` (feature `net`: an
-in-test server thread on `127.0.0.1` acknowledges, rejects, hangs up and stalls);
+in-test server thread on `127.0.0.1` acknowledges, rejects, hangs up and stalls,
+and runs the acknowledgement outcome matrix over the wire: matching, missing and
+differing `MSA-2`, and every `AA/AE/AR/CA/CE/CR` stage pair);
 `crates/vix-hl7/tests/wire_fixtures.rs` (hand-written wire fixtures in UTF-8,
 8859/1, 8859/15 and ASCII, checked against `encode_message`/`decode_message`
 and against a second, independent reference codec in the test file; every byte
 of the one-byte sets; a proptest that the two codecs agree on any text);
 `tui/tests/integration/hl7.rs` (the overlay and the whole send flow through the
-real `App`).
+real `App`, including the outcome matrix as reply-tab lines and status, and a
+silent peer timing out with no tab).
 
 ## Not done
 
