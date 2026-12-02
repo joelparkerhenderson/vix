@@ -101,6 +101,7 @@ their defaults, so it is safe to delete or hand-edit.
 | `persistent_undo` | bool | `true`   | Persist each file's undo tree across sessions, restored when the content still matches. |
 | `hot_exit` | bool | `true` | Back up unsaved buffers while idle and on quit, and offer them back (with a diff) when the file is next opened. A clean save deletes the backup. See [Hot exit](../undo-store/index.md#hot-exit). |
 | `large_file_mb` | int | `50` | Ask before opening a file larger than this many megabytes (`0`: no limit of your own; a file over 500 MiB always asks, with a memory warning, and one over 1 GiB opens in the Large File Viewer). |
+| `stall_threshold_ms` | int | `500` | An input that takes longer than this many milliseconds to reach the screen is recorded as a stall: one line in `stalls.log` in Vix's state directory (`~/.local/state/vix/`), never sent anywhere, and a note in Messages the first time in a session. `0` turns the record off. See [Performance](../performance/index.md#the-stall-record-t921). |
 | `read_only_paths` | list of strings | Cargo registry/git, `~/.rustup`, `/nix/store`, Homebrew Cellar, `node_modules`, `site-packages` | Path globs that open read-only (`~/` is home, `**` spans directories). **View → Editor → Read-Only** unlocks a tab. |
 | `ephemeral_paths` | list of strings | `["**/.git/**"]` | Path globs the session never records, such as `COMMIT_EDITMSG`. |
 | `restore_session` | bool | `true`   | Reopen the previous session (files, focus, cursors) when launched in a workspace with no file argument. |

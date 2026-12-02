@@ -893,6 +893,11 @@ pub struct EditorBehaviorSettings {
     /// sets no limit of its own. A file over 500 MiB always asks, with a memory
     /// warning, and one over 1 GiB opens in the Large File Viewer (T830).
     pub large_file_mb: u64,
+    /// How long, in milliseconds, an input may take to reach the screen before
+    /// Vix records it as a stall (T921): one line in `stalls.log` in Vix's
+    /// state directory, local only, and a note in Messages the first time in a
+    /// session. `0` turns the record off.
+    pub stall_threshold_ms: u64,
     /// Path globs that open read-only (T662): dependency and toolchain sources
     /// Go to Definition lands in. `~/` is the home directory and `**` spans
     /// directories; View → Read Only still unlocks a tab.
@@ -927,6 +932,7 @@ impl Default for EditorBehaviorSettings {
             persistent_undo: true,
             local_history_keep: 50,
             large_file_mb: 50,
+            stall_threshold_ms: 500,
             read_only_paths: default_read_only_paths(),
             ephemeral_paths: vec!["**/.git/**".to_string()],
         }

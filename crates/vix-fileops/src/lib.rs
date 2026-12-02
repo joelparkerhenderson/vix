@@ -665,21 +665,15 @@ fn rename_would_change_identity(_target: &Path, _tmp: &fs::File) -> bool {
     false
 }
 
-/// The directory holding pre-save copies of files that were written in place:
-/// `$XDG_STATE_HOME/vix/recovery`, else `~/.local/state/vix/recovery`. `None`
-/// when no home directory is known. With the `isolated-user-dirs` feature
-/// (tests only) it is under the per-process stand-in home instead, so a test
-/// save never leaves a copy in the real one.
+/// Vix's state directory: `$XDG_STATE_HOME/vix`, else `~/.local/state/vix`.
+/// `None` when no home directory is known. With the `isolated-user-dirs`
+/// feature (tests only) it is under the per-process stand-in home instead,
+/// so a test never writes to the real one.
 #[must_use]
-pub fn recovery_dir() -> Option<PathBuf> {
+pub fn state_dir() -> Option<PathBuf> {
     #[cfg(any(test, feature = "isolated-user-dirs"))]
     {
-        Some(
-            user_dirs::isolated_root()
-                .join("state")
-                .join("vix")
-                .join("recovery"),
-        )
+        Some(user_dirs::isolated_root().join("state").join("vix"))
     }
     #[cfg(not(any(test, feature = "isolated-user-dirs")))]
     {
@@ -691,8 +685,16 @@ pub fn recovery_dir() -> Option<PathBuf> {
                     .filter(|v| !v.is_empty())
                     .map(|h| PathBuf::from(h).join(".local").join("state"))
             })?;
-        Some(base.join("vix").join("recovery"))
+        Some(base.join("vix"))
     }
+}
+
+/// The directory holding pre-save copies of files that were written in place:
+/// `recovery` under [`state_dir`] (`$XDG_STATE_HOME/vix/recovery`, else
+/// `~/.local/state/vix/recovery`). `None` when no home directory is known.
+#[must_use]
+pub fn recovery_dir() -> Option<PathBuf> {
+    state_dir().map(|d| d.join("recovery"))
 }
 
 /// Write `data` over `target` in place, first copying the existing contents to

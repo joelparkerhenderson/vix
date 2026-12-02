@@ -29,6 +29,7 @@ use crate::app::{App, AppFlags};
 use crate::cli::Cli;
 use crate::profile::{Phase, Profiler};
 use crate::settings::{Settings, TerminalCursor};
+use crate::stall::StallWatch;
 use crate::ui;
 
 /// Ask the terminal for its background colour (OSC 11) and classify it,
@@ -412,9 +413,21 @@ fn draw(terminal: &mut ratatui::DefaultTerminal, app: &mut App) -> io::Result<()
 }
 
 /// Record one timed event-loop phase when profiling is enabled.
-fn record_phase(profiler: &mut Option<&mut Profiler>, phase: Phase, start: Instant) {
+fn record_phase(profiler: &mut Option<&mut Profiler>, phase: Phase, took: Duration) {
     if let Some(p) = profiler.as_deref_mut() {
-        p.record(phase, start.elapsed());
+        p.record(phase, took);
+    }
+}
+
+/// Close the input waiting for this frame in the always-on stall watch
+/// (T921) and record it when it was slower than `stall_threshold_ms`.
+fn record_stall(app: &mut App, watch: &mut StallWatch) {
+    if !watch.is_pending() {
+        return;
+    }
+    let threshold = Duration::from_millis(app.settings.editor_behavior.stall_threshold_ms);
+    if let Some(stall) = watch.frame_drawn(Instant::now(), threshold, app.stall.last_action()) {
+        app.record_stall(&stall);
     }
 }
 
@@ -428,12 +441,22 @@ fn record_frame_drawn(profiler: &mut Option<&mut Profiler>) {
 }
 
 /// Record input arrival (excluding resizes) and dispatch one terminal event.
-fn dispatch_profiled_event(app: &mut App, event: Event, profiler: &mut Option<&mut Profiler>) {
+fn dispatch_profiled_event(
+    app: &mut App,
+    event: Event,
+    profiler: &mut Option<&mut Profiler>,
+    watch: &mut StallWatch,
+) {
     // A resize only redraws; it is not something a user waits on.
-    if !matches!(event, Event::Resize(..))
-        && let Some(p) = profiler.as_deref_mut()
-    {
-        p.input_read(Instant::now());
+    if !matches!(event, Event::Resize(..)) {
+        let now = Instant::now();
+        if let Some(p) = profiler.as_deref_mut() {
+            p.input_read(now);
+        }
+        if !watch.is_pending() {
+            app.stall.begin_input();
+            watch.input_read(now, crate::stall::Seen::of(&event));
+        }
     }
     handle_event(app, event);
 }
@@ -455,15 +478,22 @@ fn event_loop(
     // The cursor mode the terminal was last set up for, so a change made
     // from View → Accessibility (or a reloaded config) applies at once.
     let mut cursor_mode = app.settings.accessibility.terminal_cursor;
+    // Always on, unlike the profiler (T921): a few additions per frame.
+    let mut watch = StallWatch::new();
     loop {
         // Background work shared with the GUI front end (`App::tick`).
         let start = Instant::now();
         app.tick();
-        record_phase(&mut profiler, Phase::Tick, start);
+        let took = start.elapsed();
+        record_phase(&mut profiler, Phase::Tick, took);
+        watch.ticked(took);
         let start = Instant::now();
         draw(terminal, app)?;
-        record_phase(&mut profiler, Phase::Draw, start);
+        let took = start.elapsed();
+        record_phase(&mut profiler, Phase::Draw, took);
+        watch.drawn(took);
         record_frame_drawn(&mut profiler);
+        record_stall(app, &mut watch);
         if app.flags.contains(AppFlags::SHOULD_QUIT) {
             return Ok(());
         }
@@ -480,7 +510,7 @@ fn event_loop(
             // the wheel. Bounded, so a flood of input still lets frames out.
             let mut handled = 0_usize;
             while let Some(event) = next.take() {
-                dispatch_profiled_event(app, event, &mut profiler);
+                dispatch_profiled_event(app, event, &mut profiler, &mut watch);
                 handled = handled.saturating_add(1);
                 if handled < MAX_EVENTS_PER_FRAME
                     && start.elapsed() < MAX_EVENT_BURST
@@ -490,7 +520,9 @@ fn event_loop(
                     next = Some(event::read()?);
                 }
             }
-            record_phase(&mut profiler, Phase::Input, start);
+            let took = start.elapsed();
+            record_phase(&mut profiler, Phase::Input, took);
+            watch.handled(took);
         }
         let mode = app.settings.accessibility.terminal_cursor;
         if let Some(style) = cursor_shape_change(cursor_mode, mode) {
@@ -1066,14 +1098,29 @@ mod tests {
         // Profiler helpers with profiler active and inactive.
         let mut prof = Profiler::new(dir.join("prof.txt"));
         let mut opt = Some(&mut prof);
-        record_phase(&mut opt, Phase::Tick, Instant::now());
+        let mut watch = StallWatch::new();
+        record_phase(&mut opt, Phase::Tick, Duration::from_micros(5));
+        dispatch_profiled_event(&mut app, Event::Resize(80, 24), &mut opt, &mut watch);
+        assert!(
+            !watch.is_pending(),
+            "a resize is not an input anyone waits on"
+        );
         dispatch_profiled_event(
             &mut app,
             Event::Key(KeyEvent::new(KeyCode::Char('a'), KeyModifiers::NONE)),
             &mut opt,
+            &mut watch,
         );
-        dispatch_profiled_event(&mut app, Event::Resize(80, 24), &mut opt);
+        assert!(watch.is_pending());
         record_frame_drawn(&mut opt);
+        // The stall record is off at 0 ms, so this closes the input without
+        // depending on how fast the machine is (T921).
+        app.settings.editor_behavior.stall_threshold_ms = 0;
+        app.stall.log = Some(dir.join("stalls.log"));
+        record_stall(&mut app, &mut watch);
+        assert!(!watch.is_pending());
+        assert!(!dir.join("stalls.log").exists());
+        record_stall(&mut app, &mut watch);
         finish_profiler(Some(&prof));
         finish_profiler(None);
         assert!(dir.join("prof.txt").is_file());

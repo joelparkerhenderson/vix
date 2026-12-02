@@ -21,7 +21,7 @@ Several requests per buffer, separated by `###` lines; the action sends the one 
 - `{{$aadToken [resource] [tenantid:ID]}}`: runs `az account get-access-token --resource R [--tenant T] --query accessToken --output tsv` as an argv array (never a shell; arguments are limited to `[A-Za-z0-9-._:/@]` and may not start with `-`). The token stays in memory: no cache, no log, no disk, and errors carry nothing the CLI printed. A missing `az` is `VarError::AzureCliMissing`, shown as a translated install hint.
 - XML chaining: `{{name.response.body.//xpath}}` (any body path starting with `/`) evaluates an XPath subset with `roxmltree` (MIT OR Apache-2.0; DTDs are refused, so no entity expansion): absolute `/` and `//` steps, name tests on the local name, `*`, `.`, `text()`, `@attr`, and the predicates `[n]`, `[@a]`, `[@a='v']`. The result is the first match's text.
 
-Not yet: `$aadToken` blocks the UI thread for the CLI call (about a second); there is no `$aadV2Token`, token caching, or full XPath (functions, axes, unions).
+Not yet: `$aadToken` blocks the UI thread for the CLI call (about a second; see the [inventory of blocking work](../../../spec/test/index.md#blocking-work-on-the-input-thread-t922)); there is no `$aadV2Token`, token caching, or full XPath (functions, axes, unions).
 
 ## Redirects and credential headers
 
