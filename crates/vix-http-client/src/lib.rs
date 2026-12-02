@@ -158,10 +158,63 @@ pub enum HttpError {
     UnsupportedScheme(String),
     /// The request couldn't be built (a malformed method, URL or header).
     InvalidRequest(String),
-    /// The request never got a reply: DNS, connection or TLS failure.
+    /// The request got no reply, and it may have reached the server: the
+    /// connection broke or was refused after it was made. A failure before
+    /// any connection is [`HttpError::NotConnected`] (T807).
     Transport(String),
     /// A connect or read timeout (see [`Timeouts`]) ran out (T848).
     Timeout(String),
+    /// No connection was made, so no byte of the request was sent (T807):
+    /// the host was not found, the connection was refused or failed, or a
+    /// TLS or proxy requirement stopped it.
+    NotConnected(String),
+}
+
+impl HttpError {
+    /// Whether the request certainly never reached the server (T807): it was
+    /// refused before sending ([`HttpError::UnsupportedScheme`],
+    /// [`HttpError::InvalidRequest`]), no connection was made
+    /// ([`HttpError::NotConnected`]), or the connect timeout ran out
+    /// (resolving the host or opening the connection).
+    ///
+    /// `false` means the server may have received the request, so a write
+    /// may have been applied: a [`HttpError::Transport`] failure, or a
+    /// timeout after the connection was made. The answer errs that way: a
+    /// failure that cannot be placed counts as possibly sent.
+    #[must_use]
+    pub fn not_sent(&self) -> bool {
+        match self {
+            Self::UnsupportedScheme(_) | Self::InvalidRequest(_) | Self::NotConnected(_) => true,
+            Self::Timeout(stage) => {
+                *stage == ureq::Timeout::Resolve.to_string()
+                    || *stage == ureq::Timeout::Connect.to_string()
+            }
+            Self::Transport(_) => false,
+        }
+    }
+}
+
+/// Whether `e` happened before any connection was made (T807), so nothing
+/// of the request was written. Anything else may have reached the server.
+fn never_connected(e: &ureq::Error) -> bool {
+    match e {
+        ureq::Error::HostNotFound
+        | ureq::Error::ConnectionFailed
+        | ureq::Error::BadUri(_)
+        | ureq::Error::Http(_)
+        | ureq::Error::InvalidProxyUrl
+        | ureq::Error::RequireHttpsOnly(_)
+        | ureq::Error::TlsRequired
+        | ureq::Error::ConnectProxyFailed(_) => true,
+        ureq::Error::Io(io) => matches!(
+            io.kind(),
+            std::io::ErrorKind::ConnectionRefused
+                | std::io::ErrorKind::AddrNotAvailable
+                | std::io::ErrorKind::NetworkUnreachable
+                | std::io::ErrorKind::HostUnreachable
+        ),
+        _ => false,
+    }
 }
 
 impl std::fmt::Display for HttpError {
@@ -170,7 +223,9 @@ impl std::fmt::Display for HttpError {
             Self::UnsupportedScheme(url) => {
                 write!(f, "unsupported URL scheme (only http/https): {url}")
             }
-            Self::InvalidRequest(why) | Self::Transport(why) => f.write_str(why),
+            Self::InvalidRequest(why) | Self::Transport(why) | Self::NotConnected(why) => {
+                f.write_str(why)
+            }
             Self::Timeout(why) => write!(f, "timed out: {why}"),
         }
     }
@@ -338,6 +393,7 @@ fn run_request(
     match agent.run(request) {
         Ok(resp) => Ok(resp),
         Err(ureq::Error::Timeout(stage)) => Err(HttpError::Timeout(stage.to_string())),
+        Err(e) if never_connected(&e) => Err(HttpError::NotConnected(e.to_string())),
         Err(e) => Err(HttpError::Transport(e.to_string())),
     }
 }
@@ -677,13 +733,47 @@ mod net_tests {
     }
 
     #[test]
-    fn a_refused_connection_is_a_transport_error() {
+    fn a_refused_connection_was_never_sent() {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let url = format!("http://{}/", listener.local_addr().unwrap());
         drop(listener);
         let err = send_response(&get(&url)).unwrap_err();
-        assert!(matches!(err, HttpError::Transport(_)), "{err}");
+        assert!(matches!(err, HttpError::NotConnected(_)), "{err}");
+        assert!(err.not_sent(), "T807: refused means nothing was sent");
         assert_ne!(err.to_string(), "");
+    }
+
+    /// T807: a server that takes the request and drops the connection
+    /// without answering may have acted on it, so the request counts as sent.
+    #[test]
+    fn a_dropped_connection_after_sending_may_have_been_received() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}/", listener.local_addr().unwrap());
+        let server = std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            let mut buf = [0_u8; 4096];
+            let _ = std::io::Read::read(&mut stream, &mut buf);
+        });
+        let err = send_response(&get(&url)).unwrap_err();
+        server.join().unwrap();
+        assert!(!err.not_sent(), "{err:?}");
+    }
+
+    #[test]
+    fn which_failures_count_as_never_sent() {
+        assert!(HttpError::UnsupportedScheme("file:///".into()).not_sent());
+        assert!(HttpError::InvalidRequest("bad".into()).not_sent());
+        assert!(HttpError::NotConnected("refused".into()).not_sent());
+        assert!(HttpError::Timeout(ureq::Timeout::Connect.to_string()).not_sent());
+        assert!(HttpError::Timeout(ureq::Timeout::Resolve.to_string()).not_sent());
+        assert!(!HttpError::Timeout(ureq::Timeout::RecvResponse.to_string()).not_sent());
+        assert!(!HttpError::Timeout(ureq::Timeout::PerRead.to_string()).not_sent());
+        assert!(!HttpError::Transport("reset".into()).not_sent());
+        assert_eq!(HttpError::NotConnected("why".into()).to_string(), "why");
+        assert!(!never_connected(&ureq::Error::Io(std::io::Error::from(
+            std::io::ErrorKind::ConnectionReset
+        ))));
+        assert!(never_connected(&ureq::Error::HostNotFound));
     }
 
     #[test]

@@ -25,6 +25,8 @@ fn with_state(status: u16, body: &str, paging: bool, state: BodyState) -> Reply 
         body: body.to_string(),
         paging,
         state,
+        etag: None,
+        exchange: None,
     }
 }
 
@@ -180,13 +182,14 @@ fn polling_reports_a_dropped_worker_and_shows_a_finished_one() {
     assert!(a.fhir_rx.is_none());
     assert_eq!(a.status, t!("status.fhir_done", status = 200).to_string());
 
-    // A worker that vanished without answering is a transport error.
+    // A worker that vanished without answering may have sent its request:
+    // the outcome is unknown (T807).
     let (tx, rx) = std::sync::mpsc::channel::<Result<Reply, FhirError>>();
     a.fhir_rx = Some(rx);
     drop(tx);
     a.poll_fhir();
     assert!(a.fhir_rx.is_none());
-    assert!(error_text(&a, &FhirError::Transport.to_string()));
+    assert!(error_text(&a, &FhirError::OutcomeUnknown.to_string()));
 
     // A failure from the worker is logged too.
     let (tx, rx) = std::sync::mpsc::channel();
@@ -396,4 +399,157 @@ fn outcome_text_lists_issues_with_their_locations() {
         !lines[3].starts_with(' ') && !lines[3].contains(": "),
         "no detail, no colon"
     );
+}
+
+fn exchange(interaction: Interaction, target: &str) -> Exchange {
+    Exchange {
+        interaction,
+        target: target.to_string(),
+        destination: "https://example.org/fhir".to_string(),
+        if_match: None,
+    }
+}
+
+fn answered(status: u16, body: &str, etag: Option<&str>, ex: Exchange) -> Reply {
+    Reply {
+        status,
+        body: body.to_string(),
+        paging: false,
+        state: BodyState::Complete,
+        etag: etag.map(String::from),
+        exchange: Some(ex),
+    }
+}
+
+/// T807: versions are remembered per `Type/id` from successful replies,
+/// forgotten after a delete, and an update's body version wins over them.
+#[test]
+fn versions_are_remembered_per_resource_and_the_body_wins() {
+    let mut a = app_at(&temp("r4-fhir-versions"));
+    let patient = r#"{"resourceType":"Patient","id":"1"}"#;
+    a.fhir_show(answered(
+        200,
+        patient,
+        Some("W/\"2\""),
+        exchange(Interaction::Read, "Patient/1"),
+    ));
+    assert_eq!(
+        a.fhir_net.versions.get("Patient/1").map(String::as_str),
+        Some("W/\"2\"")
+    );
+    assert_eq!(
+        a.status,
+        t!(
+            "status.fhir_done_version",
+            status = 200,
+            version = "W/\"2\""
+        )
+        .to_string()
+    );
+    // A failed reply records nothing.
+    a.fhir_show(answered(
+        404,
+        OUTCOME,
+        Some("W/\"9\""),
+        exchange(Interaction::Read, "Patient/1"),
+    ));
+    assert_eq!(
+        a.fhir_net.versions.get("Patient/1").map(String::as_str),
+        Some("W/\"2\"")
+    );
+    // A created resource is keyed by its own type and id.
+    a.fhir_show(answered(
+        201,
+        r#"{"resourceType":"Patient","id":"new"}"#,
+        Some("W/\"1\""),
+        exchange(Interaction::Create, "Patient"),
+    ));
+    assert!(a.fhir_net.versions.contains_key("Patient/new"));
+
+    let spec = |body: &str| {
+        Spec::parse_command("update Patient/1")
+            .unwrap()
+            .with_body(body.to_string())
+    };
+    assert_eq!(
+        a.fhir_known_version(&spec(patient)).as_deref(),
+        Some("W/\"2\"")
+    );
+    assert_eq!(
+        a.fhir_known_version(&spec(
+            r#"{"resourceType":"Patient","id":"1","meta":{"versionId":"1"}}"#
+        ))
+        .as_deref(),
+        Some("W/\"1\""),
+        "the version the edits started from"
+    );
+
+    // A delete forgets it.
+    a.fhir_show(answered(
+        204,
+        "",
+        None,
+        exchange(Interaction::Delete, "Patient/1"),
+    ));
+    assert!(!a.fhir_net.versions.contains_key("Patient/1"));
+    assert_eq!(a.fhir_known_version(&spec(patient)), None);
+}
+
+/// T807: a conflict without a version names the operation; a read that
+/// fails is reported as before, not as a write.
+#[test]
+fn conflicts_and_failures_name_what_was_sent() {
+    let mut a = app_at(&temp("r4-fhir-conflicts"));
+    a.fhir_show(answered(
+        409,
+        OUTCOME,
+        None,
+        exchange(Interaction::Create, "Patient"),
+    ));
+    let text = t!(
+        "status.fhir_conflict_unversioned",
+        operation = "create Patient",
+        status = 409
+    )
+    .to_string();
+    assert_eq!(a.status, text);
+    assert!(warned(&a, &text));
+    // A 409 on a read is not a write conflict.
+    a.fhir_show(answered(
+        409,
+        OUTCOME,
+        None,
+        exchange(Interaction::Read, "Patient/1"),
+    ));
+    assert_ne!(a.status, text);
+
+    a.fhir_failed(
+        &FhirError::OutcomeUnknown,
+        Some(&exchange(Interaction::Read, "Patient/1")),
+    );
+    assert!(error_text(&a, &FhirError::OutcomeUnknown.to_string()));
+    a.fhir_failed(&FhirError::Transport, None);
+    assert!(error_text(&a, &FhirError::Transport.to_string()));
+
+    // A key other than y/n/Esc leaves the write confirmation open.
+    a.confirm = Some(crate::app::Confirm {
+        message: String::new(),
+        paths: Vec::new(),
+        kind: ConfirmKind::FhirWrite,
+    });
+    assert!(a.fhir_confirm_key(KeyEvent::new(
+        KeyCode::Char('x'),
+        vix_input::KeyModifiers::NONE
+    )));
+    assert!(a.confirm.is_some());
+    // `y` with nothing pending just closes it.
+    assert!(a.fhir_confirm_key(KeyEvent::new(
+        KeyCode::Char('y'),
+        vix_input::KeyModifiers::NONE
+    )));
+    assert!(a.confirm.is_none());
+    assert!(!a.fhir_confirm_key(KeyEvent::new(
+        KeyCode::Char('y'),
+        vix_input::KeyModifiers::NONE
+    )));
 }

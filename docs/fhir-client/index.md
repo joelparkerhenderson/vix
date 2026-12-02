@@ -75,6 +75,31 @@ validated, and a create/update body must be a JSON object whose `resourceType`
 matches the line (and, for update, whose `id` matches the URL) before anything
 is sent.
 
+**Writes ask first.** `create`, `update` and `delete` show the operation and
+the server's base URL and wait for `y` (`n` or Esc sends nothing), for example
+`Send update Patient/7 to https://fhir.example.com/r4, applied only if it is
+still at version W/"3"? (y: send, n: cancel)`.
+
+**Version-aware updates.** Vix keeps the `ETag` a server sends with a resource
+(shown on the status line as `version W/"3"`) and sends it back as `If-Match`
+on an update, so the server applies the update only if nobody changed the
+resource in between. The version comes from the buffer's own
+`meta.versionId` when it has one (the version your edits started from), else
+from the last read of the same `Type/id` in this session. If the server says
+the version is stale (`412`, or `409`), the status line and Messages say
+there is a conflict: nothing was overwritten and your edited buffer is
+untouched; read the resource again and compare. An update with no known
+version says, before sending, that it replaces whatever the server holds.
+
+**Not sent vs. unknown.** A request Vix refuses (a bad command, a body that
+does not match it, a missing credential) or one that could not connect was
+**not sent**. A request that was sent but got no reply (the connection
+dropped, the server went silent) has an **unknown outcome**: the server may
+have applied it, so read the resource before trying again. Only one FHIR
+exchange runs at a time; while it does, the status line names it and its
+server, and pressing Enter on another request (or the same write again) is
+refused rather than sending a second copy.
+
 The request is sent on a background thread. The response opens in a new
 **untitled JSON tab**:
 
@@ -126,9 +151,10 @@ FHIR data is protected health information, so by default Vix:
   paths only;
 - keeps **tokens in memory for one request** and never writes them anywhere;
   the `Secret` type prints as `Secret(***)`;
-- puts **no URL, body or token in a status or error message** — a network
-  failure just says the server could not be reached, because a search URL can
-  contain a patient's name.
+- puts **no request URL, body or token in a status or error message** — a
+  network failure just says the server could not be reached (or that the
+  outcome is unknown), because a search URL can contain a patient's name.
+  Writes name only the profile's base URL and the `Type/id` you typed.
 
 Anything you save from a tab (Save As) is, of course, then on disk: Save As
 is the one deliberate export, and it writes the tab exactly as shown —

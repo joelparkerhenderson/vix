@@ -8,9 +8,9 @@
 //! reading `std::env` directly, which keeps credential resolution testable and
 //! lets the host decide what is visible. Spec: `crates/vix-fhir/spec/index.md`.
 
-use vix_http_client::{Request, Response, Timeouts, rest, send_response, send_response_capped};
+use vix_http_client::{HttpError, Request, Response, rest, send_response, send_response_capped};
 
-pub use vix_http_client::{BodyState, CappedResponse};
+pub use vix_http_client::{BodyState, CappedResponse, Timeouts};
 
 use crate::{BuiltRequest, FhirError, Profile, Secret, parse_token_response};
 
@@ -59,15 +59,29 @@ pub fn fetch_token(
 /// `OperationOutcome` worth showing).
 ///
 /// # Errors
-/// Any error of [`fetch_token`] / [`Profile::bearer`], and
-/// [`FhirError::Transport`] when the server cannot be reached.
+/// Any error of [`fetch_token`] / [`Profile::bearer`],
+/// [`FhirError::Transport`] when the server could not be reached (nothing
+/// was sent), and [`FhirError::OutcomeUnknown`] when the request may have
+/// reached it but no reply came back (T807).
 pub fn execute(
     profile: &Profile,
     built: &BuiltRequest,
     env: &dyn Fn(&str) -> Option<String>,
 ) -> Result<Response, FhirError> {
     let req = authorized(profile, built, env)?;
-    send_response(&req).map_err(|_| FhirError::Transport)
+    send_response(&req).map_err(|e| delivery_error(&e))
+}
+
+/// A wire failure as the FHIR error that says whether the request was sent
+/// (T807): certainly not sent is [`FhirError::Transport`]; anything else
+/// (the connection broke after it was made, a reply that never came) is
+/// [`FhirError::OutcomeUnknown`], because a write may have been applied.
+fn delivery_error(e: &HttpError) -> FhirError {
+    if e.not_sent() {
+        FhirError::Transport
+    } else {
+        FhirError::OutcomeUnknown
+    }
 }
 
 /// [`execute`], reading at most `max_body` bytes of the reply and saying
@@ -84,8 +98,23 @@ pub fn execute_capped(
     env: &dyn Fn(&str) -> Option<String>,
     max_body: u64,
 ) -> Result<CappedResponse, FhirError> {
+    execute_capped_with(profile, built, env, max_body, Timeouts::DEFAULT)
+}
+
+/// [`execute_capped`] with explicit `timeouts` (tests shorten the read
+/// timeout to exercise a server that takes a request and never answers).
+///
+/// # Errors
+/// As [`execute`].
+pub fn execute_capped_with(
+    profile: &Profile,
+    built: &BuiltRequest,
+    env: &dyn Fn(&str) -> Option<String>,
+    max_body: u64,
+    timeouts: Timeouts,
+) -> Result<CappedResponse, FhirError> {
     let req = authorized(profile, built, env)?;
-    send_response_capped(&req, Timeouts::DEFAULT, max_body).map_err(|_| FhirError::Transport)
+    send_response_capped(&req, timeouts, max_body).map_err(|e| delivery_error(&e))
 }
 
 /// `built` as a wire request, with the profile's credential attached.
