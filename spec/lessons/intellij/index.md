@@ -186,7 +186,7 @@ feedback. GitHub therefore reports the licence as `NOASSERTION`.
 
 | Rank | Lesson | Vix today | Proposal | Value | Effort | Task |
 | ---: | --- | --- | --- | --- | --- | --- |
-| 1 | Specs link tests, and a test checks the links | Only [`spec/acceptance`](../../acceptance/index.md) is checked (`tui/tests/acceptance_links.rs`); 121 spec files hold backticked `module::name` paths, many of them test names, with no check | A repository check that every test a spec names exists, and an `Untested:` marker for a requirement with no test | High | Low–medium | T920 |
+| 1 | Specs link tests, and a test checks the links | Only [`spec/acceptance`](../../acceptance/index.md) is checked (`tui/tests/acceptance_links.rs`); 121 spec files hold backticked `module::name` paths, many of them test names, with no check | A repository check that every test a spec names exists, and an `Untested:` marker for a requirement with no test | High | Low–medium | T920 (done) |
 | 2 | An always-on stall record | `VIX_PROFILE` is opt-in ([performance](../../../docs/performance/index.md#profiling-a-session-vix_profile)); specs still list work on the UI thread (Git for agent worktrees, agent saves, `$aadToken`) | Record any input that takes over a threshold to reach the screen, with its action id, in a local log and in Messages; no network | High | Medium | T921 |
 | 3 | A written list of blocking work on the input thread | Scattered "UI thread" notes in specs | One inventory, checked by a test like `spawn_sites.rs`, each entry with a task or a reason | High | Low | T922 |
 | 4 | Escape and focus rules for every overlay | Action sweep presses Esc twice and checks no panic | Every overlay closes on one Esc and gives focus back to the pane that had it | Medium–high | Low | T925 |

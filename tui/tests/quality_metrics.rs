@@ -8,7 +8,7 @@
 )]
 
 #[path = "support/quality_metrics.rs"]
-mod metrics;
+pub(crate) mod metrics;
 
 use metrics::{
     Catalog, add_catalog_file, allowlist, count_file, mask, percent, round_to, rounded_lines,
