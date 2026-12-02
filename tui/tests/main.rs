@@ -24,6 +24,7 @@ mod script;
 #[path = "support/crate_graph.rs"]
 mod crate_graph;
 
+mod acceptance_links;
 mod action_catalog;
 mod action_sweep;
 mod ai_provider_smoke;

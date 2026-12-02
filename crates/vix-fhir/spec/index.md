@@ -74,6 +74,13 @@ A Bundle can hold records of different people with the same name, and the same `
 
 Nothing is logged, cached to disk or written to the session. Responses open in unsaved tabs; the last response (and, until the viewer opens, its rows) is held in memory only, for the Bundle viewer. A reply over the cap is not kept at all.
 
+## Acceptance tests (T813)
+
+The [App acceptance tests](../../../spec/acceptance/index.md) that keep this spec's promises to other
+features:
+
+- **AT-8**: a FHIR Bundle entry opens in its own path-less tab, and the viewer reopens from it: `bundle_viewer_lists_entries_and_opens_one_in_a_tab`.
+
 ## Checked arithmetic
 
 The crate follows the `rust-checked-arithmetic` spec and, outside tests, denies `arithmetic_side_effects`, `integer_division`, `modulo_arithmetic`, `as_conversions`, `indexing_slicing` and `string_slice` (RCA-ENF-3). The authority slice in URL parsing uses `get`. The five `unwrap_or_default` calls are now explicit: an absent optional text field is the empty string, which this crate already treats as "not stated" (the reference builder tests `is_empty`).

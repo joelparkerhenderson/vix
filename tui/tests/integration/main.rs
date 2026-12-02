@@ -10,6 +10,7 @@
     reason = "tests count and index small fixtures, and build expected text with format! over iterators"
 )]
 
+mod acceptance;
 mod accessibility;
 #[cfg(feature = "ai")]
 mod acp;

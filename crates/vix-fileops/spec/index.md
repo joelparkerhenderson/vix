@@ -374,6 +374,13 @@ file opens in the Large File Viewer instead (T830, `crates/vix-large-file/spec`,
 thresholds").
 
 
+## Acceptance tests (T813)
+
+The [App acceptance tests](../../../spec/acceptance/index.md) that keep this spec's promises to other
+features:
+
+- **AT-5**: a save that fails part-way leaves the buffer dirty and a recovery record, and the next start restores the old bytes: `a_failed_in_place_save_is_restored_after_a_restart`.
+
 ## Checked arithmetic
 
 The crate follows the `rust-checked-arithmetic` spec and, outside tests, denies `arithmetic_side_effects`, `integer_division`, `modulo_arithmetic`, `as_conversions`, `indexing_slicing` and `string_slice` (RCA-ENF-3). Index and slice operations in the streaming reader carry `RCA-EXC-2` expectations that state their proofs (a read returns at most the room it was given, `valid_up_to` is at most the block length, and so on), so no invented fallback remains for them. A byte total that does not fit `u64` refuses the file as too large. `unique_copy_name` returns `Option<PathBuf>`: `None` only if all four billion numbered names are taken, and an existing name is never handed back.

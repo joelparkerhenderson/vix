@@ -155,3 +155,13 @@ instead of a text editor. Image tabs are view-only:
 - `crates/vix-menu/src/lib.rs` lists the File-menu entries (New, Open, Close, Close All Tabs,
   Reopen Closed Tab) and the View-menu Next Tab / Previous Tab entries.
 - `crates/vix-settings/src/lib.rs` defines `preview_tabs` (default on).
+
+## Acceptance tests (T813)
+
+The [App acceptance tests](../../../../spec/acceptance/index.md) that keep this spec's promises to other
+features:
+
+- **AT-2**: a workspace search hit in a file already open with unsaved edits lands in that tab at the match: `acceptance_search_hit_lands_in_the_open_unsaved_tab`.
+- **AT-3**: a task problem opens its file at the reported line and column, in the tab that already holds it with unsaved edits: `acceptance_task_problem_opens_the_open_unsaved_tab_at_its_line`.
+- **AT-6**: a language server's multi-file edit opens as a diff tab, applies only what was previewed and reports the real outcome: `a_previewed_multi_file_edit_applies_what_was_reviewed_and_reports_the_outcome`.
+- **AT-8**: a FHIR Bundle entry opens in its own path-less tab, and the viewer reopens from it: `bundle_viewer_lists_entries_and_opens_one_in_a_tab`.

@@ -373,3 +373,10 @@ offsets; the app renders the box, owns the buffer, and applies the returned text
   `search.workspace_dock`. The Edit → Find submenu is defined by `EDIT_FIND` in
   `crates/vix-menu/src/lib.rs`. The `search` field and `crate::search` re-export (`Field`,
   `SearchBar`) connect the app to `vix-find-panel`.
+
+## Acceptance tests (T813)
+
+The [App acceptance tests](../../spec/acceptance/index.md) that keep this spec's promises to other
+features:
+
+- **AT-2**: a workspace search hit in a file already open with unsaved edits lands in that tab at the match: `acceptance_search_hit_lands_in_the_open_unsaved_tab`.

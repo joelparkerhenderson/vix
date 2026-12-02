@@ -159,6 +159,13 @@ Code: `tui/src/app/file_index.rs` (the walk, the worker, the notice),
 bottom line in `draw_palette` (`tui/src/ui/search.rs`); benchmarks in
 `tui/benches/search_and_palette.rs` (`palette/quick_open`).
 
+## Acceptance tests (T813)
+
+The [App acceptance tests](../../../spec/acceptance/index.md) that keep this spec's promises to other
+features:
+
+- **AT-1**: Find from the menu bar, the command palette and its key is one action, `edit.find`, with one effect: `acceptance_find_from_menu_palette_and_key_is_one_action`.
+
 ## Checked arithmetic
 
 The crate follows the `rust-checked-arithmetic` spec and, outside tests, denies `arithmetic_side_effects`, `integer_division`, `modulo_arithmetic`, `as_conversions`, `indexing_slicing` and `string_slice` (RCA-ENF-3). Fuzzy scoring, history browsing, preview windows and path-target parsing use `get`, iterators and `checked_*`. **Declared (PALETTE-F1):** a relevance score past the top or bottom of the `i32` scale is that extreme; the highlight and history stop at their first and last entries; a preview line past the end of the buffer shows the nearest line (a bound on the display window, not a rewrite of the search result).
