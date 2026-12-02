@@ -542,6 +542,85 @@ fn opening_a_file_looks_up_only_its_own_language_server() {
     fs::remove_dir_all(&dir).ok();
 }
 
+/// A trusted workspace looks up a built-in language server when the first
+/// file of its language opens, never all twelve programs at startup: each
+/// lookup stats every `PATH` entry, tens of milliseconds before the first
+/// screen on a long `PATH` (T830).
+#[test]
+fn a_trusted_workspace_looks_up_each_language_server_when_its_first_file_opens() {
+    thread_local! {
+        static ASKED: std::cell::RefCell<Vec<String>> = const { std::cell::RefCell::new(Vec::new()) };
+    }
+    fn probe(program: &str) -> bool {
+        ASKED.with(|a| a.borrow_mut().push(program.to_string()));
+        program == "rust-analyzer"
+    }
+    let asked = || ASKED.with(|a| a.borrow_mut().drain(..).collect::<Vec<_>>());
+    let dir = unique_dir("lsp-builtin-lazy");
+    let session = dir.join("session.toml");
+    for (name, text) in [
+        ("main.rs", "fn main() {}\n"),
+        ("lib.rs", "pub fn f() {}\n"),
+        ("notes.txt", "x\n"),
+        ("app.py", "print(1)\n"),
+        ("main.go", "package main\n"),
+    ] {
+        fs::write(dir.join(name), text).unwrap();
+    }
+
+    // Trust the workspace the way a user does.
+    let mut app = app_at(&dir).with_session_path(session.clone());
+    app.lsp_probe = Some(|p| p == "rust-analyzer");
+    app.open_initial(&dir.join("main.rs"));
+    app.script_trust_opened_at =
+        std::time::Instant::now().checked_sub(std::time::Duration::from_secs(1));
+    app.on_key(key('y'));
+    assert!(
+        app.lsp.handles(&dir.join("main.rs")),
+        "the open file's server"
+    );
+
+    // The next launch, with a file no built-in serves: no lookup at all.
+    let mut app = app_at(&dir).with_session_path(session);
+    app.lsp_probe = Some(probe);
+    let notes = dir.join("notes.txt");
+    let cli = <crate::cli::Cli as clap::Parser>::try_parse_from(["vix", &*notes.to_string_lossy()])
+        .unwrap();
+    app.start(&cli).unwrap();
+    assert!(app.script_trust.is_none(), "already trusted");
+    assert_eq!(
+        asked(),
+        Vec::<String>::new(),
+        "nothing looked up at startup"
+    );
+    assert!(!app.lsp.is_active());
+
+    // Each language's first file looks up its own server, once.
+    app.open_initial(&dir.join("main.rs"));
+    assert_eq!(asked(), ["rust-analyzer"]);
+    assert!(app.lsp.handles(&dir.join("main.rs")));
+    app.open_initial(&dir.join("lib.rs"));
+    assert_eq!(asked(), Vec::<String>::new(), "rust was looked up already");
+    app.open_initial(&dir.join("app.py"));
+    assert_eq!(
+        asked(),
+        ["pyright-langserver", "basedpyright-langserver", "pylsp"]
+    );
+    assert!(!app.lsp.handles(&dir.join("app.py")), "none installed");
+    app.open_initial(&dir.join("app.py"));
+    assert_eq!(asked(), Vec::<String>::new(), "not found is remembered too");
+
+    // A file made active some other way is looked up before the next poll.
+    app.editor.open(&dir.join("main.go"), false).unwrap();
+    app.poll_lsp();
+    assert_eq!(asked(), ["gopls"]);
+    app.poll_lsp();
+    assert_eq!(asked(), Vec::<String>::new());
+
+    app.lsp.shutdown();
+    fs::remove_dir_all(&dir).ok();
+}
+
 /// The completion, hover and code-action popups draw wide and narrow, with
 /// what they hold on screen; keys move the selection and Esc closes them.
 #[test]

@@ -2275,6 +2275,13 @@ pub struct App {
     /// the built-ins off; `start` sets the real lookup, and tests can set a
     /// stand-in.
     pub(crate) lsp_probe: Option<fn(&str) -> bool>,
+    /// The built-in language servers' state as of the last
+    /// [`App::add_builtin_lsp_servers`]: `None` when this workspace gets
+    /// none (only a trusted local workspace with language servers on does),
+    /// else the languages (`language_id`s) already looked up on `PATH`,
+    /// found or not, so each is looked up once, when its first file opens
+    /// (T830).
+    pub(crate) builtin_lsp: Option<std::collections::HashSet<&'static str>>,
     /// The project settings layer in effect (T627), when this workspace's
     /// `.vix/settings.toml` was merged into [`App::settings`]; `None` when
     /// [`App::settings`] is the user settings alone.
@@ -3207,6 +3214,7 @@ impl App {
             script_trust: None,
             script_trust_opened_at: None,
             lsp_probe: None,
+            builtin_lsp: None,
             project_settings: None,
             replace_confirm: None,
             replace_review: None,
@@ -8403,6 +8411,9 @@ impl App {
     /// definition jumps, completion). Called once per event-loop iteration.
     pub fn poll_lsp(&mut self) {
         self.expire_pending_file_op();
+        // A built-in server is looked up when its language's first file is
+        // active (T830).
+        self.add_builtin_lsp_server_for_active();
         if !self.lsp.is_active() {
             self.completion_due = None;
             return;
@@ -9336,6 +9347,8 @@ impl App {
                 // (not for a preview, such as arrowing through the explorer).
                 if !preview {
                     self.maybe_prompt_lsp_trust(path);
+                    // Trusted already: look up its language's server now.
+                    self.add_builtin_lsp_server_for(path);
                     // An `.ipynb` opens as a notebook (T804).
                     self.notebook_after_open(path);
                 }
