@@ -162,7 +162,7 @@ mod on {
                 return;
             }
             self.pdf.opening.push(canon.clone());
-            self.status = t!("status.pdf_opening", path = path.display()).to_string();
+            self.status = t!("status.pdf_opening", path = self.root_relative(path)).to_string();
             let tx = self.pdf.tx.clone();
             let limits = self.pdf.limits;
             std::thread::spawn(move || {
@@ -225,9 +225,14 @@ mod on {
                             let pages = info.pages;
                             self.editor.open_pdf(&path, PdfDoc::new(bytes, info));
                             self.focus = Focus::Editor;
-                            self.status =
-                                t!("status.pdf_opened", path = path.display(), pages = pages)
-                                    .to_string();
+                            // Workspace-relative, as "Opened …" is: a long absolute
+                            // path pushed the page segment off the status bar.
+                            self.status = t!(
+                                "status.pdf_opened",
+                                path = self.root_relative(&path),
+                                pages = pages
+                            )
+                            .to_string();
                         }
                         Err(e) => self.messages.error(pdf_error_text(&path, &e)),
                     }

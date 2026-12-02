@@ -1893,3 +1893,64 @@ fn code_owners_name_the_nested_owner_of_the_active_file() {
     assert_eq!(app.status, t!("status.code_owners_no_file"));
     fs::remove_dir_all(&dir).ok();
 }
+
+/// Commenting on a review line updates the count the status line shows
+/// (it kept saying "0 comments"), and the review tab, which is no file,
+/// gets no change gutter: in a repository every one of its lines was
+/// marked as added.
+#[cfg(feature = "git")]
+#[test]
+fn a_review_comment_updates_the_status_and_the_review_tab_has_no_gutter() {
+    const DIFF: &str = "\
+diff --git a/a.txt b/a.txt
+--- a/a.txt
++++ b/a.txt
+@@ -1,2 +1,2 @@
+ keep
+-old
++new
+";
+    let dir = unique_dir("ux4-review-status");
+    fs::create_dir_all(&dir).unwrap();
+    let dir = dir.canonicalize().unwrap();
+    init_git_repo(&dir, "Test");
+    fs::write(dir.join("a.txt"), "keep\nold\n").unwrap();
+    commit_all(&dir, "init");
+    let mut app = app_at(&dir);
+    app.refresh_git();
+    app.open_review_from_diff("main..feat", DIFF);
+    app.refresh_git_gutter();
+    assert!(
+        app.editor
+            .active_tab()
+            .unwrap()
+            .editor
+            .gutter_marks()
+            .is_none_or(Vec::is_empty),
+        "no change marks on the review tab"
+    );
+    let row = app
+        .editor
+        .active_tab()
+        .unwrap()
+        .text()
+        .lines()
+        .position(|l| l == "+new")
+        .unwrap();
+    app.editor.goto(row + 1, None, app.layout.editor);
+    app.run_action("git.review_comment");
+    for c in "why?".chars() {
+        app.on_key(key(c));
+    }
+    app.on_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE));
+    assert_eq!(
+        app.status,
+        t!(
+            "status.git_review_opened",
+            range = "main..feat",
+            files = 1,
+            comments = 1
+        )
+        .to_string()
+    );
+}

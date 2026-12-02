@@ -468,3 +468,29 @@ fn no_vscode_files_says_so() {
     assert_eq!(app.status, t!("status.vscode_import_none"));
     let _ = fs::remove_dir_all(&dir);
 }
+
+/// A `.vix/run.toml` that does not parse is reported on the status line as
+/// well as in Messages: Run → Debug Target… seemed to do nothing, the error
+/// being in the (narrow, often scrolled) Messages dock only.
+#[test]
+fn an_invalid_run_toml_is_reported_on_the_status_line() {
+    let dir = unique_dir("ux4-debug-invalid");
+    fs::create_dir_all(dir.join(".vix")).unwrap();
+    fs::write(
+        dir.join(".vix/run.toml"),
+        "[[debug]]\nname = \"demo\"\nadapter_id = \"lldb\"\n",
+    )
+    .unwrap();
+    let mut app = app_at(&dir);
+    app.run_action("run.debug_target");
+    let prefix = t!("msg.run_config_parse", error = "").to_string();
+    assert!(app.status.starts_with(prefix.trim_end()), "{}", app.status);
+    assert!(!app.status.contains('\n'), "{}", app.status);
+    assert!(
+        app.messages
+            .items
+            .iter()
+            .any(|m| m.text.starts_with(prefix.trim_end())),
+        "also in Messages"
+    );
+}

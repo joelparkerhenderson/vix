@@ -80,6 +80,16 @@ impl App {
             return;
         }
         self.kept_status.clone_from(&self.status);
+        // A message already put in the dock (a warning also shown on the
+        // status line) is not listed twice.
+        if self
+            .messages
+            .items
+            .last()
+            .is_some_and(|m| m.text == self.status)
+        {
+            return;
+        }
         self.messages.info(self.status.clone());
     }
 
@@ -170,5 +180,12 @@ mod tests {
             "an empty status is not kept"
         );
         assert!(app.text_labels());
+
+        // A warning that is also on the status line is listed once.
+        app.messages.warn("Server not installed");
+        app.status = "Server not installed".into();
+        let count = app.messages.items.len();
+        app.keep_status_message();
+        assert_eq!(app.messages.items.len(), count, "not repeated");
     }
 }

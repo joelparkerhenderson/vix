@@ -282,10 +282,12 @@ pub fn run() -> io::Result<()> {
     // Color depth and hyperlink support, from the environment only: no
     // terminal query, so startup pays nothing for it (T628, T749).
     app.terminal_caps = crate::term_caps::TerminalCaps::from_process_env();
-    // Scripts, key overrides, the welcome screen, and the initial files /
-    // session / stdin buffer / `--diff` — shared with the GUI front end.
-    app.start(&cli)?;
 
+    // The terminal goes into raw mode before `App::start` opens anything: an
+    // image or PDF named on the command line runs the graphics probe, whose
+    // query thread puts back the terminal mode it found when it finishes. If
+    // that were cooked mode (a terminal slow to answer, or tmux with no outer
+    // terminal), every key would echo and none would reach Vix.
     let mut terminal = ratatui::init();
     // Wrap ratatui's panic hook so the extra terminal modes Vix turns on below
     // (hover mouse, mouse capture, bracketed paste, focus change, kitty
@@ -302,6 +304,13 @@ pub fn run() -> io::Result<()> {
     crate::crash::install_hook();
     enable_extra_terminal_modes();
     set_cursor_shape(app.settings.accessibility.terminal_cursor);
+    // Scripts, key overrides, the welcome screen, and the initial files /
+    // session / stdin buffer / `--diff` — shared with the GUI front end.
+    if let Err(e) = app.start(&cli) {
+        disable_extra_terminal_modes();
+        ratatui::restore();
+        return Err(e);
+    }
     // Draw once before the (comparatively expensive, git-subprocess-based)
     // initial refresh, so the terminal shows real content immediately
     // rather than sitting on whatever was on screen before Vix started for

@@ -151,30 +151,36 @@ fn notice_text(n: &Notice) -> String {
     }
 }
 
-/// The bottom line: the input being typed, else a notice, else the key hint.
-fn bottom_line(v: &Viewer) -> Line<'static> {
+/// The bottom line: the input being typed, else a notice, else the key hint
+/// (which wraps between its groups when it does not fit `width`), and the
+/// rows it takes.
+fn bottom_line(v: &Viewer, width: u16) -> (Paragraph<'static>, u16) {
     if let Some((kind, text)) = v.input() {
         let label = match kind {
             InputKind::Goto => t!("ui.large_file_goto"),
             InputKind::SearchForward => t!("ui.large_file_search"),
             InputKind::SearchBackward => t!("ui.large_file_search_back"),
         };
-        return Line::from(vec![
+        let line = Line::from(vec![
             Span::styled(format!("{label} "), theme::title(true)),
             Span::styled(format!("{text}▏"), theme::base()),
         ]);
+        return (Paragraph::new(line), 1);
     }
     if let Some(n) = v.notice() {
-        return Line::from(Span::styled(notice_text(n), theme::base()));
+        let line = Line::from(Span::styled(notice_text(n), theme::base()));
+        return (Paragraph::new(line), 1);
     }
-    Line::from(Span::styled(
-        t!("ui.large_file_hint").to_string(),
-        theme::dim(),
-    ))
+    super::hint_paragraph(&t!("ui.large_file_hint"), width)
 }
 
 /// Render the Large File Viewer overlay over `area`.
 pub(super) fn draw_large_file(app: &mut App, frame: &mut Frame, area: Rect) {
+    // Workspace-relative, as the status line names files: an absolute path
+    // filled the title at 80 columns.
+    let Some(shown) = app.large_file.as_ref().map(|v| app.root_relative(v.path())) else {
+        return;
+    };
     let Some(v) = app.large_file.as_mut() else {
         return;
     };
@@ -188,16 +194,17 @@ pub(super) fn draw_large_file(app: &mut App, frame: &mut Frame, area: Rect) {
             " {} {} — {} ",
             icon::FILE,
             t!("ui.large_file"),
-            v.path().display()
+            shown
         ));
     let inner = block.inner(area);
     frame.render_widget(block, area);
+    let (bottom, bottom_rows) = bottom_line(v, inner.width);
     let chunks = Layout::default()
         .direction(Direction::Vertical)
         .constraints([
             Constraint::Min(1),
             Constraint::Length(1),
-            Constraint::Length(1),
+            Constraint::Length(bottom_rows),
         ])
         .split(inner);
     let st = v.status();
@@ -218,7 +225,7 @@ pub(super) fn draw_large_file(app: &mut App, frame: &mut Frame, area: Rect) {
         ))),
         chunk(&chunks, 1),
     );
-    frame.render_widget(Paragraph::new(bottom_line(v)), chunk(&chunks, 2));
+    frame.render_widget(bottom, chunk(&chunks, 2));
     app.layout.large_file = chunk(&chunks, 0);
 }
 

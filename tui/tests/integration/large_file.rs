@@ -128,3 +128,42 @@ fn a_missing_file_reports_an_error_instead_of_opening() {
     app.open_large_file_viewer(&dir.join("nope.log"));
     assert!(app.large_file.as_ref().is_none());
 }
+
+/// The confirmation and the viewer's title name the file by its
+/// workspace-relative path, and at 80 columns the key hint wraps rather
+/// than losing its end: the absolute path filled the title and the
+/// confirmation, and the hint was cut after "m select".
+#[test]
+fn the_viewer_names_the_file_relatively_and_wraps_its_hint_at_80_columns() {
+    use ratatui::{Terminal, backend::TestBackend};
+    let dir = unique_dir("ux4-large-relative");
+    fs::create_dir_all(dir.join("logs")).unwrap();
+    let path = dir.join("logs").join("big.log");
+    write_log(&path, 1_000);
+    let mut app = app_at(&dir);
+    app.editor.max_text_bytes = 100;
+    app.open_initial(&path);
+    let message = app.confirm.as_ref().map(|c| c.message.clone()).unwrap();
+    let shown = format!("logs{}big.log", std::path::MAIN_SEPARATOR);
+    assert!(message.starts_with(&shown), "{message}");
+    app.on_key(key('v'));
+    let mut term = Terminal::new(TestBackend::new(80, 24)).unwrap();
+    term.draw(|f| vix::ui::draw(&mut app, f)).unwrap();
+    let buf = term.backend().buffer().clone();
+    let screen: String = (0..buf.area.height)
+        .map(|y| {
+            (0..buf.area.width)
+                .map(|x| buf[(x, y)].symbol())
+                .collect::<String>()
+                + "\n"
+        })
+        .collect();
+    assert!(screen.contains(&shown), "{screen}");
+    assert!(!screen.contains(&dir.display().to_string()), "{screen}");
+    let hint = t!("ui.large_file_hint").to_string();
+    let last = hint.split("   ").last().unwrap().trim();
+    assert!(
+        screen.contains(last),
+        "the hint's last group {last:?}:\n{screen}"
+    );
+}

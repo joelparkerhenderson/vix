@@ -235,3 +235,45 @@ fn an_80_column_terminal_keeps_every_menu_and_the_palette_hint() {
     s.quit();
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// A 4 × 4 red PNG.
+const DOT_PNG: &[u8] = &[
+    0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d, 0x49, 0x48, 0x44, 0x52,
+    0x00, 0x00, 0x00, 0x04, 0x00, 0x00, 0x00, 0x04, 0x08, 0x02, 0x00, 0x00, 0x00, 0x26, 0x93, 0x09,
+    0x29, 0x00, 0x00, 0x00, 0x10, 0x49, 0x44, 0x41, 0x54, 0x78, 0x9c, 0x63, 0xf8, 0xcf, 0xc0, 0x00,
+    0x47, 0x0c, 0xc4, 0x71, 0x00, 0xae, 0x93, 0x0f, 0xf1, 0xd0, 0x5f, 0x23, 0x9e, 0x00, 0x00, 0x00,
+    0x00, 0x49, 0x45, 0x4e, 0x44, 0xae, 0x42, 0x60, 0x82,
+];
+
+/// An image named on the command line is shown only once the terminal is in
+/// raw mode, so the graphics query it needs cannot leave the terminal in
+/// cooked mode: here tmux has no outer terminal to answer the query, which
+/// used to turn echo back on and freeze every key (Ctrl+P typed `^P`).
+#[test]
+fn an_image_on_the_command_line_leaves_the_keyboard_working() {
+    let dir = workspace("image-arg");
+    std::fs::write(dir.join("dot.png"), DOT_PNG).unwrap();
+    let Some(s) = Session::start("image-arg", &dir, &["dot.png"]) else {
+        return;
+    };
+    s.wait_for("dot.png");
+    // A terminal that never answers the query may take a key or two before
+    // the query gives up; after that every key reaches Vix.
+    let deadline = Instant::now() + Duration::from_secs(20);
+    loop {
+        s.keys(&["Escape"]);
+        s.keys(&["C-p"]);
+        std::thread::sleep(Duration::from_millis(300));
+        if s.screen().contains("Command Palette") {
+            break;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "the keyboard stopped working; screen:\n{}",
+            s.screen()
+        );
+    }
+    s.keys(&["Escape"]);
+    s.quit();
+    let _ = std::fs::remove_dir_all(&dir);
+}

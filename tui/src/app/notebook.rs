@@ -763,6 +763,10 @@ impl App {
             .editor
             .active_tab()
             .map_or_default(crate::editor::Tab::text);
+        // The text goes into the notebook's own buffer (backed up as that
+        // file): a crash backup of the cell's untitled tab would come back
+        // after a restart as a stray untitled buffer.
+        self.drop_active_backup(None);
         let _ = self.editor.close_active();
         self.notebook_cell = None;
         let Some(view) = self.notebook.as_mut() else {

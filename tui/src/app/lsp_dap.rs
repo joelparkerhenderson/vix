@@ -400,7 +400,7 @@ impl App {
             self.visible.set(crate::app::Visible::DEBUG_PANEL, true);
             self.status = t!("status.debug_started").to_string();
         } else {
-            self.status = t!("status.debug_failed").to_string();
+            self.status = debug_failed_status(&adapter);
         }
     }
 
@@ -1276,6 +1276,20 @@ impl App {
 /// the headline motivation) have nowhere to render yet without a theme
 /// schema change — see `crates/vix-lsp/spec/index.md`'s T123a note for the
 /// follow-up this was scoped down to avoid rushing.
+/// The status line for a debug adapter that could not be started: it
+/// names the configured command, the usual cause being that it is not
+/// installed or not on `PATH`.
+pub(super) fn debug_failed_status(adapter: &crate::dap::DebugAdapter) -> String {
+    if adapter.command.is_empty() {
+        return t!("status.debug_failed").to_string();
+    }
+    t!(
+        "status.debug_failed_command",
+        command = adapter.command.join(" ")
+    )
+    .to_string()
+}
+
 fn semantic_token_capture(lsp_token_type: &str) -> Option<&'static str> {
     match lsp_token_type {
         "comment" => Some("comment"),
@@ -1368,8 +1382,16 @@ mod tests {
         assert_eq!(app.status, t!("status.debug_no_adapter").to_string());
         app.settings.debug_adapters = vec![adapter("zz")];
         app.run_dap_action("run.attach");
-        // The adapter binary does not exist, so the start fails cleanly.
-        assert_eq!(app.status, t!("status.debug_failed").to_string());
+        // The adapter binary does not exist, so the start fails cleanly and
+        // says which command it tried.
+        assert_eq!(
+            app.status,
+            t!(
+                "status.debug_failed_command",
+                command = "/nonexistent/vix-r2c-adapter"
+            )
+            .to_string()
+        );
         let scratch = crate::test_scratch::Scratch::new("ws");
         let mut bare = App::new(scratch.to_path_buf(), Settings::default());
         bare.editor.active_tab_mut().unwrap().path = None;

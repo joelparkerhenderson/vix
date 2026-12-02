@@ -182,6 +182,11 @@ execution continues or the session ends.
 - A breakpoint field the adapter does not support is still sent; adapters
   ignore unknown fields, and a rejection surfaces as `RequestFailed`.
 - `output` events stream to the bottom dock; `terminated`/`exited` end the session.
+- An adapter that cannot be started (most often: not installed, or not on
+  `PATH`) is reported on the status line with its configured command
+  (`status.debug_failed_command`), from **Run → Start**/**Attach**, a debug
+  target and a CMake target alike; it used to say only "Failed to start debug
+  adapter".
 - One session is active at a time.
 
 ## As implemented in Vix

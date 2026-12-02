@@ -867,6 +867,12 @@ pub(super) fn draw_notebook(app: &mut App, frame: &mut Frame, area: Rect) {
     let Some(view) = app.notebook.as_mut().filter(|v| v.shown) else {
         return;
     };
+    // The status bar stays visible below the view: what `x`, Save and the
+    // other keys report goes there.
+    let area = Rect {
+        height: area.height.minus(1),
+        ..area
+    };
     frame.render_widget(Clear, area);
     let dirty = if view.dirty || tab_dirty { " *" } else { "" };
     let (major, minor) = view.nb.version();
@@ -884,9 +890,18 @@ pub(super) fn draw_notebook(app: &mut App, frame: &mut Frame, area: Rect) {
         .title(format!(" {} {title}{dirty} ", icon::CODE));
     let inner = block.inner(area);
     frame.render_widget(block, area);
+    let hint = if view.nb.is_empty() {
+        t!("ui.notebook_empty")
+    } else if view.split.is_some() {
+        t!("ui.notebook_split_hint")
+    } else {
+        t!("ui.notebook_hint")
+    };
+    // The key hint wraps between its groups rather than losing its end.
+    let (hint, hint_rows) = super::hint_paragraph(&hint, inner.width);
     let chunks = Layout::default()
         .direction(Direction::Vertical)
-        .constraints([Constraint::Min(1), Constraint::Length(1)])
+        .constraints([Constraint::Min(1), Constraint::Length(hint_rows)])
         .split(inner);
     let body = chunk(&chunks, 0);
     let height = usize::from(body.height);
@@ -907,18 +922,8 @@ pub(super) fn draw_notebook(app: &mut App, frame: &mut Frame, area: Rect) {
             Line::from(Span::styled(super::trunc(&row.text, width), style))
         })
         .collect();
-    let hint = if view.nb.is_empty() {
-        t!("ui.notebook_empty")
-    } else if view.split.is_some() {
-        t!("ui.notebook_split_hint")
-    } else {
-        t!("ui.notebook_hint")
-    };
     frame.render_widget(Paragraph::new(lines), body);
-    frame.render_widget(
-        Paragraph::new(Line::from(Span::styled(hint.to_string(), theme::dim()))),
-        chunk(&chunks, 1),
-    );
+    frame.render_widget(hint, chunk(&chunks, 1));
 }
 
 #[cfg(test)]

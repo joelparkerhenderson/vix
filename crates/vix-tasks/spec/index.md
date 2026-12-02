@@ -431,7 +431,10 @@ host merges last: `args` (an array), `cwd` and, when set, `env` (an object).
 The host (`tui/src/app/debug_target.rs`):
 
 - **Run → Debug Target…** (`run.debug_target`) lists the targets; Enter runs
-  the highlighted one. With none it says so (`status.debug_target_none`).
+  the highlighted one. With none it says so (`status.debug_target_none`). A
+  `run.toml` that does not parse (an unknown field such as `adapter_id` in a
+  `[[debug]]` table) is reported in Messages and, its first line, on the
+  status line.
 - Starting a target looks its adapter up by `adapter_id` in the
   `debug_adapters` setting, never by the active file
   (`status.debug_target_no_adapter` when no entry has that id). With a
