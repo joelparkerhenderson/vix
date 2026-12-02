@@ -135,3 +135,128 @@ fn the_hidden_mode_leaves_the_cursor_where_the_terminal_had_it() {
     let (pos, _) = cursor_after_draw(&mut app);
     assert_eq!(pos, Position::new(0, 0), "never moved");
 }
+
+/// The View menu's index and the Accessibility submenu's index within it.
+fn view_accessibility() -> (usize, usize, &'static [vix::menu::Item]) {
+    let (mi, view) = vix::menu::menus()
+        .iter()
+        .enumerate()
+        .find(|(_, m)| m.name == "menu.view")
+        .unwrap();
+    let ii = view
+        .items
+        .iter()
+        .position(|it| it.label == "menu.item.view.accessibility")
+        .expect("View → Accessibility");
+    (mi, ii, view.items[ii].submenu.unwrap())
+}
+
+#[test]
+fn view_accessibility_draws_check_and_radio_marks_for_the_settings() {
+    let dir = unique_dir("a11y-menu-marks");
+    let mut app = app_at(&dir);
+    let (mi, ii, items) = view_accessibility();
+    app.menu.open_index(mi);
+    app.menu.highlight_item(ii);
+    app.menu.right();
+    let off = draw_frame(&mut app, 120, 40);
+    let sr = t!("menu.item.view.screen_reader").to_string();
+    assert!(off.contains(&format!("[ ] {sr}")), "unchecked:\n{off}");
+
+    app.run_action("view.screen_reader_toggle");
+    let on = draw_frame(&mut app, 120, 40);
+    assert!(on.contains(&format!("[x] {sr}")), "checked:\n{on}");
+    // The unmarked items line up with the marked one.
+    let hc = t!("menu.item.view.theme_high_contrast").to_string();
+    assert!(on.contains(&format!("    {hc}")), "aligned:\n{on}");
+
+    // Terminal Cursor ▸ draws its modes as radio items, the current one on.
+    let tc = items
+        .iter()
+        .position(|it| it.label == "menu.item.view.terminal_cursor")
+        .unwrap();
+    app.menu.highlight_sub(tc);
+    app.menu.right();
+    app.run_action("view.terminal_cursor_steady");
+    let radio = draw_frame(&mut app, 120, 40);
+    let follow = t!("menu.item.view.terminal_cursor_follow").to_string();
+    let steady = t!("menu.item.view.terminal_cursor_steady").to_string();
+    assert!(radio.contains(&format!("( ) {follow}")), "{radio}");
+    assert!(radio.contains(&format!("(\u{2022}) {steady}")), "{radio}");
+}
+
+#[test]
+fn the_palette_lists_the_accessibility_settings_by_their_menu_path() {
+    let dir = unique_dir("a11y-palette");
+    let mut app = app_at(&dir);
+    let path = format!(
+        "{} › {}",
+        t!("menu.view"),
+        t!("menu.item.view.accessibility")
+    );
+    app.on_key(ctrl('p'));
+    app.on_key(key('>'));
+    let p = app.palette.as_ref().unwrap();
+    for id in [
+        "view.screen_reader_toggle",
+        "view.terminal_cursor_follow",
+        "view.terminal_cursor_steady",
+        "view.terminal_cursor_hidden",
+        "view.theme_high_contrast",
+    ] {
+        let entry = p
+            .entries
+            .iter()
+            .find(|e| matches!(&e.action, vix::palette::Action::RunCommand(a) if a == id))
+            .unwrap_or_else(|| panic!("{id} in the palette"));
+        assert!(entry.label.contains(&path), "{id}: {}", entry.label);
+    }
+    // Run from the palette, it is the same action.
+    for c in "screen reader mode".chars() {
+        app.on_key(key(c));
+    }
+    app.on_key(keycode(KeyCode::Enter));
+    assert!(app.settings.accessibility.screen_reader);
+    assert_eq!(app.status, t!("status.screen_reader_on"));
+}
+
+#[test]
+fn accessibility_menu_changes_take_effect_at_once_and_persist() {
+    let dir = unique_dir("a11y-persist");
+    let config = dir.join("config.toml");
+    let mut app = app_at(&dir).with_settings_path(&config);
+    buffer_with(&mut app, "alpha\nbravo\n", 8);
+    let (pos, _) = cursor_after_draw(&mut app);
+    assert_ne!(pos, Position::new(0, 0), "follows the caret by default");
+
+    // Hidden: the very next frame leaves the cursor alone.
+    app.run_action("view.terminal_cursor_hidden");
+    let (pos, _) = cursor_after_draw(&mut app);
+    assert_eq!(pos, Position::new(0, 0), "hidden at once");
+    app.run_action("view.terminal_cursor_steady");
+    let (pos, _) = cursor_after_draw(&mut app);
+    assert_ne!(pos, Position::new(0, 0), "steady follows the focus again");
+
+    // Screen-reader mode keeps its own confirmation in Messages.
+    app.run_action("view.screen_reader_toggle");
+    app.tick();
+    assert_eq!(
+        app.messages.items.last().map(|m| m.text.clone()),
+        Some(t!("status.screen_reader_on").to_string())
+    );
+
+    app.run_action("view.theme_high_contrast");
+    assert_eq!(app.settings.theme, "High Contrast");
+    let back = format!("{} › {}", t!("menu.view"), t!("menu.item.view.theme"));
+    assert!(
+        app.status.contains(&back),
+        "says how to switch back: {}",
+        app.status
+    );
+
+    app.on_exit();
+    let saved = Settings::load_from(&config);
+    assert!(saved.accessibility.screen_reader);
+    assert_eq!(saved.accessibility.terminal_cursor, TerminalCursor::Steady);
+    assert_eq!(saved.theme, "High Contrast");
+}
