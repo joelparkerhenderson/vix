@@ -24,6 +24,11 @@ the assistant.
 caller outside this crate is the Rhai plugin installer
 (`crates/vix-script/spec/index.md`, "Plugins"), which needs
 `clone`/`fetch`/`checkout`/`rev-parse` and has no dedicated runner for them.
+Runners that feed git their input on stdin (`stage_content`, `apply_patch`,
+`hash-object`) wait for git when the write meets a closed pipe and report
+git's own failure (`GitError::Failed`): git may exit before reading, outside
+a repository or on a bad argument. Only a broken pipe from a git that still
+exits 0, or any other write error, is `GitError::Io`.
 - **History** (T207): [`log`]/[`file_log`] (parsed by the pure, unit-tested
 [`parse_log`]) list commits into a [`LogPanel`]; [`show_commit`]/
 [`show_file_at`]/[`resolve_short_sha`] read a commit's diff or a file's
