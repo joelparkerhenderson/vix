@@ -300,6 +300,10 @@ fn an_image_on_the_command_line_leaves_the_keyboard_working() {
         );
     }
     s.keys(&["Escape"]);
+    // Let the Escape land on its own before Ctrl+Q (see `quit`): read
+    // together they are Alt+Ctrl+Q, the palette stays open and Ctrl+Q does
+    // not quit through it.
+    std::thread::sleep(Duration::from_millis(300));
     s.quit();
     let _ = std::fs::remove_dir_all(&dir);
 }
