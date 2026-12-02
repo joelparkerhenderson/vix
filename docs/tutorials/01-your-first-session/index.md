@@ -107,7 +107,7 @@ its own tab across the top of the editor pane.
 - **`Ctrl+Shift+O`** opens a chooser of recently opened files
   (**File → Open Recent…**), handy once you've closed a few tabs.
 
-With `notes.md` active, try **Tools → Markdown Preview** — a read-only,
+With `notes.md` active, try **Tools → Markdown Preview…** — a read-only,
 formatted view of the file, scrolled to wherever your cursor was. Press
 `Esc` or `q` to close it and return to editing. See
 [`docs/markdown-preview/index.md`](../../markdown-preview/index.md).
@@ -173,7 +173,7 @@ tutorial (`02-editing-power-techniques`). For the full reference now, see
 ## A tour of the status bar
 
 The band across the very bottom of the window is the status bar. Toggle it
-with **View → Layout → Bottom Status**. With
+with **View → Layout → Show/Hide Bottom Status**. With
 `tui/examples/demo-workspace/rust-app/src/main.rs` open and a change unsaved,
 it reads roughly:
 
@@ -201,16 +201,17 @@ You've already met the left dock (the file explorer). Two more panes frame
 the editor:
 
 - The **right dock** is a message drawer — dismissable advice and
-  notifications. Toggle it from **View → Layout → Right Dock**. See
+  notifications. Toggle it from **View → Layout → Show/Hide Right Dock**. See
   [`docs/right-dock/index.md`](../../right-dock/index.md).
-- The **bottom dock** is a scrollable strip for command output, search
-  results, and similar text-heavy views — it stays empty and hidden until
-  something needs it, such as running a task or a workspace-wide search.
-  Toggle it from **View → Layout → Bottom Dock**. See
+- The **bottom dock** (titled Output) is a scrollable strip for command
+  output, search results, and similar text-heavy views — it starts open and
+  shows `(no output yet)` until something writes to it, such as running a
+  task or a workspace-wide search.
+  Toggle it from **View → Layout → Show/Hide Bottom Dock**. See
   [`docs/bottom-dock/index.md`](../../bottom-dock/index.md).
 
-Try the bottom dock now: press **`Ctrl+Shift+F`** to search the whole
-workspace and type `TODO` — matches from
+Try the bottom dock now: press **`Ctrl+P`**, type `>Search in Workspace`,
+choose *Search in Workspace → Dock*, and type `TODO` then Enter — matches from
 `tui/examples/demo-workspace/rust-app/src/main.rs`, `scripts/hello.py`, and
 `notes.md` all stream into the bottom dock at once, each with its file and
 line number.

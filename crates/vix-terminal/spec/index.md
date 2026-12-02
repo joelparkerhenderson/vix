@@ -10,6 +10,16 @@ terminals already open. Several terminals can be open at once, as tabs (T631).
 - A PTY is created with `portable-pty` (Unix `openpty` / Windows ConPTY) and the
   user's shell (`$SHELL`, else `/bin/sh`; `cmd.exe` on Windows) is spawned in the
   workspace root with `TERM=xterm-256color`.
+- **A failed PTY open is tried again (T885).** On a loaded Mac, `openpty`
+  sometimes fails while other processes open PTYs, with "Unknown error: -6"
+  (the kernel's internal `EREDRIVEOPEN`, which should never reach a program),
+  and the next open succeeds; a PTY table that is really full
+  (`kern.tty.ptmx_max`) can free a slot as other terminals close. Opening a
+  terminal (and restarting one) tries up to `OPENPTY_TRIES` (5) times, pausing
+  `OPENPTY_PAUSE` (25 ms), then 50, 100 and 200 ms, between tries; only the
+  PTY open is retried, never the spawn of the program. After the last try the
+  error reads "could not open a pseudo-terminal (tried 5 times): …" with the
+  last cause.
 - A reader thread feeds the shell's output into a shared `vt100::Parser`, which
   maintains the screen grid and a bounded scrollback; the UI renders the grid each
   frame (cell colors, bold/italic/underline/inverse, and the cursor).

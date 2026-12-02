@@ -202,6 +202,7 @@ textwidth
 hjkl
 relpath
 openpty
+ptmx
 pty
 
 # More domain terms across the spec tree
@@ -1027,6 +1028,7 @@ mllps
 OCSP
 rcgen
 noout
+EREDRIVEOPEN
 keepends
 splitlines
 textconv

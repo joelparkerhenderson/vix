@@ -1,5 +1,7 @@
 # IM (instant messaging)
 
+![IM: share selected lines in the Notes conversation, then press Enter on its path:line reference to jump back to the code](../demos/im-share.gif)
+
 The **IM** menu lets you talk about code without leaving Vix. It is a
 code-aware chat rather than a general chat client: every message can point at
 code — a `path:line` that opens on Enter, a shared selection, a shared cursor
@@ -226,9 +228,9 @@ it never logs messages, tokens or keys.
 
 ## Status and notifications
 
-- **IM → Status ▸ Available / Away / Busy** sets your presence. It is local:
+- **IM → Status → Available**, **Away** or **Busy** sets your presence. It is local:
   Vix does not broadcast it. **Busy** silences notifications.
-- **IM → Notifications ▸ All Messages / Mentions Only / Off** sets when a new
+- **IM → Notifications → All Messages**, **Mentions Only** or **Off** sets when a new
   message notifies you. The default is **Mentions Only**: a message that
   `@`-mentions your nick, or any direct message.
 

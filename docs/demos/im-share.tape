@@ -15,13 +15,30 @@ Set TypingSpeed 60ms
 Hide
 Type "cd tui/examples/demo-workspace && HOME=$(mktemp -d) vix rust-app/src/main.rs"
 Enter
-Sleep 1s
 # A fresh HOME (above) keeps your own settings and session out of the
-# demo, and makes this a first run: close the Welcome screen.
+# demo, and makes this a first run: wait for the Welcome screen, which
+# would otherwise take the keys. When rust-analyzer is installed, a "Trust
+# Workspace?" question opens over it a moment later; the first Escape skips
+# that (or is harmless without it), the second closes the Welcome screen.
+Wait+Screen@15s /Welcome to Vix!/
+Sleep 2s
 Escape
 Sleep 300ms
-# Hide the explorer so the editor and the IM panel both have room.
+Escape
+Sleep 300ms
+# Hide the explorer and the Messages and Output docks so the editor and
+# the IM panel both have room.
 Ctrl+B
+Sleep 300ms
+Ctrl+P
+Type ">Right Dock"
+Sleep 500ms
+Enter
+Sleep 300ms
+Ctrl+P
+Type ">Bottom Dock"
+Sleep 500ms
+Enter
 Sleep 300ms
 Show
 
