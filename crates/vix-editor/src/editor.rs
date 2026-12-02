@@ -835,6 +835,7 @@ impl Editor {
             encoding: vix_encoding::TextEncoding::UTF8,
             disk_stamp: DiskStamp::Unknown,
             backup: BackupMark::default(),
+            retention: Retention::Ordinary,
         };
         // The starting empty "untitled" tab gives way, as for any file.
         if self.tabs.len() == 1
