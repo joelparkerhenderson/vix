@@ -11659,6 +11659,57 @@ and T925, then T924, T926, T927 and T928; T923 and T929 last.
   stated percentage; it never fails the gate; `docs/performance` explains
   how to record and compare, and a self-test runs it on fixture estimates.
 
+## Run SEC — maintainer security rules (2026-12-02)
+
+Two rules the maintainer stated directly, each specified and enforced.
+
+- [x] **T930 — The local-HTTP cookie is an explicit opt-in, for an explicitly
+  local host.** Maintainer: "The local-HTTP cookie should be an explicit
+  opt-in; allow it only when the environment is explicitly local."
+  Acceptance: every place Vix sends a `Cookie` header over plain `http://`
+  is found; such a request is sent only when the user opted in (a setting,
+  off by default) and the host is loopback (`localhost`, `127.0.0.0/8`,
+  `::1`; decided: nothing else); otherwise it is refused before anything is
+  sent, with a translated message saying why and how to opt in (15
+  locales); HTTPS is unaffected; a settings bundle cannot turn the opt-in
+  on; tests for each path; the HTTP client spec and guide and the threat
+  model say so. (Done: the one site is `vix-http-client`'s `run_request`,
+  under every send function, which the `.http` client and the FHIR client
+  use; FHIR, the AI providers, Jupyter (ZeroMQ), MCP (stdio), ACP and
+  Cowork never send a cookie. New `plain_cookie_refusal`,
+  `is_loopback_host`, `PlainCookiePolicy`, `PlainCookieRefusal`,
+  `HttpError::PlainHttpCookie` and `send_response_with_policy`; the old send
+  functions refuse; `[http] allow_local_cookie` (`HttpSettings`) is held
+  back on bundle import; `tools.http_send` checks the masked preview and
+  the expanded request, with `msg.http_cookie_not_opted_in`,
+  `msg.http_cookie_not_local` and `status.http_cookie_refused`. Tests:
+  `plain_cookie_tests`, `crates/vix-http-client/tests/plain_cookie.rs`,
+  `tui/src/app/tests_r3_http.rs`, `http_settings_tests`, the bundle's
+  held-back test. [HTTP client spec](crates/vix-http-client/spec/index.md#cookies-over-plain-http-t930).)
+- [x] **T931 — No private identifiers in the public repository.**
+  Maintainer: "A public repository should hold no private identifiers. Run
+  a search before each commit. Add a scan for identifiers." Acceptance: a
+  spec; agents must scan before each commit (`AGENTS.md`,
+  `agents/workflow.md`); `scripts/identifier-scan` with generic rules only
+  (home paths, email addresses outside an allowlist, default machine
+  names, scratch paths, private addresses with ports) plus a private list
+  read from outside the repository, never printing a matched value; an
+  allowlist with reasons; run by `scripts/check` at every tier, the
+  pre-commit and pre-push hooks and CI; the tree and history scanned, the
+  tree fixed and history reported, not rewritten; self-tests with synthetic
+  fixtures in the push tier. (Done: [`spec/private-identifiers`](spec/private-identifiers/index.md);
+  `scripts/identifier-scan` (tree, `--staged`, `--history`, `--paths`;
+  about a second over 2,600 files), `scripts/identifier-patterns`,
+  `scripts/test-identifier-scan` (65 checks, also in GitHub's
+  scripts-tests job); `scripts/check` step `identifiers`, pre-commit step
+  5, pre-push after the secret scan, `scripts/ci identifiers` in `check`.
+  Tree: no real home path, host name or scratch path was tracked; a
+  sample address at a real mail domain in `spec/debian` and an `x.io`
+  fixture address became `example` addresses, and synthetic test fixtures
+  got path allow lines. History (3,076 commits): only synthetic fixtures
+  and published project or vendor addresses, reported to the maintainer by
+  commit, path and rule.)
+
 ## Ideas backlog (unscoped)
 
 Bigger or more speculative than the tasks above — not yet sized, not yet
@@ -11950,6 +12001,9 @@ CI-discovered rounds to get genuinely right on Windows).
     T891 and T893 in any order, T892 after T887, T894 when convenient. T895
     waits for the maintainer's decision. See
     [`spec/lessons/vsrustium`](spec/lessons/vsrustium/index.md).
+
+28. **Run SEC (maintainer security rules, 2026-12-02):** T930 and T931 are
+    done.
 
 When a task is finished: check its box here, note the branch/merge commit,
 and record anything learned that changes later tasks.

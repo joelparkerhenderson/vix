@@ -257,7 +257,9 @@ These are known and accepted, not oversights:
   loopback or private-IP guard against SSRF.** It is a local developer tool
   for sending requests to whatever host you type, including `localhost` and
   private addresses during API development. Blocking those would break its
-  main use. It does allow only the `http` and `https` schemes. Do not point it
+  main use. It does allow only the `http` and `https` schemes, and it never
+  sends a `Cookie` header over plain `http://` unless you opt in
+  (`[http] allow_local_cookie`), and then only to this machine. Do not point it
   at untrusted, attacker-influenced URLs and expect it to protect you.
 - **`vix-db`'s streaming query session could, in principle, attribute a
   result to the wrong in-flight request** if a UI-level guard were ever
@@ -291,6 +293,10 @@ it.
   file holds a credential-shaped string, and `scripts/secret-scan-history`
   checks every commit in history with the same rules; the opt-in git hooks
   (`make hooks`) run them on what you commit and push.
+- **Private identifiers.** `scripts/identifier-scan` keeps home paths,
+  personal addresses, machine names and scratch paths out of the
+  repository; the gate, CI and the hooks run it, and it never prints what
+  it matched. See [`spec/private-identifiers`](https://github.com/vixide/vix/blob/main/spec/private-identifiers/index.md).
 - **Quarterly audit.** Once a quarter the maintainer works through the
   [quarterly audit checklist](https://vixide.github.io/vix/threat-model.html#quarterly-audit-checklist):
   advisories and licenses, dependency review, the history secret scan, the

@@ -290,6 +290,13 @@ if [ "$tier" = fast ]; then
 	fi
 fi
 
+# T931 (spec/private-identifiers): no tracked file holds a home path, a
+# personal address, a machine name, a scratch path or an entry of the private
+# list kept outside the repository. About a second, so every tier runs it.
+step_begin "private-identifier scan (T931)" identifiers
+python3 -I "$(dirname "$0")/identifier-scan"
+step_end
+
 step_begin "cargo fmt --all --check" fmt
 cargo fmt --all --check
 step_end
@@ -611,6 +618,10 @@ if in_tier push; then
 
 	step_begin "scripts/test-secret-scan-history (T832)" test-secret-scan-history
 	sh "$(dirname "$0")/test-secret-scan-history"
+	step_end
+
+	step_begin "scripts/test-identifier-scan (T931)" test-identifier-scan
+	sh "$(dirname "$0")/test-identifier-scan"
 	step_end
 
 	step_begin "scripts/test-ci (T767)" test-ci

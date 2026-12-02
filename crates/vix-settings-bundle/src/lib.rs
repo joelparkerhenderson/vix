@@ -226,6 +226,7 @@ fn preserve_command_fields(current: &Settings, mut incoming: Settings) -> (Setti
         || incoming.im.accounts != current.im.accounts
         || incoming.jupyter_confirm_evaluate != current.jupyter_confirm_evaluate
         || incoming.hl7 != current.hl7
+        || incoming.http != current.http
         || incoming.save.format_on_save != current.save.format_on_save
         || incoming.save.prettier_languages != current.save.prettier_languages
         || language_format_on_save(&incoming) != language_format_on_save(current);
@@ -255,6 +256,8 @@ fn preserve_command_fields(current: &Settings, mut incoming: Settings) -> (Setti
         // HL7 transport security (T810): a bundle must not swap the trusted
         // CA, the pin or the client identity, or allow plaintext again.
         incoming.hl7.clone_from(&current.hl7);
+        // The plain-HTTP cookie opt-in (T930) is the user's own decision.
+        incoming.http.clone_from(&current.http);
         incoming.save.format_on_save = current.save.format_on_save;
         incoming
             .save
@@ -787,6 +790,7 @@ mod tests {
         incoming.remote_agent = "evil-agent".to_string();
         incoming.db_mcp_shared.insert("prod".to_string(), true);
         incoming.save.format_on_save = true;
+        incoming.http.allow_local_cookie = true;
         incoming.theme = "nord".to_string();
 
         let (result, preserved) = preserve_command_fields(&current, incoming);
@@ -803,6 +807,8 @@ mod tests {
         assert_eq!(result.remote_agent, current.remote_agent);
         assert_eq!(result.db_mcp_shared, current.db_mcp_shared);
         assert_eq!(result.save.format_on_save, current.save.format_on_save);
+        assert_eq!(result.http, current.http, "the cookie opt-in is held back");
+        assert!(!result.http.allow_local_cookie);
         assert_eq!(result.theme, "nord", "safe presentation setting imports");
     }
 }

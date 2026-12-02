@@ -369,6 +369,10 @@ pub struct Settings {
     /// may leave this machine, and the TLS material for `mllps://` targets.
     /// Written as an `[hl7]` table. See `crates/vix-hl7/spec/index.md`.
     pub hl7: Hl7Settings,
+    /// **Tools → Send HTTP Request** (T930): whether a `Cookie` header may go
+    /// over plain `http://` to this machine. Written as an `[http]` table.
+    /// See `crates/vix-http-client/spec/index.md`.
+    pub http: HttpSettings,
     /// When running an Org `src` block in a Jupyter kernel asks first
     /// (T734f, `spec/jupyter`): `"untrusted"` (the default) asks before a
     /// block's first run in a session unless the workspace is trusted, and
@@ -456,6 +460,18 @@ pub struct Hl7Settings {
     /// any other certificate is refused before the message is written.
     /// Empty checks the certificate chain and host name only.
     pub tls_pin_sha256: String,
+}
+
+/// The `[http]` table: the HTTP client's plain-HTTP cookie opt-in (T930).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+#[non_exhaustive]
+pub struct HttpSettings {
+    /// Send a `Cookie` header over plain `http://`, and then only to this
+    /// machine (`localhost`, `127.0.0.0/8` or `::1`). Off by default: such a
+    /// request is refused before anything is sent. HTTPS is never affected,
+    /// and a settings bundle cannot turn this on.
+    pub allow_local_cookie: bool,
 }
 
 /// One IRC or Matrix account (an `[[im.accounts]]` table).
@@ -1140,6 +1156,7 @@ impl Default for Settings {
             db_mcp_shared: std::collections::BTreeMap::new(),
             im: ImSettings::default(),
             hl7: Hl7Settings::default(),
+            http: HttpSettings::default(),
             jupyter_confirm_evaluate: "untrusted".to_string(),
             jupyter_kernels: std::collections::BTreeMap::new(),
             languages: std::collections::BTreeMap::new(),
@@ -2005,6 +2022,25 @@ theme = "light"
                 quote("explain {file} please"),
                 quote("/tmp/in.txt")
             )
+        );
+    }
+}
+
+#[cfg(test)]
+mod http_settings_tests {
+    use super::*;
+
+    #[test]
+    fn the_plain_http_cookie_opt_in_is_off_unless_written() {
+        assert!(!Settings::default().http.allow_local_cookie);
+        let missing: Settings = toml::from_str("theme = \"dark\"\n").unwrap();
+        assert!(!missing.http.allow_local_cookie);
+        let on: Settings = toml::from_str("[http]\nallow_local_cookie = true\n").unwrap();
+        assert!(on.http.allow_local_cookie);
+        let text = toml::to_string(&on).unwrap();
+        assert!(
+            text.contains("[http]") && text.contains("allow_local_cookie = true"),
+            "{text}"
         );
     }
 }
