@@ -420,7 +420,9 @@ Runnable examples live in [`tui/examples/`](tui/examples/) — for instance
 `cargo run --example headless_edit` (open, edit and save a file with no UI)
 and `cargo run --example list_commands` (print every command). The demo GIFs
 are [VHS](https://github.com/charmbracelet/vhs) scripts in
-[`docs/demos/`](docs/demos/), rendered by `scripts/render-demos.sh`; the
+[`docs/demos/`](docs/demos/), rendered by `scripts/render-demos.sh --container --casts`
+(real VHS in a container, plus an asciicast of each; every tape runs in a fresh
+copy of `tui/examples/demo-workspace` committed on branch `main`); the
 per-theme screenshots in [`docs/demos/themes/`](docs/demos/themes/) and the
 website's social card are captured from the real `vix` binary by
 `scripts/render-theme-gallery.py`.
