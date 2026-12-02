@@ -23,7 +23,17 @@
 //! ([`Terminal::lock`]); writes to the shell go straight to the PTY writer from
 //! the UI thread. The thread exits on EOF/error and clears
 //! [`Terminal::alive`]; dropping the `Terminal` kills and reaps the child,
-//! which is what produces that EOF. A poisoned mutex is recovered rather than
+//! which is what produces that EOF.
+//!
+//! A second detached thread, the exit watcher, holds Vix's own copy of the
+//! PTY slave until the child has exited (it checks every [`EXIT_POLL`]), and
+//! only then closes it (T884). While Vix holds the slave, the child's exit is
+//! not the last close of the terminal, so what the child wrote just before it
+//! exited stays readable: on macOS, a child that closed the last slave while
+//! its output was still unread (`printenv`, a failing `ssh`, a short `exec`)
+//! lost that output, about 3 children in 100 under load. The child itself is shared
+//! with the watcher behind a mutex, so it is reaped exactly once and never
+//! signalled after it has been reaped. A poisoned mutex is recovered rather than
 //! propagated -- a panic in one consumer must not freeze the terminal.
 //!
 //! # Coordinates
@@ -49,6 +59,7 @@
 use std::io::{Read, Write};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
+use std::time::Duration;
 
 use vix_input::{KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEventKind};
 
@@ -63,6 +74,14 @@ pub const DEFAULT_SCROLLBACK: usize = 2000;
 /// `vt100` cell is about 36 bytes, so a full 200-column scrollback at this cap
 /// is roughly 360 MB; the default is a twenty-fifth of that.
 pub const MAX_SCROLLBACK: usize = 50_000;
+
+/// How often the exit watcher checks whether a terminal's child has exited
+/// (and so whether Vix's copy of the PTY slave can be closed).
+pub const EXIT_POLL: Duration = Duration::from_millis(50);
+
+/// The child process of a terminal, shared by the [`Terminal`] (which kills
+/// and reaps it) and its exit watcher (which waits for it to exit).
+type SharedChild = Arc<Mutex<Box<dyn portable_pty::Child + Send + Sync>>>;
 
 /// No arguments to a spawned program.
 const NO_ARGS: &[&str] = &[];
@@ -115,8 +134,9 @@ pub struct Terminal {
     writer: Box<dyn Write + Send>,
     /// The PTY master, kept for resizing (and so the slave stays valid).
     master: Box<dyn portable_pty::MasterPty + Send>,
-    /// The shell process, killed and reaped on drop/restart.
-    child: Box<dyn portable_pty::Child + Send + Sync>,
+    /// The shell process, killed and reaped on drop/restart; shared with the
+    /// exit watcher.
+    child: SharedChild,
     /// Cleared by the reader thread on EOF; see [`Terminal::alive`].
     alive: Arc<AtomicBool>,
     /// Current grid height; always at least 1.
@@ -157,7 +177,7 @@ struct Pty {
     /// See `Terminal::master`.
     master: Box<dyn portable_pty::MasterPty + Send>,
     /// See `Terminal::child`.
-    child: Box<dyn portable_pty::Child + Send + Sync>,
+    child: SharedChild,
     /// See `Terminal::alive`.
     alive: Arc<AtomicBool>,
 }
@@ -190,10 +210,19 @@ fn spawn_pty(
     // Set after the project env so a venv/direnv `TERM` cannot downgrade what
     // `vt100` and `encode_key` are written against.
     cmd.env("TERM", "xterm-256color");
-    let child = pair.slave.spawn_command(cmd).map_err(|e| to_io(&e))?;
-    // Close our copy of the slave: otherwise the reader never sees EOF when the
-    // child exits, because we would still hold the slave end open.
-    drop(pair.slave);
+    let child: SharedChild = Arc::new(Mutex::new(
+        pair.slave.spawn_command(cmd).map_err(|e| to_io(&e))?,
+    ));
+    // Keep our copy of the slave until the child has exited, then close it so
+    // the reader sees EOF (T884; see the module docs for why).
+    let watched = Arc::clone(&child);
+    let slave = pair.slave;
+    std::thread::spawn(move || {
+        while !exited(&watched) {
+            std::thread::sleep(EXIT_POLL);
+        }
+        drop(slave);
+    });
     let mut reader = pair.master.try_clone_reader().map_err(|e| to_io(&e))?;
     let writer = pair.master.take_writer().map_err(|e| to_io(&e))?;
     let alive = Arc::new(AtomicBool::new(true));
@@ -237,15 +266,37 @@ fn spawn_pty(
     })
 }
 
+/// Whether `child` has exited (reaping it if so); an error counts as exited,
+/// since nothing more can be learned about it.
+fn exited(child: &SharedChild) -> bool {
+    let mut child = child
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    !matches!(child.try_wait(), Ok(None))
+}
+
+/// Kill `child` if it is still running, then reap it. The check and the kill
+/// happen under the lock the exit watcher reaps under, so a child that has
+/// already been reaped (whose pid may belong to another process by now) is
+/// never signalled.
+fn stop_child(child: &SharedChild) {
+    let mut child = child
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    if matches!(child.try_wait(), Ok(None)) {
+        let _ = child.kill();
+    }
+    let _ = child.wait();
+}
+
 impl Drop for Terminal {
     fn drop(&mut self) {
         // `portable_pty::Child` does not kill the shell on drop, and the reader
         // thread holds a cloned master fd, so without this the shell process and
-        // its reader thread would leak on every terminal close/reopen. Killing
-        // and reaping the child closes the PTY slave, so the reader sees EOF and
-        // exits.
-        let _ = self.child.kill();
-        let _ = self.child.wait();
+        // its reader thread would leak on every terminal close/reopen. Once the
+        // child is reaped the exit watcher closes Vix's copy of the PTY slave,
+        // so the reader sees EOF and exits.
+        stop_child(&self.child);
     }
 }
 
@@ -331,8 +382,7 @@ impl Terminal {
             &self.parser,
             &self.osc_cwd,
         )?;
-        let _ = self.child.kill();
-        let _ = self.child.wait();
+        stop_child(&self.child);
         self.selection = None;
         {
             let mut parser = self.lock();
@@ -1459,6 +1509,59 @@ mod pty_tests {
         // A revived shell can be reported dead again.
         t.alive.store(false, Ordering::SeqCst);
         assert!(t.take_exit_notice());
+    }
+
+    /// T884: a child that prints and exits at once (`/bin/echo`, run
+    /// directly). On macOS its line used to be lost when the child's exit
+    /// closed the last copy of the PTY slave before the reader thread had read
+    /// it. Under `scripts/flaky-hunt -l cpus` this test lost 25 lines in 10
+    /// runs (9 of them failed); none in 30 runs since. Vix now holds the slave until the child has exited, so
+    /// nothing it wrote is lost, and `alive` turns false only after the reader
+    /// has read to the end.
+    #[test]
+    fn a_child_that_prints_and_exits_at_once_loses_nothing() {
+        const THREADS: usize = 8;
+        const EACH: usize = 40;
+        let workers: Vec<_> = (0..THREADS)
+            .map(|w| {
+                std::thread::spawn(move || {
+                    let mut lost = Vec::new();
+                    for i in 0..EACH {
+                        let line = format!("line-{w}-{i}-end");
+                        let t = Terminal::open_command(
+                            "/bin/echo",
+                            &[line.as_str()],
+                            Path::new("/"),
+                            5,
+                            40,
+                            0,
+                        )
+                        .expect("spawn echo");
+                        let deadline = Instant::now() + Duration::from_secs(30);
+                        while t.alive() {
+                            assert!(Instant::now() < deadline, "{line}: never exited");
+                            std::thread::sleep(Duration::from_millis(1));
+                        }
+                        // No waiting for the line: the reader has already read
+                        // everything once `alive` is false.
+                        if !t.lock().screen().contents().contains(&line) {
+                            lost.push(line);
+                        }
+                    }
+                    lost
+                })
+            })
+            .collect();
+        let lost: Vec<String> = workers
+            .into_iter()
+            .flat_map(|w| w.join().expect("worker"))
+            .collect();
+        assert!(
+            lost.is_empty(),
+            "lost the output of {} of {} children: {lost:?}",
+            lost.len(),
+            THREADS * EACH
+        );
     }
 
     #[test]
