@@ -17,6 +17,11 @@
 
 use super::{App, DockResize, Focus, Visible};
 use crate::geo::Geo;
+use crate::settings::TerminalCursor;
+
+/// The bundled theme View → Accessibility → High Contrast Theme applies
+/// (`tui/themes/high-contrast.json`, WCAG AAA; `spec/accessibility` §3).
+pub(super) const HIGH_CONTRAST_THEME: &str = "High Contrast";
 
 /// Columns a side dock grows or shrinks by per View → Grow/Shrink Panel.
 const SIDE_STEP: u16 = 2;
@@ -57,6 +62,79 @@ impl App {
                 self.resize_bottom_dock(row);
             }
             _ => self.status = t!("status.panel_not_resizable").to_string(),
+        }
+    }
+
+    /// The View → Accessibility actions (`spec/accessibility` §7): toggle
+    /// screen-reader mode, pick a terminal-cursor mode, or apply the High
+    /// Contrast theme. Each changes the in-memory settings (written to the
+    /// user's config on exit, like View's other toggles) and confirms on the
+    /// status line. Returns `false` for any other action.
+    pub(super) fn run_accessibility_action(&mut self, action: &str) -> bool {
+        match action {
+            "view.screen_reader_toggle" => {
+                let a11y = &mut self.settings.accessibility;
+                a11y.screen_reader = !a11y.screen_reader;
+                self.status = t!(if a11y.screen_reader {
+                    "status.screen_reader_on"
+                } else {
+                    "status.screen_reader_off"
+                })
+                .to_string();
+            }
+            "view.terminal_cursor_follow" => self.set_terminal_cursor(TerminalCursor::Follow),
+            "view.terminal_cursor_steady" => self.set_terminal_cursor(TerminalCursor::Steady),
+            "view.terminal_cursor_hidden" => self.set_terminal_cursor(TerminalCursor::Hidden),
+            "view.theme_high_contrast" => self.apply_high_contrast_theme(),
+            _ => return false,
+        }
+        true
+    }
+
+    /// Set the `terminal_cursor` mode. The next frame places (or hides) the
+    /// cursor by it; the terminal front end notices the change and asks for
+    /// a steady cursor, or gives back the user's shape (`tui/src/entry.rs`).
+    fn set_terminal_cursor(&mut self, mode: TerminalCursor) {
+        self.settings.accessibility.terminal_cursor = mode;
+        self.status = t!(match mode {
+            TerminalCursor::Steady => "status.terminal_cursor_steady",
+            TerminalCursor::Hidden => "status.terminal_cursor_hidden",
+            _ => "status.terminal_cursor_follow",
+        })
+        .to_string();
+    }
+
+    /// Apply the bundled High Contrast theme the way View → Theme does, and
+    /// say on the status line how to switch back.
+    fn apply_high_contrast_theme(&mut self) {
+        self.set_theme_by_name(HIGH_CONTRAST_THEME);
+        if self.settings.theme == HIGH_CONTRAST_THEME {
+            let path = format!(
+                "{} \u{203a} {}",
+                t!("menu.view"),
+                t!("menu.item.view.theme")
+            );
+            self.status = t!(
+                "status.theme_high_contrast",
+                theme = HIGH_CONTRAST_THEME,
+                path = path
+            )
+            .to_string();
+        }
+    }
+
+    /// Whether the menu item that runs `action` is on, for the check and
+    /// radio marks the menu draws (`crates/vix-menu/spec`, "Check and radio
+    /// items"). `false` for an action with no on/off state.
+    #[must_use]
+    pub fn menu_item_checked(&self, action: &str) -> bool {
+        let a11y = &self.settings.accessibility;
+        match action {
+            "view.screen_reader_toggle" => a11y.screen_reader,
+            "view.terminal_cursor_follow" => a11y.terminal_cursor == TerminalCursor::Follow,
+            "view.terminal_cursor_steady" => a11y.terminal_cursor == TerminalCursor::Steady,
+            "view.terminal_cursor_hidden" => a11y.terminal_cursor == TerminalCursor::Hidden,
+            _ => false,
         }
     }
 
@@ -150,6 +228,59 @@ mod tests {
         app.focus = Focus::Editor;
         app.run_action("view.grow_panel");
         assert_eq!(app.status, t!("status.panel_not_resizable"));
+    }
+
+    #[test]
+    fn view_accessibility_actions_change_the_settings_and_confirm() {
+        use crate::settings::TerminalCursor;
+        let dir = temp("a11y-menu-actions");
+        let mut app = app_at(&dir);
+        assert!(!app.menu_item_checked("view.screen_reader_toggle"));
+        assert!(app.menu_item_checked("view.terminal_cursor_follow"));
+
+        app.run_action("view.screen_reader_toggle");
+        assert!(app.settings.accessibility.screen_reader);
+        assert!(app.text_labels(), "takes effect at once");
+        assert_eq!(app.status, t!("status.screen_reader_on"));
+        assert!(app.menu_item_checked("view.screen_reader_toggle"));
+        app.run_action("view.screen_reader_toggle");
+        assert!(!app.settings.accessibility.screen_reader);
+        assert_eq!(app.status, t!("status.screen_reader_off"));
+
+        for (action, mode, status) in [
+            (
+                "view.terminal_cursor_steady",
+                TerminalCursor::Steady,
+                "status.terminal_cursor_steady",
+            ),
+            (
+                "view.terminal_cursor_hidden",
+                TerminalCursor::Hidden,
+                "status.terminal_cursor_hidden",
+            ),
+            (
+                "view.terminal_cursor_follow",
+                TerminalCursor::Follow,
+                "status.terminal_cursor_follow",
+            ),
+        ] {
+            app.run_action(action);
+            assert_eq!(app.settings.accessibility.terminal_cursor, mode);
+            assert_eq!(app.status, t!(status));
+            assert!(app.menu_item_checked(action), "{action} is the chosen one");
+            let others = [
+                "view.terminal_cursor_follow",
+                "view.terminal_cursor_steady",
+                "view.terminal_cursor_hidden",
+            ];
+            assert_eq!(
+                others.iter().filter(|a| app.menu_item_checked(a)).count(),
+                1,
+                "one radio item is on"
+            );
+        }
+        assert!(!app.menu_item_checked("file.save"));
+        assert!(!app.run_accessibility_action("file.save"));
     }
 
     #[test]

@@ -1,9 +1,15 @@
 # Lessons from other projects
 
-Research notes on other projects: what each one does well, what Vix should
-adopt (each adopted lesson is a task in [`tasks.md`](../../tasks.md)), what it
-should not copy, and how Vix compares.
+Studies of other projects, written to decide what Vix should adopt, what it
+should not copy, and why. Each page cites its evidence, ranks its lessons by
+value over effort, and names the tasks that adopt them. A lesson becomes a
+requirement only through a task and the spec that task changes; these pages
+are advice, not specs of Vix's behavior.
 
-| Project | Researched | Notes |
-| --- | --- | --- |
-| OpenIDEA | 2026-12-02 | [openidea](openidea/index.md) |
+For feature-by-feature comparisons of one Vix area with one product, see
+[`spec/comparisons`](../comparisons/index.md).
+
+| Project | Studied | Page | Tasks |
+| ------- | ------- | ---- | ----- |
+| [VSRustium](https://github.com/rokartur/vsrustium) (VS Code rebuilt in Rust on GPUI, agent-written) | 2026-12-02 | [vsrustium](vsrustium/index.md) | Run AA, T886–T895 |
+| [OpenIDEA](https://github.com/l0ng-ai/openidea) (IntelliJ-style IDE, Tauri over a Rust core) | 2026-12-02 | [openidea](openidea/index.md) | Run AB, T900–T907 |

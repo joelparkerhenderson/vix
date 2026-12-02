@@ -685,7 +685,41 @@ in the save-warning task. The [worldwide spec](spec/worldwide/index.md#acceptanc
 defines the outcomes and [Run X in the checklist](tasks.md#run-x--worldwide-editing)
 gives each change a reproducible acceptance case.
 
-## Lessons from OpenIDEA (2026-12-02)
+## Run AA — lessons from VSRustium (2026-12-02)
+
+[VSRustium](https://github.com/rokartur/vsrustium) rebuilds VS Code 1.148.0
+in Rust on GPUI, written by AI agents in ten days (about 547,000 lines, about
+$9,200 of model calls). It is a different product from Vix (a GUI clone that
+runs VS Code's own extensions), so its scope is not a model. Its bookkeeping
+and measuring are. Full study, evidence and ranking:
+[`spec/lessons/vsrustium`](spec/lessons/vsrustium/index.md).
+
+Strategic takeaways, and where they fit:
+
+1. **Numbers that fail, not numbers that are read.** Vix already measures
+   from outside (T744, T830); add budgets with noise margins and a checker
+   that refuses timing verdicts on a loaded machine (T886), memory peaks
+   sampled from launch (T887), and the same harness for the desktop GUIs
+   (T892). This extends Phase 0's safety net and Run T's local-first gate:
+   timing stays off hosted CI, the checker's self-test runs in the gate.
+2. **Every claim names its check.** A VS Code migration ledger (T890) turns
+   Run Z's one-off VS Code audit into a table whose rows must cite an
+   existing test, using the mechanism `spec/acceptance` already has; docs that
+   cite code by path and symbol are checked too (T894).
+3. **Generated, not hand-kept, status.** The run status in `tasks.md` is
+   generated and checked (T888), as their README's coverage block is.
+4. **Agents work to a contract.** A fixed brief for worktree agents is in
+   [`agents/workflow.md`](agents/workflow.md#briefing-a-worktree-agent)
+   (T889, done); what agent work costs is the maintainer's call (T895).
+5. **Prove the privacy claim.** No network without the user, checked by a
+   call-site invariant and an idle capture (T891).
+
+Not taken, on purpose: a 1:1 clone of another editor, a JavaScript extension
+host, one giant crate, a vendored GUI-toolkit fork, CI jobs allowed to stay
+red, and checks only one machine can run. The study gives the reasons.
+Tasks: T886–T895 in `tasks.md`.
+
+## Run AB — lessons from OpenIDEA (2026-12-02)
 
 [OpenIDEA](https://github.com/l0ng-ai/openidea) rebuilds the IntelliJ way of
 working as a Tauri app with a Rust core. In six weeks it reached about 4,900

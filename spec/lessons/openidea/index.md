@@ -1,7 +1,7 @@
 # Lessons from OpenIDEA
 
 **Status:** research and advice (2026-12-02). Nothing here is implemented;
-the adopted lessons are tasks T900–T907 in [`tasks.md`](../../../tasks.md#run-aa--lessons-from-openidea-2026-12-02)
+the adopted lessons are tasks T900–T907 in [`tasks.md`](../../../tasks.md#run-ab--lessons-from-openidea-2026-12-02)
 and the strategic summary is in [`plan.md`](../../../plan.md#lessons-from-openidea-2026-12-02).
 
 *Sources: a read-only shallow clone of [l0ng-ai/openidea](https://github.com/l0ng-ai/openidea)

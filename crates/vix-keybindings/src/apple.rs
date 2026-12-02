@@ -170,6 +170,17 @@ const NORMAL: &[Binding] = &[
         key_token: "C-S-;",
         action_id: "spell.suggest",
     },
+    // F5 starts the debug target or continues a paused session and
+    // Shift+F5 stops it, as in VS Code (looked up by `App::keymap_function_key`
+    // via `crate::lookup_function_key`).
+    Binding {
+        key_token: "F5",
+        action_id: "run.start_or_continue",
+    },
+    Binding {
+        key_token: "S-F5",
+        action_id: "run.stop",
+    },
 ];
 
 /// The Apple keymap's chord contexts (a single top-level `""` context), wired into [`crate::TABLES`].

@@ -46,7 +46,9 @@ duplicate line, `Ctrl+/` comment, `Ctrl+Alt+L` reformat, `Ctrl+Alt+O` go to
 symbol. The platforms differ on a few: **macOS** uses `Ctrl+O`/`Ctrl+Shift+O` (go
 to class/file), `Ctrl+L` (go to line), `Ctrl+,` (settings); **Windows** uses
 `Ctrl+N`/`Ctrl+Shift+N` (go to class/file), `Ctrl+G` (go to line), `Ctrl+Y`
-(delete line). Editing chords (`Ctrl+Z/X/C/V/A`) are the editor's own.
+(delete line). Both debug with JetBrains' keys: `Shift+F9` starts or
+continues, `F9` resumes and `Ctrl+F2` stops (no `F5`). Editing chords
+(`Ctrl+Z/X/C/V/A`) are the editor's own.
 
 ## Eclipse
 
@@ -87,7 +89,10 @@ status bar.
 ## What Each Keymap Does Today
 
 The bindings below are exactly what Vix dispatches today. Menu mnemonics (`Alt+…`)
-and the function keys (`F1`, `F3`, `F10`, `F12`) work in **every** keymap.
+and the function keys (`F1`, `F3`, `F10`, `F12`) work in **every** keymap. So
+do the debugger's `F5` (start or continue) and `Shift+F5` (stop), except in
+the IntelliJ keymaps, which use JetBrains' `Shift+F9` (debug), `F9` (resume)
+and `Ctrl+F2` (stop).
 
 ### Apple (default)
 

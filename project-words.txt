@@ -1,12 +1,10 @@
 # Vix project custom dictionary for CSpell.
 # One word per line; lines starting with '#' are comments. This is the external
 # dictionary referenced by cspell.json; CSpell appends here when you "add word".
-
 # Project / product
 nocapture
 vixide
 vix
-
 # Rust crates & ecosystem
 ratatui
 rhai
@@ -38,7 +36,6 @@ pypy
 globset
 unmappable
 proc
-
 # TUI / editor domain
 minimap
 gutter
@@ -68,7 +65,6 @@ codepoints
 textops
 toggleable
 dismissable
-
 # Formats / tools
 graphviz
 plantuml
@@ -86,13 +82,11 @@ lcov
 cobertura
 cyclonedx
 codeql
-
 # Themes / palettes / proper nouns
 catppuccin
 monokai
 nord
 sindarin
-
 # Note-taking / Org / PlantUML diagram vocabulary
 nodeify
 transclude
@@ -104,7 +98,6 @@ archimate
 gantt
 mindmap
 qrcode
-
 # Tools / crates / handles referenced in docs
 llms
 joelparkerhenderson
@@ -121,7 +114,6 @@ wgrep
 ancel
 undoable
 lilydesignsystem
-
 # Language endonyms (localization spec lists languages in their own script)
 bahasa
 cymraeg
@@ -186,7 +178,6 @@ türkçe
 turkce
 việt
 viet
-
 # Vim/Emacs modeline & editor-config vocabulary (spec/modelines etc.)
 modeline
 modelines
@@ -204,7 +195,6 @@ relpath
 openpty
 ptmx
 pty
-
 # More domain terms across the spec tree
 multicursor
 fileops
@@ -241,7 +231,6 @@ strikethrough
 subheadline
 drawername
 libsomethingorrather
-
 # SQL / Postgres vocabulary (spec/tools/insert/sql.md)
 ltree
 plpgsql
@@ -249,7 +238,6 @@ pgcrypto
 createdb
 trgm
 analyse
-
 # Database workbench (spec/db)
 sqlx
 keyring
@@ -280,12 +268,10 @@ functiondef
 indexdef
 triggerdef
 viewdef
-
 # LSP servers / editors referenced in docs
 gopls
 codelldb
 gedit
-
 # Vim / Emacs / VS Code ecosystem terms (docs/for-*-users)
 cnext
 cprevious
@@ -307,7 +293,6 @@ affordances
 kilolines
 unjudging
 codebling
-
 # Forges & CI/CD (spec/ci)
 codeberg
 Codeberg
@@ -323,11 +308,9 @@ curlimages
 lychee
 retarget
 tlsv
-
 # git CLI (docs/cli, difftool/mergetool config snippets)
 difftool
 mergetool
-
 # Common code tokens that appear in prose/comments
 struct
 structs
@@ -382,7 +365,6 @@ pipenv
 toplevel
 venv
 vimdiff
-
 # Terms found by a full-repo CSpell pass (2026-10-25)
 goreleaser
 nfpm
@@ -612,7 +594,6 @@ webpki
 worktrees
 xtask
 zedext
-
 # Non-English UI strings quoted in docs and specs
 Wiersze
 auswählen
@@ -624,20 +605,17 @@ wählen
 Строк
 الصفوف
 عنصر
-
 # Org table formula functions (TBLFM)
 tmin
 vcount
 vlines
 vmean
 vsum
-
 # Test-fixture strings quoted in specs
 XVCJ
 abcéxxxxxx
 efgh
 ello
-
 # Cowork / OC / remote editing plans (2026-10-28)
 applehv
 ASKPASS
@@ -665,7 +643,6 @@ FATA
 skopeo
 sshfs
 subcomponent
-
 # HL7 v2 / MLLP (crates/vix-hl7, docs/hl7)
 ER7
 PHI
@@ -676,7 +653,6 @@ unescape
 topo
 roxmltree
 tenantid
-
 # OC menu (crates/vix-oci, crates/vix-oci-panel)
 podman
 Podman
@@ -748,7 +724,6 @@ bitmaps
 polyfill
 unmaintained
 VXCW
-
 # Cowork private-path list (crates/vix-cowork/src/path.rs, spec/cowork)
 netrc
 pypirc
@@ -756,7 +731,6 @@ kdbx
 # Login shells the SSH authority is tested under (crates/vix-authority/spec/ssh)
 tcsh
 mksh
-
 # Jupyter kernel protocol (spec/jupyter, T734)
 ename
 evalue
@@ -782,7 +756,6 @@ pkgs
 printsrcinfo
 SRCINFO
 wingetcreate
-
 # Remote agent (T717)
 dgst
 fuzzable
@@ -812,7 +785,6 @@ numpy
 matplotlib
 Matplotlib
 pyplot
-
 # T735 (script translations: French examples, method name)
 Majuscules
 mots
@@ -840,7 +812,6 @@ OrbStack
 Parallels
 bookworm
 Rustlang
-
 # Kubernetes authority captures (T718a)
 cpuset
 vixpod
@@ -849,7 +820,6 @@ nons
 nocontainer
 nosuch
 nosuchctx
-
 # zgui desktop GUI (gui/vix-zgui)
 zbus
 zgui
@@ -863,7 +833,6 @@ Leptos
 libxkbcommon
 libstdc
 libfontconfig
-
 # BUI desktop GUI (gui/vix-bui)
 blenderui
 freetype
@@ -877,7 +846,6 @@ bytesize
 decryptable
 libiconv
 msgtype
-
 # Docs added 2026-11 (development, packaging, security, cookbook, contributing guides)
 archlinux
 Bienvenido
@@ -935,7 +903,6 @@ canonicalisation
 replayable
 conv
 CONV
-
 # Run Y (user feedback, 2026-11-24)
 codemodel
 ctest
@@ -945,7 +912,6 @@ nbdime
 nbformat
 pascalcase
 pdftoppm
-
 # PDF preview (T803)
 CCITT
 hayro
@@ -957,28 +923,22 @@ pdftotext
 Poppler
 rasterizer
 singlefile
-
 # Vim internals named in the modal-engine spec (T838)
 curswant
 nocompatible
 makeprg
 errorformat
 undolist
-
 # git merge.conflictStyle value named in the hunk and conflict guide (T828)
 zdiff
-
 # Memory over a long session (T830): Vim's jumplist, App::disk_mtimes
 jumplist
 mtimes
-
 # T831 (scripts/flaky-hunt: -l cpus)
 cpus
-
 # T860 (CommonMark's underlined heading form)
 setext
 Authenticode
-
 # T800 (spec/git-monorepos: the fixture generator, the no-hit query, git config)
 makedirs
 qzxv
@@ -1004,7 +964,6 @@ codesign
 xattr
 notarytool
 plutil
-
 # Linux package repositories (T669)
 clearsigned
 ftparchive
@@ -1055,3 +1014,10 @@ wasmtime
 Lezer
 vsdbg
 vtsls
+Rustium
+vsrustium
+rokartur
+Typometer
+libghostty
+rusage
+nettop

@@ -331,6 +331,29 @@ watchdog that releases it after 20 s so a regression fails instead of
 hanging. Such tests live in a test binary of their own, since the authority
 slot is process-wide.
 
+### Whole-app budgets (planned)
+
+**Status: not built.** Tasks T886, T887 and T892; the method is borrowed from
+[VSRustium](../lessons/vsrustium/index.md). Today `scripts/bench-editors`
+measures the real binary from outside and
+[`docs/performance`](../../docs/performance/index.md) records the numbers, but
+no number fails anything. The rules once built:
+
+- Each outside-in case and metric has a budget and a noise margin, taken from
+  the spread of the published samples, in one budgets file next to the
+  harness. A check exits 1 when a median is over its budget by more than its
+  margin.
+- A time measured on a loaded machine (1-minute load over the file's limit)
+  is no result: it neither passes nor fails, and the run is repeated. Memory
+  and idle CPU are judged at any load.
+- Memory is sampled from the fork, including on each child's start and exit,
+  and the peak and the settled figure are reported apart.
+- Timing checks run on a quiet machine by hand, never in `scripts/check` or
+  hosted CI, where a check that fails at random gets ignored. The checker's
+  own self-test, on planted runs, does run in the gate.
+- A budget changes only with a new measurement in `docs/performance` in the
+  same commit; raising one says what the cost bought.
+
 ## Repository invariants
 
 Some rules are about the repository rather than any one function, and they are

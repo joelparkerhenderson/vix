@@ -452,6 +452,9 @@ fn event_loop(
     app: &mut App,
     mut profiler: Option<&mut Profiler>,
 ) -> io::Result<()> {
+    // The cursor mode the terminal was last set up for, so a change made
+    // from View → Accessibility (or a reloaded config) applies at once.
+    let mut cursor_mode = app.settings.accessibility.terminal_cursor;
     loop {
         // Background work shared with the GUI front end (`App::tick`).
         let start = Instant::now();
@@ -489,6 +492,11 @@ fn event_loop(
             }
             record_phase(&mut profiler, Phase::Input, start);
         }
+        let mode = app.settings.accessibility.terminal_cursor;
+        if let Some(style) = cursor_shape_change(cursor_mode, mode) {
+            let _ = execute!(io::stdout(), style);
+        }
+        cursor_mode = mode;
         if app.flags.contains(AppFlags::SUSPEND_REQUESTED) {
             app.flags.remove(AppFlags::SUSPEND_REQUESTED);
             suspend(terminal, app.settings.accessibility.terminal_cursor);
@@ -541,6 +549,22 @@ fn enable_extra_terminal_modes() {
 fn set_cursor_shape(cursor: TerminalCursor) {
     if cursor == TerminalCursor::Steady {
         let _ = execute!(io::stdout(), SetCursorStyle::SteadyBlock);
+    }
+}
+
+/// The cursor shape to ask the terminal for when the `terminal_cursor` mode
+/// changes from `from` to `to` while Vix runs (`spec/accessibility` §7):
+/// a steady block on entering `steady`, the user's own shape on leaving it,
+/// nothing otherwise (whether the cursor shows at all is decided per frame).
+fn cursor_shape_change(from: TerminalCursor, to: TerminalCursor) -> Option<SetCursorStyle> {
+    if from == to {
+        None
+    } else if to == TerminalCursor::Steady {
+        Some(SetCursorStyle::SteadyBlock)
+    } else if from == TerminalCursor::Steady {
+        Some(SetCursorStyle::DefaultUserShape)
+    } else {
+        None
     }
 }
 
@@ -736,6 +760,33 @@ mod tests {
             workspace_root(&mut c, None),
             std::env::current_dir().unwrap()
         );
+    }
+
+    /// A `terminal_cursor` change made while Vix runs asks for a steady block
+    /// on entering `steady` and gives back the user's shape on leaving it.
+    #[test]
+    fn a_cursor_mode_change_sets_or_restores_the_cursor_shape() {
+        use TerminalCursor::{Follow, Hidden, Steady};
+        assert_eq!(cursor_shape_change(Follow, Follow), None);
+        assert_eq!(cursor_shape_change(Steady, Steady), None);
+        assert_eq!(
+            cursor_shape_change(Follow, Steady),
+            Some(SetCursorStyle::SteadyBlock)
+        );
+        assert_eq!(
+            cursor_shape_change(Hidden, Steady),
+            Some(SetCursorStyle::SteadyBlock)
+        );
+        assert_eq!(
+            cursor_shape_change(Steady, Follow),
+            Some(SetCursorStyle::DefaultUserShape)
+        );
+        assert_eq!(
+            cursor_shape_change(Steady, Hidden),
+            Some(SetCursorStyle::DefaultUserShape)
+        );
+        assert_eq!(cursor_shape_change(Follow, Hidden), None);
+        assert_eq!(cursor_shape_change(Hidden, Follow), None);
     }
 
     #[test]

@@ -446,12 +446,13 @@ The host (`tui/src/app/debug_target.rs`):
   `program` set to `program_path` and the `launch_arguments` merged last
   (`vix_dap::Dap::start_launch_with`), and every breakpoint in the workspace,
   so a breakpoint in another package's file stops there.
-- **Start or Continue** (`run.start_or_continue`, `F5` in both VS Code
-  keymaps, palette *Debug: Start or Continue*): a paused session continues; a
+- **Start or Continue** (`run.start_or_continue`, `F5` in every keymap but
+  `IntelliJ`'s, where it is `Shift+F9`; palette *Debug: Start or Continue*): a paused session continues; a
   running one is left alone (`status.debug_already_running`); otherwise the
   last target started in this run of Vix starts again, else the only target,
   else the target picker when there are several, else **Run → Start** for the
-  active file. `Shift+F5` in the VS Code keymaps is **Run → Stop**.
+  active file. `Shift+F5` (`IntelliJ`: `Ctrl+F2`) is **Run → Stop**, and
+  `IntelliJ`'s `F9` is **Run → Continue**.
 - **Project → Edit Run Configurations** opens the same file.
 - In an untrusted remote workspace both actions wait for trust, like
   `run.start` (T714).

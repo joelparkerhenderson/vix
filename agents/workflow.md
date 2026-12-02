@@ -80,6 +80,35 @@ the full pass line. Run all of it right before
   [`AI_STATEMENT.md`](../AI_STATEMENT.md) for what an agent may do without
   asking (it may run `cargo publish`; it may not tag or cut a release).
 
+## Briefing a worktree agent
+
+When one session hands a task to another agent in its own worktree, the
+brief is the task, then a fixed contract (T889, after the "port crew" brief of
+[VSRustium](../spec/lessons/vsrustium/index.md)). The task part names each
+task id with its acceptance criteria as `tasks.md` gives them, the owning
+specs, the narrowest checks that prove the work, and the files or crates
+other agents are changing at the same time. Then the contract, verbatim, with
+every placeholder filled:
+
+```text
+Read AGENTS.md first and follow it. Work only in this worktree (<path>, branch
+<branch>, made from main). Other agents work in <worktrees>: leave those
+checkouts and the main checkout alone, and keep your diff to the files this
+task needs, so the merges stay clean. Never use git stash. Commit in small
+signed commits ending with the Co-Authored-By trailer; do not push, merge or
+open a pull request. Tick the task in tasks.md with its (Done: …) note and
+add the CHANGELOG line in the commit that finishes it. Done when every
+acceptance item above passes its check and the full scripts/check gate ends
+with exit 0 on a clean worktree, or when an item is written back to tasks.md
+with why it stays open. Final answer: per acceptance item, the command you
+ran and its real result, or open and why; then the gate's last lines, the
+branch and its commits.
+```
+
+A brief with a placeholder left, or without a check per acceptance item, is
+not ready to send. The final answer is checked like a review: rerun one of
+the named commands before merging.
+
 ## Reviewing a change
 
 Review against the same rules the change had to follow; the pull-request
@@ -206,6 +235,7 @@ the repo-root `spec/`. Notable ones:
 | `crates/vix-lsp/spec`, `crates/vix-dap/spec` | Language Server Protocol; DAP debugger   |
 | `crates/vix-git/spec`                   | Git status/diff/staging/conflicts             |
 | `spec/git-monorepos`                    | Large-repository costs, measured (T800)       |
+| `spec/lessons`                          | Studies of other projects: adopt, don't copy  |
 | `crates/vix-db/spec`                    | The database workbench                        |
 | `crates/vix-org/spec`, `crates/vix-org-table/spec`, `crates/vix-org-capture/spec` | Org editing, tables, capture |
 | `crates/vix-theme/spec`, `crates/vix-i18n/spec` | Themes; internationalization          |

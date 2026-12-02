@@ -917,6 +917,7 @@ pub mod dispatch_scan {
         ("tui/src/app.rs", "run_app_action"),
         ("tui/src/app.rs", "run_help_action"),
         ("tui/src/app.rs", "run_view_action"),
+        ("tui/src/app/accessibility.rs", "run_accessibility_action"),
         ("tui/src/app/compare.rs", "run_compare_action"),
         ("tui/src/app.rs", "run_view_settings_toggle"),
         ("tui/src/app.rs", "run_project_action"),
