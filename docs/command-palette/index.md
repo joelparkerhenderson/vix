@@ -1,5 +1,7 @@
 # Command Palette
 
+![Command palette: fuzzy-find a file, search commands with >, jump to a symbol with @ and to a line with :](../demos/palette.gif)
+
 The command palette is a single prompt that finds files, runs commands,
 switches buffers, jumps to a line, and jumps to a symbol. Press **Ctrl+P** to
 open it. A hints line at the bottom shows the available prefixes.

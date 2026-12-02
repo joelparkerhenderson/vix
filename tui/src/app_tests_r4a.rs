@@ -537,6 +537,20 @@ fn editing_helpers_without_a_tab_leave_everything_alone() {
     assert!(a.editor.tabs.is_empty());
 }
 
+/// Back reports where it went relative to the workspace root, not as an
+/// absolute path.
+#[test]
+fn back_reports_the_location_relative_to_the_workspace() {
+    let d = temp("r4-navrel");
+    std::fs::write(d.join("a.txt"), "one\ntwo\n").unwrap();
+    std::fs::write(d.join("b.txt"), "x\n").unwrap();
+    let mut a = app_at(&d);
+    a.open_path(&d.join("a.txt"), false);
+    a.with_jump(|s| s.open_path(&d.join("b.txt"), false));
+    a.nav_back();
+    assert_eq!(a.status, "a.txt:1");
+}
+
 /// A code-action menu with an out-of-range selection applies nothing and is
 /// consumed.
 #[test]

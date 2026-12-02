@@ -8,6 +8,7 @@ builds (see the `exclude` entry in the repo-root `Cargo.toml`).
 | Path | What it's for |
 | --- | --- |
 | `rust-app/` | A tiny Rust binary with a deliberate TODO and a real bug -- try LSP navigation, multi-cursor, and structural replace here. |
+| `c-app/` | A small C word counter with a `compile_flags.txt`, for language-server features with `clangd` (the LSP demo tape uses it). |
 | `scripts/hello.py` | The Python half, reading `data/sample.csv`; has its own TODO and an unvalidated-input bug. |
 | `notes.md` | A scratch Markdown file with its own TODO/FIXME, for Markdown Preview and workspace-wide search. |
 | `data/sample.csv`, `data/sample.tsv` | The same rows in two delimited formats, for the CSV/TSV table editor. |

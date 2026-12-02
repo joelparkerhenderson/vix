@@ -207,6 +207,21 @@ fn goto_line_previews_and_a_command_accepts_as_a_recent() {
 }
 
 #[test]
+fn accepting_go_to_line_clears_a_selection_left_by_find() {
+    let d = temp("pal-goto-sel");
+    let mut app = app_at(&d);
+    app.editor.new_tab_with_content("alpha\nbeta\ngamma\n");
+    let t = app.editor.active_tab_mut().unwrap();
+    t.editor.set_selection_range(0, 5);
+    app.open_palette();
+    type_into_palette(&mut app, ":3");
+    app.palette_key(code(KeyCode::Enter));
+    assert_eq!(app.editor.cursor_line(), 2);
+    let t = app.editor.active_tab_mut().unwrap();
+    assert!(t.editor.get_selection().is_none(), "the old selection is gone");
+}
+
+#[test]
 fn symbols_and_workspace_symbols_list_declarations_and_open_them() {
     let d = temp("pal-symbols");
     std::fs::write(d.join("lib.rs"), "fn alpha_one() {}\nfn beta_two() {}\n").unwrap();
@@ -218,6 +233,8 @@ fn symbols_and_workspace_symbols_list_declarations_and_open_them() {
     assert_eq!(p.entries.len(), 1);
     assert!(matches!(p.entries[0].action, PAction::GotoLine(2)));
     assert!(app.palette_has_preview());
+    // The preview is titled with the workspace-relative path.
+    assert_eq!(app.palette_preview().unwrap().0, "lib.rs");
     // `@@` with an empty query lists nothing; with a name it finds the file.
     app.open_palette_seeded("@@");
     assert!(app.palette.as_ref().unwrap().entries.is_empty());

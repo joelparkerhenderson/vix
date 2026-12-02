@@ -96,6 +96,8 @@ quit. Other ways to install, including Windows, Linux packages and
 | **Command palette.** Fuzzy-find files, then type `>` for commands. | **Multiple cursors.** Edit every occurrence of a word at once. |
 | ![Git hunk staging: stage two changes in one file, one hunk at a time](docs/demos/git-hunks.gif) | ![Database workbench: connect to SQLite, run a join, read the result grid](docs/demos/db-workbench.gif) |
 | **Git hunk staging.** Stage one change at a time. | **Database workbench.** Run a query, read the grid. |
+| ![Find: matches in the buffer, replace every match, then search the whole workspace](docs/demos/find.gif) | ![LSP with clangd: hover, go to definition and back, and a live error in Diagnostics](docs/demos/lsp.gif) |
+| **Find and replace.** In the buffer or the whole workspace. | **Language servers.** Hover, definitions, live diagnostics. |
 
 ![Native coding agents: ask Claude Code about the code, then Codex asks before it edits the file and Vix reloads it](docs/demos/ai-agents.gif)
 

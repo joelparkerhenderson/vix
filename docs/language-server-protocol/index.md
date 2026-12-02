@@ -1,5 +1,7 @@
 # Language Server Protocol
 
+![LSP with clangd: hover a function, go to its definition and back, type a mistake and see it in Diagnostics](../demos/lsp.gif)
+
 Vix™ speaks the [Language Server Protocol](https://microsoft.github.io/language-server-protocol/)
 (LSP), so you get real, compiler-grade help — diagnostics, completion, hover,
 go-to-definition, rename, and more — from the same language servers other editors
