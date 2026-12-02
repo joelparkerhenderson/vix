@@ -337,15 +337,150 @@ mod net {
         app.run_action("tools.http_fhir_request");
         type_str(&mut app, "read Patient/zz\n");
         finish(&mut app);
+        // T806: the readable lines are their own tab; the JSON tab beside
+        // it holds nothing else, so it parses whole and exports as JSON.
         let text = active_text(&app);
         assert!(
             text.contains("error (not-found): Resource Patient/zz is not known"),
             "{text}"
         );
-        assert!(
-            text.contains("\"OperationOutcome\""),
-            "JSON follows the lines"
+        assert!(!text.contains("resourceType"), "no JSON in the summary");
+        let json_tab = app.editor.active - 1;
+        let json = app.editor.tabs[json_tab].text();
+        let parsed: serde_json::Value = serde_json::from_str(&json).expect("the whole tab is JSON");
+        assert_eq!(parsed["resourceType"], "OperationOutcome");
+        assert_eq!(
+            app.status,
+            t!("status.fhir_outcome", status = 404, count = 1).to_string()
         );
+
+        // Explicit export: Save As writes exactly that JSON.
+        app.editor.active = json_tab;
+        let target = dir.join("outcome-export.json");
+        save_as(&mut app, &target);
+        let saved = fs::read_to_string(&target).unwrap();
+        assert_eq!(saved, json);
+        serde_json::from_str::<serde_json::Value>(&saved).expect("the export is JSON");
+        server.join().unwrap();
+    }
+
+    /// Run Save As on the active tab with `target` as the prompt's input:
+    /// the one deliberate way a reply leaves memory.
+    fn save_as(app: &mut App, target: &Path) {
+        app.run_action("file.save_as");
+        app.prompt.as_mut().unwrap().input = target.display().to_string();
+        app.on_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE));
+    }
+
+    /// Decimal tokens and their units (T806): an integer, one and two
+    /// trailing zeros, and a fraction longer than a 64-bit float keeps.
+    const QUANTITIES: [(&str, &str); 4] = [
+        ("2", "mg"),
+        ("2.0", "mmol/L"),
+        ("2.00", "%"),
+        ("3.14159265358979323846264338327950288", "10*3/uL"),
+    ];
+
+    fn quantity(value: &str, unit: &str) -> String {
+        format!(r#"{{"value":{value},"unit":"{unit}"}}"#)
+    }
+
+    /// Every `(value, unit)` pair appears in `text` as written, the value
+    /// token on its own line and its unit on the next.
+    fn assert_quantities(text: &str, pairs: &[(&str, &str)]) {
+        let lines: Vec<&str> = text.lines().map(str::trim).collect();
+        for (value, unit) in pairs {
+            let at = lines
+                .iter()
+                .position(|l| *l == format!(r#""value": {value},"#))
+                .unwrap_or_else(|| panic!("value {value} not shown as written: {text}"));
+            assert_eq!(
+                lines.get(at + 1).copied(),
+                Some(format!(r#""unit": "{unit}""#).as_str()),
+                "unit of {value}: {text}"
+            );
+        }
+    }
+
+    /// T806: decimals keep their exact tokens and units through the response
+    /// tab, what the screen draws, the Bundle drill-down and an explicit
+    /// export (Save As).
+    #[test]
+    fn decimals_keep_their_tokens_through_tab_bundle_and_export() {
+        let components: Vec<String> = QUANTITIES
+            .iter()
+            .map(|(v, u)| {
+                format!(
+                    r#"{{"code":{{"text":"c"}},"valueQuantity":{}}}"#,
+                    quantity(v, u)
+                )
+            })
+            .collect();
+        let observation = format!(
+            r#"{{"resourceType":"Observation","id":"d","status":"final","code":{{"text":"Decimals"}},"component":[{}]}}"#,
+            components.join(",")
+        );
+        let entries: Vec<String> = QUANTITIES
+            .iter()
+            .enumerate()
+            .map(|(i, (v, u))| {
+                format!(
+                    r#"{{"resource":{{"resourceType":"Observation","id":"q{i}","code":{{"text":"Q{i}"}},"valueQuantity":{}}}}}"#,
+                    quantity(v, u)
+                )
+            })
+            .collect();
+        let bundle = format!(
+            r#"{{"resourceType":"Bundle","type":"searchset","entry":[{}]}}"#,
+            entries.join(",")
+        );
+        let (base, server) = serve(vec![(200, observation), (200, bundle)]);
+        let dir = workspace(&base);
+        let mut app = app_at(&dir);
+
+        // The response tab, and what the screen draws of it.
+        app.run_action("tools.http_fhir_request");
+        type_str(&mut app, "read Observation/d\n");
+        finish(&mut app);
+        let text = active_text(&app);
+        assert_quantities(&text, &QUANTITIES);
+        let screen = draw_frame(&mut app, 160, 80);
+        for (value, unit) in QUANTITIES {
+            assert!(
+                screen.contains(&format!(r#""value": {value},"#)),
+                "{value}: {screen}"
+            );
+            assert!(
+                screen.contains(&format!(r#""unit": "{unit}""#)),
+                "{unit}: {screen}"
+            );
+        }
+
+        // Explicit export of the response tab.
+        let target = dir.join("observation.json");
+        save_as(&mut app, &target);
+        assert_quantities(&fs::read_to_string(&target).unwrap(), &QUANTITIES);
+
+        // The Bundle drill-down: each entry opens with its own token and unit.
+        app.run_action("tools.http_fhir_request");
+        type_str(&mut app, "search Observation\n");
+        finish(&mut app);
+        for (i, pair) in QUANTITIES.iter().enumerate() {
+            app.run_action("tools.http_fhir_bundle");
+            for _ in 0..i {
+                app.on_key(keycode(KeyCode::Down));
+            }
+            app.on_key(keycode(KeyCode::Enter));
+            let text = active_text(&app);
+            assert!(text.contains(&format!(r#""id": "q{i}""#)), "{text}");
+            assert_quantities(&text, std::slice::from_ref(pair));
+            let target = dir.join(format!("entry-{i}.json"));
+            save_as(&mut app, &target);
+            assert_quantities(
+                &fs::read_to_string(&target).unwrap(),
+                std::slice::from_ref(pair),
+            );
+        }
         server.join().unwrap();
     }
 

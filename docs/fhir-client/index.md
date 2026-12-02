@@ -80,9 +80,12 @@ The request is sent on a background thread. The response opens in a new
 
 - a resource is pretty-printed;
 - a Bundle is pretty-printed and the status line reports its entry count;
-- an **OperationOutcome** (any status, usually 4xx/5xx) starts with one
-  readable line per issue — `error (not-found): Resource Patient/zz is not
-  known` plus `at <expression>` lines — followed by the JSON;
+- an **OperationOutcome** (any status, usually 4xx/5xx) opens as **two tabs**:
+  its JSON alone (so the whole tab can go to a JSON tool, or be saved as a
+  `.json` file), and beside it, active, a plain-text tab with one readable
+  line per issue — `error (not-found): Resource Patient/zz is not known` plus
+  `at <expression>` lines; the status line gives the HTTP status and the
+  number of issues;
 - an empty body (for example `204` after a delete) only reports the status.
 
 ## 3. Tools → FHIR Bundle
@@ -127,7 +130,10 @@ FHIR data is protected health information, so by default Vix:
   failure just says the server could not be reached, because a search URL can
   contain a patient's name.
 
-Anything you save from a tab (Save As) is, of course, then on disk.
+Anything you save from a tab (Save As) is, of course, then on disk: Save As
+is the one deliberate export, and it writes the tab exactly as shown —
+numbers keep the tokens the server sent (`2`, `2.0`, `2.00` and long
+fractions are never rounded or re-formatted).
 
 ## See also
 
