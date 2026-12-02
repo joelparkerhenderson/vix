@@ -52,6 +52,9 @@ From the [IntelliJ macOS reference](../reference/keybindings-intellij-macos.md):
 | `C-s` | Save | `file.save` |
 | `C-S-s` | Save As… | `file.save_as` |
 | `C-w` | Close | `file.close` |
+| `S-F9` | Debug: Start or Continue | `run.start_or_continue` |
+| `F9` | Continue | `run.continue` |
+| `C-F2` | Stop | `run.stop` |
 
 ### IntelliJ Windows
 
@@ -77,6 +80,9 @@ From the [IntelliJ Windows reference](../reference/keybindings-intellij-windows.
 | `C-s` | Save | `file.save` |
 | `C-S-s` | Save As… | `file.save_as` |
 | `C-w` | Close | `file.close` |
+| `S-F9` | Debug: Start or Continue | `run.start_or_continue` |
+| `F9` | Continue | `run.continue` |
+| `C-F2` | Stop | `run.stop` |
 
 The two keymaps differ in the "go to" family: `Ctrl+O` / `Ctrl+L` on macOS,
 `Ctrl+N` / `Ctrl+G` on Windows.[^intellij-go-to]
@@ -88,9 +94,11 @@ The two keymaps differ in the "go to" family: `Ctrl+O` / `Ctrl+L` on macOS,
   the usual server for a language starts once you trust the workspace.[^lsp]
   Install the server yourself (`rust-analyzer`, `jdtls`, `pyright`, …); see
   [Language servers](../language-server-protocol/index.md).
-- **The debugger is menu-driven.** Breakpoints, conditions, hit counts and log
-  messages are set from the **Run** menu, for any Debug Adapter Protocol
-  adapter.[^dap]
+- **The debugger is mostly menu-driven.** Breakpoints, conditions, hit counts
+  and log messages are set from the **Run** menu, for any Debug Adapter
+  Protocol adapter.[^dap] `Shift+F9` debugs (the last, the only or a picked
+  debug target), `F9` resumes and `Ctrl+F2` stops, as in IntelliJ; the other
+  keymaps' `F5`/`Shift+F5` are not bound here.
 - **Local history is the undo tree.** Undo history persists across sessions
   and branches, and **Edit → Undo Tree…** browses it.[^undo]
 - **Settings are TOML**, in `config.toml` (`Ctrl+,` runs **Settings…** in the

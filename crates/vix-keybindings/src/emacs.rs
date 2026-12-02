@@ -124,6 +124,17 @@ const TOP_LEVEL: &[Binding] = &[
         key_token: "A-|",
         action_id: "edit.pipe_selection",
     },
+    // F5 starts the debug target or continues a paused session and
+    // Shift+F5 stops it, as in VS Code (looked up by `App::keymap_function_key`
+    // via `crate::lookup_function_key`).
+    Binding {
+        key_token: "F5",
+        action_id: "run.start_or_continue",
+    },
+    Binding {
+        key_token: "S-F5",
+        action_id: "run.stop",
+    },
 ];
 
 /// The `Ctrl+X …` chord (the old `EMACS_CTRL_X`, corrected — see the module
