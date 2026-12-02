@@ -2415,6 +2415,10 @@ pub struct App {
     /// prompt can be pre-filled; never written to disk.
     #[cfg(feature = "http")]
     hl7_endpoint: String,
+    /// Timeouts and reply cap for HL7 sends (the library defaults; tests
+    /// shorten the reply timeout to exercise a silent peer).
+    #[cfg(feature = "http")]
+    pub(crate) hl7_send_options: crate::hl7::net::SendOptions,
     /// FHIR Bundle viewer overlay (T684), when open.
     pub fhir_bundle: Option<crate::fhir::BundlePanel>,
     /// The pick-one list overlay (Local History, run configurations, definition
@@ -3230,6 +3234,8 @@ impl App {
             hl7_rx: None,
             #[cfg(feature = "http")]
             hl7_endpoint: String::new(),
+            #[cfg(feature = "http")]
+            hl7_send_options: crate::hl7::net::SendOptions::default(),
             fhir_bundle: None,
             choice_list: None,
             code_action_intent: ide_parity::CodeActionIntent::default(),

@@ -7,7 +7,7 @@ use std::thread;
 use std::time::Duration;
 
 use vix_hl7::net::{Endpoint, SendError, SendOptions, send};
-use vix_hl7::{Ack, AckCode, Message, mllp};
+use vix_hl7::{Ack, AckCode, Correlation, Message, StageOutcome, mllp};
 
 const MESSAGE: &str = "MSH|^~\\&|SEND|FAC|RECV|FAC|202401011200||ADT^A01|MSG0001|P|2.5\nPID|1||12345^^^HOSP^MR||DOE^JANE";
 
@@ -83,6 +83,34 @@ fn reports_a_nak() {
     server.join().unwrap().unwrap();
     let ack = Ack::from_message(&Message::parse(&String::from_utf8(reply).unwrap())).unwrap();
     assert!(ack.code.is_nak());
+}
+
+/// The acknowledgement outcome matrix over a real socket (T808): each reply
+/// is read back from the wire and classified by its `MSA-2` and stages.
+#[test]
+fn the_outcome_matrix_over_the_wire() {
+    use Correlation::{Differs, Matches, Missing};
+    use StageOutcome::{Accepted, Error, NotReported, Rejected};
+    for (msa, correlation, commit, application) in [
+        ("MSA|AA|MSG0001", Matches, NotReported, Accepted),
+        ("MSA|AA", Missing, NotReported, Accepted),
+        ("MSA|AA|", Missing, NotReported, Accepted),
+        ("MSA|AA|MSG9999", Differs, NotReported, Accepted),
+        ("MSA|AE|MSG0001|bad", Matches, NotReported, Error),
+        ("MSA|AR|MSG0001", Matches, NotReported, Rejected),
+        ("MSA|CA|MSG0001", Matches, Accepted, NotReported),
+        ("MSA|CE|MSG0001", Matches, Error, NotReported),
+        ("MSA|CR|MSG0001", Matches, Rejected, NotReported),
+    ] {
+        let reply_text = format!("MSH|^~\\&|RECV|FAC|SEND|FAC|2024||ACK|9|P|2.5\r{msa}");
+        let (ep, server) = serve(move |_| mllp::frame(reply_text.as_bytes())).unwrap();
+        let reply = send(&ep, &mllp::to_wire(MESSAGE), &fast()).unwrap();
+        server.join().unwrap().unwrap();
+        let ack = Ack::from_message(&Message::parse(&String::from_utf8(reply).unwrap())).unwrap();
+        assert_eq!(ack.correlation(Some("MSG0001")), correlation, "{msa}");
+        assert_eq!(ack.code.commit_outcome(), commit, "{msa}");
+        assert_eq!(ack.code.application_outcome(), application, "{msa}");
+    }
 }
 
 #[test]

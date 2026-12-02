@@ -55,6 +55,38 @@ impl AckCode {
         )
     }
 
+    /// What this code says about the commit stage (receipt and safe
+    /// storage by the receiving system). An original-mode code (`AA`,
+    /// `AE`, `AR`) does not report it separately.
+    #[must_use]
+    pub fn commit_outcome(self) -> StageOutcome {
+        match self {
+            AckCode::CommitAccept => StageOutcome::Accepted,
+            AckCode::CommitError => StageOutcome::Error,
+            AckCode::CommitReject => StageOutcome::Rejected,
+            AckCode::ApplicationAccept | AckCode::ApplicationError | AckCode::ApplicationReject => {
+                StageOutcome::NotReported
+            }
+            AckCode::Unknown => StageOutcome::Unrecognized,
+        }
+    }
+
+    /// What this code says about the application stage (processing by the
+    /// receiving application). A commit-only code (`CA`, `CE`, `CR`) does
+    /// not report it: an application acknowledgement may follow separately.
+    #[must_use]
+    pub fn application_outcome(self) -> StageOutcome {
+        match self {
+            AckCode::ApplicationAccept => StageOutcome::Accepted,
+            AckCode::ApplicationError => StageOutcome::Error,
+            AckCode::ApplicationReject => StageOutcome::Rejected,
+            AckCode::CommitAccept | AckCode::CommitError | AckCode::CommitReject => {
+                StageOutcome::NotReported
+            }
+            AckCode::Unknown => StageOutcome::Unrecognized,
+        }
+    }
+
     /// Whether this is a negative acknowledgement (a NAK): an error or reject.
     #[must_use]
     pub fn is_nak(self) -> bool {
@@ -66,6 +98,37 @@ impl AckCode {
                 | AckCode::CommitReject
         )
     }
+}
+
+/// What an acknowledgement reports for one stage (commit or application).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum StageOutcome {
+    /// The stage succeeded (`CA` or `AA`).
+    Accepted,
+    /// The stage failed with an error (`CE` or `AE`).
+    Error,
+    /// The stage refused the message (`CR` or `AR`).
+    Rejected,
+    /// This acknowledgement does not report the stage.
+    NotReported,
+    /// The code is not one HL7 defines, so the stage is unknown.
+    Unrecognized,
+}
+
+/// How an acknowledgement's `MSA-2` relates to the `MSH-10` of the message
+/// that was sent.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum Correlation {
+    /// `MSA-2` equals the sent control id.
+    Matches,
+    /// `MSA-2` is empty: the reply names no message.
+    Missing,
+    /// `MSA-2` names some other message.
+    Differs,
+    /// The message sent had no `MSH-10`, so nothing can be checked.
+    Unchecked,
 }
 
 /// The interesting parts of an acknowledgement message.
@@ -101,6 +164,24 @@ impl Ack {
     #[must_use]
     pub fn acknowledges(&self, sent_id: &str) -> bool {
         !sent_id.is_empty() && self.control_id.trim() == sent_id
+    }
+
+    /// How `MSA-2` relates to the sent `MSH-10` (`None` or empty when the
+    /// message had none). Only [`Correlation::Matches`] means the reply
+    /// answers that message; it agrees with [`Ack::acknowledges`].
+    #[must_use]
+    pub fn correlation(&self, sent_id: Option<&str>) -> Correlation {
+        let sent = sent_id.map_or("", str::trim);
+        let got = self.control_id.trim();
+        if sent.is_empty() {
+            Correlation::Unchecked
+        } else if got.is_empty() {
+            Correlation::Missing
+        } else if got == sent {
+            Correlation::Matches
+        } else {
+            Correlation::Differs
+        }
     }
 
     /// Read the acknowledgement from a reply. `None` when the reply has no
@@ -176,6 +257,59 @@ mod tests {
     fn commit_codes_are_not_application_outcomes() {
         assert!(AckCode::CommitAccept.is_commit_stage());
         assert!(!AckCode::ApplicationAccept.is_commit_stage());
+    }
+
+    #[test]
+    fn the_outcome_matrix_labels_commit_and_application_separately() {
+        use AckCode::*;
+        use StageOutcome::*;
+        // (code, commit stage, application stage)
+        for (code, commit, application) in [
+            ("AA", NotReported, Accepted),
+            ("AE", NotReported, Error),
+            ("AR", NotReported, Rejected),
+            ("CA", Accepted, NotReported),
+            ("CE", Error, NotReported),
+            ("CR", Rejected, NotReported),
+            ("ZZ", Unrecognized, Unrecognized),
+            ("", Unrecognized, Unrecognized),
+        ] {
+            let c = AckCode::from_code(code);
+            assert_eq!(c.commit_outcome(), commit, "{code:?} commit");
+            assert_eq!(c.application_outcome(), application, "{code:?} application");
+        }
+        // A commit-stage code never claims the application stage.
+        for c in [CommitAccept, CommitError, CommitReject] {
+            assert!(c.is_commit_stage());
+            assert_eq!(c.application_outcome(), NotReported);
+        }
+    }
+
+    #[test]
+    fn correlation_tells_matching_missing_differing_and_unchecked_apart() {
+        let ack = |id: &str| {
+            Ack::from_message(&Message::parse(&format!("MSH|^~\\&|R\rMSA|AA|{id}"))).unwrap()
+        };
+        assert_eq!(ack("MSG1").correlation(Some("MSG1")), Correlation::Matches);
+        assert_eq!(
+            ack(" MSG1 ").correlation(Some("MSG1")),
+            Correlation::Matches
+        );
+        assert_eq!(ack("").correlation(Some("MSG1")), Correlation::Missing);
+        assert_eq!(ack("MSG2").correlation(Some("MSG1")), Correlation::Differs);
+        assert_eq!(ack("MSG1").correlation(None), Correlation::Unchecked);
+        assert_eq!(ack("MSG1").correlation(Some("")), Correlation::Unchecked);
+        // No MSA-2 field at all reads the same as an empty one.
+        let bare = Ack::from_message(&Message::parse("MSH|^~\\&|R\rMSA|AA")).unwrap();
+        assert_eq!(bare.correlation(Some("MSG1")), Correlation::Missing);
+        // `acknowledges` is exactly the Matches case.
+        for (id, sent) in [("A", "A"), ("", "A"), ("B", "A"), ("A", "")] {
+            assert_eq!(
+                ack(id).acknowledges(sent),
+                ack(id).correlation(Some(sent)) == Correlation::Matches,
+                "{id:?} vs {sent:?}"
+            );
+        }
     }
 
     #[test]

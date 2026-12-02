@@ -328,3 +328,43 @@ fn poll_hl7_maps_every_send_error_and_ack_variant() {
     assert_ne!(acks[2], acks[3], "AA vs AE");
     assert_ne!(acks[0], acks[2], "wrong control id vs AA");
 }
+
+/// The outcome lines for a sent message with no `MSH-10` (nothing to check)
+/// and for a code HL7 does not define (both stages unknown), T808.
+#[cfg(feature = "http")]
+#[test]
+fn outcome_lines_cover_an_unchecked_id_and_an_unrecognized_code() {
+    let mut app = app_at(&temp("hl7-outcome"));
+    let (tx, rx) = std::sync::mpsc::channel();
+    tx.send(Ok(
+        b"MSH|^~\\&|A|B|C|D|2026||ACK|R1|P|2.5\rMSA|ZZ|X7\r".to_vec()
+    ))
+    .unwrap();
+    app.hl7_rx = Some(super::Hl7Pending {
+        endpoint: "x:1".into(),
+        control_id: None,
+        rx,
+    });
+    app.poll_hl7();
+    let text = content(&mut app);
+    let lines: Vec<&str> = text.lines().collect();
+    assert_eq!(
+        lines.get(1).copied(),
+        Some(t!("ui.hl7_ack_id_unchecked", got = "X7").as_ref()),
+        "{text}"
+    );
+    let unknown = t!("ui.hl7_stage_unrecognized").to_string();
+    assert_eq!(
+        lines.get(2).copied(),
+        Some(t!("ui.hl7_ack_commit", outcome = unknown.as_str()).as_ref())
+    );
+    assert_eq!(
+        lines.get(3).copied(),
+        Some(t!("ui.hl7_ack_application", outcome = unknown.as_str()).as_ref())
+    );
+    // Nothing to check against is never reported as success.
+    assert_eq!(
+        app.status,
+        t!("status.hl7_reply_mismatch", expected = "-", got = "X7").to_string()
+    );
+}
