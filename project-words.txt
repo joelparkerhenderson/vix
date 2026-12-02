@@ -1030,3 +1030,8 @@ noout
 keepends
 splitlines
 textconv
+# T832 (directory-descriptor system calls, crates/vix-fileops/spec)
+CREAT
+fstatat
+openat
+renameat
