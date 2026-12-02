@@ -860,6 +860,7 @@ A handful of ids are dynamically suffixed (`view.theme:Dark`, `script:my_script`
 | `tools.http_copy_curl` | Copy HTTP Request as curl | Menu |
 | `tools.http_environment` | HTTP Environment… | Menu |
 | `tools.http_fhir_bundle` | FHIR Bundle… | Menu |
+| `tools.http_fhir_clear` | Clear Last FHIR Bundle | Menu |
 | `tools.http_fhir_request` | FHIR Request… | Menu |
 | `tools.http_send` | Send HTTP Request | Menu |
 | `tools.insert.block.center` | Center | Menu |
@@ -1039,4 +1040,4 @@ A handful of ids are dynamically suffixed (`view.theme:Dark`, `script:my_script`
 | `workspace.open` | Open Workspace from File… | Menu |
 | `workspace.save` | Save Workspace into File… | Menu |
 
-**1032 actions.**
+**1033 actions.**

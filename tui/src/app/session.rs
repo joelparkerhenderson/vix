@@ -509,6 +509,9 @@ impl App {
             let old = self.settings.clone();
             self.apply_settings(&old, user);
         }
+        // Another workspace is another context: forget the last FHIR
+        // result (T805).
+        self.fhir_forget();
         self.lsp.shutdown();
         self.lsp_synced.clear();
         self.root = new_root.to_path_buf();

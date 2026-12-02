@@ -83,6 +83,9 @@ pub(crate) struct FhirNet {
     /// The last version (`ETag`) seen per `Type/id`, in memory only: sent as
     /// `If-Match` on an update whose body names no `meta.versionId`.
     versions: std::collections::HashMap<String, String>,
+    /// The base URL the last request went to (T805): a request to another
+    /// server is a change of context, and clears what the last one left.
+    last_destination: Option<String>,
 }
 
 /// The process environment, for the profile's `*_env` secret references.
@@ -152,6 +155,7 @@ impl App {
         let Some(profile) = self.fhir_profile() else {
             return;
         };
+        self.fhir_note_destination(&profile.base_url);
         let mut built = match spec.build(&profile) {
             Ok(built) => built,
             Err(e) => {
@@ -174,6 +178,36 @@ impl App {
             self.fhir_confirm_write(profile, built, exchange);
         } else {
             self.fhir_spawn(profile, built, false, exchange);
+        }
+    }
+
+    /// A request about to go to `base_url` (T805): when the last one went to
+    /// another server, forget the last result first (a change of context),
+    /// and say so in the message log.
+    fn fhir_note_destination(&mut self, base_url: &str) {
+        let changed = self
+            .fhir_net
+            .last_destination
+            .as_deref()
+            .is_some_and(|last| last != base_url);
+        if changed {
+            self.fhir_forget();
+            self.messages
+                .info(t!("msg.fhir_context_cleared", destination = base_url).to_string());
+        }
+        self.fhir_net.last_destination = Some(base_url.to_string());
+    }
+
+    /// Forget the network half of the last result (T805): the versions seen
+    /// per resource, the server they came from and a write still waiting for
+    /// its yes (whose body came from a buffer).
+    pub(super) fn fhir_net_forget(&mut self) {
+        self.fhir_net.versions.clear();
+        self.fhir_net.last_destination = None;
+        if self.fhir_net.pending_write.take().is_some()
+            && self.confirm.as_ref().map(|c| c.kind) == Some(ConfirmKind::FhirWrite)
+        {
+            self.confirm = None;
         }
     }
 
@@ -495,6 +529,7 @@ impl App {
                 Ok(b) => {
                     self.status = Self::fhir_done(&reply);
                     self.fhir_last = Some(reply.body);
+                    self.fhir_retention = crate::editor::Retention::MemoryOnly;
                     self.fhir_bundle = Some(crate::fhir::BundlePanel::open(b));
                 }
                 Err(FhirError::Incomplete) => {
@@ -528,23 +563,23 @@ impl App {
                 let rows = parse_bundle_lazy(&reply.body).ok();
                 let count = rows.as_ref().map_or(0, |b| b.entries.len());
                 let json = pretty(&reply.body).unwrap_or_else(|_| reply.body.clone());
-                self.editor
-                    .new_tab_with_content_as(&json, Some("bundle.json"));
+                self.editor.new_memory_only_tab(&json, Some("bundle.json"));
                 drop(json);
                 self.fhir_rows = None;
                 if let Some(rows) = rows {
                     self.fhir_keep_rows(rows);
                 }
                 self.fhir_last = Some(reply.body);
+                self.fhir_retention = crate::editor::Retention::MemoryOnly;
                 self.status = t!("status.fhir_bundle", count = count).to_string();
                 return;
             }
             Ok(Content::Resource(_)) => {
                 let json = pretty(&reply.body).unwrap_or_else(|_| reply.body.clone());
                 self.editor
-                    .new_tab_with_content_as(&json, Some("resource.json"));
+                    .new_memory_only_tab(&json, Some("resource.json"));
             }
-            Err(_) => self.editor.new_tab_with_content(&reply.body),
+            Err(_) => self.editor.new_memory_only_tab(&reply.body, None),
         }
         self.status = Self::fhir_done(&reply);
     }
@@ -563,14 +598,13 @@ impl App {
         if !json.ends_with('\n') {
             json.push('\n');
         }
-        self.editor
-            .new_tab_with_content_as(&json, Some("outcome.json"));
+        self.editor.new_memory_only_tab(&json, Some("outcome.json"));
         if summary.is_empty() {
             self.status = Self::fhir_done(reply);
             return;
         }
         self.editor
-            .new_tab_with_content_as(&summary, Some("outcome-issues.txt"));
+            .new_memory_only_tab(&summary, Some("outcome-issues.txt"));
         self.status = t!("status.fhir_outcome", status = reply.status, count = issues).to_string();
     }
 
@@ -586,7 +620,7 @@ impl App {
     /// say it is incomplete, and nothing reads it as a result.
     fn fhir_partial(&mut self, reply: &Reply, received: u64) {
         self.editor
-            .new_tab_with_content_as(&reply.body, Some("incomplete-response.txt"));
+            .new_memory_only_tab(&reply.body, Some("incomplete-response.txt"));
         self.fhir_result_state(
             t!(
                 "status.fhir_incomplete",
@@ -600,7 +634,7 @@ impl App {
     /// A whole reply that is not JSON text: shown as plain text.
     fn fhir_unreadable(&mut self, reply: &Reply) {
         self.editor
-            .new_tab_with_content_as(&reply.body, Some("unreadable-response.txt"));
+            .new_memory_only_tab(&reply.body, Some("unreadable-response.txt"));
         self.fhir_result_state(t!("status.fhir_unreadable", status = reply.status).to_string());
     }
 }

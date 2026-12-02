@@ -20,8 +20,13 @@ swap files and Emacs auto-save files.
 | Quit (`App::on_exit`) | Every eligible buffer not yet backed up at its current revision, large or not; quit waits until the worker has written every backup it was given. |
 
 An **eligible** buffer is dirty, holds text (not an image), is editable (not
-read-only), is not the editable search-results buffer, and is owned here (not
-a Cowork guest's shared-in buffer, which its host saves). The Large File
+read-only), is not the editable search-results buffer, is owned here (not
+a Cowork guest's shared-in buffer, which its host saves), and is not a
+sensitive result that lives in memory only (`Tab::retention` is
+`Retention::MemoryOnly`: a FHIR reply and what is opened from it, T805; see
+[the FHIR spec](../../../vix-fhir/spec/index.md#result-lifetime-t805)). Such a
+buffer is never written, so a crash or quit leaves no copy and nothing offers
+it back; once saved (Save As) it is an ordinary file. The Large File
 Viewer is read-only and never has unsaved text.
 
 Only changed buffers are written: each tab remembers the revision it last

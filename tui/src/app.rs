@@ -2446,6 +2446,10 @@ pub struct App {
     /// to the tab it opened in, so opening the viewer on that tab does not
     /// read the Bundle again (T814). Used once, then dropped.
     fhir_rows: Option<fhir::FhirRows>,
+    /// The lifetime of what `fhir_last` and the open Bundle viewer came
+    /// from (T805): a reply is memory-only, and so is every entry opened
+    /// from it; a Bundle read from an ordinary buffer keeps that buffer's.
+    fhir_retention: crate::editor::Retention,
     /// Receiver of an in-flight FHIR exchange (background thread).
     #[cfg(feature = "http")]
     fhir_rx: Option<std::sync::mpsc::Receiver<Result<fhir_http::Reply, crate::fhir::FhirError>>>,
@@ -3030,6 +3034,12 @@ pub struct App {
     /// register was used instead, which carries its own
     /// [`vix_modal::register::RegisterKind`].
     modal_unnamed_kind: vix_modal::register::RegisterKind,
+    /// The unnamed register's text when it was last written from a buffer
+    /// that lives in memory only (T805: a sensitive result), kept here
+    /// instead of on the system clipboard, beside what the clipboard held at
+    /// that moment. `p` reads it while the clipboard is unchanged; a newer
+    /// copy anywhere replaces it.
+    modal_private_unnamed: Option<(String, Option<String>)>,
     /// The Vi keymap's preferred display column for `j`/`k` (T838, Vim's
     /// `curswant`): `(column, cursor, buffer length)` as the last vertical
     /// motion or `$` left them; used only while the cursor and the length
@@ -3252,6 +3262,7 @@ impl App {
             hot_exit: hot_exit::HotExitState::default(),
             fhir_last: None,
             fhir_rows: None,
+            fhir_retention: crate::editor::Retention::Ordinary,
             #[cfg(feature = "http")]
             fhir_rx: None,
             #[cfg(feature = "http")]
@@ -3466,6 +3477,7 @@ impl App {
             modal_active_register: None,
             modal_registers: vix_modal::register::Registers::default(),
             modal_unnamed_kind: vix_modal::register::RegisterKind::Char,
+            modal_private_unnamed: None,
             modal_curswant: None,
             modal_pending_text_object: None,
             modal_recording: Vec::new(),

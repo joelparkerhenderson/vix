@@ -222,6 +222,22 @@ fn leaving_turns_shared_buffers_into_local_copies() {
     assert!(!host.cowork_active());
 }
 
+/// T805: a sensitive result (a memory-only FHIR reply tab) has no file, so
+/// the host cannot share it; only a saved file inside the root can be.
+#[test]
+fn a_memory_only_result_is_never_shared() {
+    let hdir = unique_dir("cw-host-result");
+    let mut host = app_at(&hdir);
+    host.run_action("cowork.host");
+    enter(&mut host);
+    host.dialog = None;
+    host.editor
+        .new_memory_only_tab("{\"id\": \"SYNTH-T805\"}\n", Some("resource.json"));
+    host.run_action("cowork.share");
+    assert_eq!(host.status, t!("status.cowork_unsaved"));
+    host.run_action("cowork.leave");
+}
+
 #[test]
 fn the_cowork_menu_is_available_with_the_feature() {
     assert!(vix::capability::is_available("cowork.host"));

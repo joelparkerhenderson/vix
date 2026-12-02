@@ -42,9 +42,27 @@ impl App {
                 ));
             }
             "tools.http_fhir_bundle" => self.fhir_open_bundle(),
+            "tools.http_fhir_clear" => {
+                self.fhir_forget();
+                self.status = t!("status.fhir_cleared").to_string();
+            }
             _ => return false,
         }
         true
+    }
+
+    /// Forget the last FHIR result (T805): the last response body, the rows
+    /// read from it, the open Bundle viewer, the versions seen per resource
+    /// and a private Vi register a result tab left. Tools -> Clear Last FHIR
+    /// Bundle, and on every change of context (another workspace, another
+    /// server). Open result tabs stay until they are closed.
+    pub(super) fn fhir_forget(&mut self) {
+        self.fhir_last = None;
+        self.fhir_rows = None;
+        self.fhir_bundle = None;
+        self.fhir_retention = crate::editor::Retention::Ordinary;
+        self.modal_private_unnamed = None;
+        self.fhir_net_forget();
     }
 
     /// Open the Bundle viewer on the active buffer if it holds a Bundle,
@@ -60,16 +78,20 @@ impl App {
             && self.fhir_rows.as_ref().map(|r| Some(r.key)) == Some(key)
             && let Some(rows) = self.fhir_rows.take()
         {
+            // The rows of a reply tab: a sensitive result (T805).
+            self.fhir_retention = crate::editor::Retention::MemoryOnly;
             self.fhir_bundle = Some(crate::fhir::BundlePanel::open(rows.bundle));
             return;
         }
-        let text = self.editor.active_tab().map(crate::editor::Tab::text);
-        if let Some(text) = text {
+        let active = self.editor.active_tab().map(|t| (t.text(), t.retention));
+        if let Some((text, retention)) = active {
             match crate::fhir::parse_bundle_lazy(&text) {
                 Ok(b) => {
                     // Remembered (in memory only) so the viewer can be reopened
-                    // after an entry has taken over the active tab.
+                    // after an entry has taken over the active tab; its
+                    // entries keep the buffer's lifetime (T805).
                     self.fhir_last = Some(text);
+                    self.fhir_retention = retention;
                     self.fhir_bundle = Some(crate::fhir::BundlePanel::open(b));
                     return;
                 }
@@ -141,6 +163,8 @@ impl App {
 
     /// Open the highlighted entry's resource, pretty-printed, in a JSON tab
     /// (the viewer closes; Tools -> FHIR Bundle reopens it on the same Bundle).
+    /// The tab has the Bundle's lifetime (T805): an entry of a reply lives in
+    /// memory only, like the reply.
     fn fhir_open_selected_entry(&mut self) {
         let Some(text) = self
             .fhir_bundle
@@ -151,8 +175,13 @@ impl App {
             return;
         };
         self.fhir_bundle = None;
-        self.editor
-            .new_tab_with_content_as(&text, Some("resource.json"));
+        if self.fhir_retention == crate::editor::Retention::MemoryOnly {
+            self.editor
+                .new_memory_only_tab(&text, Some("resource.json"));
+        } else {
+            self.editor
+                .new_tab_with_content_as(&text, Some("resource.json"));
+        }
         self.focus = Focus::Editor;
     }
 }

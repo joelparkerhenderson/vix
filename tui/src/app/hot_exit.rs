@@ -243,9 +243,11 @@ impl App {
     }
 
     /// Whether `tab` holds unsaved text hot exit should keep: dirty, text,
-    /// owned here (not a Cowork guest's buffer) and editable.
+    /// owned here (not a Cowork guest's buffer), editable, and not a
+    /// sensitive result that lives in memory only until saved (T805).
     fn backup_eligible(tab: &Tab) -> bool {
         tab.dirty
+            && !tab.is_memory_only()
             && !tab.is_image()
             && !tab.is_remote()
             && !tab.read_only

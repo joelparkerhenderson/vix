@@ -622,7 +622,7 @@ impl App {
         if self.helix_blocked() {
             return;
         }
-        let Ok(clip) = vix_clipboard::get() else {
+        let Some(clip) = self.modal_unnamed_text() else {
             return;
         };
         if clip.is_empty() {

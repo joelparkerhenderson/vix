@@ -743,12 +743,37 @@ impl App {
                 .set(name, vix_modal::register::RegisterValue { text, kind });
         } else {
             self.modal_unnamed_kind = kind;
-            if let Some(tab) = self.editor.active_tab_mut() {
+            if self
+                .editor
+                .active_tab()
+                .is_some_and(crate::editor::Tab::is_memory_only)
+            {
+                // A sensitive result (T805): a yank or delete stays inside
+                // Vix; Edit -> Copy is the deliberate way out.
+                self.modal_private_unnamed = Some((text, vix_clipboard::get().ok()));
+            } else if let Some(tab) = self.editor.active_tab_mut() {
+                self.modal_private_unnamed = None;
                 tab.editor.copy_to_clipboard(&text);
             } else {
+                self.modal_private_unnamed = None;
                 // No tab to hold the in-memory fallback: use the bare helper.
                 vix_clipboard::set(&text).ok();
             }
+        }
+    }
+
+    /// The unnamed register's text: the private copy a sensitive result's
+    /// yank or delete left (T805) while the system clipboard still holds
+    /// what it held then, else the system clipboard.
+    pub(super) fn modal_unnamed_text(&mut self) -> Option<String> {
+        let system = vix_clipboard::get().ok();
+        match &self.modal_private_unnamed {
+            Some((text, seen)) if *seen == system => Some(text.clone()),
+            Some(_) => {
+                self.modal_private_unnamed = None;
+                system
+            }
+            None => system,
         }
     }
 
@@ -761,8 +786,7 @@ impl App {
         let value = if let Some(name) = self.modal_active_register.take() {
             self.modal_registers.get(name).cloned()
         } else {
-            vix_clipboard::get()
-                .ok()
+            self.modal_unnamed_text()
                 .map(|text| vix_modal::register::RegisterValue {
                     text,
                     kind: self.modal_unnamed_kind,
