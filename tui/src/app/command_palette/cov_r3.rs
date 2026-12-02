@@ -218,7 +218,10 @@ fn accepting_go_to_line_clears_a_selection_left_by_find() {
     app.palette_key(code(KeyCode::Enter));
     assert_eq!(app.editor.cursor_line(), 2);
     let t = app.editor.active_tab_mut().unwrap();
-    assert!(t.editor.get_selection().is_none(), "the old selection is gone");
+    assert!(
+        t.editor.get_selection().is_none(),
+        "the old selection is gone"
+    );
 }
 
 #[test]
