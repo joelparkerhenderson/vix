@@ -36,6 +36,14 @@ pub trait Transport: Send + Sync + Debug {
     /// statuses are 100–112.
     fn lost(&self, status: i32, stderr: &str) -> bool;
 
+    /// Which hop failed, for a status and message [`Transport::lost`] said
+    /// is a loss (T798). A single-hop transport names its own: `ssh` the
+    /// host, an engine's `exec` the container; a chained one decides by the
+    /// status.
+    fn lost_hop(&self, _status: i32, _stderr: &str) -> crate::LostHop {
+        crate::LostHop::Host
+    }
+
     /// Whether [`Transport::shell`] can pass environment variables by name
     /// (`docker exec -e NAME`), so a process's environment values stay off
     /// every argv. `false`: they are exported by the script, which travels

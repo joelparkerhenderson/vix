@@ -88,6 +88,46 @@ names, as a trusted workspace. Vix reads `devcontainer.json` (comments
 allowed) only for `workspaceFolder` and `remoteUser` as fallbacks; the CLI
 does everything else.
 
+### Dev containers on an SSH host
+
+The same menu item works in an SSH workspace: open the project on the host
+(`vix ssh://me@build-box/src/app`, or **File → Open Remote…**), then choose
+**OC → Reopen in Dev Container**. Vix runs `devcontainer up` **on that
+host**, in the project's folder there, because the container's engine and
+the project's files are the host's; then it works inside that container
+through the same SSH connection. The status bar names both:
+`⇄ me@build-box → docker:dev@3f9c…`.
+
+The host needs the `devcontainer` CLI and Docker or Podman. Vix checks
+before asking and says what to install there:
+
+```sh
+npm install -g @devcontainers/cli     # on the host
+```
+
+The engine is the `oc_engine` setting when it names `docker` or
+`podman`, else `docker` when the host has it, else `podman`. Both are
+looked up on the `PATH` of a non-interactive shell there (see Limits).
+
+The workspace's name is `ssh+docker://me@build-box/dev@<id>/workspaces/app`
+(`ssh+podman://` for Podman); you can open such a name directly too, for
+any running container on a host. Trust and the session are remembered per
+host, container and folder. Everything else in this page applies: tasks,
+git, search, language servers, the debugger and the terminal run inside the
+container on the host.
+
+Two things can go wrong, and Vix tells them apart:
+
+- **The SSH connection drops.** The warning says so, and that the container
+  is still running on the host. **File → Reconnect Remote** connects to the
+  host again and does nothing to the container; while the host can't be
+  reached it doesn't try.
+- **The container stops** (someone ran `docker stop`, or the host
+  rebooted). The warning says the SSH connection is fine. **File →
+  Reconnect Remote** starts the same container again (`docker start`, no
+  rebuild) and carries on, in a workspace you trust; in a restricted one it
+  only reports that the container is stopped.
+
 ## While you work
 
 - The status bar shows the host: `⇄ me@build-box`, or `⇄ me@build-box
@@ -235,8 +275,12 @@ This is the first phase ([`spec/remote-editing`](../../spec/remote-editing/index
 - Stopping a task or closing the terminal ends the local `ssh`; a remote
   program that ignores the closed connection may keep running there.
 - Containers: a container without `/bin/sh` (a "distroless" image) can't
-  be opened. nerdctl has no name form yet. Kubernetes has run against one
-  local cluster; WSL has been tested only against a stand-in for `wsl.exe`.
+  be opened. On an SSH host, the `devcontainer` CLI and the engine are
+  found on a non-interactive shell's `PATH`; a CLI installed by `npm` under
+  your home directory may need a link in `/usr/local/bin`. nerdctl has no
+  name form yet. Kubernetes has run against one local cluster; WSL has been
+  tested only against a stand-in for `wsl.exe`. Containers on an SSH host
+  have been tested only against stand-ins for `ssh` and the engine.
 
 ## Safety
 
@@ -275,6 +319,12 @@ For containers, `VIX_TEST_DOCKER=1 cargo test -p vix-authority --features ssh
 `alpine` container with your `docker` (Podman's `docker` works too), runs
 the same suite inside it, and removes it; `VIX_TEST_DOCKER=<name>` uses a
 running container instead.
+
+For a container on an SSH host, set `VIX_TEST_SSH_DOCKER` to a host your
+`ssh` reaches without a prompt and whose `docker` works for that user, and
+run `cargo test -p vix-authority --features ssh --test container
+an_ssh_hosted_docker_container_conforms`: it starts a throwaway `alpine`
+container there, runs the suite in it through both hops, and removes it.
 
 To test against another machine instead, set `VIX_TEST_SSH_HOST` to a host
 your `ssh` can reach without a prompt (`user@host` or `ssh://host:port`) and

@@ -9,13 +9,23 @@
 //! `ContainerAuthority` (the `ssh` feature) is the SSH authority's
 //! `ShellAuthority` over an `ExecTransport`: the same scripts, quoting,
 //! error codes and remote agent, run through the engine's `exec` instead of
-//! `ssh`. See `crates/vix-authority/spec/container/index.md`.
+//! `ssh`. [`SshContainerTarget`] (`ssh+docker://host/container/path`, T798)
+//! names a Docker or Podman container on an SSH host; its
+//! `SshContainerAuthority` chains both hops in one transport. See
+//! `crates/vix-authority/spec/container/index.md`.
 
 #[cfg(feature = "ssh")]
 mod exec;
+mod hosted;
 pub mod pick;
+#[cfg(feature = "ssh")]
+mod ssh_exec;
 mod target;
 
 #[cfg(feature = "ssh")]
 pub use exec::{ContainerAuthority, ExecOptions, ExecTransport};
+pub use hosted::SshContainerTarget;
+pub(crate) use hosted::ssh_label as hosted_ssh_label;
+#[cfg(feature = "ssh")]
+pub use ssh_exec::{SshContainerAuthority, SshExecTransport};
 pub use target::{ContainerTarget, ExecKind};

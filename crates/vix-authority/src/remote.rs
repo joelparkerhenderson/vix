@@ -9,7 +9,7 @@
 //! [`crate::container`]. Owning spec: `spec/remote-editing/index.md` at the
 //! repo root.
 
-use crate::container::ContainerTarget;
+use crate::container::{ContainerTarget, SshContainerTarget};
 use crate::ssh::{SshTarget, TargetError};
 
 /// A remote workspace: where it is and the path there.
@@ -21,6 +21,9 @@ pub enum RemoteTarget {
     /// A container, pod container or WSL distribution (`docker://…`,
     /// `podman://…`, `k8s://…`, `wsl://…`).
     Container(ContainerTarget),
+    /// A Docker or Podman container on a host reached over `ssh`
+    /// (`ssh+docker://…`, `ssh+podman://…`, T798).
+    SshContainer(SshContainerTarget),
 }
 
 impl RemoteTarget {
@@ -28,7 +31,9 @@ impl RemoteTarget {
     /// parse).
     #[must_use]
     pub fn is_remote(name: &str) -> bool {
-        SshTarget::is_remote(name) || ContainerTarget::is_container(name)
+        SshTarget::is_remote(name)
+            || ContainerTarget::is_container(name)
+            || SshContainerTarget::is_ssh_container(name)
     }
 
     /// Parse any remote form. Container schemes are tried first; anything
@@ -48,7 +53,9 @@ impl RemoteTarget {
     /// A [`TargetError`] naming the bad part, or
     /// [`TargetError::NotRemote`].
     pub fn parse(name: &str) -> Result<Self, TargetError> {
-        if ContainerTarget::is_container(name) {
+        if SshContainerTarget::is_ssh_container(name) {
+            SshContainerTarget::parse(name).map(Self::SshContainer)
+        } else if ContainerTarget::is_container(name) {
             ContainerTarget::parse(name).map(Self::Container)
         } else {
             SshTarget::parse(name).map(Self::Ssh)
@@ -61,6 +68,7 @@ impl RemoteTarget {
         match self {
             Self::Ssh(t) => t.to_url(),
             Self::Container(t) => t.to_url(),
+            Self::SshContainer(t) => t.to_url(),
         }
     }
 
@@ -70,6 +78,7 @@ impl RemoteTarget {
         match self {
             Self::Ssh(t) => &t.path,
             Self::Container(t) => &t.path,
+            Self::SshContainer(t) => &t.container.path,
         }
     }
 
@@ -78,28 +87,19 @@ impl RemoteTarget {
         match self {
             Self::Ssh(t) => t.path = path,
             Self::Container(t) => t.path = path,
+            Self::SshContainer(t) => t.container.path = path,
         }
     }
 
     /// A short label for the status bar and messages: `user@host:port`,
-    /// `docker:name`, `k8s:ns/pod/ctr`, `wsl:distro`.
+    /// `docker:name`, `k8s:ns/pod/ctr`, `wsl:distro`, or both hops for a
+    /// container on an SSH host (`me@box → docker:dev@abc123`).
     #[must_use]
     pub fn label(&self) -> String {
         match self {
-            Self::Ssh(t) => {
-                let mut label = String::new();
-                if let Some(user) = &t.user {
-                    label.push_str(user);
-                    label.push('@');
-                }
-                label.push_str(&t.host);
-                if let Some(port) = t.port {
-                    label.push(':');
-                    label.push_str(&port.to_string());
-                }
-                label
-            }
+            Self::Ssh(t) => crate::container::hosted_ssh_label(t),
             Self::Container(t) => t.label(),
+            Self::SshContainer(t) => t.label(),
         }
     }
 
@@ -110,6 +110,18 @@ impl RemoteTarget {
         match self {
             Self::Ssh(t) => t.host.clone(),
             Self::Container(t) => t.label(),
+            Self::SshContainer(t) => t.label(),
+        }
+    }
+
+    /// The SSH host's label (`user@host:port`) for a name reached over
+    /// `ssh` (`ssh://`, `ssh+docker://`), else `None`.
+    #[must_use]
+    pub fn ssh_host_label(&self) -> Option<String> {
+        match self {
+            Self::Ssh(t) => Some(crate::container::hosted_ssh_label(t)),
+            Self::SshContainer(t) => Some(t.host_label()),
+            Self::Container(_) => None,
         }
     }
 }
@@ -132,6 +144,12 @@ impl From<ContainerTarget> for RemoteTarget {
     }
 }
 
+impl From<SshContainerTarget> for RemoteTarget {
+    fn from(t: SshContainerTarget) -> Self {
+        Self::SshContainer(t)
+    }
+}
+
 #[cfg(feature = "ssh")]
 pub use connect::{ConnectOptions, Connection};
 
@@ -142,7 +160,7 @@ mod connect {
 
     use super::RemoteTarget;
     use crate::Authority;
-    use crate::container::{ContainerAuthority, ExecOptions};
+    use crate::container::{ContainerAuthority, ExecOptions, SshContainerAuthority};
     use crate::ssh::{AgentMode, AgentStatus, SshAuthority, SshOptions};
 
     /// How [`RemoteTarget::connect`] runs `ssh` and the container engines.
@@ -151,8 +169,14 @@ mod connect {
     pub struct ConnectOptions {
         /// For an `ssh://` name.
         pub ssh: SshOptions,
-        /// For a container name.
+        /// For a container name (for a container on an SSH host, the
+        /// engine program is the host's).
         pub exec: ExecOptions,
+        /// For a container on an SSH host (T798): when the container is
+        /// found stopped or gone after the SSH hop answers, start it on the
+        /// host (`ENGINE start`) and connect again. The App sets it only for
+        /// a trusted workspace, since starting runs the image's entrypoint.
+        pub start_container: bool,
     }
 
     impl ConnectOptions {
@@ -175,6 +199,13 @@ mod connect {
         #[must_use]
         pub fn with_exec(mut self, exec: ExecOptions) -> Self {
             self.exec = exec;
+            self
+        }
+
+        /// These options starting a stopped container on an SSH host (T798).
+        #[must_use]
+        pub fn with_start_container(mut self, start: bool) -> Self {
+            self.start_container = start;
             self
         }
     }
@@ -222,6 +253,23 @@ mod connect {
                         agent,
                     })
                 }
+                Self::SshContainer(t) => {
+                    let auth = SshContainerAuthority::with_hops(
+                        t.clone(),
+                        options.ssh.clone(),
+                        options.exec.clone(),
+                    )?;
+                    if options.start_container {
+                        auth.connect_starting(interactive)?;
+                    } else {
+                        auth.connect(interactive)?;
+                    }
+                    let agent = auth.agent_status();
+                    Ok(Connection {
+                        authority: Arc::new(auth),
+                        agent,
+                    })
+                }
             }
         }
     }
@@ -239,6 +287,8 @@ mod tests {
             "podman://u@api/~",
             "k8s://ns/pod/ctr/app",
             "wsl://Ubuntu/home/me",
+            "ssh+docker://me@box:2222/dev@abc123/workspaces/app",
+            "ssh+podman://box/api/~",
         ] {
             let t = RemoteTarget::parse(name).unwrap();
             assert!(RemoteTarget::is_remote(name));
@@ -257,5 +307,20 @@ mod tests {
         assert_eq!(t.to_url(), "ssh://me@box:2222/x");
         let t = RemoteTarget::parse("docker://web/srv").unwrap();
         assert_eq!((t.label().as_str(), t.path()), ("docker:web", "/srv"));
+        assert_eq!(t.ssh_host_label(), None);
+        let mut t = RemoteTarget::parse("ssh+docker://me@box/dev@abc/w").unwrap();
+        assert_eq!(t.label(), "me@box → docker:dev@abc");
+        assert_eq!(t.host(), "me@box → docker:dev@abc");
+        assert_eq!(t.ssh_host_label().as_deref(), Some("me@box"));
+        assert_eq!(t.path(), "/w");
+        t.set_path("/x".into());
+        assert_eq!(t.to_url(), "ssh+docker://me@box/dev@abc/x");
+        assert_eq!(
+            RemoteTarget::parse("ssh://me@box/x")
+                .unwrap()
+                .ssh_host_label()
+                .as_deref(),
+            Some("me@box")
+        );
     }
 }
