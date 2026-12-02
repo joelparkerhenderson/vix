@@ -53,15 +53,29 @@ else
 fi
 export PATH="$PWD/target/release:$PATH"
 
-# overview.tape and themes.tape both edit tui/examples/demo-workspace/rust-app/
-# tui/src/main.rs; overview.tape saves its edit to disk, so themes.tape (which
-# runs after it, alphabetically) would otherwise open the file mid-batch
-# already carrying that edit. Reset the whole demo workspace first so every
-# tape starts from its own clean, committed state, run order notwithstanding.
-git checkout -- tui/examples/demo-workspace
+# Every tape gets its own fresh copy of tui/examples/demo-workspace in a new
+# scratch git repository on branch main, exported as VIX_DEMO_WORKSPACE (the
+# tapes cd there), exactly as scripts/render-demos.sh does: the status bar
+# shows "main" whatever branch this checkout is on, and no tape can change the
+# committed fixture.
+root=$PWD
+scratch=$(mktemp -d "${TMPDIR:-/tmp}/vix-demos.XXXXXX")
+trap 'rm -rf "$scratch"' EXIT
+new_workspace() {
+	local ws
+	ws=$(mktemp -d "$scratch/ws.XXXXXX")/demo-workspace
+	mkdir "$ws"
+	cp -R "$root/tui/examples/demo-workspace/." "$ws"
+	(
+		cd "$ws"
+		export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
+		git init -q -b main
+		git add -A
+		git -c user.name=Vix -c user.email=demo@example.invalid commit -q -m "Demo workspace"
+	)
+	echo "$ws"
+}
 
-# A tape that needs a program (`# Requires: clangd` in lsp.tape) is
-# skipped, with a note, when the program is not on PATH.
 count=0
 skipped=0
 for tape in docs/demos/*.tape; do
@@ -78,7 +92,7 @@ for tape in docs/demos/*.tape; do
 	out_gif=$(grep -m1 '^Output ' "$tape" | awk '{print $2}')
 	cast="$(mktemp -t vhs-lite-XXXXXX).cast"
 	echo "==> $tape -> $cast"
-	python3 scripts/vhs_lite.py "$tape" "$cast"
+	VIX_DEMO_WORKSPACE=$(new_workspace) python3 scripts/vhs_lite.py "$tape" "$cast"
 	echo "==> render $cast -> $out_gif"
 	render "$cast" "$out_gif"
 	rm -f "$cast"

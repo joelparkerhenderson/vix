@@ -13,15 +13,18 @@ Output docs/demos/ai-agents.gif
 
 Set Shell bash
 Set FontSize 16
+# A Nerd Font, for Vix's file and panel icons (the VHS image ships it).
+Set FontFamily "JetBrainsMono Nerd Font Mono"
 Set Width 1200
 Set Height 700
 Set Padding 20
 Set TypingSpeed 40ms
 
 Hide
-# A throwaway copy of the demo workspace, so the agent's edit never
-# touches the repository.
-Type "D=$(mktemp -d) && cp -R tui/examples/demo-workspace/. $D && cd $D && git init -q && git add -A && git -c user.name=demo -c user.email=demo@example.invalid commit -qm demo && vix rust-app/src/main.rs"
+# The render scripts make VIX_DEMO_WORKSPACE a throwaway copy of the demo
+# workspace in its own git repository on branch main, so the agent's edit
+# never touches this repository.
+Type "cd $VIX_DEMO_WORKSPACE && vix rust-app/src/main.rs"
 Enter
 # Skip starting rust-analyzer, then close the Welcome screen.
 Wait@30s /Trust Workspace/

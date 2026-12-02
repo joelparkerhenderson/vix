@@ -49,6 +49,9 @@ def default_font():
     home = os.path.expanduser("~")
     for path in (
         "/Library/Fonts/JetBrainsMonoNerdFontMono-Regular.ttf",
+        # The VHS image (ghcr.io/charmbracelet/vhs) scripts/render-demos.sh
+        # --container runs in.
+        "/usr/share/fonts/jetbrains-mono-nerd/JetBrainsMonoNerdFontMono-Regular.ttf",
         f"{home}/Library/Fonts/JetBrainsMonoNerdFontMono-Regular.ttf",
         "/Library/Fonts/HackNerdFontMono-Regular.ttf",
         f"{home}/.local/share/fonts/JetBrainsMonoNerdFontMono-Regular.ttf",

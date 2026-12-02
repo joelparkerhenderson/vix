@@ -172,14 +172,22 @@ pub fn keyring_set(conn: &Connection, password: &str) -> bool {
 }
 
 /// Run `cmd`, returning its trimmed stdout on a zero exit, or `None` on any
-/// failure (missing program, non-zero exit, unreadable output).
+/// failure (missing program, non-zero exit, unreadable output, or a helper
+/// that did not read all of its stdin). The helper is always waited for, so
+/// it never lingers as a zombie.
 #[must_use]
 pub fn run(cmd: &Cmd) -> Option<String> {
-    use std::io::Write as _;
+    let mut child = spawn(cmd)?;
+    finish(&mut child, cmd)
+}
+
+/// Start `cmd` with stdout captured, stderr discarded and a stdin pipe only
+/// when it carries input.
+fn spawn(cmd: &Cmd) -> Option<std::process::Child> {
     use std::process::{Command, Stdio};
     // stdout is captured; stderr is discarded so a failing helper cannot leak
     // fragments of a secret (or noise) into the TUI's terminal.
-    let mut child = Command::new(&cmd.program)
+    Command::new(&cmd.program)
         .args(&cmd.args)
         .stdin(if cmd.stdin.is_some() {
             Stdio::piped()
@@ -189,17 +197,35 @@ pub fn run(cmd: &Cmd) -> Option<String> {
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
         .spawn()
-        .ok()?;
-    if let Some(input) = &cmd.stdin {
-        // `take()` drops the handle on return, closing the pipe so the child
-        // sees EOF on its stdin and can finish.
-        child.stdin.take()?.write_all(input.as_bytes()).ok()?;
-    }
-    let output = child.wait_with_output().ok()?;
-    if !output.status.success() {
+        .ok()
+}
+
+/// Feed `cmd`'s input to `child`, read its stdout and reap it. The child is
+/// waited for whatever happens to the write: a helper that closed its stdin
+/// and exited makes the write fail (usually with a broken pipe), and
+/// returning before `wait` would leave it a zombie until Vix exits. Such a
+/// helper did not read the secret, so even a zero exit is a failure.
+fn finish(child: &mut std::process::Child, cmd: &Cmd) -> Option<String> {
+    use std::io::{Read as _, Write as _};
+    let written = match &cmd.stdin {
+        // The pipe is dropped at the end of the closure, so the child sees
+        // EOF on its stdin and can finish.
+        Some(input) => child
+            .stdin
+            .take()
+            .is_some_and(|mut pipe| pipe.write_all(input.as_bytes()).is_ok()),
+        None => true,
+    };
+    let mut stdout = Vec::new();
+    let read = child
+        .stdout
+        .take()
+        .map_or(Ok(0), |mut pipe| pipe.read_to_end(&mut stdout));
+    let status = child.wait().ok()?;
+    if !written || read.is_err() || !status.success() {
         return None;
     }
-    Some(String::from_utf8_lossy(&output.stdout).trim().to_string())
+    Some(String::from_utf8_lossy(&stdout).trim().to_string())
 }
 
 /// Resolve `conn`'s password non-interactively: try its `password_command`,
@@ -340,5 +366,37 @@ mod tests {
         };
         assert_eq!(resolve(&blank_cmd), None);
         assert!(!store(&blank_cmd, "pw"));
+    }
+
+    // A helper that closes its stdin and exits makes the write of a secret
+    // larger than a pipe's buffer fail, whenever it happens. The helper is
+    // still reaped (no zombie left until Vix exits), and since it never read
+    // the secret, even a zero exit means "not stored".
+    #[cfg(unix)]
+    #[test]
+    fn a_helper_that_closed_its_stdin_is_reaped_and_stores_nothing() {
+        let secret = "x".repeat(4 * 1024 * 1024);
+        for script in ["exec 0<&-; exit 1", "exec 0<&-; echo stored"] {
+            let cmd = Cmd {
+                program: "sh".into(),
+                args: vec!["-c".into(), script.into()],
+                stdin: Some(secret.clone()),
+            };
+            assert_eq!(run(&cmd), None, "{script}");
+            let mut child = spawn(&cmd).expect("sh spawns");
+            let pid = child.id().to_string();
+            assert_eq!(finish(&mut child, &cmd), None, "{script}");
+            // `ps` lists a zombie (state Z) or a live process; a reaped
+            // child is gone.
+            let ps = std::process::Command::new("ps")
+                .args(["-o", "stat=", "-p", &pid])
+                .output()
+                .expect("ps runs");
+            assert!(
+                String::from_utf8_lossy(&ps.stdout).trim().is_empty(),
+                "{script}: pid {pid} not reaped: {:?}",
+                String::from_utf8_lossy(&ps.stdout)
+            );
+        }
     }
 }

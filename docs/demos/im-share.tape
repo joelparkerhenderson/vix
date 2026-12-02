@@ -7,13 +7,15 @@ Output docs/demos/im-share.gif
 
 Set Shell bash
 Set FontSize 16
+# A Nerd Font, for Vix's file and panel icons (the VHS image ships it).
+Set FontFamily "JetBrainsMono Nerd Font Mono"
 Set Width 1200
 Set Height 700
 Set Padding 20
 Set TypingSpeed 60ms
 
 Hide
-Type "cd tui/examples/demo-workspace && HOME=$(mktemp -d) vix rust-app/src/main.rs"
+Type "cd $VIX_DEMO_WORKSPACE && HOME=$(mktemp -d) vix rust-app/src/main.rs"
 Enter
 # A fresh HOME (above) keeps your own settings and session out of the
 # demo, and makes this a first run: wait for the Welcome screen, which
@@ -42,19 +44,17 @@ Enter
 Sleep 300ms
 Show
 
-# Go to line 22 and select the whole word_counts function (lines 22-28).
+# Go to line 22 and select the whole word_counts function (lines 22-28):
+# Select Paragraph takes the blank-line-delimited block under the cursor.
 Ctrl+P
 Type ":22"
 Sleep 500ms
 Enter
 Sleep 500ms
-Shift+Down
-Shift+Down
-Shift+Down
-Shift+Down
-Shift+Down
-Shift+Down
-Shift+Down
+Ctrl+P
+Type ">Select Paragraph"
+Sleep 500ms
+Enter
 Sleep 700ms
 
 # IM -> Share Selection shows exactly what will be sent, and to whom;

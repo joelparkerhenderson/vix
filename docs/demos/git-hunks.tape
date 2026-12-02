@@ -8,6 +8,8 @@ Output docs/demos/git-hunks.gif
 
 Set Shell bash
 Set FontSize 16
+# A Nerd Font, for Vix's file and panel icons (the VHS image ships it).
+Set FontFamily "JetBrainsMono Nerd Font Mono"
 Set Width 1200
 Set Height 700
 Set Padding 20
