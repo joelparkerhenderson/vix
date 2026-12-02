@@ -276,6 +276,39 @@ mod tests {
         assert_eq!(s.queries.len(), 2);
     }
 
+    /// The host's save/load pair round-trips both files through the
+    /// (test-isolated) config directory, and each save narrows the file to
+    /// owner-only on Unix (T133): query text can carry literal secrets.
+    #[test]
+    fn history_and_saved_queries_round_trip_through_owner_only_files() {
+        assert!(
+            vix_fileops::user_dirs::is_isolated(),
+            "tests never write the real config directory"
+        );
+        let mut history = History::default();
+        history.push("select 'secret' as token");
+        history.push("select 42");
+        save_history(&history).unwrap();
+        assert_eq!(
+            load_history().entries,
+            ["select 42", "select 'secret' as token"]
+        );
+
+        let mut saved = Saved::default();
+        saved.upsert("answer", "select 42");
+        saved.upsert("users", "select * from users");
+        save_saved(&saved).unwrap();
+        assert_eq!(load_saved().queries, saved.queries);
+
+        #[cfg(unix)]
+        for name in [HISTORY_NAME, SAVED_NAME] {
+            use std::os::unix::fs::PermissionsExt as _;
+            let path = vix_fileops::user_dirs::config_file(APP_NAME, name).unwrap();
+            let mode = std::fs::metadata(&path).unwrap().permissions().mode();
+            assert_eq!(mode & 0o777, 0o600, "{name} is owner-only");
+        }
+    }
+
     #[test]
     fn origins_have_short_log_tags() {
         assert_eq!(Origin::User.label(), "user");
