@@ -1,7 +1,10 @@
 # IDE parity assessment: Visual Studio and JetBrains
 
 **Status:** assessment and advice (2026-10-28); T720–T727 implemented (see [docs](../../docs/ide-parity/index.md)). Tasks T720–T727 in
-[`tasks.md`](../../tasks.md).
+[`tasks.md`](../../tasks.md). Planned (T904, T905): check the keymaps against
+the upstream keymap definitions and turn this table into a ledger whose
+"covered" rows cite the test or action id that proves them, with a "won't do"
+section ([lessons from OpenIDEA](../lessons/openidea/index.md)).
 
 *Sources: the author's knowledge of Visual Studio, IntelliJ-platform IDEs
 (IntelliJ IDEA, RustRover, etc.) and Vix's own action catalog. No live web
@@ -60,3 +63,8 @@ specification-driven and terminal-native, not a clone of a 2 GB IDE.
    editing each have their own spec and phases.
 5. **Say no to the Low rows in the docs** so users know it's deliberate.
 6. Re-scan this table when a task here lands; mark the row "covered".
+7. A "covered" row should name the Vix test that shows it, and stay no
+   broader than what Vix does: Vix's Local History, Search Everywhere and
+   run configurations are simpler than JetBrains'. The platform ideas
+   behind these rows were checked against the IntelliJ Community source on
+   2026-12-02 in [`spec/lessons/intellij`](../lessons/intellij/index.md).

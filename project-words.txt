@@ -1004,6 +1004,16 @@ renameat
 wordcount
 asciinema
 charmbracelet
+# spec/lessons/openidea (OpenIDEA research, T900–T907)
+openidea
+evals
+specta
+expui
+WASI
+wasmtime
+Lezer
+vsdbg
+vtsls
 Rustium
 vsrustium
 rokartur
@@ -1011,3 +1021,8 @@ Typometer
 libghostty
 rusage
 nettop
+# IntelliJ Community lessons (spec/lessons/intellij)
+NOASSERTION
+frontmatter
+modcommand
+backticked

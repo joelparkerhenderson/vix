@@ -719,6 +719,61 @@ host, one giant crate, a vendored GUI-toolkit fork, CI jobs allowed to stay
 red, and checks only one machine can run. The study gives the reasons.
 Tasks: T886–T895 in `tasks.md`.
 
+## Run AB — lessons from OpenIDEA (2026-12-02)
+
+[OpenIDEA](https://github.com/l0ng-ai/openidea) rebuilds the IntelliJ way of
+working as a Tauri app with a Rust core. In six weeks it reached about 4,900
+commits and 11,700 stars. Its lesson for Vix is **how it proves what it
+claims**, not its feature list: an outside-in benchmark against the incumbent
+with the conditions stated, budgets for every hot path, evals on real language
+servers with pinned versions and human-owned goldens, per-language fixtures
+with run and debug smoke, and a rule for what evidence each kind of change
+carries. Full notes: [`spec/lessons/openidea`](spec/lessons/openidea/index.md).
+
+| Takeaway | Where it fits | Tasks |
+| --- | --- | --- |
+| Measure from the outside, against other editors, with conditions | Phase 0 safety net and the "core UX before breadth" focus: startup, memory and quit are what a first-hour user feels | T900, T901 |
+| Prove language features against real servers and adapters | Run Q IDE parity and the first-hour gaps (LSP, DAP) | T902, T903, T907 |
+| Parity as a checked ledger with a "won't do" list | [`spec/ide-parity`](spec/ide-parity/index.md), keymaps | T904, T905 |
+| Evidence by kind of change | The landing workflow in [`agents/workflow.md`](agents/workflow.md) | T906 |
+
+Not adopted: a webview front end, a WebAssembly plugin runtime (borrow its
+capability model only if a script ever gets file, network or process
+access), an incumbent's name in the product's name, and throughput as a goal.
+Timing checks stay out of `scripts/check`.
+
+## Lessons from IntelliJ Community (assessed 2026-12-02)
+
+A read-only study of JetBrains/intellij-community
+([`spec/lessons/intellij`](spec/lessons/intellij/index.md)) found little
+to copy in features and more in process. The IntelliJ Platform's breadth
+(PSI, plugins, a global read/write lock) is not a model for Vix. Its newest
+guards against drift are: specs that link tests with a check, an always-on
+freeze watchdog, edits described as data, and rules for agents.
+
+Where the takeaways fit this plan:
+
+- **Phase 0 (safety net).** Spec-to-test links checked for every spec
+  (T920), one inventory of blocking work on the input thread (T922), and
+  agent guide budgets with an owner check before new responsibilities
+  (T927). Each is a small repository check, like T833's lints.
+- **First-hour UX before breadth.** An always-on stall record (T921), one Esc
+  closing every overlay with focus restored (T925), and readiness notices
+  where data is still loading (T924). These make slowness and partial
+  results visible instead of silent.
+- **IDE parity.** A keymap ledger for the IntelliJ keymaps (T926) replaces
+  hand-written claims with a test, and [`spec/ide-parity`](spec/ide-parity/index.md)
+  should cite tests for every row it marks covered.
+- **Later.** One edit-plan type for every multi-file edit (T923) when Cowork
+  or remote editing next touches the edit paths; signal-based end-to-end
+  waits (T928) and a benchmark baseline per machine (T929) when those test
+  files next change.
+
+Not adopted, with reasons in the lessons page: a plugin model, a global
+lock, per-language indexes, a hidden-flag registry, telemetry and settings
+sync. Copy ideas only: IntelliJ's Apache-2.0 code cannot join Vix's
+`GPL-2.0-only` licence option.
+
 ## Sequencing & dependencies
 
 - Phase 0 first, in full — it is cheap (~days) and everything else leans on

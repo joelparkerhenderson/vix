@@ -11421,6 +11421,229 @@ Ranked there by value over effort; the order below follows the ranking.
   recorded first; on a fixture log with a duplicated call the totals count it
   once. Lesson 10.
 
+## Run AB — lessons from OpenIDEA (2026-12-02)
+
+Spec: [`spec/lessons/openidea`](spec/lessons/openidea/index.md). OpenIDEA
+(an IntelliJ-style IDE in Rust and Tauri) publishes measured, reproducible
+evidence: an outside-in benchmark against IntelliJ, budgets for every hot path,
+evals on real language servers with pinned versions, and per-language run and
+debug smoke on fixtures. Vix's evidence is in-process only. These tasks adopt
+the method, not the product. Ranked; T900–T902 first. None of them adds a
+timing threshold to `scripts/check` (spec/test "Benchmarking": timing on a
+shared machine is not a gate).
+
+- [ ] **T900 — Outside-in comparison benchmark.** A new `scripts/bench-compare`
+  launches real editors on the same project, from the outside and the same way
+  for each: release `vix` (in a PTY of a fixed size), and whichever of Helix,
+  Neovim and Zed are installed, listed in one data file with each app's
+  command, readiness marker and quit command. Per run it records time to the
+  first frame that shows the project (a screen-text marker for terminal
+  editors, the window title for GUIs), time to ready (the process tree's CPU
+  under a threshold for a quiet period), peak and final RSS (USS where the OS
+  reports it) summed over every process the launch started, language servers
+  included, CPU time until ready, idle CPU and time to quit. Apps run
+  interleaved in rotating order after warmups; every attempt, failed ones
+  included, is kept with its reason under a results directory as JSON and a
+  Markdown report giving median (min–max) and valid/attempted per metric; an
+  instance already running is refused, never killed. Acceptance: a self-test
+  drives a fake app (prints a marker, idles, exits on SIGTERM) on macOS and
+  Linux, including a crash and a timeout that each fail the run with a reason;
+  one run on this repository and on one mid-size open-source project, with
+  the machine, versions, cache state and run count, goes into
+  [`docs/performance`](docs/performance/index.md); no comparison number is
+  published anywhere without those conditions beside it. Spec: spec/test
+  "Benchmarking", [lessons](spec/lessons/openidea/index.md).
+- [ ] **T901 — Budgets for the Criterion benches.** A budgets file names an
+  upper bound (mean, microseconds) for each user-facing bench id
+  (`editor/keystroke`, `editor/open`, `workspace_search/first_result`,
+  `palette/fuzzy`, `render_ops` redraws, and the crate benches on the
+  keystroke path), with a relative regression tolerance (20 %) against a saved
+  local baseline and an absolute floor so noise in microsecond numbers does
+  not fail. `scripts/bench-budgets` reads `target/criterion/` and reports
+  over-budget and regressed ids; it never runs in `scripts/check` or CI.
+  Acceptance: self-tests with fabricated Criterion estimates (under budget,
+  over budget, a regression inside the floor, a missing bench); the budgets
+  are set from a measured run recorded in docs/performance; the file says
+  budgets are changed by the maintainer only, and AGENTS.md's topic guide on
+  benchmarks says the same. Spec: spec/test "Benchmarking".
+- [ ] **T902 — Real-server language smoke with pinned versions.** One file
+  pins the language server versions the smoke uses (rust-analyzer, basedpyright
+  or pyright, typescript-language-server or vtsls, gopls, clangd). An ignored
+  test per language drives the real `App` against a small fixture: completion
+  at a member, go to definition (in project and in a dependency), references,
+  hover, a diagnostic with its quick fix applied, rename across files and
+  format, checking the result, not just that a reply came. A script runs one
+  language or all, and skips a language whose pinned server is missing with a
+  line saying so. Acceptance: every language listed passes on the
+  maintainer's machine with the pinned versions; a deliberately broken
+  position mapping (UTF-16 column) fails at least one case; expected results
+  live beside the fixtures and are changed by people, not to make a run pass.
+  Spec: [`crates/vix-lsp/spec`](crates/vix-lsp/spec/index.md), spec/test.
+- [ ] **T903 — Language fixtures and real-adapter run and debug smoke.**
+  Fixture projects for Rust, Python, Go, C and TypeScript, each with passing
+  tests, an opt-in failing test (an environment variable), a `TODO` and one
+  intentional warning, so every feature has something to show. An ignored
+  smoke per language runs the fixture and its tests through `vix-tasks` and
+  the test runner (run, run tests, rerun failed) and debugs its entry point
+  with the real adapter (CodeLLDB or lldb-dap, debugpy, Delve, lldb-dap or
+  gdb, js-debug): set a breakpoint, stop at it, read frames and a variable,
+  evaluate an expression, step over, resume to exit. Acceptance: each step is
+  asserted on what the user would see; a missing adapter skips with its
+  install hint; the fixtures reuse or extend the demo workspace rather than
+  duplicating it where one fits. Spec: [`crates/vix-dap/spec`](crates/vix-dap/spec/index.md),
+  [`crates/vix-tasks/spec`](crates/vix-tasks/spec/index.md).
+- [ ] **T904 — Keymap parity against upstream definitions.** A test table of
+  IntelliJ macOS and Windows bindings checked against the action ids and
+  shortcuts in IntelliJ's own keymap files (Apache-2.0; cite the
+  intellij-community commit), and the VS Code keymaps against VS Code's
+  default keybindings (MIT; cite the release). Each deliberate deviation (a
+  terminal cannot send `Cmd`; a key Vix uses for something else) is a row
+  with its reason. Acceptance: the test fails when a listed binding changes;
+  [`docs/vix-for-intellij-users`](docs/vix-for-intellij-users/index.md) names
+  the upstream versions checked. Spec: [`crates/vix-keymap-model/spec`](crates/vix-keymap-model/spec/index.md).
+- [ ] **T905 — The IDE parity table becomes a ledger.** Each row of
+  [`spec/ide-parity`](spec/ide-parity/index.md) gets a status (covered,
+  partial, won't), the action id or test that proves "covered", and a reason
+  for every "won't"; a new "Won't do" section lists what Vix will not build
+  and why (GUI designers, profilers, a ReSharper-like engine). A test fails
+  when a "covered" row names an action id the catalog does not have.
+  Acceptance: the "signal, not an audit" caveat is gone because every row is
+  checked; the user-facing [IDE parity page](docs/ide-parity/index.md) shows
+  the same statuses.
+- [ ] **T906 — Evidence by kind of change.** A table in
+  [`agents/workflow.md`](agents/workflow.md) of what a task's "Done" note and
+  its merge message must cite: a bug fix, a test that failed before; a visible
+  change, a snapshot or a tmux capture before and after; a performance
+  change, before/after numbers on one machine with the command; LSP or DAP,
+  the smoke output (T902, T903); settings or persisted data, the behavior
+  starting from the previous release's files; docs or refactors, the commands
+  run and "no visible change". Acceptance: the maintainer agrees the table
+  (it changes the landing rules), and the next ten landed tasks follow it.
+- [ ] **T907 — Language server install hints, alternatives and additions.**
+  Verify first what `vix_lsp::defaults::BUILTINS` already supports. Then:
+  every built-in server has an install hint shown when it is missing (as the
+  rust-analyzer proxy message does), a language may list alternatives (the
+  first installed one runs; a setting can pick one) and additions that run
+  beside the main server only in projects that use them (Ruff beside
+  basedpyright when a Ruff configuration exists; Biome beside the TypeScript
+  server). Acceptance: a test per rule with fake servers on `PATH`; the
+  settings reference documents the choice; all locales for the new messages.
+  Spec: [`crates/vix-lsp/spec`](crates/vix-lsp/spec/index.md).
+
+## Run IJ — lessons from IntelliJ Community (2026-12-02)
+
+Source: [`spec/lessons/intellij`](spec/lessons/intellij/index.md), a read-only
+study of JetBrains/intellij-community at `dbf35920`. Ideas and facts only:
+copy no IntelliJ code, XML or text (Apache-2.0 cannot join Vix's
+`GPL-2.0-only` option). Order: T920 and T922 first (cheap guards), then T921
+and T925, then T924, T926, T927 and T928; T923 and T929 last.
+
+- [ ] **T920 — Every test a spec names exists.** IntelliJ's plugin specs put
+  `[@test]` links next to each requirement and a test fails when a link
+  breaks; a requirement with no test says `Untested:`. Vix checks this only
+  for [`spec/acceptance`](spec/acceptance/index.md). Acceptance: a repository
+  test (beside `tui/tests/acceptance_links.rs`, sharing its parser) reads
+  every `spec/**/*.md`, `crates/*/spec/**/*.md` and `gui/**/spec/**/*.md`,
+  takes each backticked path that names a test (`module::test_name`, or a
+  form the spec/test page defines), and fails when no `#[test]` function of
+  that name exists at that path; a written allowlist holds the paths that
+  are not tests, each with a reason; an `Untested:` line marks a requirement
+  with no test and is counted in `docs/reference/quality-metrics.md`; the
+  check fails on at least one planted broken name in its own unit test;
+  [`spec/test`](spec/test/index.md) "Repository invariants" documents it.
+- [ ] **T921 — An always-on stall record.** IntelliJ's freeze watchdog runs in
+  every session and keeps a dump of each freeze. Vix times frames only with
+  `VIX_PROFILE`. Acceptance: with no environment variable, an input that
+  takes longer than a threshold (a setting, default 500 ms) to reach the
+  screen appends one line (time, phase, action id or key, duration) to a
+  stall log in Vix's state directory, owner-only, capped in size, never sent
+  anywhere; the first stall of a session also adds one Messages entry that
+  names the log (all locales); the cost when nothing stalls is measured in
+  `render_ops` and stays under 1% of a frame; a test with a deliberately
+  slow action proves the record and the message, and one without proves
+  nothing is written; [`docs/performance`](docs/performance/index.md) and the
+  owning spec describe it.
+- [ ] **T922 — One inventory of blocking work on the input thread.** Specs
+  name work that still runs on the UI thread in several places (Git for
+  agent worktrees, agent conversation saves, `$aadToken`, `diff_marks`).
+  Acceptance: a single table in [`spec/test`](spec/test/index.md) or a new
+  root spec lists each known blocking call on the input thread, with its
+  worst measured time and either a task number or a reason it stays; a test
+  in `tui/tests/` (in the style of `spawn_sites.rs`) fails when a listed
+  call site disappears or a new call to `std::process::Command::output`,
+  `std::fs::read` or `std::fs::write` appears under `tui/src/app/` without an
+  entry; the existing "UI thread" notes in specs link the table.
+- [ ] **T923 — One edit-plan type for every multi-file edit.** IntelliJ's
+  `ModCommand` describes an edit as data, so it can be previewed, tested and
+  sent to another process. Vix's `App::apply_reviewed` covers Replace in
+  Files, Structural Replace and editable results; LSP workspace edits and
+  agent edits have their own paths. Acceptance: one plan type in a pure crate
+  (files, ranges, new text, a fingerprint of the text each edit was planned
+  from, creates, renames and deletes); LSP workspace edits (AT-6) and agent
+  edits build it; one apply path writes through the authority, skips changed
+  targets and returns a per-file outcome; the existing tests of all five
+  sources pass unchanged; a new test applies one plan built by each source
+  against a changed file and sees it skipped; the owning specs name the type.
+- [ ] **T924 — Readiness made visible.** IntelliJ's "dumb mode" tells the user
+  that indexes are not ready and which features are limited. Vix marks a
+  partial index only in Replace in Files. Acceptance: Quick Open, Search
+  Everywhere, workspace symbol search and workspace search say on screen when
+  the file index is still loading or a language server is not ready (all
+  locales), instead of showing a short list as complete; a test opens each
+  surface while the index is held incomplete (a held authority, as T869) and
+  checks the notice; the notice goes away when the data is complete;
+  [`crates/vix-palette/spec`](crates/vix-palette/spec/index.md) and
+  [`crates/vix-workspace-search/spec`](crates/vix-workspace-search/spec/index.md)
+  describe it.
+- [ ] **T925 — One Esc closes every overlay and gives focus back.** IntelliJ's
+  accessibility checklist requires that Escape closes every dialog and popup
+  and that focus returns where it was. Vix's action sweep presses Esc twice
+  and checks only that nothing panics. Acceptance: the sweep (or a new test
+  over the `OVERLAYS` table) opens each overlay from the editor, the
+  explorer and the bottom dock, presses Esc once, and checks that the overlay
+  is closed and the same pane has focus; overlays where one Esc deliberately
+  does something else (for example, leaving a mode) are listed with a
+  reason; [`spec/accessibility`](spec/accessibility/index.md) section 5
+  states the rule.
+- [ ] **T926 — A parity ledger for the IntelliJ keymaps.** Vix's
+  `intellij-macos` and `intellij-windows` keymaps were written by hand.
+  IntelliJ keeps keymaps as data (`$default.xml`, 421 actions; `Mac OS X
+  10.5+.xml` inherits from it). Acceptance: a table, written by hand from the
+  upstream default behavior (no copied XML), of the 60 most-used IntelliJ
+  actions with their default shortcut on each platform and the Vix action id
+  they map to; a test checks that each row's key reaches that action in the
+  matching Vix keymap, or that the row is in a list of deliberate
+  differences with a reason (terminal cannot send the key, conflicts); the
+  generated keybinding reference shows the coverage figure;
+  [`crates/vix-keymap-model/spec`](crates/vix-keymap-model/spec/index.md)
+  links the table and cites the upstream files.
+- [ ] **T927 — Agent guide budgets and an owner check.** IntelliJ renders its
+  agent guides from one source, limits each skill description to 160 bytes
+  and all of them to 6 KiB, and asks for an owner check before a plan adds a
+  responsibility. Acceptance: `scripts/check-docs` fails when a
+  `.claude/skills/*/SKILL.md` description exceeds a stated byte budget or
+  lacks an entry in a skills index in `agents/`; `agents/workflow.md` adds an
+  owner-check step (search for an existing owner, name it in the commit body
+  or say none was found) before a new crate, module or responsibility; the
+  check has a self-test with an oversize description.
+- [ ] **T928 — End-to-end tests wait on a signal, not on time.** IntelliJ's
+  Driver tests never sleep and must be shown to fail when the action under
+  test is removed. Acceptance: a test-only environment variable makes `vix`
+  write a counter of drawn frames to a file after each frame;
+  `tui/tests/e2e_tmux.rs` waits for the counter to pass the input it sent
+  instead of polling the screen on a timer; every fixed pause in that file
+  is gone; [`spec/test`](spec/test/index.md) "End to end" states the rule
+  that a new end-to-end test is first run with its action removed and seen
+  to fail.
+- [ ] **T929 — A benchmark baseline per machine.** IntelliJ keeps
+  micro-benchmarks so the decisions made on them can be reviewed later.
+  Criterion compares only with the last local run. Acceptance: a script
+  records the Criterion estimates of a run under a machine name (outside
+  `target/`, ignored by Git unless the maintainer commits one) and prints
+  the change from that baseline per benchmark, flagging changes over a
+  stated percentage; it never fails the gate; `docs/performance` explains
+  how to record and compare, and a self-test runs it on fixture estimates.
+
 ## Ideas backlog (unscoped)
 
 Bigger or more speculative than the tasks above — not yet sized, not yet
