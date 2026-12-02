@@ -685,6 +685,38 @@ in the save-warning task. The [worldwide spec](spec/worldwide/index.md#acceptanc
 defines the outcomes and [Run X in the checklist](tasks.md#run-x--worldwide-editing)
 gives each change a reproducible acceptance case.
 
+## Lessons from IntelliJ Community (assessed 2026-12-02)
+
+A read-only study of JetBrains/intellij-community
+([`spec/lessons/intellij`](spec/lessons/intellij/index.md)) found little
+to copy in features and more in process. The IntelliJ Platform's breadth
+(PSI, plugins, a global read/write lock) is not a model for Vix. Its newest
+guards against drift are: specs that link tests with a check, an always-on
+freeze watchdog, edits described as data, and rules for agents.
+
+Where the takeaways fit this plan:
+
+- **Phase 0 (safety net).** Spec-to-test links checked for every spec
+  (T920), one inventory of blocking work on the input thread (T922), and
+  agent guide budgets with an owner check before new responsibilities
+  (T927). Each is a small repository check, like T833's lints.
+- **First-hour UX before breadth.** An always-on stall record (T921), one Esc
+  closing every overlay with focus restored (T925), and readiness notices
+  where data is still loading (T924). These make slowness and partial
+  results visible instead of silent.
+- **IDE parity.** A keymap ledger for the IntelliJ keymaps (T926) replaces
+  hand-written claims with a test, and [`spec/ide-parity`](spec/ide-parity/index.md)
+  should cite tests for every row it marks covered.
+- **Later.** One edit-plan type for every multi-file edit (T923) when Cowork
+  or remote editing next touches the edit paths; signal-based end-to-end
+  waits (T928) and a benchmark baseline per machine (T929) when those test
+  files next change.
+
+Not adopted, with reasons in the lessons page: a plugin model, a global
+lock, per-language indexes, a hidden-flag registry, telemetry and settings
+sync. Copy ideas only: IntelliJ's Apache-2.0 code cannot join Vix's
+`GPL-2.0-only` licence option.
+
 ## Sequencing & dependencies
 
 - Phase 0 first, in full — it is cheap (~days) and everything else leans on

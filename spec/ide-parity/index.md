@@ -60,3 +60,8 @@ specification-driven and terminal-native, not a clone of a 2 GB IDE.
    editing each have their own spec and phases.
 5. **Say no to the Low rows in the docs** so users know it's deliberate.
 6. Re-scan this table when a task here lands; mark the row "covered".
+7. A "covered" row should name the Vix test that shows it, and stay no
+   broader than what Vix does: Vix's Local History, Search Everywhere and
+   run configurations are simpler than JetBrains'. The platform ideas
+   behind these rows were checked against the IntelliJ Community source on
+   2026-12-02 in [`spec/lessons/intellij`](../lessons/intellij/index.md).
