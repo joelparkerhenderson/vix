@@ -215,8 +215,11 @@ fn replies_open_in_the_right_kind_of_tab() {
     assert_eq!(a.status, t!("status.fhir_bundle", count = 2).to_string());
     assert_eq!(a.fhir_last.as_deref(), Some(BUNDLE));
 
-    // An OperationOutcome: readable issue lines first, then the JSON.
+    // An OperationOutcome (T806): its JSON alone in one tab, the readable
+    // issue lines in another (active), neither mixed into the other.
+    let before = a.editor.tabs.len();
     a.fhir_show(reply(422, OUTCOME, false));
+    assert_eq!(a.editor.tabs.len(), before + 2);
     let text = a.editor.active_tab().unwrap().text();
     let first = text.lines().next().unwrap();
     assert!(
@@ -225,8 +228,31 @@ fn replies_open_in_the_right_kind_of_tab() {
     );
     assert!(text.contains(&t!("msg.fhir_issue_at", expression = "Patient.name").to_string()));
     assert!(text.contains(&t!("msg.fhir_issue_at", expression = "Patient.id").to_string()));
-    assert!(text.contains("\"resourceType\": \"OperationOutcome\""));
-    assert_eq!(a.status, t!("status.fhir_done", status = 422).to_string());
+    assert!(
+        !text.contains("resourceType"),
+        "no JSON in the summary: {text}"
+    );
+    let json = a.editor.tabs[before].text();
+    assert!(json.starts_with('{'), "only JSON: {json}");
+    let parsed: serde_json::Value = serde_json::from_str(&json).expect("the tab is JSON");
+    assert_eq!(parsed["resourceType"], "OperationOutcome");
+    assert!(a.editor.tabs[before].path.is_none());
+    assert!(a.editor.active_tab().unwrap().path.is_none());
+    assert_eq!(
+        a.status,
+        t!("status.fhir_outcome", status = 422, count = 2).to_string()
+    );
+
+    // An OperationOutcome with no issues opens only its JSON.
+    let before = a.editor.tabs.len();
+    a.fhir_show(reply(
+        400,
+        r#"{"resourceType":"OperationOutcome","issue":[]}"#,
+        false,
+    ));
+    assert_eq!(a.editor.tabs.len(), before + 1);
+    assert!(a.editor.active_tab().unwrap().text().starts_with('{'));
+    assert_eq!(a.status, t!("status.fhir_done", status = 400).to_string());
 
     // Not JSON: opened as it came.
     a.fhir_show(reply(500, "plain failure text", false));

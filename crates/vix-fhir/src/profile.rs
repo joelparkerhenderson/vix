@@ -26,9 +26,15 @@ pub enum Auth {
         /// Name of the environment variable holding the token (`FHIR_…`).
         token_env: String,
     },
-    /// SMART-on-FHIR backend services: fetch an access token from `token_url`
-    /// with the `OAuth2` client-credentials grant, authenticating the client
-    /// with HTTP Basic (`client_secret_basic`).
+    /// Shared-secret `OAuth`, written `"type": "oauth_client_secret"` (the
+    /// earlier `"smart_backend"` is still read as this): fetch an access token
+    /// from `token_url` with the `OAuth2` client-credentials grant,
+    /// authenticating the client with HTTP Basic (`client_secret_basic`).
+    ///
+    /// This is *not* SMART Backend Services, which requires asymmetric client
+    /// authentication (a signed `private_key_jwt` assertion). The variant keeps
+    /// its old name only because renaming a public variant breaks the API.
+    #[serde(rename = "oauth_client_secret", alias = "smart_backend")]
     SmartBackend {
         /// The authorization server's token endpoint.
         token_url: String,
@@ -160,7 +166,8 @@ impl Profile {
         }
     }
 
-    /// The token request for [`Auth::SmartBackend`]; `None` for the other
+    /// The token request for [`Auth::SmartBackend`] (shared-secret `OAuth`);
+    /// `None` for the other
     /// schemes. Resolves both credential variables immediately.
     ///
     /// # Errors
@@ -331,9 +338,9 @@ mod tests {
     }
 
     #[test]
-    fn smart_backend_builds_a_token_request() {
+    fn oauth_client_secret_builds_a_token_request() {
         let p = Profile::parse(
-            r#"{"base_url":"https://e.com/fhir","auth":{"type":"smart_backend",
+            r#"{"base_url":"https://e.com/fhir","auth":{"type":"oauth_client_secret",
             "token_url":"https://auth.e.com/token","client_id_env":"FHIR_ID",
             "client_secret_env":"FHIR_SECRET","scope":"system/*.read"}}"#,
         )
@@ -348,6 +355,35 @@ mod tests {
         );
         assert!(!format!("{t:?}").contains("sec\""));
         assert_eq!(p.bearer(&env), Ok(None));
+    }
+
+    /// T812: the earlier name `smart_backend` is still read, as exactly the
+    /// same scheme; a SMART-sounding name for anything else is not invented.
+    #[test]
+    fn the_legacy_smart_backend_name_is_the_same_scheme() {
+        let fields = r#""token_url":"https://auth.e.com/token","client_id_env":"FHIR_ID",
+            "client_secret_env":"FHIR_SECRET","scope":"system/Patient.read""#;
+        let new = Profile::parse(&format!(
+            r#"{{"base_url":"https://e.com/fhir","auth":{{"type":"oauth_client_secret",{fields}}}}}"#
+        ))
+        .unwrap();
+        let old = Profile::parse(&format!(
+            r#"{{"base_url":"https://e.com/fhir","auth":{{"type":"smart_backend",{fields}}}}}"#
+        ))
+        .unwrap();
+        assert_eq!(new, old);
+        assert_eq!(new.token_request(&env), old.token_request(&env));
+        for other in ["smart_backend_services", "private_key_jwt", "SmartBackend"] {
+            assert!(
+                matches!(
+                    Profile::parse(&format!(
+                        r#"{{"base_url":"https://e.com/fhir","auth":{{"type":"{other}",{fields}}}}}"#
+                    )),
+                    Err(FhirError::ProfileSyntax(_))
+                ),
+                "{other}"
+            );
+        }
     }
 
     #[test]
@@ -366,10 +402,10 @@ mod tests {
     }
 
     #[test]
-    fn smart_backend_rejects_bad_token_url() {
+    fn oauth_client_secret_rejects_bad_token_url() {
         assert_eq!(
             Profile::parse(
-                r#"{"base_url":"https://e.com/fhir","auth":{"type":"smart_backend",
+                r#"{"base_url":"https://e.com/fhir","auth":{"type":"oauth_client_secret",
                 "token_url":"ftp://auth.e.com/token","client_id_env":"FHIR_ID",
                 "client_secret_env":"FHIR_SECRET"}}"#,
             ),

@@ -162,8 +162,8 @@ impl App {
     }
 
     /// Present a reply: a paging reply replaces the Bundle viewer's content;
-    /// anything else opens in a tab (JSON for resources and Bundles, readable
-    /// issue lines first for an `OperationOutcome`).
+    /// anything else opens in a tab (JSON for resources and Bundles; for an
+    /// `OperationOutcome`, its JSON in one tab and its issue lines in another).
     ///
     /// A reply that is too large, cut short, or not JSON text is its own
     /// result (T814): it never reaches the Bundle viewer or `fhir_last`, and
@@ -219,11 +219,8 @@ impl App {
                 return;
             }
             Ok(Content::OperationOutcome) => {
-                let text =
-                    parse_operation_outcome(&reply.body).map_or_default(|oo| outcome_text(&oo));
-                let json = pretty(&reply.body).unwrap_or_default();
-                self.editor
-                    .new_tab_with_content_as(&format!("{text}\n{json}\n"), Some("outcome.json"));
+                self.fhir_show_outcome(&reply);
+                return;
             }
             Ok(Content::Bundle) => {
                 // Read once (T814): the count now, the viewer's rows later.
@@ -249,6 +246,31 @@ impl App {
             Err(_) => self.editor.new_tab_with_content(&reply.body),
         }
         self.status = t!("status.fhir_done", status = reply.status).to_string();
+    }
+
+    /// An `OperationOutcome` (T806): the JSON opens on its own, exactly as
+    /// pretty-printed, so the whole tab can go to a JSON tool or be saved as a
+    /// `.json` file; the readable issue lines open in a separate plain-text
+    /// tab beside it (made active), never mixed into the JSON. An outcome
+    /// with no issues opens only the JSON.
+    fn fhir_show_outcome(&mut self, reply: &Reply) {
+        let (issues, summary) = parse_operation_outcome(&reply.body)
+            .map_or((0, String::new()), |oo| {
+                (oo.issues.len(), outcome_text(&oo))
+            });
+        let mut json = pretty(&reply.body).unwrap_or_else(|_| reply.body.clone());
+        if !json.ends_with('\n') {
+            json.push('\n');
+        }
+        self.editor
+            .new_tab_with_content_as(&json, Some("outcome.json"));
+        if summary.is_empty() {
+            self.status = t!("status.fhir_done", status = reply.status).to_string();
+            return;
+        }
+        self.editor
+            .new_tab_with_content_as(&summary, Some("outcome-issues.txt"));
+        self.status = t!("status.fhir_outcome", status = reply.status, count = issues).to_string();
     }
 
     /// Report a reply that is not a usable result: on the status line, and

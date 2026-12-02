@@ -10674,7 +10674,7 @@ evaluation and a site safety assessment). FHIR R4 is the comparison point.
   and in the same run recover an ordinary unsaved document so the privacy
   change keeps the feature. [FHIR guide](docs/fhir-client/index.md) ·
   `tui/tests/integration/hot_exit.rs` · [`SECURITY.md`](SECURITY.md)
-- [ ] **T806 — Keep OperationOutcome JSON separable from its prose.** The
+- [x] **T806 — Keep OperationOutcome JSON separable from its prose.** (Done: an `OperationOutcome` opens its pretty JSON alone in an `outcome.json` tab and the issue lines in a separate plain-text tab, active; the status names the HTTP status and issue count (`status.fhir_outcome`, 15 locales). Save As is the explicit export and writes the tab unchanged. Tests: `tui/src/app/fhir_http_tests_r4.rs` and `tui/tests/integration/fhir.rs` (`decimals_keep_their_tokens_through_tab_bundle_and_export`: `2`, `2.0`, `2.00`, a long fraction, each with its unit, through the response tab, the drawn screen, every Bundle drill-down entry and Save As; the outcome JSON tab and its export parse as JSON).) The
   outcome tab prepends readable issue lines to the JSON, so the whole tab
   cannot be passed to a JSON tool. Show the issue summary apart from (or as the
   only non-JSON part outside) exportable JSON. Extend the decimal test (`2`,
@@ -10710,7 +10710,7 @@ evaluation and a site safety assessment). FHIR R4 is the comparison point.
   independently, gate remote paging separately, keep the old action id for
   saved keybindings, test both in minimal and HTTP builds.
   `tui/Cargo.toml`, `tui/src/capability.rs`, `tui/src/app/fhir.rs`
-- [ ] **T812 — Name `smart_backend` precisely.** It is OAuth
+- [x] **T812 — Name `smart_backend` precisely.** (Done: the scheme is now `"type": "oauth_client_secret"` (shared-secret OAuth, `client_secret_basic`) in `.vix/fhir.json`, with `smart_backend` still read as the same scheme via a serde alias; the Rust variant stays `Auth::SmartBackend` (renaming a public variant breaks semver; rename at the next major). Spec § Shared-secret OAuth, guide, unit tests in `profile.rs`, loopback tests under both names, e2e `shared_secret_oauth_profiles_load_under_both_names` in `tui/tests/integration/fhir.rs`. **Not done, by the task's own condition:** SMART discovery and signed `private_key_jwt` client assertions wait until a partner server needs them, then get verified against an independent test server.) It is OAuth
   client-credentials with HTTP Basic client auth; SMART Backend Services 2.2
   needs asymmetric client authentication. Document it as shared-secret OAuth,
   keep old config readable; prioritize SMART discovery and signed client
