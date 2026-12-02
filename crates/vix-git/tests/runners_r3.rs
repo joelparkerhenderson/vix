@@ -671,3 +671,18 @@ fn status_never_makes_a_concurrent_git_add_fail() {
     assert!(!dir.join(".git/index.lock").exists());
     let _ = fs::remove_dir_all(dir.parent().expect("the repo's base"));
 }
+
+#[test]
+fn a_git_that_exits_before_reading_its_input_reports_its_own_failure() {
+    // Outside a repository git fails before it reads stdin; a large input
+    // makes the write hit the closed pipe every time, not only now and then.
+    let dir = plain_dir("epipe");
+    let big = "x".repeat(4 * 1024 * 1024);
+    for r in [
+        vix_git::stage_content(&dir, "a", &big),
+        vix_git::apply_patch(&dir, &big, ApplyTarget::Index),
+    ] {
+        assert!(matches!(r, Err(GitError::Failed { .. })), "{r:?}");
+    }
+    let _ = fs::remove_dir_all(&dir);
+}

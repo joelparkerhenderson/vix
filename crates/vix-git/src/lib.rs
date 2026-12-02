@@ -1128,12 +1128,21 @@ fn git_stdin(dir: &Path, args: &[&str], input: &str) -> Result<String, GitError>
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()?;
-    child
+    // Git may exit before it has read its input (outside a repository, or
+    // on a bad argument). Writing then fails with a broken pipe; that is not
+    // the answer: wait for git and report its own failure. Any other write
+    // error, or a broken pipe from a git that still claims success, is real.
+    let written = child
         .stdin
         .take()
         .ok_or_else(|| GitError::Io(std::io::Error::other("no stdin")))?
-        .write_all(input.as_bytes())?;
+        .write_all(input.as_bytes());
     let out = child.wait_with_output()?;
+    match written {
+        Err(e) if e.kind() != std::io::ErrorKind::BrokenPipe => return Err(GitError::Io(e)),
+        Err(e) if out.status.success() => return Err(GitError::Io(e)),
+        _ => {}
+    }
     if out.status.success() {
         Ok(String::from_utf8_lossy(&out.stdout).into_owned())
     } else {

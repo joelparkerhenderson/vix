@@ -39,7 +39,13 @@ the same dialog, and the OC menu.
   file's length or modification time (whole seconds) no longer matches the
   `FileStat` the caller saw, or it appeared or vanished (`same_version`).
   The default checks with `metadata` first; the SSH authority checks and
-  writes in one remote script.
+  writes in one remote script. `write_atomic_within(root, path, data)` and
+  `write_atomic_within_if_unchanged` (T832) write a file that must stay
+  inside `root` (an ACP agent's proposed edit), checking and writing in one
+  step so a symlink swapped in meanwhile is refused
+  (`vix_fileops::write_atomic_within`); only `LocalAuthority` implements
+  it, and the default answers `Unsupported`, since the containment check is
+  made against this machine's disk.
 - `metadata_batch(paths)` (T717) stats many paths, in order. The default
   calls `metadata` for each; `SshAuthority` answers them in one round trip
   (the agent's batch, or one shell script per 200 paths) and

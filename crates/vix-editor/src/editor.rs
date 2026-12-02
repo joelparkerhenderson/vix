@@ -1160,6 +1160,37 @@ impl Editor {
         self.save_active_checked(opts, false)
     }
 
+    /// [`Editor::save_active`] (or, with `overwrite`,
+    /// [`Editor::save_active_overwriting`]) for a file that must stay inside
+    /// `root` (T832): an edit an ACP agent proposed. The write goes through
+    /// [`vix_authority::Authority::write_atomic_within`], which checks and
+    /// writes in one step, so a symlink swapped in since the agent asked is
+    /// refused rather than followed out of the workspace.
+    ///
+    /// # Errors
+    ///
+    /// As [`Editor::save_active`], or `PermissionDenied` for a path that
+    /// leads out of `root`.
+    pub fn save_active_within(
+        &mut self,
+        opts: SaveOptions,
+        root: &Path,
+        overwrite: bool,
+    ) -> io::Result<PathBuf> {
+        let idx = self.active;
+        let path = self.tabs[idx]
+            .path
+            .clone()
+            .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "buffer has no path"))?;
+        let expected = if overwrite {
+            DiskStamp::Unknown
+        } else {
+            self.tabs[idx].disk_stamp
+        };
+        self.write_to_within(idx, &path, opts, expected, Some(root))?;
+        Ok(path)
+    }
+
     /// Save the active buffer to its own path. With `check` the tab's recorded
     /// [`DiskStamp`] is compared against the file first; without it the write is
     /// unconditional.
@@ -1218,6 +1249,19 @@ impl Editor {
         opts: SaveOptions,
         expected: DiskStamp,
     ) -> io::Result<()> {
+        self.write_to_within(idx, path, opts, expected, None)
+    }
+
+    /// [`Editor::write_to`]; with `within`, through the authority's
+    /// contained writer, so the file must stay inside that root (T832).
+    fn write_to_within(
+        &mut self,
+        idx: usize,
+        path: &Path,
+        opts: SaveOptions,
+        expected: DiskStamp,
+        within: Option<&Path>,
+    ) -> io::Result<()> {
         // A buffer shared by someone else's Cowork session is saved by that
         // host, never by us: its synthetic path must not become a local file.
         if is_remote_path(path) || self.tabs[idx].path.as_deref().is_some_and(is_remote_path) {
@@ -1243,12 +1287,21 @@ impl Editor {
         // file, and a concurrent reader never sees a half-written buffer.
         let auth = vix_authority::current();
         let check = self.flags.contains(Flags::CHECK_CONFLICTS);
-        match expected {
-            DiskStamp::Seen(stat) if check => {
+        match (expected, within) {
+            (DiskStamp::Seen(stat), None) if check => {
                 auth.write_atomic_if_unchanged(path, &bytes, Some(&stat))?;
             }
-            DiskStamp::Missing if check => auth.write_atomic_if_unchanged(path, &bytes, None)?,
-            _ => auth.write_atomic(path, &bytes)?,
+            (DiskStamp::Missing, None) if check => {
+                auth.write_atomic_if_unchanged(path, &bytes, None)?;
+            }
+            (_, None) => auth.write_atomic(path, &bytes)?,
+            (DiskStamp::Seen(stat), Some(root)) if check => {
+                auth.write_atomic_within_if_unchanged(root, path, &bytes, Some(&stat))?;
+            }
+            (DiskStamp::Missing, Some(root)) if check => {
+                auth.write_atomic_within_if_unchanged(root, path, &bytes, None)?;
+            }
+            (_, Some(root)) => auth.write_atomic_within(root, path, &bytes)?,
         }
         self.tabs[idx].dirty = false;
         self.tabs[idx].preview = false;
@@ -2441,6 +2494,56 @@ mod nav_tests {
 mod tests {
     use super::*;
     use std::fs;
+
+    /// T832: an ACP-proposed file is saved through the contained writer: it
+    /// saves inside the root, keeps the conflict check, and refuses a path
+    /// that a symlink now leads out of the root.
+    #[cfg(unix)]
+    #[test]
+    fn save_active_within_stays_inside_the_root() {
+        let base = vix_fileops::user_dirs::temp_dir()
+            .join(format!("vix-editor-within-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&base);
+        let (root, outside) = (base.join("root"), base.join("outside"));
+        fs::create_dir_all(&root).unwrap();
+        fs::create_dir_all(&outside).unwrap();
+        let opts = SaveOptions {
+            trim_trailing_whitespace: false,
+            ensure_final_newline: false,
+        };
+        let path = root.join("a.txt");
+        fs::write(&path, "one\n").unwrap();
+        let mut e = Editor::new(Flags::CHECK_CONFLICTS, "    ".into());
+        e.open(&path, false).unwrap();
+        e.active_tab_mut().unwrap().editor.set_content("mine\n");
+        fs::write(&path, "theirs\n").unwrap();
+        let err = e.save_active_within(opts, &root, false).unwrap_err();
+        assert!(vix_authority::WriteConflict::is(&err));
+        e.save_active_within(opts, &root, true).unwrap();
+        assert_eq!(fs::read_to_string(&path).unwrap(), "mine\n");
+        e.active_tab_mut().unwrap().editor.set_content("again\n");
+        e.save_active_within(opts, &root, false).unwrap();
+        assert_eq!(fs::read_to_string(&path).unwrap(), "again\n");
+        // A new file, whose stamp says it was missing.
+        let fresh = root.join("fresh.txt");
+        e.new_tab();
+        e.active_tab_mut().unwrap().path = Some(fresh.clone());
+        e.active_tab_mut().unwrap().disk_stamp = DiskStamp::Missing;
+        e.active_tab_mut().unwrap().editor.set_content("new\n");
+        e.save_active_within(opts, &root, false).unwrap();
+        assert_eq!(fs::read_to_string(&fresh).unwrap(), "new\n");
+        // Swapped for a link out of the root: refused, the target untouched.
+        let victim = outside.join("victim.txt");
+        fs::write(&victim, "precious\n").unwrap();
+        fs::remove_file(&fresh).unwrap();
+        std::os::unix::fs::symlink(&victim, &fresh).unwrap();
+        let err = e.save_active_within(opts, &root, true).unwrap_err();
+        assert_eq!(err.kind(), io::ErrorKind::PermissionDenied);
+        assert_eq!(fs::read_to_string(&victim).unwrap(), "precious\n");
+        e.active_tab_mut().unwrap().path = None;
+        assert!(e.save_active_within(opts, &root, false).is_err());
+        let _ = fs::remove_dir_all(&base);
+    }
 
     /// T572: a filesystem-read-only tab shows a lock in its title; a
     /// writable one doesn't, and toggling View-only doesn't touch it.
