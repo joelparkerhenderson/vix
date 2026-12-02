@@ -15,6 +15,7 @@ use std::io::{self, Read};
 use std::path::Path;
 use std::process::{Child, Command, Stdio};
 use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 
 use crate::client::TerminalExit;
 
@@ -23,6 +24,13 @@ pub const DEFAULT_OUTPUT_LIMIT: usize = 1024 * 1024;
 
 /// The most output bytes a terminal keeps whatever the agent asks for (8 MiB).
 pub const MAX_OUTPUT_LIMIT: usize = 8 * 1024 * 1024;
+
+/// How long after the command exits its exit is held back while its output
+/// pipes are still open. Normally both close the moment it exits and the exit
+/// is reported as soon as the reader threads have read the last bytes, however
+/// late a loaded machine runs them; only a command that leaves a background
+/// process holding its stdout or stderr waits this long.
+pub const DRAIN_GRACE: Duration = Duration::from_secs(5);
 
 /// The output captured so far.
 #[derive(Default)]
@@ -33,6 +41,9 @@ struct Captured {
     truncated: bool,
     /// How many chunks have arrived, so a viewer can skip unchanged output.
     chunks: u64,
+    /// How many of the output pipes are still being read (2 while the command
+    /// runs, 0 once both have reached their end).
+    open: u8,
 }
 
 /// A running (or finished) agent command.
@@ -41,7 +52,11 @@ pub struct Terminal {
     child: Child,
     /// Shared with the two reader threads.
     captured: Arc<Mutex<Captured>>,
-    /// Set once the exit status has been observed.
+    /// The exit status and when it was first seen, before the output is
+    /// known to be complete.
+    ended: Option<(TerminalExit, Instant)>,
+    /// Set once the command has exited and its output has been read to the
+    /// end (or [`DRAIN_GRACE`] passed): what `try_exit` reports.
     exit: Option<TerminalExit>,
 }
 
@@ -64,7 +79,8 @@ fn push_capped(cap: &Mutex<Captured>, chunk: &[u8], limit: usize) {
     }
 }
 
-/// Read `src` to its end into `cap` on a detached thread.
+/// Read `src` to its end into `cap` on a detached thread, then count the
+/// pipe as closed.
 fn pump(mut src: impl Read + Send + 'static, cap: Arc<Mutex<Captured>>, limit: usize) {
     std::thread::spawn(move || {
         let mut buf = [0u8; 8192];
@@ -80,6 +96,9 @@ fn pump(mut src: impl Read + Send + 'static, cap: Arc<Mutex<Captured>>, limit: u
                     push_capped(&cap, received, limit);
                 }
             }
+        }
+        if let Ok(mut c) = cap.lock() {
+            c.open = c.open.saturating_sub(1);
         }
     });
 }
@@ -165,16 +184,21 @@ impl Terminal {
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
             .spawn()?;
-        let captured = Arc::new(Mutex::new(Captured::default()));
-        if let Some(out) = child.stdout.take() {
+        let (out, err) = (child.stdout.take(), child.stderr.take());
+        let captured = Arc::new(Mutex::new(Captured {
+            open: u8::from(out.is_some()).saturating_add(u8::from(err.is_some())),
+            ..Captured::default()
+        }));
+        if let Some(out) = out {
             pump(out, Arc::clone(&captured), limit);
         }
-        if let Some(err) = child.stderr.take() {
+        if let Some(err) = err {
             pump(err, Arc::clone(&captured), limit);
         }
         Ok(Self {
             child,
             captured,
+            ended: None,
             exit: None,
         })
     }
@@ -212,14 +236,30 @@ impl Terminal {
         self.captured.lock().map_or(0, |c| c.chunks)
     }
 
-    /// How the command ended, or `None` while it still runs.
+    /// How the command ended, or `None` while it still runs or its output is
+    /// still being read: once this is `Some`, [`Terminal::output`] holds all
+    /// of it. (A command that leaves a background process holding its output
+    /// open is reported [`DRAIN_GRACE`] after it exits.)
     pub fn try_exit(&mut self) -> Option<TerminalExit> {
-        if self.exit.is_none()
-            && let Ok(Some(status)) = self.child.try_wait()
-        {
-            self.exit = Some(exit_of(status));
+        if self.exit.is_none() {
+            if self.ended.is_none()
+                && let Ok(Some(status)) = self.child.try_wait()
+            {
+                self.ended = Some((exit_of(status), Instant::now()));
+            }
+            if let Some((exit, at)) = &self.ended
+                && (self.drained() || at.elapsed() >= DRAIN_GRACE)
+            {
+                self.exit = Some(exit.clone());
+            }
         }
         self.exit.clone()
+    }
+
+    /// Whether both output pipes have been read to their end (a poisoned
+    /// capture lock counts as done: its output is lost either way).
+    fn drained(&self) -> bool {
+        !matches!(self.captured.lock(), Ok(c) if c.open > 0)
     }
 
     /// Kill the command (the terminal and its output stay readable).
@@ -262,9 +302,9 @@ mod tests {
     fn wait(t: &mut Terminal) -> TerminalExit {
         let deadline = Instant::now() + Duration::from_secs(10);
         loop {
+            // No pause for the reader threads: an exit is reported only once
+            // they have read the output to its end.
             if let Some(e) = t.try_exit() {
-                // Give the reader threads a moment to drain the pipes.
-                std::thread::sleep(Duration::from_millis(100));
                 return e;
             }
             assert!(Instant::now() < deadline, "the command never exited");
@@ -389,6 +429,47 @@ mod tests {
         let (text, truncated) = t.output();
         assert!(truncated);
         assert_eq!(text, "éé");
+    }
+
+    #[test]
+    fn the_exit_waits_for_the_output_and_a_held_pipe_only_for_the_grace() {
+        let dir = std::env::temp_dir();
+        // Many small writes just before exiting: every byte is there the
+        // moment the exit is reported, on any machine load.
+        let mut t = Terminal::spawn(
+            &argv(&[
+                "sh",
+                "-c",
+                "i=0; while [ $i -lt 200 ]; do echo line$i; i=$((i+1)); done",
+            ]),
+            &dir,
+            &[],
+            None,
+        )
+        .unwrap();
+        wait(&mut t);
+        assert!(t.output().0.ends_with("line199\n"), "{:?}", t.output());
+        // A background child keeps the pipes open past the command's exit:
+        // the exit is held back for the grace, then reported anyway.
+        let mut t = Terminal::spawn(
+            &argv(&["sh", "-c", "sleep 20 & echo started"]),
+            &dir,
+            &[],
+            None,
+        )
+        .unwrap();
+        let deadline = Instant::now() + DRAIN_GRACE + Duration::from_secs(20);
+        let exit = loop {
+            if let Some(e) = t.try_exit() {
+                break e;
+            }
+            assert!(Instant::now() < deadline, "the exit was never reported");
+            std::thread::sleep(Duration::from_millis(10));
+        };
+        assert_eq!(exit.code, Some(0));
+        let (_, seen) = t.ended.clone().unwrap();
+        assert!(seen.elapsed() >= DRAIN_GRACE, "reported before the grace");
+        assert!(t.output().0.contains("started"));
     }
 
     #[test]

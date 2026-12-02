@@ -14,10 +14,10 @@ chooses the behavior:
   term CMD ARGS  ask the client for a terminal running CMD ARGS, wait for it to
                  exit, fetch its output, release it, and log every reply
   termcap N CMD ARGS   like term, with outputByteLimit N
-  termkill CMD ARGS    start CMD, kill it after 0.5 s, wait for it to exit and
-                 log "TERM killed" (the terminal is not released)
-  termrel CMD ARGS     start CMD, release it after 0.5 s without waiting, and
-                 log "TERM released"
+  termkill CMD ARGS    start CMD, kill it once it has printed something, wait
+                 for it to exit and log "TERM killed" (not released)
+  termrel CMD ARGS     start CMD, release it once it has printed something,
+                 without waiting, and log "TERM released"
 """
 import json
 import sys
@@ -49,6 +49,17 @@ def call(method, params):
         msg = json.loads(line)
         if msg.get("id") == rid and "method" not in msg:
             return msg
+
+
+def first_output(tid):
+    """Poll terminal/output until CMD has printed something. A fixed pause
+    raced a slow interpreter start on a loaded machine: the command was killed
+    before its first line, and the test saw no output at all."""
+    while True:
+        o = call("terminal/output", {"sessionId": sid, "terminalId": tid})
+        if o.get("result", {}).get("output"):
+            return
+        time.sleep(0.02)
 
 
 sid = "S1"
@@ -102,13 +113,13 @@ for line in sys.stdin:
                 log.write("TERM denied " + r["error"]["message"] + "\n")
             elif word[0] == "termkill":
                 tid = r["result"]["terminalId"]
-                time.sleep(0.5)
+                first_output(tid)
                 call("terminal/kill", {"sessionId": sid, "terminalId": tid})
                 call("terminal/wait_for_exit", {"sessionId": sid, "terminalId": tid})
                 log.write("TERM killed\n")
             elif word[0] == "termrel":
                 tid = r["result"]["terminalId"]
-                time.sleep(0.5)
+                first_output(tid)
                 call("terminal/release", {"sessionId": sid, "terminalId": tid})
                 log.write("TERM released\n")
             else:
