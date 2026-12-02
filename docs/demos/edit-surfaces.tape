@@ -5,13 +5,15 @@ Output docs/demos/edit-surfaces.gif
 
 Set Shell bash
 Set FontSize 16
+# A Nerd Font, for Vix's file and panel icons (the VHS image ships it).
+Set FontFamily "JetBrainsMono Nerd Font Mono"
 Set Width 1200
 Set Height 700
 Set Padding 20
 Set TypingSpeed 60ms
 
 Hide
-Type "cd tui/examples/demo-workspace && HOME=$(mktemp -d) vix data/sample.csv"
+Type "cd $VIX_DEMO_WORKSPACE && HOME=$(mktemp -d) vix data/sample.csv"
 Enter
 Sleep 1s
 # A fresh HOME (above) keeps your own settings and session out of the

@@ -1044,3 +1044,4 @@ renameat
 # T835 (the demo workspace's C fixture, c-app/wordcount.c)
 wordcount
 asciinema
+charmbracelet

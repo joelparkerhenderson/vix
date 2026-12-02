@@ -7,6 +7,8 @@ Output docs/demos/lsp.gif
 
 Set Shell bash
 Set FontSize 16
+# A Nerd Font, for Vix's file and panel icons (the VHS image ships it).
+Set FontFamily "JetBrainsMono Nerd Font Mono"
 Set Width 1200
 Set Height 700
 Set Padding 20
@@ -15,7 +17,7 @@ Set TypingSpeed 60ms
 Hide
 # Isolate the run: a fresh HOME and XDG directories keep your own settings,
 # sessions and hot-exit backups out of the demo and make this a first run.
-Type "cd tui/examples/demo-workspace/c-app && H=$(mktemp -d) && export HOME=$H XDG_CONFIG_HOME=$H/.config XDG_DATA_HOME=$H/.local/share XDG_STATE_HOME=$H/.local/state XDG_CACHE_HOME=$H/.cache"
+Type "cd $VIX_DEMO_WORKSPACE/c-app && H=$(mktemp -d) && export HOME=$H XDG_CONFIG_HOME=$H/.config XDG_DATA_HOME=$H/.local/share XDG_STATE_HOME=$H/.local/state XDG_CACHE_HOME=$H/.cache"
 Enter
 Type "clear && vix wordcount.c"
 Enter
@@ -63,10 +65,17 @@ Sleep 3s
 Escape
 Sleep 500ms
 
-# F12 goes to the definition; Alt+Left comes back.
-F12
+# Go to Definition (F12) jumps to count_words; Back (Alt+Left) returns.
+# Both from the palette: VHS cannot send F12 or Alt+Left.
+Ctrl+P
+Type ">Go to Definition"
+Sleep 500ms
+Enter
 Sleep 2s
-Alt+Left
+Ctrl+P
+Type ">Back"
+Sleep 500ms
+Enter
 Sleep 1.5s
 
 # Type a mistake: a number where count_words wants a string. clangd reports
@@ -76,7 +85,11 @@ Type ":24"
 Sleep 500ms
 Enter
 Sleep 300ms
-End
+Ctrl+P
+Type ">End of Line"
+Sleep 500ms
+Enter
+Sleep 300ms
 Enter
 Type "int n = count_words(42);"
 Sleep 4s
