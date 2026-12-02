@@ -1,4 +1,5 @@
-//! Container names (T718): `docker://`, `podman://`, `k8s://` and `wsl://`,
+//! Container names (T718): `docker://`, `podman://`, `nerdctl://` (T718c),
+//! `k8s://` and `wsl://`,
 //! parsed into a [`ContainerTarget`].
 //!
 //! Pure string handling, always compiled (no `ssh` feature needed). The
@@ -24,13 +25,17 @@ pub enum ExecKind {
     Kubernetes,
     /// A Windows Subsystem for Linux distribution: `wsl.exe --exec`.
     Wsl,
+    /// A running containerd container: `nerdctl exec` (T718c). Last, so
+    /// the other variants keep their discriminants.
+    Nerdctl,
 }
 
 impl ExecKind {
     /// Every kind, in the order the names are listed.
-    pub const ALL: [ExecKind; 4] = [
+    pub const ALL: [ExecKind; 5] = [
         ExecKind::Docker,
         ExecKind::Podman,
+        ExecKind::Nerdctl,
         ExecKind::Kubernetes,
         ExecKind::Wsl,
     ];
@@ -41,6 +46,7 @@ impl ExecKind {
         match self {
             ExecKind::Docker => "docker",
             ExecKind::Podman => "podman",
+            ExecKind::Nerdctl => "nerdctl",
             ExecKind::Kubernetes => "k8s",
             ExecKind::Wsl => "wsl",
         }
@@ -52,6 +58,7 @@ impl ExecKind {
         match self {
             ExecKind::Docker => "docker",
             ExecKind::Podman => "podman",
+            ExecKind::Nerdctl => "nerdctl",
             ExecKind::Kubernetes => "kubectl",
             ExecKind::Wsl => "wsl.exe",
         }
@@ -63,6 +70,7 @@ impl ExecKind {
         match self {
             ExecKind::Docker => "docker",
             ExecKind::Podman => "podman",
+            ExecKind::Nerdctl => "nerdctl",
             ExecKind::Kubernetes => "kubernetes",
             ExecKind::Wsl => "wsl",
         }
@@ -92,7 +100,7 @@ pub struct ContainerTarget {
 }
 
 impl ContainerTarget {
-    /// A Docker (`kind`) or Podman container, or a WSL distribution, by
+    /// A Docker (`kind`), Podman or nerdctl container, or a WSL distribution, by
     /// `name`, at its home directory.
     ///
     /// # Errors
@@ -162,7 +170,8 @@ impl ContainerTarget {
     }
 
     /// Parse `docker://[user@]container[/path]`,
-    /// `podman://[user@]container[/path]`, `k8s://namespace/pod/container[/path]`
+    /// `podman://[user@]container[/path]`, `nerdctl://[user@]container[/path]`,
+    /// `k8s://namespace/pod/container[/path]`
     /// or `wsl://[user@]distribution[/path]`. The path is `%`-decoded; no path
     /// (or `/~`) is the home directory.
     ///
@@ -255,8 +264,8 @@ impl std::fmt::Display for ContainerTarget {
     }
 }
 
-/// Whether `name` is a valid name for `kind`'s containers. Docker and
-/// Podman: `[A-Za-z0-9][A-Za-z0-9_.-]*` (ids are hex); Kubernetes:
+/// Whether `name` is a valid name for `kind`'s containers. Docker,
+/// Podman and nerdctl: `[A-Za-z0-9][A-Za-z0-9_.-]*` (ids are hex); Kubernetes:
 /// lowercase DNS names `[a-z0-9][a-z0-9.-]*`; WSL:
 /// `[A-Za-z0-9][A-Za-z0-9_.-]*`. So nothing option-shaped, and nothing a
 /// shell or argv parser could misread, ever reaches a command line.
@@ -324,6 +333,12 @@ mod tests {
         assert_eq!(t.path, "/srv/a b");
         let t = ContainerTarget::parse("k8s://dev/web/app").unwrap();
         assert_eq!(t.path, "~");
+        let t = ContainerTarget::parse("nerdctl://me@web/srv").unwrap();
+        assert_eq!(
+            (t.kind, t.name.as_str(), t.user.as_deref(), t.path.as_str()),
+            (ExecKind::Nerdctl, "web", Some("me"), "/srv")
+        );
+        assert_eq!(t.label(), "nerdctl:me@web");
         let t = ContainerTarget::parse("wsl://me@Ubuntu-24.04/home/me").unwrap();
         assert_eq!(
             (t.kind, t.name.as_str(), t.user.as_deref()),
@@ -336,6 +351,7 @@ mod tests {
         for name in [
             "docker://web/srv/app",
             "podman://node@api/~",
+            "nerdctl://1000@web/srv",
             "docker://web/a%20b/c%25d",
             "k8s://dev/web/app/srv",
             "wsl://Ubuntu/home/me",
@@ -365,6 +381,8 @@ mod tests {
             ("k8s://dev/-web/app", E::BadName),
             ("k8s://me@dev/web/app", E::BadName),
             ("wsl://-d/x", E::BadName),
+            ("nerdctl://-it/x", E::BadName),
+            ("nerdctl://a;b/x", E::BadName),
             ("ftp://x/y", E::NotRemote),
         ];
         for (name, want) in cases {

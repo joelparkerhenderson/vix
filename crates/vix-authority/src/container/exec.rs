@@ -1,6 +1,6 @@
 //! [`ExecTransport`] and [`ContainerAuthority`] (T718): the shell authority's
-//! scripts run through `docker exec`, `podman exec`, `kubectl exec` or
-//! `wsl.exe --exec` instead of `ssh`.
+//! scripts run through `docker exec`, `podman exec`, `nerdctl exec` (T718c),
+//! `kubectl exec` or `wsl.exe --exec` instead of `ssh`.
 //!
 //! There is no container-specific file logic here: [`ExecTransport`] only
 //! builds the engine command line and classifies engine failures, and
@@ -21,7 +21,7 @@ use crate::ssh::{AgentMode, ShellAuthority, Transport};
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct ExecOptions {
-    /// The program to run (`docker`, `podman`, `kubectl`, `wsl.exe`): `None`
+    /// The program to run (`docker`, `podman`, `nerdctl`, `kubectl`, `wsl.exe`): `None`
     /// is the kind's own name, looked up on `PATH`; tests give an explicit
     /// path to a fake engine.
     pub program: Option<PathBuf>,
@@ -83,7 +83,8 @@ impl ExecTransport {
     }
 
     /// The engine command up to (not including) what runs inside: `docker
-    /// exec -i [-t] [-u USER] [-e NAME]… CONTAINER`, `kubectl exec -i [-t] -n
+    /// exec -i [-t] [-u USER] [-e NAME]… CONTAINER` (the same for `podman`
+    /// and `nerdctl`), `kubectl exec -i [-t] -n
     /// NS -c CTR POD --`, `wsl.exe -d DISTRO [-u USER] --exec`. Every value
     /// in it was checked when the target was parsed (nothing option-shaped);
     /// no environment *value* is ever on it.
@@ -97,7 +98,7 @@ impl ExecTransport {
             .unwrap_or_else(|| PathBuf::from(t.kind.program()));
         let mut cmd = Command::new(program);
         match t.kind {
-            ExecKind::Docker | ExecKind::Podman => {
+            ExecKind::Docker | ExecKind::Podman | ExecKind::Nerdctl => {
                 cmd.args(["exec", "-i"]);
                 if tty {
                     cmd.arg("-t");
@@ -159,6 +160,15 @@ const LOST: &[&str] = &[
     "can only create exec sessions on running containers",
     "unable to connect to Podman",
     "Cannot connect to Podman",
+    // nerdctl (T718c; captured from nerdctl 2.3 on containerd 2.3, every one
+    // with status 1 on a logrus `level=fatal` line): a missing container
+    // (or one in another namespace), one created but never started, a
+    // stopped one, and no containerd socket.
+    "msg=\"no such container ",
+    "msg=\"no running task found",
+    "msg=\"cannot exec in a stopped state",
+    "msg=\"cannot access containerd socket",
+    "msg=\"rootless containerd not running",
     // kubectl (messages captured from `kubectl exec` against a local kind
     // cluster, T718a; all exit with status 1): a missing pod or namespace
     // is `Error from server (NotFound): ...`, a missing container is
@@ -201,7 +211,7 @@ impl Transport for ExecTransport {
         let engine_status = match self.target.kind {
             ExecKind::Docker | ExecKind::Podman => status == 125,
             ExecKind::Wsl => status == -1,
-            ExecKind::Kubernetes => false,
+            ExecKind::Nerdctl | ExecKind::Kubernetes => false,
         };
         engine_status || LOST.iter().any(|m| stderr.contains(m))
     }
@@ -211,12 +221,32 @@ impl Transport for ExecTransport {
         crate::LostHop::Container
     }
 
-    /// Docker and Podman take `-e NAME` and read the value from their own
-    /// environment; `kubectl exec` has no environment option, and `wsl.exe`
+    /// Docker, Podman and nerdctl take `-e NAME` and read the value from
+    /// their own environment (nerdctl verified in T718c: a set name passes
+    /// its value, an unset one is left unset); `kubectl exec` has no environment option, and `wsl.exe`
     /// passes only `WSLENV`-listed variables, so for those the script
     /// exports them (on argv, as over `ssh`).
     fn passes_env_by_name(&self) -> bool {
-        matches!(self.target.kind, ExecKind::Docker | ExecKind::Podman)
+        matches!(
+            self.target.kind,
+            ExecKind::Docker | ExecKind::Podman | ExecKind::Nerdctl
+        )
+    }
+
+    /// `nerdctl exec` never exits with the command's own status: a command
+    /// that fails makes it exit 1 with a last stderr line `… level=fatal
+    /// msg="exec failed with exit code N"` (`FATA[…] exec failed with exit
+    /// code N` on a terminal). That line gives the script's status back,
+    /// and is dropped from its stderr. Every other engine passes the status
+    /// through.
+    fn script_status<'a>(&self, status: i32, stderr: &'a str) -> (i32, &'a str) {
+        if self.target.kind == ExecKind::Nerdctl
+            && status == 1
+            && let Some(found) = nerdctl_exit(stderr)
+        {
+            return found;
+        }
+        (status, stderr)
     }
 
     /// `$SHELL` is often unset in a container: then `bash` if there is one,
@@ -238,6 +268,25 @@ impl Transport for ExecTransport {
     fn static_agents(&self) -> Option<&Path> {
         self.options.static_agents.as_deref()
     }
+}
+
+/// The command's own status from `nerdctl exec`'s last stderr line, and the
+/// stderr before that line: `None` when the last line is not nerdctl's
+/// `exec failed with exit code N` (a failure of nerdctl itself).
+fn nerdctl_exit(stderr: &str) -> Option<(i32, &str)> {
+    const MARK: &str = "exec failed with exit code ";
+    let trimmed = stderr.trim_end();
+    let (before, last) = trimmed.rsplit_once('\n').unwrap_or(("", trimmed));
+    if !(last.contains("level=fatal") || last.starts_with("FATA")) {
+        return None;
+    }
+    let (_, rest) = last.split_once(MARK)?;
+    let status = rest
+        .split(|c: char| !c.is_ascii_digit())
+        .next()?
+        .parse()
+        .ok()?;
+    Some((status, before.trim_end()))
 }
 
 /// A running container (a pod's container, a WSL distribution) as Vix's
@@ -426,6 +475,93 @@ mod tests {
         assert!(wsl.lost(-1, ""));
         assert!(!wsl.lost(125, ""));
         assert!(!k8s().lost(125, ""));
+    }
+
+    fn nerdctl() -> ExecTransport {
+        ExecTransport {
+            target: ContainerTarget::new(ExecKind::Nerdctl, "web")
+                .unwrap()
+                .with_user("me")
+                .unwrap(),
+            options: ExecOptions::default(),
+        }
+    }
+
+    #[test]
+    fn nerdctl_execs_like_docker_and_passes_env_by_name() {
+        let t = nerdctl();
+        let cmd = t.prefix(true, &["A"]);
+        assert_eq!(cmd.get_program(), "nerdctl");
+        assert_eq!(
+            args(&cmd),
+            ["exec", "-i", "-t", "-u", "me", "-e", "A", "web"]
+        );
+        assert!(t.passes_env_by_name());
+        assert_eq!(t.name(), "nerdctl");
+        assert_eq!(t.label(), "nerdctl:me@web");
+    }
+
+    /// Texts captured from `nerdctl exec` (nerdctl 2.3.1, containerd 2.3.1,
+    /// T718c): every failure exits 1, the script's own included.
+    #[test]
+    fn nerdctl_gives_the_script_status_back_from_its_last_line() {
+        let t = nerdctl();
+        let fatal = |n: i32| {
+            format!(
+                "time=\"2026-12-02T07:37:42Z\" level=fatal msg=\"exec failed with exit code {n}\""
+            )
+        };
+        // `exit 105`: the status is the script's, and the line is dropped.
+        let only = fatal(105);
+        assert_eq!(t.script_status(1, &only), (105, ""));
+        let with = format!("e1\ne2\n{}\n", fatal(103));
+        assert_eq!(t.script_status(1, &with), (103, "e1\ne2"));
+        // On a terminal logrus prints `FATA[0000] …`.
+        assert_eq!(
+            t.script_status(1, "FATA[0000] exec failed with exit code 7"),
+            (7, "")
+        );
+        // A killed script (137) is its status, not a lost container.
+        assert_eq!(t.script_status(1, &fatal(137)).0, 137);
+        assert!(!t.lost(137, ""));
+        // nerdctl's own failures keep status 1 and their text.
+        let gone = "time=\"x\" level=fatal msg=\"no such container web\"";
+        assert_eq!(t.script_status(1, gone), (1, gone));
+        // Only the last line counts, and only nerdctl's own format; another
+        // status, and every other engine, pass through.
+        let echoed = format!("{}\nmore", fatal(9));
+        assert_eq!(t.script_status(1, &echoed), (1, echoed.as_str()));
+        assert_eq!(
+            t.script_status(1, "exec failed with exit code 9"),
+            (1, "exec failed with exit code 9")
+        );
+        assert_eq!(t.script_status(2, &only), (2, only.as_str()));
+        assert_eq!(
+            t.script_status(1, "level=fatal msg=\"exec failed with exit code x\""),
+            (1, "level=fatal msg=\"exec failed with exit code x\"")
+        );
+        let docker = ExecTransport {
+            target: ContainerTarget::new(ExecKind::Docker, "web").unwrap(),
+            options: ExecOptions::default(),
+        };
+        assert_eq!(docker.script_status(1, &only), (1, only.as_str()));
+    }
+
+    #[test]
+    fn nerdctl_failures_are_a_lost_connection() {
+        let t = nerdctl();
+        for text in [
+            "time=\"2026-12-02T07:37:42Z\" level=fatal msg=\"no such container nosuch\"",
+            "time=\"2026-12-02T07:37:42Z\" level=fatal msg=\"no running task found: task 292da53f not found\"",
+            "time=\"2026-12-02T07:39:21Z\" level=fatal msg=\"cannot exec in a stopped state\"",
+            "time=\"2026-12-02T07:39:09Z\" level=fatal msg=\"cannot access containerd socket \\\"/run/containerd/containerd.sock\\\": no such file or directory\"",
+            "time=\"2026-12-02T07:39:11Z\" level=fatal msg=\"rootless containerd not running? (hint: ...)\"",
+        ] {
+            assert!(t.lost(1, text), "{text}");
+        }
+        // A bad user or a missing program is the command's failure.
+        assert!(!t.lost(1, "time=\"x\" level=fatal msg=\"no users found\""));
+        assert!(!t.lost(125, ""), "nerdctl has no engine status");
     }
 
     #[test]

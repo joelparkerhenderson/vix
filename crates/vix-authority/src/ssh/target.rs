@@ -62,7 +62,7 @@ impl std::fmt::Display for TargetError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.write_str(match self {
             Self::NotRemote => {
-                "not a remote name (ssh://, docker://, podman://, k8s://, wsl://, ssh+docker://, ssh+podman://)"
+                "not a remote name (ssh://, docker://, podman://, nerdctl://, k8s://, wsl://, ssh+docker://, ssh+podman://)"
             }
             Self::MissingHost => "no host name",
             Self::BadHost => "invalid host name",

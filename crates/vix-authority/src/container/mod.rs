@@ -1,8 +1,8 @@
-//! Container authorities (T718): a running Docker or Podman container, a
+//! Container authorities (T718): a running Docker, Podman or nerdctl container, a
 //! container in a Kubernetes pod, or a WSL distribution as the workspace.
 //!
 //! [`ContainerTarget`] parses `docker://[user@]container/path`,
-//! `podman://…`, `k8s://namespace/pod/container/path` and
+//! `podman://…`, `nerdctl://…` (T718c), `k8s://namespace/pod/container/path` and
 //! `wsl://[user@]distribution/path`; it is pure and always built, as is
 //! [`pick`], which lists Kubernetes containers and WSL distributions for the
 //! Open Remote dialog (T718c).
