@@ -171,6 +171,33 @@ pub fn lookup(keymap_id: &str, context: &str, token: &str) -> Option<&'static st
         .map(|b| b.action_id)
 }
 
+/// The action a function key (`F1`–`F24`, with any `C-`/`A-`/`S-`
+/// prefix, e.g. `F5`, `S-F5`, `C-F2`) runs in `keymap_id`'s own top-level
+/// table, if any — checked by the host ahead of the keymap-agnostic
+/// [`SHARED`] function keys, so a keymap can bind one that the others
+/// leave alone (`IntelliJ`'s `S-F9`/`F9`/`C-F2` debugger keys, say).
+///
+/// `"spacemacs"` has no Normal-mode table of its own (its top level is the
+/// `SPC`-leader sequences, matched with [`lookup_sequence`]), so its
+/// function keys are `"vi"`'s, exactly as its Normal-mode vocabulary is.
+/// A token that is not a function key is `None`.
+#[must_use]
+pub fn lookup_function_key(keymap_id: &str, token: &str) -> Option<&'static str> {
+    let key = token.rsplit('-').next().unwrap_or(token);
+    let is_function_key = key
+        .strip_prefix('F')
+        .is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()));
+    if !is_function_key {
+        return None;
+    }
+    let table = if keymap_id == "spacemacs" {
+        "vi"
+    } else {
+        keymap_id
+    };
+    lookup(table, "", token)
+}
+
 /// The result of matching a growing, multi-character sequence against a
 /// context's bindings, for a keymap whose `key_token`s are whole typed
 /// sequences (e.g. Spacemacs's `SPC`-leader — `spacemacs.rs`) rather than
@@ -538,6 +565,97 @@ mod tests {
     fn lookup_shared_distinguishes_f3_from_shift_f3() {
         assert_eq!(lookup_shared("F3"), Some("edit.find_next"));
         assert_eq!(lookup_shared("S-F3"), Some("edit.find_prev"));
+    }
+
+    /// Every keymap id but `IntelliJ`'s, which follow `JetBrains` instead.
+    const F5_KEYMAPS: &[&str] = &[
+        "apple",
+        "vscode-macos",
+        "vscode-windows",
+        "emacs",
+        "vi",
+        "spacemacs",
+        "eclipse",
+        "sublime",
+        "zed",
+        "fresh",
+        "ttt",
+        "helix",
+    ];
+    const JETBRAINS: &[&str] = &["intellij-macos", "intellij-windows"];
+
+    #[test]
+    fn f5_starts_or_continues_and_shift_f5_stops_in_every_keymap_but_intellij() {
+        for id in F5_KEYMAPS {
+            assert_eq!(
+                lookup_function_key(id, "F5"),
+                Some("run.start_or_continue"),
+                "{id}"
+            );
+            assert_eq!(lookup_function_key(id, "S-F5"), Some("run.stop"), "{id}");
+            // JetBrains' keys stay free outside JetBrains.
+            for token in ["S-F9", "F9", "C-F2"] {
+                assert_eq!(lookup_function_key(id, token), None, "{id} {token}");
+            }
+        }
+        // Every keymap id is one or the other.
+        assert_eq!(F5_KEYMAPS.len() + JETBRAINS.len(), TABLES.len());
+    }
+
+    #[test]
+    fn intellij_debugs_with_shift_f9_resumes_with_f9_and_stops_with_ctrl_f2() {
+        for id in JETBRAINS {
+            assert_eq!(
+                lookup_function_key(id, "S-F9"),
+                Some("run.start_or_continue"),
+                "{id}"
+            );
+            assert_eq!(lookup_function_key(id, "F9"), Some("run.continue"), "{id}");
+            assert_eq!(lookup_function_key(id, "C-F2"), Some("run.stop"), "{id}");
+            assert_eq!(lookup_function_key(id, "F5"), None, "{id}");
+            assert_eq!(lookup_function_key(id, "S-F5"), None, "{id}");
+        }
+    }
+
+    #[test]
+    fn lookup_function_key_ignores_other_tokens_and_spacemacs_uses_vi() {
+        // A Ctrl chord is not a function key, even where the table binds it.
+        assert!(lookup("vscode-macos", "", "C-p").is_some());
+        assert_eq!(lookup_function_key("vscode-macos", "C-p"), None);
+        assert_eq!(lookup_function_key("vi", "F"), None);
+        assert_eq!(lookup_function_key("vi", "Fx"), None);
+        // The leader table is not consulted for Spacemacs' function keys.
+        assert_eq!(lookup("spacemacs", "", "F5"), None);
+        assert_eq!(
+            lookup_function_key("spacemacs", "F5"),
+            lookup_function_key("vi", "F5")
+        );
+    }
+
+    #[test]
+    fn the_debugger_function_keys_displace_no_other_binding() {
+        // None of them is a shared key, so the per-keymap rows shadow nothing
+        // every keymap shares…
+        for token in ["F5", "S-F5", "S-F9", "F9", "C-F2"] {
+            assert_eq!(lookup_shared(token), None, "{token}");
+        }
+        // …and no context of any table binds one key twice, so no row was
+        // added over an existing binding of the same key (`lookup` takes
+        // the first match).
+        for table in TABLES {
+            for ctx in table.contexts {
+                let mut seen = std::collections::BTreeSet::new();
+                for b in ctx.bindings {
+                    assert!(
+                        seen.insert(b.key_token),
+                        "{} {:?} binds {} twice",
+                        table.keymap_id,
+                        ctx.name,
+                        b.key_token
+                    );
+                }
+            }
+        }
     }
 
     #[test]

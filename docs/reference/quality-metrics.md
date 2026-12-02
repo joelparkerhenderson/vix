@@ -26,7 +26,7 @@ Every other number (crates, tests, keys, allowlist entries) is exact.
 | Lines of Rust in `src/` | 383,000 |
 | Lines of Rust in `tests/` | 71,000 |
 | Lines of Rust elsewhere (`benches/`, `examples/`, `build.rs`) | 6,000 |
-| Test functions (`#[test]`, `#[tokio::test]`) | 7,766 |
+| Test functions (`#[test]`, `#[tokio::test]`) | 7,771 |
 | Property tests (`#[test]` in `proptest!`) | 135 in 61 blocks |
 | Fuzz targets (`fuzz/fuzz_targets/`) | 29 |
 | Criterion benchmark files (`benches/`) | 15 |
@@ -185,7 +185,7 @@ file of the crate, property tests included.
 | `vix-jupyter-core` | 4,500 | 1,100 | 109 | 5 | 0 |
 | `vix-jwt-tool` | 200 | 0 | 6 | 2 | 0 |
 | `vix-keybinding-editor-panel` | 400 | 0 | 6 | 0 | 0 |
-| `vix-keybindings` | 3,500 | 0 | 45 | 0 | 0 |
+| `vix-keybindings` | 3,700 | 0 | 49 | 0 | 0 |
 | `vix-keyboard-shortcut-panel` | 300 | 0 | 3 | 0 | 0 |
 | `vix-keymap-model` | 100 | 0 | 1 | 0 | 0 |
 | `vix-large-file` | 2,700 | 900 | 63 | 4 | 0 |
@@ -239,7 +239,7 @@ file of the crate, property tests included.
 | `vix-theme-model` | 1,200 | 0 | 13 | 0 | 0 |
 | `vix-time-zone-model` | 2,700 | 0 | 4 | 0 | 0 |
 | `vix-todo-tree` | 500 | 0 | 8 | 0 | 0 |
-| `vix-tui` | 134,400 | 50,000 | 2,973 | 0 | 7 |
+| `vix-tui` | 134,500 | 50,000 | 2,974 | 0 | 7 |
 | `vix-tutor` | 500 | 0 | 14 | 0 | 0 |
 | `vix-undo-store` | 1,100 | 0 | 17 | 0 | 0 |
 | `vix-undo-tree-panel` | 500 | 0 | 7 | 0 | 0 |
