@@ -44,7 +44,9 @@ pub struct AgentProcess {
     stdin: Writer,
     /// Decoded messages from the reader thread.
     rx: Receiver<Value>,
-    /// Set once the pipe broke or the reader thread ended (agent exited).
+    /// Set once the reader thread ended: the agent's stdout closed (it
+    /// exited). A failed write does not set it, so what the agent wrote
+    /// before it stopped reading is still delivered.
     closed: bool,
     /// The newest bytes of the agent's stderr.
     stderr: Arc<Mutex<Vec<u8>>>,
@@ -143,14 +145,18 @@ impl AgentProcess {
         })
     }
 
-    /// Write one message. A broken pipe marks the agent closed. With
-    /// [`Self::spawn_isolated`] the write is queued, and a failed earlier
-    /// write is reported by the next call.
+    /// Write one message. With [`Self::spawn_isolated`] the write is
+    /// queued, and a failed earlier write is reported by the next call.
+    ///
+    /// A failed write does not mark the agent closed: an agent that exits
+    /// (or closes its input) before reading this may still have replied or
+    /// said why on its way out, so [`Self::drain`] goes on delivering its
+    /// output, and [`Self::is_closed`] turns true when that output ends.
     ///
     /// # Errors
     /// The write to the agent's stdin failed, or stdin was closed.
     pub fn send(&mut self, value: &Value) -> io::Result<()> {
-        let r = match &mut self.stdin {
+        match &mut self.stdin {
             Writer::Direct(stdin) => stdin
                 .write_all(&encode_line(value))
                 .and_then(|()| stdin.flush()),
@@ -163,11 +169,7 @@ impl AgentProcess {
                 }
             }
             Writer::Closed => Err(io::ErrorKind::BrokenPipe.into()),
-        };
-        if r.is_err() {
-            self.closed = true;
         }
-        r
     }
 
     /// Close the agent's stdin (after any queued writes), telling it no more
@@ -193,7 +195,8 @@ impl AgentProcess {
         out
     }
 
-    /// Whether the agent exited or its pipe broke.
+    /// Whether the agent's output ended (it exited): every message it wrote
+    /// has been drained.
     #[must_use]
     pub fn is_closed(&self) -> bool {
         self.closed
@@ -318,7 +321,12 @@ mod tests {
             std::thread::sleep(Duration::from_millis(5));
         }
         assert!(saw_err, "isolated writer should surface broken pipe");
-        assert!(proc.is_closed());
+        // Closed once its (empty) output has been drained to the end.
+        while !proc.is_closed() {
+            assert!(Instant::now() < deadline, "the output never ended");
+            assert_eq!(proc.drain(), Vec::<Value>::new());
+            std::thread::sleep(Duration::from_millis(5));
+        }
 
         // A Writer::Thread whose receiver is gone returns BrokenPipe via tx.send error.
         let (tx, rx) = mpsc::channel();
@@ -326,6 +334,35 @@ mod tests {
         proc.stdin = Writer::Thread(tx, Arc::new(AtomicBool::new(false)));
         let err = proc.send(&json!({"n": 2})).unwrap_err();
         assert_eq!(err.kind(), io::ErrorKind::BrokenPipe);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn an_agent_that_stopped_reading_still_delivers_what_it_wrote() {
+        use std::time::{Duration, Instant};
+        // It closes its input, answers, and exits: a write to it then fails
+        // with a broken pipe. That is not the end of the agent: its answer
+        // still arrives, and only then does it read as closed.
+        let argv: Vec<String> = ["sh", "-c", "exec 0<&-; echo '{\"said\":1}'; exit 3"]
+            .iter()
+            .map(|s| (*s).to_string())
+            .collect();
+        let mut proc = AgentProcess::spawn(&argv, &std::env::temp_dir()).unwrap();
+        let deadline = Instant::now() + Duration::from_secs(30);
+        while proc.try_wait().unwrap().is_none() {
+            assert!(Instant::now() < deadline, "the child never exited");
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        let err = proc.send(&json!({"n": 1})).unwrap_err();
+        assert_eq!(err.kind(), io::ErrorKind::BrokenPipe);
+        assert!(!proc.is_closed(), "a broken pipe is not the agent's end");
+        let mut got = Vec::new();
+        while !proc.is_closed() {
+            assert!(Instant::now() < deadline, "the output never ended");
+            got.extend(proc.drain());
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert_eq!(got, [json!({"said": 1})]);
     }
 
     #[cfg(unix)]

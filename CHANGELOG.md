@@ -6,6 +6,8 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+- Fixed: a native coding agent (Codex, Claude Code) or ACP agent that stops reading and exits mid-turn is reported with its own words: its last reply or failure and its stderr, as "the agent exited" ends a turn. Depending on timing, Vix sometimes reported "Broken pipe" instead, from answering a message just before the agent left, and an ACP agent's last messages could be dropped. A write that meets a closed pipe now waits for the agent's output to end. [ACP spec](crates/vix-acp/spec/index.md), [providers spec](spec/ai-agents/providers.md).
+
 - Fixed: a remote-agent command that exits at once (not an agent, or one that failed to start) is reported as "the remote agent did not say hello" every time; depending on timing it was sometimes reported as a broken pipe instead. This also made a `vix-authority` test fail now and then on Linux CI.
 
 - Contributors: the `alpine-sshd` CI job (T801) installs the musl target for the toolchain `rust-toolchain.toml` pins; it added it only to `stable`, so every run failed with "can't find crate for `core`".

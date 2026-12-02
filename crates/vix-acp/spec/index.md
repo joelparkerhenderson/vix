@@ -162,6 +162,11 @@ Agents can write files and run commands, so:
   `close_stdin` ends the agent's input after the queued writes;
   `try_wait` reports whether it exited. ACP agents keep `spawn`: writes on
   the caller's thread, one process.
+- A failed `send` (a broken pipe: the agent closed its input or is exiting)
+  returns the error but does not mark the agent closed. `is_closed` turns
+  true only when the agent's stdout ends, so a reply or failure it wrote on
+  its way out is still delivered by `drain` rather than lost behind the
+  broken pipe (`an_agent_that_stopped_reading_still_delivers_what_it_wrote`).
 
 ## Settings
 

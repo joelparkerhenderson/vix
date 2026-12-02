@@ -268,6 +268,10 @@ fn closing_stdin_ends_a_reading_agent_and_later_sends_fail() {
     agent.close_stdin();
     assert!(eventually(|| agent.try_wait().is_ok_and(|s| s.is_some())));
     assert!(agent.send(&serde_json::json!({})).is_err());
-    assert!(agent.is_closed());
+    // Closed once its output has ended, not because the write failed.
+    assert!(eventually(|| {
+        agent.drain();
+        agent.is_closed()
+    }));
     let _ = std::fs::remove_dir_all(dir);
 }
