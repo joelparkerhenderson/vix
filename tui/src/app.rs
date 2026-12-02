@@ -281,8 +281,6 @@ pub enum PromptKind {
     Open,
     /// A file to open in the Large File Viewer (T733).
     OpenLargeFile,
-    /// The page to show in the active PDF tab (T803).
-    PdfGoToPage,
     /// A remote name to open (`ssh://…` or `/ssh:…`, T713).
     OpenRemote,
     /// Save-as prompt.
@@ -524,6 +522,9 @@ pub enum PromptKind {
     /// Enter the `host:port` to send the active HL7 message to over MLLP.
     #[cfg(feature = "http")]
     Hl7Send,
+    /// The page to show in the active PDF tab (T803). Last, so no earlier
+    /// variant's discriminant moves.
+    PdfGoToPage,
 }
 
 /// A single-line input prompt (open / save-as).
