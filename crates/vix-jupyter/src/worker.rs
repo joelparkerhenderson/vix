@@ -466,22 +466,28 @@ impl Worker {
     /// Ask the kernel to shut down, wait for the grace period, then kill a
     /// launched process that is still running.
     async fn stop(&mut self, s: &mut Sockets, restart: bool) {
+        let id = self.next_id();
         let _ = self
             .send(
                 &mut s.control,
                 "shutdown_request",
                 request::shutdown(restart),
-                None,
+                Some(id.clone()),
             )
             .await;
         let Some(launched) = self.launched.as_mut() else {
             // Not our process: wait (up to the grace period) for the
-            // `shutdown_reply`, so the request is delivered before the
-            // sockets close.
+            // `shutdown_reply` to this request, so the request is delivered
+            // before the sockets close. Only its own reply counts (T885): the
+            // reply to an earlier restart request, still unread, used to end
+            // the wait at once, and the sockets then closed before this
+            // request had been written, so the kernel never heard of it.
             let grace = self.grace;
             let _ = tokio::time::timeout(grace, async {
                 while let Ok(message) = s.control.recv().await {
-                    if let Some((_, Content::ShutdownReply(_))) = self.decode(message) {
+                    if let Some((reply, Content::ShutdownReply(_))) = self.decode(message)
+                        && reply.parent_id() == Some(id.as_str())
+                    {
                         break;
                     }
                 }

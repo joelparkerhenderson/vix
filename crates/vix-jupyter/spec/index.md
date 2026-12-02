@@ -90,7 +90,7 @@ handle's session.
 | `execute(code) -> RequestId` | Sends `execute_request` and returns its id at once (`<session>_<n>`). |
 | `interrupt()` | SIGINT to a launched kernel whose `interrupt_mode` is `signal` (Unix); otherwise `interrupt_request` on control. |
 | `restart()` | Launched: `Restarting`, `shutdown_request` (`restart: true`) on control, wait up to `shutdown_grace` (2 s), kill if still running, remove stale IPC socket files, start the same argv on the same connection file, reconnect; then `Restarted` and `Ready`. Connected: sends `shutdown_request` with `restart: true` only. |
-| `shutdown()` | `shutdown_request` on control; a launched kernel is killed if still running after the grace period; a connected one is given the grace period to reply. Then `Dead(Shutdown)`. |
+| `shutdown()` | `shutdown_request` on control; a launched kernel is killed if still running after the grace period; a connected one is given the grace period to answer that request: only the `shutdown_reply` whose parent is this `shutdown_request` ends the wait, never one still unread from an earlier restart (T885). Then `Dead(Shutdown)`. |
 | `events()` | The `std::sync::mpsc::Receiver<KernelEvent>` the App polls with `try_recv` on its tick. |
 | `Drop` | Kills a launched kernel at once, joins the thread, removes the runtime directory. |
 

@@ -26,7 +26,7 @@ Every other number (crates, tests, keys, allowlist entries) is exact.
 | Lines of Rust in `src/` | 381,000 |
 | Lines of Rust in `tests/` | 70,000 |
 | Lines of Rust elsewhere (`benches/`, `examples/`, `build.rs`) | 6,000 |
-| Test functions (`#[test]`, `#[tokio::test]`) | 7,715 |
+| Test functions (`#[test]`, `#[tokio::test]`) | 7,718 |
 | Property tests (`#[test]` in `proptest!`) | 135 in 61 blocks |
 | Fuzz targets (`fuzz/fuzz_targets/`) | 29 |
 | Criterion benchmark files (`benches/`) | 15 |
@@ -181,7 +181,7 @@ file of the crate, property tests included.
 | `vix-im-irc` | 3,300 | 400 | 69 | 7 | 0 |
 | `vix-im-panel` | 700 | 0 | 7 | 0 | 0 |
 | `vix-input` | 600 | 0 | 7 | 0 | 0 |
-| `vix-jupyter` | 1,800 | 1,500 | 50 | 0 | 0 |
+| `vix-jupyter` | 1,800 | 1,600 | 51 | 0 | 0 |
 | `vix-jupyter-core` | 4,500 | 1,100 | 109 | 5 | 0 |
 | `vix-jwt-tool` | 200 | 0 | 6 | 2 | 0 |
 | `vix-keybinding-editor-panel` | 400 | 0 | 6 | 0 | 0 |
@@ -230,7 +230,7 @@ file of the crate, property tests included.
 | `vix-system-information-panel` | 500 | 0 | 7 | 0 | 0 |
 | `vix-tags` | 500 | 0 | 14 | 1 | 0 |
 | `vix-tasks` | 8,300 | 600 | 185 | 10 | 0 |
-| `vix-terminal` | 2,100 | 0 | 36 | 0 | 0 |
+| `vix-terminal` | 2,200 | 0 | 38 | 0 | 0 |
 | `vix-test-runner` | 1,000 | 0 | 18 | 0 | 0 |
 | `vix-text-information-panel` | 300 | 0 | 6 | 0 | 0 |
 | `vix-textops` | 2,000 | 0 | 51 | 4 | 0 |
