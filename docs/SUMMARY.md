@@ -17,6 +17,7 @@
 - [Internationalization](internationalization/index.md)
 - [Locales](locales/index.md)
 - [Switch Project](switch-project/index.md)
+- [Cookbook](cookbook.md)
 
 # Tutorials
 

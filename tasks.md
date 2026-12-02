@@ -10928,6 +10928,16 @@ awareness, not capability. Items marked (stale?) may already exist.
   made each change, citing files and commit hashes, and saying where the
   history records no reason. Left: a deeper Org reference and AI page, and
   the rest of the list above.)
+  Fourth slice: the cookbook (`docs/cookbook.md`) rewritten from the menus
+  and generated keymap references: 87 recipes (was 44, several of them wrong:
+  keys bound to other actions, a `[format]` table no setting reads), more
+  than 40 new, each naming menu path, action id and default key; now in
+  `docs/SUMMARY.md`; `tui/tests/cookbook.rs` checks every menu path, key and
+  action id it names (`spec/test`, § The cookbook's recipes are real). Left:
+  tutorials beyond the 15 (advanced Git, custom themes, new crates), labs and
+  learning paths, `docs/patterns/`, a hosted `cargo doc` site, 10+ new
+  `tui/examples/`, the cheat-sheet generator, FAQ/troubleshooting rewrite,
+  screenshot/theme galleries with a submission guide, quizzes.
 - [ ] **T829 — Packaging channels.** Prepared in `packaging/` but not
   published: AUR, winget, Scoop, Nix flake, mise; public Docker/ghcr.io image;
   official Homebrew cask (instead of the custom tap); also Chocolatey,
