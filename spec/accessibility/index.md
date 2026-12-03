@@ -89,6 +89,38 @@ Panel** (`view.grow_panel`, `view.shrink_panel`) for the dock resizing a drag
 on an edge does (the focused explorer or messages dock by two columns, the
 bottom dock by one row, with the drag's limits).
 
+**One Esc closes an overlay and gives the focus back** (T925, after
+IntelliJ's accessibility checklist, [`spec/lessons/intellij`](../lessons/intellij/index.md)).
+Every overlay in the overlay table
+([`spec/overlay-priority`](../overlay-priority/index.md)) closes on one
+Esc, leaving the layers that were open under it, and the pane that had the
+focus when it opened (the editor, the explorer, the bottom dock) has it
+again. An overlay never moves the focus on its own way out: jump labels move
+it to the editor only when a label is typed, and closing the notebook view
+leaves it where it was. Checked two ways, each from the editor, the explorer
+and the bottom dock:
+
+- `tui/tests/action_sweep.rs::one_escape_closes_every_overlay_and_gives_focus_back`
+  runs every action on a fresh App in the sweep's sandbox, presses Esc once
+  after each one that opened an overlay, and in the full build checks that
+  every overlay was covered;
+- `tui/src/app/overlays/escape_tests.rs` opens by hand the overlays no
+  action opens on a fresh App (a quit prompt, a paste conflict, a server's
+  reply…), named in the sweep's `OPENED_BY_HAND` list.
+
+Where one Esc deliberately does something else, the sweep's
+`ESCAPE_EXCEPTIONS` lists it with the reason:
+
+| Overlay or action | What Esc does | Why |
+| ----------------- | ------------- | --- |
+| Terminal | goes to the shell | full-screen programs and readline need Esc; `Ctrl+]` hides the terminal |
+| Cowork shared terminal | goes to the host's shell | as the terminal; `Ctrl+]` closes the view |
+| `oc.build`, `oc.pull`, `oc.run`, `oc.prune` | closes the form or question the action opened over the containers panel | the panel is the context the form belongs to; a second Esc closes it (checked) |
+
+The database browser's history and saved-query lists go back to the
+workbench on Esc when a connection is open; opened with none (straight
+from the editor), Esc closes the browser.
+
 ## 6. Messages are kept
 
 The status line shows only its latest message and never times out. In

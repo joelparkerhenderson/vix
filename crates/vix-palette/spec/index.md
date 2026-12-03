@@ -145,8 +145,25 @@ files honored, `target`/`node_modules` pruned, depth 12.
   bottom line reads "Indexing files… N so far" instead of the prefix hint;
   when the walk stopped at the cap (or its worker died) it reads "File index
   cut short at N files; open a smaller folder to find the rest"
-  (`ui.palette_indexing`, `ui.palette_index_cut_short`, every locale). Only
-  the file finder shows it, not the other modes or a Cowork guest's list.
+  (`ui.palette_indexing`, `ui.palette_index_cut_short`, every locale). Every
+  list read from the index shows it (T924): the file finder, so Quick Open and
+  Search Everywhere's unprefixed query, and the `@@` workspace symbols, which
+  are scanned from the indexed files. The other modes and a Cowork guest's
+  list do not. The note goes away on the frame after the walk lands.
+
+### Readiness (T924)
+
+A surface that lists data still being loaded says so on screen, so a short
+list is never taken for a complete one (IntelliJ's "dumb mode" lesson,
+[`spec/lessons/intellij`](../../../spec/lessons/intellij/index.md)). The
+file index's note is above; Search in Workspace and the language server's
+workspace symbols carry theirs in the
+[`vix-workspace-search` spec](../../vix-workspace-search/spec/index.md#readiness-t924).
+Tests: with the background walk held on a delayed authority,
+`tui/tests/authority_search.rs::every_index_surface_says_when_the_index_is_still_loading`
+opens Quick Open, Search Everywhere, `@@` and Search in Workspace, finds the
+note on each, releases the walk and finds it gone;
+`App::file_index_notice`'s unit test checks which modes show it.
 - **Per-keystroke cost.** Only the best 200 rows become entries: candidates
   keep a borrowed path while scored, a partial selection picks the top 200,
   and only those are sorted (score, then path). The path is made relative to

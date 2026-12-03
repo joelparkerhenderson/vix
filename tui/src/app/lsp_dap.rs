@@ -630,6 +630,7 @@ impl App {
         ps.hits = hits;
         self.workspace_search = Some(ps);
         self.lsp_row_origins = origins;
+        self.lsp_symbols_from = None;
     }
 
     /// The protocol position behind row `index` of the open results panel,

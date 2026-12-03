@@ -231,23 +231,77 @@ impl App {
         self.file_index_state = FileIndexState::Complete;
     }
 
-    /// The file finder's note on an incomplete index (T845): still building,
-    /// or cut short at the cap. `None` when the index is complete, or the
-    /// palette is not listing the project's files.
+    /// The palette's note on an incomplete index (T845, T924): still
+    /// building, or cut short at the cap. Shown while the palette lists
+    /// something read from the index: Quick Open's files (Search Everywhere's
+    /// unprefixed query too) and the `@@` workspace symbols. `None` when
+    /// the index is complete, or the palette lists something else.
     #[must_use]
     pub(crate) fn file_index_notice(&self) -> Option<String> {
-        let files_mode = self
-            .palette
-            .as_ref()
-            .is_some_and(|p| p.mode() == crate::palette::Mode::Files);
-        if !files_mode || self.palette_files_override.is_some() {
+        let reads_index = self.palette.as_ref().is_some_and(|p| {
+            matches!(
+                p.mode(),
+                crate::palette::Mode::Files | crate::palette::Mode::WorkspaceSymbols
+            )
+        });
+        if !reads_index || self.palette_files_override.is_some() {
             return None;
         }
+        self.index_incomplete_notice()
+    }
+
+    /// What any surface reading the file index says while it is incomplete
+    /// (T924); `None` once every file is in.
+    pub(crate) fn index_incomplete_notice(&self) -> Option<String> {
         let n = self.file_index.len();
         match self.file_index_state {
             FileIndexState::Complete => None,
             FileIndexState::Building => Some(t!("ui.palette_indexing", n = n).to_string()),
             FileIndexState::CutShort => Some(t!("ui.palette_index_cut_short", n = n).to_string()),
+        }
+    }
+
+    /// The Search in Workspace panel's readiness note (T924): for a search,
+    /// the incomplete index it ran over; for a workspace-symbol list from a
+    /// language server, that server not being ready. `None` when the data
+    /// behind the panel is complete, or no panel is open.
+    #[must_use]
+    pub(crate) fn workspace_search_notice(&self) -> Option<String> {
+        let ps = self.workspace_search.as_ref()?;
+        if ps
+            .flags
+            .contains(crate::workspace_search::Flags::STATIC_RESULTS)
+        {
+            let from = self.lsp_symbols_from.as_ref()?;
+            return self.lsp_readiness_notice(from);
+        }
+        self.index_incomplete_notice()
+    }
+
+    /// What a surface showing `path`'s language server's answers says while
+    /// that server is not ready (T924): starting, busy with `$/progress`
+    /// work, or not running. `None` when it is ready or none handles
+    /// `path`.
+    pub(crate) fn lsp_readiness_notice(&self, path: &Path) -> Option<String> {
+        match self.lsp.readiness(path) {
+            crate::lsp::Readiness::Starting { language_id } => {
+                Some(t!("ui.lsp_not_ready_starting", name = language_id).to_string())
+            }
+            crate::lsp::Readiness::Busy {
+                language_id,
+                progress,
+            } => Some(
+                t!(
+                    "ui.lsp_not_ready_busy",
+                    name = language_id,
+                    progress = progress
+                )
+                .to_string(),
+            ),
+            crate::lsp::Readiness::Failed { language_id } => {
+                Some(t!("ui.lsp_not_ready_failed", name = language_id).to_string())
+            }
+            _ => None,
         }
     }
 }
@@ -462,7 +516,7 @@ mod tests {
     }
 
     #[test]
-    fn the_notice_is_only_for_the_file_finder() {
+    fn the_notice_is_only_for_lists_read_from_the_index() {
         let mut app = App::new(PathBuf::from("/nonexistent-f"), Settings::default());
         app.file_index_state = FileIndexState::CutShort;
         assert_eq!(app.file_index_notice(), None, "no palette open");
@@ -471,5 +525,24 @@ mod tests {
         assert!(app.file_index_notice().is_some());
         type_query(&mut app, ">");
         assert_eq!(app.file_index_notice(), None, "commands mode");
+        // T924: the `@@` workspace symbols are scanned from the index too.
+        app.palette = None;
+        app.run_action("nav.goto_workspace_symbol");
+        app.file_index_state = FileIndexState::CutShort;
+        assert!(app.file_index_notice().is_some(), "workspace symbols");
+        // So is a project search; a static result list is not.
+        app.palette = None;
+        assert_eq!(app.workspace_search_notice(), None, "no panel open");
+        app.workspace_search = Some(WorkspaceSearch::new(false));
+        assert!(app.workspace_search_notice().is_some(), "project search");
+        app.file_index_state = FileIndexState::Complete;
+        assert_eq!(app.workspace_search_notice(), None, "complete index");
+        app.file_index_state = FileIndexState::CutShort;
+        app.workspace_search
+            .as_mut()
+            .unwrap()
+            .flags
+            .insert(crate::workspace_search::Flags::STATIC_RESULTS);
+        assert_eq!(app.workspace_search_notice(), None, "a static list");
     }
 }
