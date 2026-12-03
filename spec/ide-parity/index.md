@@ -54,7 +54,7 @@ them from this page.
 | IDE-12 | **Inlay hints, Code Vision / CodeLens** | covered | `view.inlay_hints` `view.code_lens` `lsp.code_lens_run` `lsp.code_lens` | `editing::inlay_hints_render_inline` `lsp_smoke::code_lenses_are_requested_resolved_refreshed_and_run_in_a_live_app` | T726. A client-side lens command other than Run (rust-analyzer's Debug) is reported as unsupported. |
 | IDE-13 | **Postfix completion and live templates** | covered | `tools.snippets` | `ide_parity::postfix_completion_wraps_the_expression_on_tab` | T727. Postfix templates expand on Tab; they are not offered in the completion popup, and there are no user-defined postfix templates. |
 | IDE-14 | **Changelists and Shelve** (JetBrains) | partial | `git.stash` `git.stash_list` | `git::git_stash_list_chooser_shows_pops_and_drops_after_confirming` | Git stashes stand in for shelves (list, review, pop, drop). Missing: changelists. |
-| IDE-15 | **Interactive rebase, annotate/blame, three-way merge** | partial | `git.rebase_interactive` `git.blame` `git.blame_inline` `git.conflict_list` | `runners_r3::rebase_todo_overlay_reorders_and_rewords` `git::git_blame_annotates_the_current_line` `git::conflict_list_resolve_key_closes_the_overlay_once_none_remain` | Conflicts are resolved hunk by hunk (ours, theirs, both) from a list. Missing: a three-pane merge editor. |
+| IDE-15 | **Interactive rebase, annotate/blame, three-way merge** | covered | `git.rebase_interactive` `git.blame` `git.blame_inline` `git.conflict_list` `git.merge_editor` | `runners_r3::rebase_todo_overlay_reorders_and_rewords` `git::git_blame_annotates_the_current_line` `git::conflict_list_resolve_key_closes_the_overlay_once_none_remain` `git::merge_editor_resolves_a_real_conflicted_merge_and_stages_it` | T937: a three-pane merge editor (theirs, result, yours; the base on demand) with accept left, right, both or neither per change, apply non-conflicting changes, and `git add` on a save that leaves no marker. The result pane is not edited in place, choices are per change rather than per line, and it takes one conflicted file at a time. |
 | IDE-16 | **Services tool window** (Docker, databases, servers) | covered | `oc.containers` `oc.images` `db.connections` | `oc_sandbox::oc_panel_against_a_fake_docker` | The OC menu (T700 onward) for containers; databases are IDE-20. |
 | IDE-17 | **Remote Development, Gateway, Remote-SSH** | covered | `file.open_remote` `file.reconnect_remote` `oc.open_workspace` | `remote_ui::open_remote_connects_saves_survives_a_lost_connection_and_reconnects` `remote_container::containers_open_from_the_dialog_and_from_a_dev_container` | Own spec: [remote editing](../../spec/remote-editing/index.md). Runs against a real Kubernetes cluster and WSL are still open (T718a, T718b). |
 | IDE-18 | **Code With Me, Live Share** | covered | `cowork.host` `cowork.join` `cowork.follow` | `cowork::an_edit_on_either_side_reaches_the_other_and_cursors_show` | Behind the opt-in `cowork` Cargo feature. Own spec: [cowork](../../spec/cowork/index.md). |
@@ -89,8 +89,7 @@ engine of their own.
    JetBrains'.
 2. The `partial` rows are the backlog. The cheap ones: Code Cleanup on
    commit (IDE-4), bookmark mnemonics (IDE-9), changelists over named stashes
-   (IDE-14); a dependency view (IDE-25) and a three-pane merge editor (IDE-15)
-   are larger.
+   (IDE-14); a dependency view (IDE-25) is larger.
 3. Refactor and organize-imports quality depends on the server, so test new
    behavior with `rust-analyzer` and one other (the language smoke, T902).
 4. Treat the two big items as products, not features: Cowork and remote

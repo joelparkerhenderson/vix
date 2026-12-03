@@ -1098,6 +1098,43 @@ pub fn index_blob(dir: &Path, rel_path: &str) -> Option<String> {
         .then(|| String::from_utf8_lossy(&out.stdout).into_owned())
 }
 
+/// The versions git keeps in the index for a file a merge left conflicted
+/// (T937, the merge editor): stage 1 (the common ancestor), stage 2 (yours,
+/// `HEAD`) and stage 3 (theirs, the incoming side). A stage is `None` when
+/// git has none: no base for a file both sides added, no side for a file
+/// that side deleted.
+#[derive(Clone, PartialEq, Eq, Debug)]
+#[non_exhaustive]
+pub struct ConflictStages {
+    /// Stage 1: the common ancestor.
+    pub base: Option<String>,
+    /// Stage 2: yours.
+    pub ours: Option<String>,
+    /// Stage 3: theirs.
+    pub theirs: Option<String>,
+}
+
+#[cfg(feature = "process")]
+/// The conflict stages of `rel_path` (`git show :1:path`, `:2:`, `:3:`),
+/// or `None` when the index holds neither yours nor theirs, so the file is
+/// not in an unresolved merge (T937).
+#[must_use]
+pub fn conflict_stages(dir: &Path, rel_path: &str) -> Option<ConflictStages> {
+    let (cwd, path) = repo_target(dir, rel_path);
+    let stage = |n: u8| {
+        let out = git(&cwd, &["show", &format!(":{n}:{path}")]).ok()?;
+        out.status
+            .success()
+            .then(|| String::from_utf8_lossy(&out.stdout).into_owned())
+    };
+    let stages = ConflictStages {
+        base: stage(1),
+        ours: stage(2),
+        theirs: stage(3),
+    };
+    (stages.ours.is_some() || stages.theirs.is_some()).then_some(stages)
+}
+
 #[cfg(feature = "process")]
 /// Replace the index entry for `rel_path` with exactly `content` (used to stage
 /// a single hunk): hash the content into a blob and point the index at it,

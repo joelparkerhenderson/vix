@@ -322,6 +322,14 @@ fn table() -> Vec<ByHand> {
         ));
     }));
     #[cfg(feature = "git")]
+    rows.push(by_hand(OverlayId::GitMerge, |a| {
+        a.git_merge = Some(crate::conflict_tool::merge::MergeEditor::new(
+            "f.txt".to_string(),
+            crate::conflict_tool::merge::merge3("a\n", "b\n", "c\n"),
+            true,
+        ));
+    }));
+    #[cfg(feature = "git")]
     rows.push(by_hand(OverlayId::ConflictList, |a| {
         a.conflict_list = Some(crate::conflict_tool::List::new(Vec::new()));
     }));

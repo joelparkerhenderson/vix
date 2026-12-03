@@ -35,6 +35,13 @@ exits 0, or any other write error, is `GitError::Io`.
 [`parse_log`]) list commits into a [`LogPanel`]; [`show_commit`]/
 [`show_file_at`]/[`resolve_short_sha`] read a commit's diff or a file's
 content at a revision. See [git-history](git-history/index.md).
+- **Conflict stages** (T937): [`conflict_stages`] reads the three versions
+  the index keeps for a file a merge left conflicted (`git show :1:path`,
+  `:2:`, `:3:`: base, yours, theirs) into a [`ConflictStages`], each `None`
+  when git has no such stage, and is `None` itself when neither side has
+  one (the file is not in an unresolved merge). It feeds the merge editor
+  (`crates/vix-conflict-tool/spec/index.md`, "Merge editor"); test
+  `conflict_stages::a_conflicted_merge_has_base_yours_and_theirs_stages`.
 - **Review** (T665): [`review_revision`] (T820) gives the object ids a range
   stands for now (`git rev-parse`, ids only, joined by spaces), which a
   review's comments record. [`review_diff`] gives the unified diff of a revision

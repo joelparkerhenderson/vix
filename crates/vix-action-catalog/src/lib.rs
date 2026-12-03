@@ -938,6 +938,7 @@ pub mod dispatch_scan {
             "run_git_stash_worktree_action",
         ),
         ("tui/src/app/git_rebase.rs", "run_git_rebase_action"),
+        ("tui/src/app/git_merge.rs", "run_git_merge_action"),
         ("tui/src/app/jj.rs", "run_jj_action"),
         ("tui/src/app/oc.rs", "run_oc_action"),
         ("tui/src/app/im.rs", "run_im_action"),

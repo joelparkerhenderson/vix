@@ -148,6 +148,11 @@ impl App {
         debug_assert!(self.chooser.stash().is_none());
     }
 
+    /// The merge editor can't be open (T937).
+    pub(super) fn git_merge_key(&mut self, _key: KeyEvent) {
+        debug_assert!(self.git_merge.is_none());
+    }
+
     /// The interactive rebase overlay can't be open.
     pub(super) fn git_rebase_key(&mut self, _key: KeyEvent) {
         debug_assert!(self.git_rebase.is_none());
