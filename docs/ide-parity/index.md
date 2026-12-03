@@ -1,8 +1,9 @@
 # IDE Parity Features
 
 Eight features people miss when they move from Visual Studio or a JetBrains
-IDE, built on parts Vix already had. The assessment behind them is
-[`spec/ide-parity`](../../spec/ide-parity/index.md).
+IDE, built on parts Vix already had. [How Vix compares](#how-vix-compares)
+at the end of this page lists every such feature with what Vix does about it,
+from the ledger in [`spec/ide-parity`](../../spec/ide-parity/index.md).
 
 ## Local History
 
@@ -119,3 +120,51 @@ Templates exist for Rust, JavaScript and TypeScript, Python, Go and the
 C family (`if`, `else`, `not`, `for`, `let`/`const`/`var`, `return`, and a few
 per language such as `match`, `some`, `log`, `print`). The expression may be a
 path, a call or an index (`self.items`, `foo(a, b)`, `xs[0]`).
+
+## How Vix compares
+
+Each feature people know from Visual Studio or a JetBrains IDE, with its
+status in Vix: **covered** (it works, and a test proves it; the notes say
+where Vix does less), **partial** (the notes say what is missing) or
+**won't** (Vix will not build it, and the notes say why). The commands are
+action ids: run them from the command palette or look up their keys in the
+[action reference](../reference/actions.md).
+
+<!-- ide-parity:start -->
+
+Of 30 features, 18 are covered, 7 partly covered and 5 will not be built (generated from [the ledger](../../spec/ide-parity/index.md)).
+
+| Feature | Status | Commands | Notes |
+|---|---|---|---|
+| **Local History** (JetBrains: automatic per-file snapshots independent of Git, label, revert a range) | covered | `file.local_history` `file.local_history_label` | T720. Snapshots are taken on save only; the diff is a unified one, and renamed files start a new history. |
+| **Search Everywhere** (files, symbols, actions in one box) | covered | `nav.search_everywhere` | T721. No double-Shift key and no settings section; the kinds keep a fixed order instead of one ranking. |
+| **Refactor: rename, extract, inline, move, change signature** | covered | `lsp.refactor` `lsp.rename` | T722. The refactorings are the language server's own; an action that is only a command cannot be applied and says so. |
+| **Optimize imports, code cleanup, reformat on commit** | partial | `lsp.organize_imports` `edit.cleanup_code` | T723. Missing: the cleanup does not run on commit and does not chain the formatter. |
+| **Run configurations** (named, shareable, compound, before-launch steps) | covered | `project.run_config` `project.run_config_edit` | T724. A compound's members share one output stream; there is no debug-launch kind of configuration. |
+| **Debugger depth** (conditional and log breakpoints, watches, evaluate, data breakpoints) | covered | `run.edit_breakpoint` `run.watch` `run.data_breakpoint` `run.function_breakpoint` | T617. Data and instruction breakpoints need an adapter that supports them. |
+| **TODO tool window** | covered | `tools.todo_tree` | T682. |
+| **Structure view, breadcrumbs** | covered | `view.outline_dock` `view.breadcrumbs` |  |
+| **Bookmarks with mnemonics, numbered** | partial | `bookmark.toggle` `bookmark.list` `bookmark.next` `bookmark.prev` | Missing: bookmarks have no letter or digit mnemonic, and the IntelliJ keymaps bind no bookmark key ([upstream table](../../crates/vix-keymap-model/spec/upstream/index.md)). |
+| **Call and type hierarchy** | covered | `lsp.call_hierarchy` `lsp.call_hierarchy_outgoing` `lsp.type_hierarchy_supertypes` `lsp.type_hierarchy_subtypes` | T620. |
+| **Peek Definition** (Visual Studio), **Quick Definition** (JetBrains) | covered | `nav.peek_definition` | T725. A read-only popup of the first definition, without syntax colors. |
+| **Inlay hints, Code Vision / CodeLens** | covered | `view.inlay_hints` `view.code_lens` `lsp.code_lens_run` `lsp.code_lens` | T726. A client-side lens command other than Run (rust-analyzer's Debug) is reported as unsupported. |
+| **Postfix completion and live templates** | covered | `tools.snippets` | T727. Postfix templates expand on Tab; they are not offered in the completion popup, and there are no user-defined postfix templates. |
+| **Changelists and Shelve** (JetBrains) | partial | `git.stash` `git.stash_list` | Git stashes stand in for shelves (list, review, pop, drop). Missing: changelists. |
+| **Interactive rebase, annotate/blame, three-way merge** | partial | `git.rebase_interactive` `git.blame` `git.blame_inline` `git.conflict_list` | Conflicts are resolved hunk by hunk (ours, theirs, both) from a list. Missing: a three-pane merge editor. |
+| **Services tool window** (Docker, databases, servers) | covered | `oc.containers` `oc.images` `db.connections` | The OC menu (T700 onward) for containers; databases are IDE-20. |
+| **Remote Development, Gateway, Remote-SSH** | covered | `file.open_remote` `file.reconnect_remote` `oc.open_workspace` | Own spec: [remote editing](../../spec/remote-editing/index.md). Runs against a real Kubernetes cluster and WSL are still open (T718a, T718b). |
+| **Code With Me, Live Share** | covered | `cowork.host` `cowork.join` `cowork.follow` | Behind the opt-in `cowork` Cargo feature. Own spec: [cowork](../../spec/cowork/index.md). |
+| **HTTP client** (JetBrains `.http` files) | covered | `tools.http_send` `tools.http_copy_curl` `tools.http_environment` | T680. |
+| **Database tools** | covered | `db.connections` `db.execute` `db.schema_compare` |  |
+| **Test runner with gutter icons, coverage** | covered | `tools.test_panel` `tools.test_rerun` `project.test_at_point` `tools.load_coverage_file` | A **Run test** code lens above each test stands in for the gutter icon (IDE-12). |
+| **Scratch files** | covered | `file.scratch` |  |
+| **Presentation mode** | partial | `view.zen` | Zen mode hides the chrome. Missing: a larger font, which in a terminal belongs to the terminal. |
+| **IntelliCode, AI-assisted completion** | partial | `inline_completion.trigger` `inline_completion.accept` | T618: ghost-text completion from a language server or the AI provider. Missing: AI ranking of the completion list. |
+| **NuGet or package-manager UI, solution explorer** | partial | `view.explorer` `project.test` | The file explorer and the project types of `vix-tasks`. Missing: a dependency view reading `Cargo.toml` or `package.json`. |
+| **Profiler, memory and performance tools, snapshot debugging** | won't | — | A profiler is a product of its own and its views (flame graphs, allocation timelines) need pixels. Run the platform's profiler (`perf`, Instruments, `samply`) as a task or run configuration (IDE-5). |
+| **GUI designers (WinForms, XAML), UML diagrams** | won't | — | A designer is a mouse-driven canvas, which a terminal cannot draw. Diagrams as text (Mermaid in Markdown and Org) stay. |
+| **Decompiler** | won't | — | Language servers that can show library code (rust-analyzer's sources, jdtls's decompiled classes) do it through Go to Definition; Vix adds no bytecode tooling of its own. |
+| **An own code-analysis engine** (ReSharper, IntelliJ inspections) | won't | — | Diagnostics, quick fixes and refactorings come from language servers and linters (T907 adds Ruff and Biome beside the main servers). A per-language semantic engine is what those servers already are. |
+| **Settings sync** | won't | — | Syncing needs an account service, and Vix opens no network connection the user did not start ([security](../../spec/security/index.md#no-network-without-the-user-t891)). **Export Settings…** and **Import Settings…** (T555) move a setup by hand. |
+
+<!-- ide-parity:end -->

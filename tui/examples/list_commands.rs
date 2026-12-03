@@ -16,8 +16,9 @@
 //! tests, fuzz targets, ignored tests, translation completeness and allowlist
 //! sizes, read from the source tree as text). It also rewrites the VS Code
 //! migration ledger's summary in `docs/vix-for-visual-studio-code-users/`
-//! (T890), between its marker comments, and gives each `IntelliJ` keymap's
-//! page its coverage figure from the upstream parity table (T926), and
+//! (T890), between its marker comments, gives each `IntelliJ` keymap's
+//! page its coverage figure from the upstream parity table (T926), writes
+//! the IDE parity ledger's statuses into `docs/ide-parity/` (T905), and
 //! regenerates the run status block of `tasks.md` (T888), between its markers.
 //!
 //! Run with: `cargo run --example list_commands`            (print, as before)
@@ -114,6 +115,7 @@ fn write_reference_docs(root: &Path) {
         );
     }
     write_vscode_ledger_summary(root);
+    write_ide_parity_summary(root);
     write_task_status(root);
     println!(
         "Wrote docs/reference/{{actions,settings,keybindings-shared,crate-layers,quality-metrics}}.md and {} keybindings-<keymap>.md files",
@@ -150,6 +152,32 @@ fn write_vscode_ledger_summary(root: &Path) {
             guide_path.display(),
             vscode_ledger::SUMMARY_START,
             vscode_ledger::SUMMARY_END
+        )
+    });
+    write(&guide_path, &updated);
+}
+
+/// Rewrite the IDE parity ledger's statuses (T905) between their markers in
+/// the IDE parity guide.
+fn write_ide_parity_summary(root: &Path) {
+    let ledger = fs::read_to_string(root.join(vscode_ledger::PARITY_LEDGER))
+        .unwrap_or_else(|e| panic!("reading {}: {e}", vscode_ledger::PARITY_LEDGER));
+    let guide_path = root.join(vscode_ledger::PARITY_GUIDE);
+    let guide = fs::read_to_string(&guide_path)
+        .unwrap_or_else(|e| panic!("reading {}: {e}", guide_path.display()));
+    let summary = vscode_ledger::parity_summary(&vscode_ledger::parity_rows(&ledger));
+    let updated = vscode_ledger::with_block(
+        &guide,
+        vscode_ledger::PARITY_START,
+        vscode_ledger::PARITY_END,
+        &summary,
+    )
+    .unwrap_or_else(|| {
+        panic!(
+            "{} has no {} … {} block",
+            guide_path.display(),
+            vscode_ledger::PARITY_START,
+            vscode_ledger::PARITY_END
         )
     });
     write(&guide_path, &updated);
