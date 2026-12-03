@@ -79,7 +79,8 @@ against a real crafted malicious bundle, not just reasoned about:
   `debug_adapters`, `remote_agent`, `ai`, `ai_provider`, `ai_endpoint`,
   `im.matrix_helper`, `im.accounts`, `jupyter_confirm_evaluate`, the whole
   `[hl7]` table (T810: the TLS trust anchors, pin and client identity, and
-  `require_tls`), and
+  `require_tls`), the whole `[http]` table (T930: `allow_local_cookie`, the
+  plain-HTTP cookie opt-in), and
   `save.format_on_save` / `save.prettier_languages` (and the per-language
   `format_on_save` in each `[languages.<id>]` table, the same switch for one
   language) can trigger code

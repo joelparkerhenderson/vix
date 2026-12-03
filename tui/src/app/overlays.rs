@@ -528,6 +528,24 @@ impl App {
         OVERLAYS.iter().filter(|o| (o.open)(self))
     }
 
+    /// The names of the open overlays, bottom of the stack first (the
+    /// overlay table's own names, such as `"Palette"`). For tests outside the crate that check
+    /// what an action opened and what one Esc closed (T925,
+    /// `spec/accessibility` section 5).
+    #[must_use]
+    pub fn open_overlay_names(&self) -> Vec<String> {
+        self.open_overlays()
+            .map(|o| format!("{:?}", o.id))
+            .collect()
+    }
+
+    /// The name of every overlay in this build, bottom of the stack first,
+    /// open or not: the set [`App::open_overlay_names`] draws from (T925).
+    #[must_use]
+    pub fn overlay_names() -> Vec<String> {
+        OVERLAYS.iter().map(|o| format!("{:?}", o.id)).collect()
+    }
+
     /// Whether a modal layer is taking keystrokes, so a keypress does not
     /// reach the editor (and a bracketed paste belongs to that input, not to
     /// the buffer behind it).
@@ -550,6 +568,9 @@ impl App {
         false
     }
 }
+
+#[cfg(test)]
+mod escape_tests;
 
 #[cfg(test)]
 mod tests {

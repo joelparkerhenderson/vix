@@ -83,6 +83,7 @@ cargo bench                 # Criterion benchmarks over the hot paths
 cargo +nightly fuzz run <target>   # fuzz a pure core (see fuzz/README.md)
 cargo run --manifest-path gui/Cargo.toml -p vix-gpui   # desktop GUI on GPUI (or -p vix-egui, vix-iced, vix-gtk4, vix-slint, vix-bui, vix-zgui; gui/spec/index.md)
 scripts/check-docs          # documentation integrity (links, twins, crate specs)
+scripts/identifier-scan     # no private identifiers (run before each commit)
 ```
 
 Edition 2024. The toolchain floor is `rust-version` in `Cargo.toml`; the policy
@@ -197,7 +198,7 @@ bins, tests, benches, examples and build scripts (T599). Therefore:
 | Change `vix --mcp`                   | `crates/vix-mcp-server/` (protocol) + `tui/src/mcp.rs`      |
 | Change Cowork / IM                   | `crates/vix-cowork*/`, `crates/vix-im*/` + `tui/src/app/cowork.rs`, `tui/src/app/im*.rs` |
 | Change the Large File Viewer         | `crates/vix-large-file/` + `tui/src/app/large_file.rs`      |
-| Add a benchmark or fuzz target       | `tui/benches/` or `crates/<crate>/benches/`, `fuzz/fuzz_targets/` (see `spec/test/index.md`) |
+| Add a benchmark or fuzz target       | `tui/benches/` or `crates/<crate>/benches/`, `fuzz/fuzz_targets/` (see `spec/test/index.md`); the budgets files `scripts/bench-budgets.json` and `scripts/bench-editors-budgets.json` are the maintainer's, never changed by an agent ([`agents/conventions.md`](agents/conventions.md)) |
 
 See [`agents/share/crate-map.md`](agents/share/crate-map.md) for the full map.
 
@@ -248,6 +249,10 @@ guideline's sense.
    commit you intend to land — not a hand-picked subset: `cargo doc`, the generated-reference diff and
    `scripts/check-docs` catch what clippy and the tests don't.
 7. Note user-visible changes in [`CHANGELOG.md`](CHANGELOG.md).
+   Before **each** commit, run `scripts/identifier-scan` (and
+   `scripts/identifier-scan --staged`): a public repository holds no private
+   identifiers, so no home paths, personal addresses, machine names or agent
+   scratch paths ([`spec/private-identifiers`](spec/private-identifiers/index.md)).
 8. Spelling: prose/docs are checked with CSpell (`cspell.json`); add project terms
    to the external dictionary `project-words.txt`.
 9. Land it on its own branch, merged `--no-ff`, from your own git worktree

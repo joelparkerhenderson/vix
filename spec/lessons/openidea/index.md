@@ -98,7 +98,7 @@ who find IDEA heavy and developers who run CLI coding agents inside the IDE
 | Rank | Lesson | Value | Effort | Task |
 | --- | --- | --- | --- | --- |
 | 1 | An outside-in comparison: launch `vix` and other editors on the same project and measure what a user sees (first frame, ready, memory of the whole process tree including language servers, quit), with stated conditions and every attempt kept | High: Vix's benchmarks are all in-process Criterion runs and it publishes no cross-editor number | M | T900 |
-| 2 | Budgets for the Criterion benches, with a relative tolerance and an absolute floor, checked by a script on demand (not in the gate, which has no timing threshold by design) | High: a regression becomes a failed check rather than a number nobody reread | S–M | T901 |
+| 2 | Budgets for the Criterion benches, with a relative tolerance and an absolute floor, checked by a script on demand (not in the gate, which has no timing threshold by design) | High: a regression becomes a failed check rather than a number nobody reread | S–M | T901 (done 2026-12-02) |
 | 3 | Real-server language smoke with pinned server versions in one file; human-owned goldens | High: `lsp_smoke` uses mock servers; only rust-analyzer is tried for real, and only when asked | M | T902 (done: `scripts/language-smoke`; it found two code-action faults, now fixed) |
 | 4 | Fixture projects per language (passing test, opt-in failing test, one intentional warning) and a run/test/debug smoke with the real adapter | Medium-high: DAP is tested with mock adapters | M | T903 (done for Rust, C and Python; Go and TypeScript wait for TCP adapters) |
 | 5 | Keymap parity checked against the upstream keymap definitions (IntelliJ XML, VS Code's default keybindings), deliberate deviations listed with a reason | Medium: the IntelliJ and VS Code keymaps are checked against Vix's own references only | S | T904 (done) |
@@ -176,7 +176,7 @@ who find IDEA heavy and developers who run CLI coding agents inside the IDE
 | Plugins | WebAssembly components with capabilities, signing, marketplace plans | Rhai scripts and plugins, closed sandbox |
 | i18n | English and Chinese complete, eight partial | 15 complete locales and more partial |
 | Specs and process | AGENTS, DESIGN and PRODUCT documents; evidence rules for PRs | One spec per crate as the source of truth; a single local gate |
-| Performance evidence | Outside-in comparison with IDEA; UI and Rust budgets | In-process Criterion benches and a session profiler; no budgets, no comparison |
+| Performance evidence | Outside-in comparison with IDEA; UI and Rust budgets | In-process Criterion benches and a session profiler; budgets for the user-facing Criterion ids (T901) and the outside-in harness (T886) since 2026-12-02; no comparison yet |
 | Community | 11,762 stars, many contributors, Discord and WeChat | Small; outreach tasks T824 and T825 open |
 
 Vix is ahead on specification discipline, locale completeness, terminal use,

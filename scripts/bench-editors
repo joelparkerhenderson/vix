@@ -34,6 +34,23 @@ into the OS cache), so the published numbers are warm-cache numbers.
 Usage:
     scripts/bench-editors [--runs N] [--big-runs N] [--json PATH] [EDITOR ...]
     scripts/bench-editors --targets [--runs N] [--big-runs N] [--json PATH]
+    scripts/bench-editors --check RUN.json [--budgets FILE]
+    scripts/bench-editors --propose-budgets RUN.json
+
+Every run records the 1-minute load average at its start and end, and the
+--json file the highest of them (max_load_1m) and the commit.
+
+--check (T886) times nothing: it reads a --json run and judges Vix's medians
+against the budgets file (default scripts/bench-editors-budgets.json, owned
+by the maintainer). A median over its budget by more than its margin fails.
+A time measured while the 1-minute load went over the file's load_limit_1m
+(or with no load recorded) is "no result": it neither passes nor fails, and
+the run is repeated on a quiet machine. Memory and idle CPU are judged at any
+load. Exit 0: every verdict within budget; 1: one over budget; 3: none over,
+but some verdict withheld (no result, or a budgeted case not measured);
+2: a usage or file error. --propose-budgets prints a budgets file from a
+run (the budget is the median, the margin the spread of the samples, with a
+floor), for the maintainer to commit with the measurement it came from.
 
 --targets measures Vix alone against T830's startup and memory targets: an
 empty workspace (no file argument, an empty folder), the 10k-line file, and
@@ -240,14 +257,54 @@ def tree_sample(root: int) -> tuple[int, float, int]:
     return sum(p[1] for p in live), sum(p[2] for p in live), len(live)
 
 
+def load_1m() -> float | None:
+    """The 1-minute load average, or None where the OS has none."""
+    try:
+        return os.getloadavg()[0]
+    except (AttributeError, OSError):
+        return None
+
+
+def commit() -> str:
+    """The commit the harness runs from (the Vix binary's own commit is in
+    its version line)."""
+    out = subprocess.run(["git", "-C", str(REPO), "rev-parse", "--short=8", "HEAD"],
+                         capture_output=True, text=True, check=False)
+    return out.stdout.strip() or "unknown"
+
+
+def max_load(results: dict) -> float | None:
+    """The highest 1-minute load any run of a results tree recorded, or None
+    when a run recorded none."""
+    loads: list[float | None] = []
+
+    def walk(node: object) -> None:
+        if isinstance(node, dict):
+            if "first_screen_ms" in node:
+                loads.append(node.get("load_1m"))
+            else:
+                for v in node.values():
+                    walk(v)
+        elif isinstance(node, list):
+            for v in node:
+                walk(v)
+
+    walk(results.get("runs", {}))
+    if not loads or any(v is None for v in loads):
+        return None
+    return max(v for v in loads if v is not None)
+
+
 def run_once(argv: list[str], env: dict[str, str], cwd: Path,
              markers: tuple[bytes, ...] = (TOP, MID),
-             answers: tuple[tuple[bytes, bytes], ...] = ()) -> dict:
+             answers: tuple[tuple[bytes, bytes], ...] = (),
+             timeout: float = TIMEOUT) -> dict:
     """One launch: time to the markers, peak RSS, idle CPU.
 
     `markers` must all have been drawn for the screen to count as shown.
     Each of `answers` is (prompt, keys): once `prompt` has been drawn, `keys`
     are typed, once (how --targets answers Vix's large-file question)."""
+    load_before = load_1m()
     t0 = time.perf_counter()
     pid, fd = pty.fork()
     if pid == 0:  # child: size the terminal, then become the editor
@@ -263,7 +320,7 @@ def run_once(argv: list[str], env: dict[str, str], cwd: Path,
     pending = list(answers)
     samples: list[tuple[float, int, float, int]] = []  # (time, rss, cpu, procs)
     next_sample = 0.0
-    deadline = t0 + TIMEOUT
+    deadline = t0 + timeout
     while True:
         now = time.perf_counter()
         if shown is None and now > deadline:
@@ -334,12 +391,15 @@ def run_once(argv: list[str], env: dict[str, str], cwd: Path,
     window = [s for s in samples if s[0] >= samples[-1][0] - IDLE_WINDOW] if samples else []
     if len(window) >= 2 and window[-1][0] > window[0][0]:
         idle = 100.0 * (window[-1][2] - window[0][2]) / (window[-1][0] - window[0][0])
+    load_after = load_1m()
+    loads = [v for v in (load_before, load_after) if v is not None]
     return {
         "first_screen_ms": None if shown is None else (shown - t0) * 1000,
         "peak_rss_mib": rss / (1024 * 1024),
         "tree_rss_mib": max((s[1] for s in samples), default=0) / (1024 * 1024),
         "processes": max((s[3] for s in samples), default=0),
         "idle_cpu_pct": idle,
+        "load_1m": max(loads) if len(loads) == 2 else None,
     }
 
 
@@ -405,6 +465,22 @@ def editor_env(home: Path) -> dict[str, str]:
     return env
 
 
+TRUST_PROMPT = b"Trust Workspace?"
+
+
+def decline_trust(home: Path, work: Path) -> None:
+    """Answer No, once, to Vix's workspace trust question in this HOME.
+
+    With a language server for the file installed (rust-analyzer for the
+    .rs file), Vix asks whether to trust the workspace before starting it,
+    and the question covers the file's twentieth line. No other editor here
+    starts a language server, so the harness declines once; Vix keeps the
+    answer in the HOME's session and does not ask again. Without such a
+    server there is no question and this launch just times out after 5 s."""
+    run_once([vix_bin(), str(work / "ten_k_lines.rs")], editor_env(home), work,
+             (TOP,), ((TRUST_PROMPT, b"n"),), timeout=5.0)
+
+
 def prepare_home(name: str, home: Path, work: Path) -> None:
     """Per-editor setup inside the throwaway HOME."""
     home.mkdir(parents=True, exist_ok=True)
@@ -422,6 +498,7 @@ def prepare_home(name: str, home: Path, work: Path) -> None:
                 text = re.sub(r"(?m)^large_file_mb\s*=.*$", "large_file_mb = 1024",
                               cfg.read_text())
                 cfg.write_text(text)
+        decline_trust(home, work)
 
 
 def summarize(values: list[float]) -> dict:
@@ -468,7 +545,7 @@ def targets(args: argparse.Namespace) -> int:
     print("Machine:", ", ".join(f"{k}: {v}" for k, v in info.items()))
     print("  vix:", version("vix"))
     results: dict = {"machine": info, "date": time.strftime("%Y-%m-%d"),
-                     "version": version("vix"), "runs": {}}
+                     "commit": commit(), "version": version("vix"), "runs": {}}
     with tempfile.TemporaryDirectory(prefix="vix-bench-targets.") as tmp:
         work = Path(tmp) / "work"
         work.mkdir()
@@ -482,6 +559,7 @@ def targets(args: argparse.Namespace) -> int:
         # First launch writes the default config and shows the welcome
         # screen; the warm-up runs below absorb it.
         run_once([vix_bin()], editor_env(default), empty, EMPTY_MARKERS)
+        decline_trust(default, work)
         big = str(files["100 MB .log"])
         cases = [
             ("empty workspace", [vix_bin()], default, empty, EMPTY_MARKERS, (),
@@ -528,14 +606,142 @@ def targets(args: argparse.Namespace) -> int:
         m_cell = "—" if m_target is None else f"< {m_target:.0f}: {verdict(tr, m_target)}"
         print(f"| {label} | {fmt(t, 1)} | {t_cell} | {fmt(tr, 1)} | {m_cell} "
               f"| {fmt(c, 1)} |")
+    results["max_load_1m"] = max_load(results)
+    print(f"Highest 1-minute load during the runs: {results['max_load_1m']}")
     if args.json:
         Path(args.json).write_text(json.dumps(results, indent=2))
+    return 0
+
+
+# --- Budgets (T886) ------------------------------------------------------
+
+BUDGETS = REPO / "scripts" / "bench-editors-budgets.json"
+# metric -> (kind, the floor of a proposed margin). Only "time" verdicts
+# depend on the machine's load.
+METRICS = {
+    "first_screen_ms": ("time", 2.0),
+    "tree_rss_mib": ("memory", 1.0),
+    "idle_cpu_pct": ("idle CPU", 1.0),
+}
+
+
+def vix_cases(run: dict) -> dict[str, list[dict]]:
+    """{case label: Vix's measured runs} from a --targets or a comparison
+    --json file."""
+    runs = run.get("runs", {})
+    if not isinstance(runs, dict):
+        return {}
+    if all(isinstance(v, list) for v in runs.values()):  # --targets
+        return dict(runs)
+    vix = runs.get("vix", {})  # the comparison: {editor: {label: {runs}}}
+    return {label: data.get("runs", []) for label, data in vix.items()
+            if isinstance(data, dict)}
+
+
+def judge(run: dict, budgets: dict) -> tuple[list[tuple[str, str, str, str]], int]:
+    """Every verdict as (outcome, case, metric, detail), and the exit code.
+
+    outcome is "ok", "over", "no result" or "not measured"."""
+    limit = float(budgets["load_limit_1m"])
+    load = run.get("max_load_1m")
+    if load is None:
+        load = max_load(run)
+    cases = vix_cases(run)
+    verdicts = []
+    for case, metrics in budgets["cases"].items():
+        for metric, b in metrics.items():
+            kind = METRICS[metric][0]
+            budget, margin = float(b["budget"]), float(b["margin"])
+            if case not in cases:
+                verdicts.append(("not measured", case, metric, "case not in the run"))
+                continue
+            vals = [r.get(metric) for r in cases[case]]
+            vals = [v for v in vals if v is not None]
+            if not vals:
+                verdicts.append(("over", case, metric,
+                                 f"no valid sample in {len(cases[case])} run(s)"))
+                continue
+            med = statistics.median(vals)
+            detail = (f"median {med:.1f} of {len(vals)}, budget {budget:.1f} "
+                      f"+ margin {margin:.1f}")
+            if kind == "time" and (load is None or load > limit):
+                why = ("no load recorded" if load is None else
+                       f"1-minute load reached {load:.1f}, over {limit:g}")
+                verdicts.append(("no result", case, metric, f"{detail}; {why}"))
+            elif med > budget + margin:
+                verdicts.append(("over", case, metric, detail))
+            else:
+                verdicts.append(("ok", case, metric, detail))
+    outcomes = {v[0] for v in verdicts}
+    if "over" in outcomes:
+        code = 1
+    elif outcomes & {"no result", "not measured"} or not verdicts:
+        code = 3
+    else:
+        code = 0
+    return verdicts, code
+
+
+def check(run_path: str, budgets_path: str) -> int:
+    """--check: print every verdict; the exit code says the outcome."""
+    try:
+        run = json.loads(Path(run_path).read_text())
+        budgets = json.loads(Path(budgets_path).read_text())
+        verdicts, code = judge(run, budgets)
+    except (OSError, ValueError, KeyError, TypeError) as e:
+        print(f"bench-editors --check: {e}", file=sys.stderr)
+        return 2
+    print(f"Run: {run.get('date', '?')}, commit {run.get('commit', '?')}, "
+          f"highest 1-minute load {run.get('max_load_1m', 'not recorded')}; "
+          f"budgets: {budgets_path}")
+    for outcome, case, metric, detail in verdicts:
+        print(f"  {outcome:12} {case} / {metric}: {detail}")
+    print({0: "OK: every median within its budget",
+           1: "FAIL: over budget",
+           3: "NO RESULT: nothing over budget, but some verdicts were withheld; "
+              "repeat on a quiet machine"}[code])
+    return code
+
+
+def propose(run_path: str) -> int:
+    """--propose-budgets: a budgets file from a run, on stdout."""
+    try:
+        run = json.loads(Path(run_path).read_text())
+    except (OSError, ValueError) as e:
+        print(f"bench-editors --propose-budgets: {e}", file=sys.stderr)
+        return 2
+    cases: dict = {}
+    for case, runs in vix_cases(run).items():
+        for metric, (_, floor) in METRICS.items():
+            vals = [r.get(metric) for r in runs if r.get(metric) is not None]
+            if vals:
+                cases.setdefault(case, {})[metric] = {
+                    "budget": round(statistics.median(vals), 1),
+                    "margin": round(max(max(vals) - min(vals), floor), 1),
+                }
+    out = {
+        "about": "Owned by the maintainer: a budget changes only with a new "
+                 "measurement in docs/performance in the same commit "
+                 "(spec/test, Whole-app budgets).",
+        "load_limit_1m": 10,
+        "measured": {"date": run.get("date"), "commit": run.get("commit"),
+                     "version": run.get("version"), "machine": run.get("machine"),
+                     "max_load_1m": run.get("max_load_1m")},
+        "cases": cases,
+    }
+    print(json.dumps(out, indent=2, ensure_ascii=False))
     return 0
 
 
 def main() -> int:
     """Run the benchmark and print a Markdown table."""
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    ap.add_argument("--check", metavar="RUN.json",
+                    help="judge a --json run against the budgets; times nothing")
+    ap.add_argument("--budgets", default=str(BUDGETS),
+                    help="the budgets file for --check")
+    ap.add_argument("--propose-budgets", metavar="RUN.json",
+                    help="print a budgets file made from a --json run")
     ap.add_argument("--runs", type=int, default=10,
                     help="measured runs per editor on the 10k-line file")
     ap.add_argument("--big-runs", type=int, default=5,
@@ -546,6 +752,10 @@ def main() -> int:
                          "targets instead of comparing editors")
     ap.add_argument("editors", nargs="*", help="limit to these editors")
     args = ap.parse_args()
+    if args.check:
+        return check(args.check, args.budgets)
+    if args.propose_budgets:
+        return propose(args.propose_budgets)
     if args.targets:
         return targets(args)
 
@@ -563,7 +773,8 @@ def main() -> int:
         print(f"  {n}: {v}")
 
     results: dict = {"machine": info, "missing": missing, "versions": versions,
-                     "date": time.strftime("%Y-%m-%d"), "runs": {}}
+                     "date": time.strftime("%Y-%m-%d"), "commit": commit(),
+                     "runs": {}}
     with tempfile.TemporaryDirectory(prefix="vix-bench-editors.") as tmp:
         work = Path(tmp) / "work"
         work.mkdir()
@@ -606,6 +817,8 @@ def main() -> int:
                     f" ({len(runs) - t['n']} of {len(runs)} did not render in {TIMEOUT:.0f} s)")
             print(f"| {name} | {label} | {fmt(t, 1)}{note} | {fmt(m, 1)} "
                   f"| {fmt(tr, 1)} | {fmt(c, 1)} |")
+    results["max_load_1m"] = max_load(results)
+    print(f"Highest 1-minute load during the runs: {results['max_load_1m']}")
     if args.json:
         Path(args.json).write_text(json.dumps(results, indent=2))
     return 0

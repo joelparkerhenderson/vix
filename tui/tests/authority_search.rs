@@ -336,6 +336,10 @@ impl Held {
 #[derive(Debug, Default)]
 struct HeldAuthority {
     gate: Arc<Held>,
+    /// T924: while held, the background file-index walk (any walk asked for
+    /// more than the first pass's 5,000 files) waits, so the index stays
+    /// incomplete for as long as a test likes.
+    walk: Arc<Held>,
 }
 
 impl Authority for HeldAuthority {
@@ -412,6 +416,9 @@ impl Authority for HeldAuthority {
         vix_authority::LocalAuthority.is_unwritable(path)
     }
     fn walk_files(&self, root: &Path, opts: &vix_authority::WalkOptions) -> Vec<PathBuf> {
+        if opts.limit > 5_000 {
+            self.walk.gate();
+        }
         vix_authority::LocalAuthority.walk_files(root, opts)
     }
     fn which(&self, name: &str) -> Option<PathBuf> {
@@ -587,6 +594,82 @@ fn a_stale_scan_is_discarded_and_buffers_are_read_as_of_the_keystroke() {
         .collect();
     assert_eq!(again, third);
 
+    vix_authority::install(previous);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// T924: while the file index is incomplete (its background walk held on the
+/// authority), Quick Open, Search Everywhere, the `@@` workspace symbols and
+/// Search in Workspace each say so on screen instead of showing a short list
+/// as complete; once the walk lands, the notice goes away.
+#[test]
+fn every_index_surface_says_when_the_index_is_still_loading() {
+    let _slot = SLOT
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let dir = scratch("held-index");
+    // One more file than the first pass, so a background walk finishes it.
+    for i in 0..5_001 {
+        let sub = dir.join(format!("d{}", i / 500));
+        if i % 500 == 0 {
+            std::fs::create_dir_all(&sub).unwrap();
+        }
+        std::fs::write(sub.join(format!("f{i}.rs")), "fn needle() {}\n").unwrap();
+    }
+    let auth = Arc::new(HeldAuthority::default());
+    let walk = Arc::clone(&auth.walk);
+    walk.hold();
+    let watchdog = Arc::clone(&walk);
+    std::thread::spawn(move || {
+        std::thread::sleep(std::time::Duration::from_secs(60));
+        watchdog.release();
+    });
+    let previous = vix_authority::install(Arc::<HeldAuthority>::clone(&auth));
+    let mut app =
+        App::new(dir.clone(), Settings::default()).with_session_path(dir.join("session.toml"));
+    let esc = KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE);
+    // Quick Open, Search Everywhere and the `@@` workspace symbols.
+    let palettes: [(&str, &str); 3] = [
+        ("tools.palette", ""),
+        ("nav.search_everywhere", "needle"),
+        ("nav.goto_workspace_symbol", "needle"),
+    ];
+    let notice = |app: &mut App, open: &str, query: &str| {
+        app.run_action(open);
+        type_keys(app, query);
+        let shown = screen(app);
+        app.on_key(esc);
+        shown
+    };
+    for (open, query) in palettes {
+        let shown = notice(&mut app, open, query);
+        assert!(app.file_index_busy(), "the walk is held");
+        assert!(shown.contains("Indexing files"), "{open}: {shown}");
+    }
+    app.run_action("search.workspace");
+    type_keys(&mut app, "needle");
+    app.wait_for_workspace_search();
+    let shown = screen(&mut app);
+    assert!(shown.contains("Indexing files"), "search: {shown}");
+
+    // The walk lands: the open search runs again over every file, and no
+    // surface carries the notice any more.
+    walk.release();
+    let start = std::time::Instant::now();
+    while app.file_index_busy() {
+        assert!(start.elapsed().as_secs() < 60, "the index never landed");
+        std::thread::sleep(std::time::Duration::from_millis(5));
+        app.tick();
+    }
+    assert_eq!(app.file_index_len(), 5_001);
+    app.wait_for_workspace_search();
+    let shown = screen(&mut app);
+    assert!(!shown.contains("Indexing files"), "search: {shown}");
+    app.on_key(esc);
+    for (open, query) in palettes {
+        let shown = notice(&mut app, open, query);
+        assert!(!shown.contains("Indexing files"), "{open}: {shown}");
+    }
     vix_authority::install(previous);
     let _ = std::fs::remove_dir_all(&dir);
 }

@@ -188,6 +188,17 @@ on top.
   (`fuzz/Cargo.toml`) so `cargo build`/`cargo check --workspace` at the repo
   root never touch it. See [`fuzz/README.md`](../fuzz/README.md) (target list,
   reproducing/minimizing a crash) and [`spec/test/index.md`](../spec/test/index.md).
+- **Benchmark budgets belong to the maintainer.** `scripts/bench-budgets.json`
+  (Criterion, T901) and `scripts/bench-editors-budgets.json` (the outside-in
+  harness, T886) are changed by the maintainer only, each change with the
+  measured run it comes from recorded in
+  [`docs/performance`](../docs/performance/index.md) in the same commit. An
+  agent never edits a budget, a margin, a tolerance or a load limit to make a
+  run pass; a run over budget is reported as it is. The checkers
+  (`scripts/bench-budgets`, `scripts/bench-editors --check`) and the
+  per-machine baseline report (`scripts/bench-baseline`, T929) run by hand on a
+  quiet machine, never in `scripts/check` or CI; only their self-tests on
+  planted numbers run in the gate.
 - When the *layout itself* is what's under test (a dialog's framing, a dock's
   column widths, a long line truncating), add a golden-screen test to
   `tui/tests/snapshots.rs` instead of a state assertion — pin the locale to `en`

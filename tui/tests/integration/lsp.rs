@@ -1281,3 +1281,152 @@ fn a_code_action_request_carries_the_servers_own_diagnostics() {
         "{init}"
     );
 }
+
+/// T924: a mock language server that answers `initialize` only once the
+/// file `go` exists in its directory (argv[1]), so a test holds it
+/// starting; the first `workspace/symbol` reply comes with a `$/progress`
+/// task begun (it is still indexing), the second ends that task first.
+#[cfg(feature = "lsp")]
+const MOCK_SLOW_SERVER: &str = r"
+import sys, json, os, time
+
+GO = os.path.join(sys.argv[1], 'go')
+
+def read_msg():
+    headers = {}
+    while True:
+        line = sys.stdin.buffer.readline()
+        if not line:
+            return None
+        line = line.decode('ascii').strip()
+        if line == '':
+            break
+        k, _, v = line.partition(':')
+        headers[k.strip().lower()] = v.strip()
+    n = int(headers.get('content-length', '0'))
+    return json.loads(sys.stdin.buffer.read(n))
+
+def send(obj):
+    data = json.dumps(obj).encode('utf-8')
+    sys.stdout.buffer.write(b'Content-Length: %d\r\n\r\n' % len(data))
+    sys.stdout.buffer.write(data)
+    sys.stdout.buffer.flush()
+
+def progress(value):
+    send({'jsonrpc': '2.0', 'method': '$/progress',
+          'params': {'token': 'idx', 'value': value}})
+
+asked = 0
+while True:
+    msg = read_msg()
+    if msg is None:
+        break
+    method = msg.get('method')
+    mid = msg.get('id')
+    if method == 'initialize':
+        while not os.path.exists(GO):
+            time.sleep(0.02)
+        send({'jsonrpc': '2.0', 'id': mid, 'result': {'capabilities': {
+            'positionEncoding': 'utf-16', 'workspaceSymbolProvider': True}}})
+    elif method == 'workspace/symbol':
+        asked += 1
+        if asked == 1:
+            progress({'kind': 'begin', 'title': 'Indexing'})
+        else:
+            progress({'kind': 'end'})
+        uri = 'file://' + os.path.join(sys.argv[1], 'a.rs')
+        rng = {'start': {'line': 0, 'character': 3}, 'end': {'line': 0, 'character': 4}}
+        send({'jsonrpc': '2.0', 'id': mid, 'result': [
+            {'name': 'f', 'kind': 12, 'location': {'uri': uri, 'range': rng}}]})
+    elif method == 'shutdown':
+        send({'jsonrpc': '2.0', 'id': mid, 'result': None})
+    elif method == 'exit':
+        break
+";
+
+/// T924: workspace symbol search over a language server says on screen while
+/// that server is starting, then while it is still indexing (a `$/progress`
+/// task in flight), and stops saying so once the server is ready.
+#[test]
+#[cfg(feature = "lsp")]
+fn workspace_symbols_say_when_the_language_server_is_not_ready() {
+    let has_python = std::process::Command::new("python3")
+        .arg("--version")
+        .output()
+        .is_ok_and(|o| o.status.success());
+    if !has_python {
+        eprintln!("python3 not available; skipping");
+        return;
+    }
+    let root = unique_dir("lsp-readiness");
+    let go = root.join("go");
+    let _ = fs::remove_file(&go);
+    let mock = root.join("mock_slow.py");
+    fs::write(&mock, MOCK_SLOW_SERVER).unwrap();
+    let file = root.join("a.rs");
+    fs::write(&file, "fn f() {}\n").unwrap();
+    let mut settings = Settings::default();
+    settings.lsp_servers.push(crate::settings::LspServer {
+        language_id: "rust".into(),
+        extensions: vec!["rs".into()],
+        command: vec![
+            "python3".into(),
+            mock.to_string_lossy().into_owned(),
+            root.to_string_lossy().into_owned(),
+        ],
+    });
+    let mut app = app_at_with(&root, settings);
+    app.open_initial(&file);
+    app.poll_lsp(); // spawns the server; it waits for `go` to initialize
+    // The panel's own notice, not the status line's last message.
+    let screen = |app: &mut App| {
+        app.status.clear();
+        let mut term = ratatui::Terminal::new(ratatui::backend::TestBackend::new(120, 30)).unwrap();
+        term.draw(|f| crate::ui::draw(app, f)).unwrap();
+        term.backend()
+            .buffer()
+            .content()
+            .iter()
+            .map(ratatui::buffer::Cell::symbol)
+            .collect::<String>()
+    };
+    let ask = |app: &mut App| {
+        app.run_action("lsp.workspace_symbols");
+        let status = app.status.clone();
+        app.on_key(KeyEvent::new(KeyCode::Char('f'), KeyModifiers::NONE));
+        app.on_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE));
+        status
+    };
+
+    // Starting: the prompt says so before the query is typed.
+    let status = ask(&mut app);
+    assert!(status.contains("is starting"), "{status}");
+
+    // Ready to answer, but still indexing: the result list says so.
+    fs::write(&go, "").unwrap();
+    let timeout = Duration::from_secs(15);
+    wait_until(
+        &mut app,
+        App::poll_lsp,
+        |a| a.workspace_search.is_some(),
+        timeout,
+    );
+    let shown = screen(&mut app);
+    assert!(shown.contains("is busy (Indexing)"), "{shown}");
+
+    // The second answer comes after the task ended: no notice.
+    app.on_key(KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE));
+    assert!(app.workspace_search.is_none());
+    let status = ask(&mut app);
+    assert!(!status.contains("is starting"), "{status}");
+    wait_until(
+        &mut app,
+        App::poll_lsp,
+        |a| a.workspace_search.is_some() && a.lsp.readiness(&file) == crate::lsp::Readiness::Ready,
+        timeout,
+    );
+    let shown = screen(&mut app);
+    assert!(!shown.contains("is busy"), "{shown}");
+    assert!(!shown.contains("is starting"), "{shown}");
+    let _ = fs::remove_dir_all(&root);
+}

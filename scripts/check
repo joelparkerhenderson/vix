@@ -290,6 +290,13 @@ if [ "$tier" = fast ]; then
 	fi
 fi
 
+# T931 (spec/private-identifiers): no tracked file holds a home path, a
+# personal address, a machine name, a scratch path or an entry of the private
+# list kept outside the repository. About a second, so every tier runs it.
+step_begin "private-identifier scan (T931)" identifiers
+python3 -I "$(dirname "$0")/identifier-scan"
+step_end
+
 step_begin "cargo fmt --all --check" fmt
 cargo fmt --all --check
 step_end
@@ -613,6 +620,10 @@ if in_tier push; then
 	sh "$(dirname "$0")/test-secret-scan-history"
 	step_end
 
+	step_begin "scripts/test-identifier-scan (T931)" test-identifier-scan
+	sh "$(dirname "$0")/test-identifier-scan"
+	step_end
+
 	step_begin "scripts/test-ci (T767)" test-ci
 	sh "$(dirname "$0")/test-ci"
 	step_end
@@ -659,6 +670,16 @@ if in_tier push; then
 
 	step_begin "scripts/test-test-impact (T831)" test-test-impact
 	sh "$(dirname "$0")/test-test-impact"
+	step_end
+
+	# T886, T901, T929: the budget checkers and the baseline report, on planted
+	# numbers. They time nothing; no timing check ever runs in the gate.
+	step_begin "scripts/test-bench-editors (T886)" test-bench-editors
+	sh "$(dirname "$0")/test-bench-editors"
+	step_end
+
+	step_begin "scripts/test-bench-budgets (T901, T929)" test-bench-budgets
+	sh "$(dirname "$0")/test-bench-budgets"
 	step_end
 fi
 

@@ -1,0 +1,469 @@
+#!/usr/bin/env python3
+r"""Private-identifier scan (T931; spec/private-identifiers).
+
+    scripts/identifier-scan [--staged | --history [REVISION...] | --paths PATH...]
+
+A public repository holds no private identifiers: no one's home directory,
+personal email address, machine name or per-user scratch path, and nothing
+on the maintainer's own private list. This scans for them with GENERIC
+rules only (the rules name shapes, never a person):
+
+  home-path     /Users/<name>/, /home/<name>/, C:\Users\<name>\ (also with /
+                or doubled backslashes), unless <name> is on an allow-home line
+  email         an email address, unless it matches an allow-email line
+  hostname      a default machine name: <name>s-MacBook..., <name>s-iMac...,
+                <name>s-Mac-mini..., <name>s-Mac-Studio..., or Windows'
+                DESKTOP- and seven letters or digits
+  scratch-path  a per-user or per-session temporary path: /private/tmp/claude-N/,
+                /tmp/claude-N/, /private/var/folders/XX/ID/, /var/folders/XX/ID/
+  private-ip    an RFC 1918 address with a port (10.x.y.z, 172.16-31.y.z or
+                192.168.y.z, then :port): a real machine on someone's network;
+                documentation uses 192.0.2.0/24, 198.51.100.0/24 or
+                203.0.113.0/24 (RFC 5737)
+  private-list  a literal from the private list (below)
+
+What it reads:
+
+  (default)        every file git ls-files lists, in the working tree
+  --staged         each staged file, as staged (the pre-commit hook)
+  --history [REV]  every line a commit added and every commit message, as
+                   "git log -p" shows them (default: --all; otherwise git log
+                   revisions such as "main~50..main" or "HEAD --not --remotes")
+  --paths PATH...  the named files (tests and one-off checks)
+
+The private list is a file OUTSIDE the repository, never committed: the path
+in $VIX_PRIVATE_IDENTIFIERS, else $XDG_CONFIG_HOME/vix-dev/private-identifiers
+(XDG_CONFIG_HOME defaults to ~/.config). One literal per line (a name, a user
+name, an address, a host name), matched without regard to case; blank lines
+and lines starting with # are ignored. A list inside the repository is
+refused (exit 2). A missing list is not an error. A hit on it is reported as
+"private-list #N" (the line of the list), never the value.
+
+The allowlist lives in scripts/identifier-patterns: allow-email and
+allow-home lines name values that are not private (documentation domains,
+placeholder user names, the project's published addresses), and allow lines
+excuse one rule in one path, each with its reason. In the default mode an
+allow line that no longer excuses anything is an error, so the list cannot
+go stale.
+
+Each finding prints as "PATH:LINE: RULE" (history: "COMMIT PATH:LINE: RULE",
+or "COMMIT (message): RULE"); the matched text is never printed. Binary
+files are scanned too (their printable text), reported as "PATH: RULE
+(binary)". Commit author and committer addresses are not scanned: git needs
+them (use a forge's no-reply address to keep yours private).
+
+Exit status: 0 when nothing matched, 1 when something did, 2 on an error.
+scripts/check runs the default mode at every tier; scripts/hooks/pre-commit
+runs --staged and scripts/hooks/pre-push runs --history over the commits a
+push adds. scripts/test-identifier-scan tests it with synthetic fixtures.
+"""
+
+import fnmatch
+import os
+import re
+import subprocess
+import sys
+
+PATTERNS = "scripts/identifier-patterns"
+MAX_BYTES = 16 * 1024 * 1024
+BINARY_SNIFF = 8 * 1024
+
+NAME = rb"[A-Za-z0-9][A-Za-z0-9._-]*"
+RULES = [
+    (
+        "home-path",
+        re.compile(
+            rb"(?:(?<![A-Za-z0-9_.-])/(?:Users|home)/(" + NAME + rb")/"
+            rb"|(?<![A-Za-z0-9])[A-Za-z]:(?:\\\\|\\|/)Users(?:\\\\|\\|/)(" + NAME + rb")(?:\\\\|\\|/))"
+        ),
+    ),
+    (
+        "email",
+        re.compile(
+            rb"(?<![A-Za-z0-9._%+:/-])([A-Za-z0-9][A-Za-z0-9._%+-]*@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,})(?![A-Za-z0-9-])"
+        ),
+    ),
+    (
+        "hostname",
+        re.compile(
+            rb"(?<![A-Za-z0-9-])(?:[A-Za-z0-9][A-Za-z0-9-]*s-(?:MacBook|iMac|Mac-mini|Mac-Studio|Mac-Pro)"
+            rb"|DESKTOP-[A-Z0-9]{7})(?![A-Za-z0-9])"
+        ),
+    ),
+    (
+        "scratch-path",
+        re.compile(
+            rb"(?:/private)?/tmp/claude-[0-9]+/"
+            rb"|(?:/private)?/var/folders/[A-Za-z0-9_+-]{2}/[A-Za-z0-9_+-]{8,}/"
+        ),
+    ),
+    (
+        "private-ip",
+        re.compile(
+            rb"(?<![0-9.])(?:10\.[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}"
+            rb"|172\.(?:1[6-9]|2[0-9]|3[01])\.[0-9]{1,3}\.[0-9]{1,3}"
+            rb"|192\.168\.[0-9]{1,3}\.[0-9]{1,3}):[0-9]{1,5}(?![0-9])"
+        ),
+    ),
+]
+RULE_NAMES = [name for name, _ in RULES] + ["private-list"]
+
+# A rule runs on a text only when one of its literals occurs in it: a cheap
+# substring test that keeps the whole-tree scan to about a second.
+NEEDLES = {
+    "home-path": (b"/Users/", b"/home/", b"Users\\", b"Users/"),
+    "email": (b"@",),
+    "hostname": (b"s-MacBook", b"s-iMac", b"s-Mac-", b"DESKTOP-"),
+    "scratch-path": (b"/tmp/claude-", b"/var/folders/"),
+    "private-ip": (b"10.", b"172.", b"192.168."),
+}
+
+
+class Usage(Exception):
+    """A usage or setup error (exit 2)."""
+
+
+def git(*args, binary=False, check=True):
+    """Run git; return stdout (bytes when binary)."""
+    proc = subprocess.run(
+        ["git", "-c", "core.quotePath=false", *args],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        check=False,
+    )
+    if check and proc.returncode != 0:
+        raise Usage("git " + " ".join(args[:2]) + " failed: " + proc.stderr.decode(errors="replace").strip())
+    return proc.stdout if binary else proc.stdout.decode(errors="replace")
+
+
+def load_patterns(path):
+    """(allowed email globs, allowed home names, [(path glob, rule, reason)]).
+
+    An allow-email-from line names a tracked file whose addresses the project
+    publishes on purpose (the workspace Cargo.toml's authors): every address
+    in it is allowed, so the allowlist never has to repeat one.
+    """
+    emails, homes, allows = [], [], []
+    top = os.path.dirname(os.path.dirname(path))
+    try:
+        with open(path, encoding="utf-8") as fh:
+            lines = fh.read().splitlines()
+    except OSError as err:
+        raise Usage(f"{path}: {err.strerror}") from err
+    for number, line in enumerate(lines, 1):
+        if not line.strip() or line.startswith("#"):
+            continue
+        fields = line.split("\t")
+        kind = fields[0]
+        if kind in ("allow-email", "allow-home") and len(fields) == 3 and fields[1] and fields[2]:
+            (emails if kind == "allow-email" else homes).append(fields[1].lower())
+        elif kind == "allow-email-from" and len(fields) == 3 and fields[1] and fields[2]:
+            source = os.path.join(top, fields[1])
+            try:
+                with open(source, "rb") as fh:
+                    published = fh.read()
+            except OSError as err:
+                raise Usage(f"{path}:{number}: {fields[1]}: {err.strerror}") from err
+            for m in RULES[1][1].finditer(published):
+                emails.append(m.group(1).decode(errors="replace").lower())
+        elif kind == "allow" and len(fields) == 4 and all(fields[1:]):
+            if fields[2] != "*" and fields[2] not in RULE_NAMES:
+                raise Usage(f"{path}:{number}: unknown rule '{fields[2]}'")
+            allows.append((fields[1], fields[2], fields[3]))
+        else:
+            raise Usage(f"{path}:{number}: not an allow, allow-email, allow-email-from or allow-home line")
+    return emails, homes, allows
+
+
+def private_list_path():
+    """The private list's path: $VIX_PRIVATE_IDENTIFIERS, else the XDG one."""
+    explicit = os.environ.get("VIX_PRIVATE_IDENTIFIERS")
+    if explicit:
+        return explicit, True
+    config = os.environ.get("XDG_CONFIG_HOME") or os.path.join(os.path.expanduser("~"), ".config")
+    return os.path.join(config, "vix-dev", "private-identifiers"), False
+
+
+def load_private(top):
+    """[(list line number, lower-cased literal bytes)] from the private list."""
+    path, explicit = private_list_path()
+    if not os.path.exists(path):
+        if explicit:
+            raise Usage(f"VIX_PRIVATE_IDENTIFIERS names a file that does not exist: {path}")
+        return []
+    real = os.path.realpath(path)
+    root = os.path.realpath(top)
+    if real == root or real.startswith(root + os.sep):
+        raise Usage("the private-identifier list is inside the repository; keep it outside (see scripts/identifier-scan --help)")
+    out = []
+    with open(real, "rb") as fh:
+        for number, raw in enumerate(fh.read().splitlines(), 1):
+            literal = raw.strip()
+            if literal and not literal.startswith(b"#"):
+                out.append((number, literal.lower()))
+    return out
+
+
+class Scanner:
+    """The rules plus the allow lines and the private list."""
+
+    def __init__(self, emails, homes, private):
+        self.emails = emails
+        self.homes = homes
+        self.private = private
+        if private:
+            alternatives = sorted({re.escape(lit) for _, lit in private}, key=len, reverse=True)
+            self.private_re = re.compile(
+                b"(?<![A-Za-z0-9])(?:" + b"|".join(alternatives) + b")(?![A-Za-z0-9])", re.IGNORECASE
+            )
+            self.private_index = {}
+            for number, lit in private:
+                self.private_index.setdefault(lit, number)
+        else:
+            self.private_re = None
+
+    def email_allowed(self, address):
+        address = address.lower()
+        return any(fnmatch.fnmatchcase(address, glob) for glob in self.emails)
+
+    def scan(self, data):
+        """[(offset, rule)] for every finding in data (bytes), one per offset."""
+        hits = []
+        for name, pattern in RULES:
+            if not any(needle in data for needle in NEEDLES[name]):
+                continue
+            for m in pattern.finditer(data):
+                if name == "home-path":
+                    user = (m.group(1) or m.group(2) or b"").decode(errors="replace").lower()
+                    if user in self.homes:
+                        continue
+                elif name == "email":
+                    if self.email_allowed(m.group(1).decode(errors="replace")):
+                        continue
+                hits.append((m.start(), name))
+        if self.private_re is not None:
+            for m in self.private_re.finditer(data):
+                number = self.private_index.get(m.group(0).lower(), 0)
+                hits.append((m.start(), f"private-list #{number}"))
+        hits.sort()
+        seen = set()
+        out = []
+        for offset, rule in hits:
+            if offset not in seen:
+                seen.add(offset)
+                out.append((offset, rule))
+        return out
+
+
+def is_binary(data):
+    return b"\0" in data[:BINARY_SNIFF]
+
+
+def line_of(data, offset):
+    return data.count(b"\n", 0, offset) + 1
+
+
+def allowed(allows, path, rule, used):
+    base = rule.split(" ")[0]
+    for index, (glob, allow_rule, _reason) in enumerate(allows):
+        if fnmatch.fnmatchcase(path, glob) and allow_rule in ("*", base):
+            used.add(index)
+            return True
+    return False
+
+
+def scan_blob(scanner, allows, used, path, data, report):
+    if len(data) > MAX_BYTES:
+        return
+    binary = is_binary(data)
+    hits = scanner.scan(data)
+    lines_seen = set()
+    for offset, rule in hits:
+        if allowed(allows, path, rule, used):
+            continue
+        if binary:
+            key = (None, rule)
+            if key not in lines_seen:
+                lines_seen.add(key)
+                report.append(f"{path}: {rule} (binary)")
+        else:
+            line = line_of(data, offset)
+            if (line, rule) not in lines_seen:
+                lines_seen.add((line, rule))
+                report.append(f"{path}:{line}: {rule}")
+
+
+def tracked(top):
+    out = git("-C", top, "ls-files", "-z", binary=True)
+    return [p.decode(errors="replace") for p in out.split(b"\0") if p]
+
+
+def read_file(full):
+    try:
+        if not os.path.isfile(full) or os.path.getsize(full) > MAX_BYTES:
+            return None
+        with open(full, "rb") as fh:
+            return fh.read()
+    except OSError:
+        return None
+
+
+def mode_tree(top, scanner, allows, report, paths=None):
+    used = set()
+    files = paths if paths is not None else tracked(top)
+    for rel in files:
+        data = read_file(os.path.join(top, rel))
+        if data is None:
+            continue
+        scan_blob(scanner, allows, used, rel, data, report)
+    return used, len(files)
+
+
+def mode_staged(top, scanner, allows, report):
+    used = set()
+    names = git("-C", top, "diff", "--cached", "--name-only", "-z", "--no-renames", "--diff-filter=ACM", binary=True)
+    files = [p.decode(errors="replace") for p in names.split(b"\0") if p]
+    for rel in files:
+        size = git("-C", top, "cat-file", "-s", ":" + rel, check=False).strip()
+        if not size.isdigit() or int(size) > MAX_BYTES:
+            continue
+        data = git("-C", top, "show", ":" + rel, binary=True, check=False)
+        scan_blob(scanner, allows, used, rel, data, report)
+    return used, len(files)
+
+
+HUNK = re.compile(rb"^(@+) .*?\+([0-9]+)(?:,[0-9]+)? @+")
+
+
+def mode_history(top, scanner, allows, report, revisions):
+    used = set()
+    if not revisions:
+        revisions = ["--all"]
+    count = git("-C", top, "rev-list", "--count", *revisions, check=False).strip()
+    if not count.isdigit():
+        raise Usage("git cannot list the revisions: " + " ".join(revisions))
+    log = git(
+        "-C", top, "log", "--no-color", "--no-ext-diff", "--no-textconv",
+        "--src-prefix=a/", "--dst-prefix=b/", "-U0", "-M", "--cc",
+        "--format=%x01%H%n%B%x00", *revisions, binary=True,
+    )
+    commit = ""
+    state = 0  # 0 message, 1 diff header, 2 hunk
+    message = []
+    path = ""
+    line = 0
+    width = 1
+
+    def flush_message():
+        data = b"\n".join(message)
+        hits = scanner.scan(data)
+        rules = []
+        for _offset, rule in hits:
+            if rule not in rules:
+                rules.append(rule)
+        for rule in rules:
+            report.append(f"{commit[:12]} (message): {rule}")
+
+    for raw in log.split(b"\n"):
+        if raw.startswith(b"\x01"):
+            commit = raw[1:].decode(errors="replace")
+            state = 0
+            message = []
+            continue
+        if state == 0:
+            if raw.endswith(b"\0"):
+                message.append(raw[:-1])
+                flush_message()
+                state = 1
+            else:
+                message.append(raw)
+            continue
+        if raw.startswith(b"diff "):
+            state = 1
+            path = ""
+            continue
+        m = HUNK.match(raw)
+        if m and state >= 1:
+            width = len(m.group(1)) - 1
+            line = int(m.group(2))
+            state = 2
+            continue
+        if state == 1:
+            if raw.startswith(b"+++ "):
+                name = raw[4:].decode(errors="replace")
+                path = name[2:] if name.startswith("b/") else name
+            continue
+        prefix = raw[:width]
+        if b"-" in prefix or b"\\" in prefix:
+            continue
+        if b"+" in prefix and path != "/dev/null":
+            seen = set()
+            for _offset, rule in scanner.scan(raw[width:]):
+                if rule in seen or allowed(allows, path, rule, used):
+                    continue
+                seen.add(rule)
+                report.append(f"{commit[:12]} {path}:{line}: {rule}")
+        line += 1
+    return used, int(count)
+
+
+def main(argv):
+    if argv and argv[0] in ("-h", "--help"):
+        print(__doc__.strip())
+        return 0
+    mode = "tree"
+    rest = []
+    if argv:
+        if argv[0] == "--staged" and len(argv) == 1:
+            mode = "staged"
+        elif argv[0] == "--history":
+            mode, rest = "history", argv[1:]
+        elif argv[0] == "--paths" and len(argv) > 1:
+            mode, rest = "paths", argv[1:]
+        else:
+            print("usage: scripts/identifier-scan [--staged | --history [REVISION...] | --paths PATH...]", file=sys.stderr)
+            return 2
+    try:
+        top = git("rev-parse", "--show-toplevel").strip()
+        emails, homes, allows = load_patterns(os.path.join(top, PATTERNS))
+        scanner = Scanner(emails, homes, load_private(top))
+        report = []
+        if mode == "tree":
+            used, count = mode_tree(top, scanner, allows, report)
+            what = f"{count} tracked file(s)"
+        elif mode == "paths":
+            used, count = mode_tree(top, scanner, allows, report, rest)
+            what = f"{count} file(s)"
+        elif mode == "staged":
+            used, count = mode_staged(top, scanner, allows, report)
+            what = f"{count} staged file(s)"
+        else:
+            used, count = mode_history(top, scanner, allows, report, rest)
+            what = f"{count} commit(s)"
+    except Usage as err:
+        print(f"identifier-scan: {err}", file=sys.stderr)
+        return 2
+    status = 0
+    if report:
+        print(f"identifier-scan: {len(report)} private identifier(s) in {what}:", file=sys.stderr)
+        for line in report:
+            print("  " + line, file=sys.stderr)
+        print(
+            "identifier-scan: replace each with a placeholder (~/ for a home, an address at example.com); "
+            "a legitimate one goes on an allow line in " + PATTERNS + ", with its reason.",
+            file=sys.stderr,
+        )
+        status = 1
+    if mode == "tree":
+        stale = [allows[i] for i in range(len(allows)) if i not in used]
+        if stale:
+            for glob, rule, _ in stale:
+                print(f"identifier-scan: stale allow line in {PATTERNS}: {glob} {rule} (nothing matches it now; remove it)", file=sys.stderr)
+            status = 1
+    if status == 0:
+        print(f"identifier-scan: no private identifier in {what}.")
+    return status
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
