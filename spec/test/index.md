@@ -584,8 +584,10 @@ its checker on a planted page whose renamed test must fail. The readers
 (`tui/tests/support/spec_refs.rs`) are shared with the App acceptance table
 (`acceptance_links.rs`), the [VS Code migration ledger](../vscode-migration/index.md)
 (`vscode_ledger.rs`, T890), whose rows cite tests in the same two forms plus
-`<path>.rs::<name>` for a unit test in a source file, and the upstream
-keymap tables (`keymap_upstream.rs`, T904).
+`<path>.rs::<name>` for a unit test in a source file, the
+[IDE parity ledger](../ide-parity/index.md) (`ide_parity_ledger.rs`, T905),
+whose rows cite tests the same way and action ids Vix must dispatch, and the
+upstream keymap tables (`keymap_upstream.rs`, T904).
 
 Code a document cites by `<path>.rs::<symbol>` that is not a test is checked
 by `scripts/check-docs` (T894): the file must still define the symbol, and a

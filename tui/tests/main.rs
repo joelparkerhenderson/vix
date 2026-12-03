@@ -43,6 +43,7 @@ mod docs_crate_graph;
 mod e2e_tmux;
 mod example_scripts;
 mod i18n_keys;
+mod ide_parity_ledger;
 mod keymap_upstream;
 mod keymaps_reference;
 mod lsp_file_ops;
