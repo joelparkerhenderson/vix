@@ -271,7 +271,9 @@ jobs:
             scripts/test-clean-room \
             scripts/test-check-groups \
             scripts/test-flaky-hunt \
-            scripts/test-test-impact; do
+            scripts/test-test-impact \
+            scripts/test-bench-editors \
+            scripts/test-bench-budgets; do
             echo "==> $t"
             sh "$t"
           done

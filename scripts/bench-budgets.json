@@ -1,0 +1,185 @@
+{
+  "about": "Owned by the maintainer: agents never change this file. Upper bounds (Criterion's mean, microseconds) for the user-facing bench ids, set from the measured run recorded in docs/performance (\"Criterion budgets\") in the same commit; a change comes with a new measurement there. Rule used: budget = 1.5 x the measured mean, rounded up to two significant figures.",
+  "load_limit_1m": 10,
+  "tolerance_pct": 20,
+  "floor_us": 5,
+  "baseline": "budget",
+  "measured": {
+    "date": "2026-12-02",
+    "commit": "fd5562dd",
+    "machine": "Apple M4 Max (16 cores), 128 GiB, macOS 27.2.1",
+    "rustc": "rustc 1.100.0 (0ef1bc386 2026-11-09)",
+    "load_1m": "12-19 during the run",
+    "command": "cargo bench -p <crate> --bench <file> -- --save-baseline budget --warm-up-time 1 --measurement-time 3 <filter>"
+  },
+  "benches": {
+    "core/render/nowrap_end/10000": {
+      "budget_us": 190,
+      "measured_mean_us": 120.487
+    },
+    "core/render/nowrap_end/100000": {
+      "budget_us": 190,
+      "measured_mean_us": 125.162
+    },
+    "core/render/nowrap_middle/10000": {
+      "budget_us": 290,
+      "measured_mean_us": 192.175
+    },
+    "core/render/nowrap_middle/100000": {
+      "budget_us": 560,
+      "measured_mean_us": 369.384
+    },
+    "core/render/nowrap_top/10000": {
+      "budget_us": 290,
+      "measured_mean_us": 187.826
+    },
+    "core/render/nowrap_top/100000": {
+      "budget_us": 320,
+      "measured_mean_us": 212.553
+    },
+    "core/render/wrap_end/10000": {
+      "budget_us": 730,
+      "measured_mean_us": 485.734
+    },
+    "core/render/wrap_end/100000": {
+      "budget_us": 1600,
+      "measured_mean_us": 1002.149
+    },
+    "core/render/wrap_middle/10000": {
+      "budget_us": 740,
+      "measured_mean_us": 490.196
+    },
+    "core/render/wrap_middle/100000": {
+      "budget_us": 720,
+      "measured_mean_us": 479.722
+    },
+    "core/render/wrap_top/10000": {
+      "budget_us": 740,
+      "measured_mean_us": 486.975
+    },
+    "core/render/wrap_top/100000": {
+      "budget_us": 920,
+      "measured_mean_us": 609.003
+    },
+    "editor/keystroke/type_and_backspace_with_frames/4KiB": {
+      "budget_us": 520,
+      "measured_mean_us": 345.964
+    },
+    "editor/keystroke/type_and_backspace_with_frames/512KiB": {
+      "budget_us": 780,
+      "measured_mean_us": 516.266
+    },
+    "editor/keystroke/type_and_backspace_with_frames/64MiB": {
+      "budget_us": 620,
+      "measured_mean_us": 411.858
+    },
+    "editor/keystroke/type_and_backspace_with_frames/8MiB": {
+      "budget_us": 1200,
+      "measured_mean_us": 738.998
+    },
+    "editor/open/125000": {
+      "budget_us": 1100,
+      "measured_mean_us": 706.544
+    },
+    "editor/open/200": {
+      "budget_us": 490,
+      "measured_mean_us": 320.483
+    },
+    "editor/open/20000": {
+      "budget_us": 210,
+      "measured_mean_us": 139.341
+    },
+    "editor/open/2500000": {
+      "budget_us": 21000,
+      "measured_mean_us": 13622.977
+    },
+    "editor/open/5000": {
+      "budget_us": 110,
+      "measured_mean_us": 70.207
+    },
+    "greedy_wrap/words/1000": {
+      "budget_us": 5,
+      "measured_mean_us": 3.286
+    },
+    "greedy_wrap/words/100000": {
+      "budget_us": 480,
+      "measured_mean_us": 315.757
+    },
+    "palette/fuzzy/filter/1000": {
+      "budget_us": 38,
+      "measured_mean_us": 24.962
+    },
+    "palette/fuzzy/filter/20000": {
+      "budget_us": 880,
+      "measured_mean_us": 581.197
+    },
+    "palette/fuzzy/rank/1000": {
+      "budget_us": 65,
+      "measured_mean_us": 43.105
+    },
+    "palette/fuzzy/rank/20000": {
+      "budget_us": 1300,
+      "measured_mean_us": 848.176
+    },
+    "palette/rank/non_ascii/10000": {
+      "budget_us": 2200,
+      "measured_mean_us": 1427.237
+    },
+    "palette/rank/one_letter/10000": {
+      "budget_us": 2800,
+      "measured_mean_us": 1860.814
+    },
+    "palette/rank/one_letter/100000": {
+      "budget_us": 24000,
+      "measured_mean_us": 15562.883
+    },
+    "palette/rank/short/10000": {
+      "budget_us": 890,
+      "measured_mean_us": 589.44
+    },
+    "palette/rank/short/100000": {
+      "budget_us": 11000,
+      "measured_mean_us": 6720.751
+    },
+    "palette/rank/terms/10000": {
+      "budget_us": 710,
+      "measured_mean_us": 467.86
+    },
+    "palette/rank/terms/100000": {
+      "budget_us": 7200,
+      "measured_mean_us": 4737.173
+    },
+    "render/frame/after_keystroke/1000": {
+      "budget_us": 960,
+      "measured_mean_us": 639.216
+    },
+    "render/frame/after_keystroke/20000": {
+      "budget_us": 550,
+      "measured_mean_us": 364.789
+    },
+    "render/frame/after_keystroke/500000": {
+      "budget_us": 370,
+      "measured_mean_us": 240.9
+    },
+    "render/frame/steady/1000": {
+      "budget_us": 700,
+      "measured_mean_us": 463.467
+    },
+    "render/frame/steady/20000": {
+      "budget_us": 510,
+      "measured_mean_us": 338.822
+    },
+    "render/frame/steady/500000": {
+      "budget_us": 360,
+      "measured_mean_us": 237.734
+    },
+    "workspace_search/first_result/1000": {
+      "budget_us": 3100,
+      "measured_mean_us": 2017.007
+    },
+    "workspace_search/first_result/10000": {
+      "budget_us": 28000,
+      "measured_mean_us": 18443.306
+    }
+  }
+}

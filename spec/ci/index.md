@@ -242,7 +242,9 @@ does and exists on GitHub only; GitLab and Codeberg can call the same job.
   `test-check-alpine`, `test-build-linux-packages`,
   `test-build-package-repos`, `test-release-local`, `test-verify-release`,
   `test-desktop-apps`, `test-clean-room`, `test-check-groups`,
-  `test-flaky-hunt`, `test-test-impact`), on `ubuntu-latest` with nothing installed beyond the
+  `test-flaky-hunt`, `test-test-impact`, `test-bench-editors`,
+  `test-bench-budgets`; the last two feed planted numbers to the benchmark
+  budget checkers and time nothing), on `ubuntu-latest` with nothing installed beyond the
   runner image: each one works offline in a temporary directory with stub
   commands (no Docker, nfpm, createrepo_c or real key), and skips its optional
   checks when a tool (`plutil`, `lipo`, `ruby`, `brew`, …) is missing.

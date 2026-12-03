@@ -1,0 +1,159 @@
+#!/bin/sh
+# Tests for scripts/bench-budgets (T901) and scripts/bench-baseline (T929),
+# spec/test "Benchmarking".
+#
+#     scripts/test-bench-budgets
+#
+# Times nothing and runs no bench: it writes fabricated Criterion estimates
+# (target/criterion's layout: <id>/new/benchmark.json and estimates.json, and
+# a saved baseline beside new) into a temporary directory. bench-budgets: an
+# id under budget passes; one over budget fails; a regression past the
+# tolerance and the floor fails, one inside the floor does not; a missing
+# bench is reported and fails only with --strict; a loaded machine gets no
+# verdict. bench-baseline: record keeps the estimates under a machine name,
+# compare prints the change per bench and flags the ones over the threshold,
+# and exits 0 whatever it finds. The checked-in budgets file parses. Part of
+# the push tier of scripts/check.
+set -u
+
+src=$(cd "$(dirname "$0")" && pwd)
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+export TMPDIR="$work/tmp"
+mkdir -p "$TMPDIR"
+unset CARGO_TARGET_DIR VIX_BENCH_MACHINE
+
+fails=0
+ok() { echo "  ok   $1"; }
+bad() {
+	fails=$((fails + 1))
+	echo "  FAIL $1"
+}
+has() { # NAME FILE PATTERN
+	if grep -q -- "$3" "$2"; then ok "$1"; else bad "$1 (no '$3' in $2)"; fi
+}
+hasnt() { # NAME FILE PATTERN
+	if grep -q -- "$3" "$2"; then bad "$1 ('$3' found in $2)"; else ok "$1"; fi
+}
+status() { # NAME WANT GOT
+	if [ "$2" = "$3" ]; then ok "$1"; else bad "$1 (exit $3, wanted $2)"; fi
+}
+
+crit="$work/criterion"
+# est ID SET MEAN_NS: Criterion's estimates for bench ID in SET (new, or a
+# baseline name), with the median 1 % under the mean.
+est() {
+	dir="$crit/$(echo "$1" | tr '/' '_')"
+	mkdir -p "$dir/new" "$dir/$2"
+	printf '{"group_id":"g","function_id":null,"value_str":null,"throughput":null,"full_id":"%s","directory_name":"%s","title":"%s"}\n' \
+		"$1" "$1" "$1" >"$dir/new/benchmark.json"
+	med=$(awk "BEGIN{print $3 * 0.99}")
+	printf '{"mean":{"confidence_interval":{"confidence_level":0.95,"lower_bound":%s,"upper_bound":%s},"point_estimate":%s,"standard_error":1.0},"median":{"confidence_interval":{"confidence_level":0.95,"lower_bound":%s,"upper_bound":%s},"point_estimate":%s,"standard_error":1.0}}\n' \
+		"$3" "$3" "$3" "$med" "$med" "$med" >"$dir/$2/estimates.json"
+}
+
+# Budgets in microseconds; the estimates below are in nanoseconds.
+cat >"$work/budgets.json" <<'E'
+{
+  "about": "test budgets",
+  "load_limit_1m": 10,
+  "tolerance_pct": 20,
+  "floor_us": 5,
+  "baseline": "budget",
+  "benches": {
+    "fast/under": {"budget_us": 100},
+    "slow/over": {"budget_us": 100},
+    "drift/regressed": {"budget_us": 1000},
+    "tiny/inside_floor": {"budget_us": 100},
+    "gone/missing": {"budget_us": 100}
+  }
+}
+E
+est fast/under new 50000            # 50 µs, budget 100
+est fast/under budget 48000
+est slow/over new 150000            # 150 µs, budget 100
+est drift/regressed new 400000      # 400 µs, +33 % (100 µs) from 300
+est drift/regressed budget 300000
+est tiny/inside_floor new 3000      # 3 µs, +200 % but only 2 µs from 1
+est tiny/inside_floor budget 1000
+
+budgets() { # NAME ARGS...: bench-budgets, output in NAME.out
+	n=$1
+	shift
+	python3 "$src/bench-budgets" --criterion "$crit" --budgets "$work/budgets.json" --load 1 "$@" >"$work/$n.out" 2>&1
+	echo $?
+}
+
+echo "bench-budgets"
+status "over budget or regressed fails" 1 "$(budgets all)"
+has "under budget passes" "$work/all.out" "ok  *fast/under: mean 50.00 µs"
+has "over budget is named" "$work/all.out" "FAIL  *slow/over: mean 150.00 µs, over budget 100.00 µs"
+has "a regression past tolerance and floor is named" "$work/all.out" "FAIL  *drift/regressed: .*regressed +33.3 % from 300.00 µs"
+has "a regression inside the floor is not" "$work/all.out" "ok  *tiny/inside_floor"
+has "a missing bench is reported" "$work/all.out" "missing  *gone/missing"
+has "the summary counts each" "$work/all.out" "2 within budget, 1 over budget, 1 regressed, 1 missing"
+
+rm -rf "$crit/slow_over" "$crit/drift_regressed"
+status "within budget, a missing bench does not fail" 0 "$(budgets clean)"
+status "with --strict a missing bench fails" 1 "$(budgets strict --strict)"
+
+python3 "$src/bench-budgets" --criterion "$crit" --budgets "$work/budgets.json" --load 30 >"$work/loaded.out" 2>&1
+status "a loaded machine gets no verdict" 3 $?
+has "loaded: said so" "$work/loaded.out" "NO RESULT: the 1-minute load is 30.0, over 10"
+
+echo '{"benches": {}}' >"$work/empty.json"
+python3 "$src/bench-budgets" --criterion "$crit" --budgets "$work/empty.json" --load 1 >"$work/usage.out" 2>&1
+status "a budgets file without its settings is a usage error" 2 $?
+
+echo "bench-baseline"
+crit2="$work/criterion2"
+crit="$crit2"
+est editor/keystroke/4KiB new 10000
+est editor/open/200 new 400000
+est palette/fuzzy/rank/1000 new 150000
+python3 "$src/bench-baseline" record --machine test-box --criterion "$crit2" --dir "$work/baselines" >"$work/record.out" 2>&1
+status "record exits 0" 0 $?
+has "record says what it kept" "$work/record.out" "recorded 3 benches as .*test-box.json"
+has "the baseline holds the means" "$work/baselines/test-box.json" '"mean_ns": 400000.0'
+has "the baseline names its commit" "$work/baselines/test-box.json" '"commit":'
+# The next run: one 50 % slower, one 30 % faster, one within 10 %, one new.
+est editor/keystroke/4KiB new 15000
+est editor/open/200 new 280000
+est palette/fuzzy/rank/1000 new 156000
+est render/frame/steady/1000 new 90000
+python3 "$src/bench-baseline" compare --machine test-box --criterion "$crit2" --dir "$work/baselines" >"$work/compare.out" 2>&1
+status "compare exits 0 even with slower benches" 0 $?
+has "a slower bench is flagged" "$work/compare.out" "editor/keystroke/4KiB | 10.00 µs | 15.00 µs | +50.0 % | SLOWER"
+has "a faster bench is flagged" "$work/compare.out" "editor/open/200 | 400.00 µs | 280.00 µs | -30.0 % | faster"
+has "a small change is not" "$work/compare.out" "palette/fuzzy/rank/1000 | 150.00 µs | 156.00 µs | +4.0 % |  |"
+has "a bench not in the baseline is listed" "$work/compare.out" "render/frame/steady/1000 .* only now"
+has "the count of flagged changes" "$work/compare.out" "2 change(s) over 10 %"
+python3 "$src/bench-baseline" compare --machine test-box --threshold 60 --criterion "$crit2" --dir "$work/baselines" >"$work/compare60.out" 2>&1
+has "the threshold is the caller's" "$work/compare60.out" "0 change(s) over 60 %"
+python3 "$src/bench-baseline" compare --machine other-box --criterion "$crit2" --dir "$work/baselines" >"$work/nobase.out" 2>&1
+status "comparing with no baseline is a usage error" 2 $?
+python3 "$src/bench-baseline" list --dir "$work/baselines" >"$work/list.out" 2>&1
+has "list names the recorded machines" "$work/list.out" "test-box: .*3 benches"
+python3 "$src/bench-baseline" record --machine "../x" --criterion "$crit2" --dir "$work/baselines" >"$work/bad.out" 2>&1
+status "a machine name with a path in it is refused" 2 $?
+
+echo "the checked-in budgets file"
+python3 - "$src/bench-budgets.json" >"$work/real.out" 2>&1 <<'E'
+import json, sys
+b = json.load(open(sys.argv[1]))
+assert float(b["load_limit_1m"]) > 0 and float(b["tolerance_pct"]) > 0
+assert float(b["floor_us"]) > 0 and b["baseline"]
+assert "maintainer" in b["about"]
+assert b["measured"]["commit"] and b["measured"]["date"]
+assert b["benches"]
+for k, v in b["benches"].items():
+    assert float(v["budget_us"]) > 0, k
+print("parsed")
+E
+has "it parses, says who owns it and names its measurement" "$work/real.out" "parsed"
+
+if [ "$fails" -ne 0 ]; then
+	echo "test-bench-budgets: $fails failure(s)"
+	exit 1
+fi
+echo "test-bench-budgets: all passed"
