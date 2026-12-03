@@ -9,13 +9,25 @@ implements it. Cross-cutting / app-level specs live at the repo-root `spec/`.
 1. **Read the spec.** Find the owning crate's `spec/index.md` (or the relevant
    root `spec/` topic — see the map below). If the change alters intended
    behavior, edit the spec first so it stays authoritative.
-2. **Implement** in the smallest fitting module. Keep editing/state logic in the
+2. **Check for an existing owner** (T927) before you add a new crate, a new
+   module or a new responsibility to an existing one. Search for code that
+   already does the job: the crate map (`agents/share/crate-map.md`), the specs
+   (`git grep -i <term> -- '*.md'`) and the code
+   (`git grep -n <term> -- '*.rs'`), with two or three names for the same
+   idea. Read the search
+   output whole: a cut output proves no absence. If an owner exists, extend
+   it, or say why it cannot take the work. Either way the commit body names
+   what you found, on its own line:
+   `Existing owner: crates/vix-git (extended)`, or
+   `Existing owner: none found (searched "frecency", "recent files")`. A fix inside one function needs no
+   such line.
+3. **Implement** in the smallest fitting module. Keep editing/state logic in the
    library; keep rendering in `tui/src/ui.rs`.
-3. **Internationalize** any new user-facing text: add the key(s) to
+4. **Internationalize** any new user-facing text: add the key(s) to
    the right `crates/vix-i18n/locales/*.yml` file (English at minimum; other locales fall back to English)
    and render with `t!`.
-4. **Document** every new public item (the build denies missing docs).
-5. **Test**: extend `tui/tests/integration/main.rs` (its `mod`s: `common.rs` for
+5. **Document** every new public item (the build denies missing docs).
+6. **Test**: extend `tui/tests/integration/main.rs` (its `mod`s: `common.rs` for
    shared fixtures, plus one file per area — `ai`, `catalog`, `compare`,
    `cowork`, `db`, `editing`, `find`, `git`, `ide_parity`, `im`,
    `keybindings`, `keymaps`, `large_file`, `lsp`, `mcp`, `menu`, `modal`,
@@ -25,7 +37,7 @@ implements it. Cross-cutting / app-level specs live at the repo-root `spec/`.
    `remote_agent.rs`, `remote_ui.rs`). A pure
    transform gets unit tests next to it; a fuzz target if it parses untrusted
    text; a Criterion benchmark if it runs per keystroke or per frame.
-6. **Verify**: run the whole `scripts/check` gate (fmt, build, clippy at
+7. **Verify**: run the whole `scripts/check` gate (fmt, build, clippy at
    pedantic with `-D warnings`, tests, feature combinations, headless
    examples, `cargo doc` with warnings denied, generated reference docs and
    man page current, semver, `scripts/check-docs` with CSpell, per-binary
@@ -47,8 +59,8 @@ the full pass line. Run all of it right before
    every commit you intend to land, not a hand-picked subset: `cargo doc`,
    the reference-docs diff and `check-docs` catch things clippy and the tests
    never see.
-7. **Record** user-visible changes in `CHANGELOG.md`.
-8. **Scan for private identifiers before each commit** (T931): run
+8. **Record** user-visible changes in `CHANGELOG.md`.
+9. **Scan for private identifiers before each commit** (T931): run
    `scripts/identifier-scan` (the tracked tree) and, when only part of the
    work is staged, `scripts/identifier-scan --staged`. A public repository
    holds no home paths (`/Users/<name>/`, `/home/<name>/`), personal

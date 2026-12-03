@@ -11632,7 +11632,7 @@ and T925, then T924, T926, T927 and T928; T923 and T929 last.
   generated keybinding reference shows the coverage figure;
   [`crates/vix-keymap-model/spec`](crates/vix-keymap-model/spec/index.md)
   links the table and cites the upstream files.
-- [ ] **T927 — Agent guide budgets and an owner check.** IntelliJ renders its
+- [x] **T927 — Agent guide budgets and an owner check.** (Done: `scripts/check-docs` check 8 reads each `.claude/skills/<name>/SKILL.md` front matter and fails on a missing `description`, one over 320 bytes, all over 4096 bytes, a `name` that is not the directory, a skill with no link in the new index `agents/skills.md`, or an index entry for a skill that is gone; `self_test_skills` runs first on planted skills (an oversize description, none, unlisted, a gone entry, fourteen that only overflow together, a folded description) and a mutant that skips the per-description test fails it. Budgets are Vix's own: the two skills' descriptions are 298 and 301 bytes. `agents/workflow.md` "The loop" step 2 is the owner check (search the crate map, specs and code; `Existing owner: …` or `Existing owner: none found (searched …)` in the commit body), also named in `AGENTS.md`'s checklist; `spec/test` "Agent skill budgets (T927)".) IntelliJ renders its
   agent guides from one source, limits each skill description to 160 bytes
   and all of them to 6 KiB, and asks for an owner check before a plan adds a
   responsibility. Acceptance: `scripts/check-docs` fails when a

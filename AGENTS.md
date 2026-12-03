@@ -237,6 +237,9 @@ guideline's sense.
 1. Read the owning crate's `spec/index.md` (or the cross-cutting root `spec/`);
    update it if intent is changing.
 2. Implement in the owning crate; keep editing logic out of `tui/src/ui.rs`.
+   Before a new crate, module or responsibility, search for an existing
+   owner and name it (or "none found") in the commit body
+   ([`agents/workflow.md`](agents/workflow.md), "The loop", step 2).
 3. Internationalize any new text (YAML key + `t!`).
    Worldwide target: no feature may favor the US/UK; standards, locales and
    conventions must serve every country, region and federation equitably
@@ -268,5 +271,6 @@ that name (see [`spec/agents-directory-name-is-lowercase/index.md`](spec/agents-
 
 - [`agents/conventions.md`](agents/conventions.md) — coding style and patterns.
 - [`agents/workflow.md`](agents/workflow.md) — the spec-driven workflow in detail.
+- [`agents/skills.md`](agents/skills.md) — the index of agent skills and their size budget.
 - [`agents/share/crate-map.md`](agents/share/crate-map.md) — every module and file.
 - [`agents/share/glossary.md`](agents/share/glossary.md) — shared terms.

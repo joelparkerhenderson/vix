@@ -281,6 +281,11 @@
           "notes": "the spec-driven workflow in detail"
         },
         {
+          "title": "agents/skills.md",
+          "url": "agents/skills.md",
+          "notes": "the agent skills index and its size budget"
+        },
+        {
           "title": "agents/share/glossary.md",
           "url": "agents/share/glossary.md",
           "notes": "shared terminology"
