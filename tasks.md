@@ -11848,7 +11848,8 @@ Tests that failed a full gate and passed alone; each is hunted to its cause
   e2e_tmux::an_image` failed after 30.48 s, timed out waiting for its first
   `Escape` to be read; with the new probe it passes. Stress: the six
   `e2e_tmux::` tests, 3 loops of 40 runs in parallel with 12 CPU burners,
-  load 25 to 40: 120 of 120 passed. Specs: [editor](crates/vix-editor/spec/index.md#the-graphics-probe-t935),
+  load 25 to 40: 120 of 120 passed; again after merging T893 (an idle
+  `vix` draws no frames), load 56 to 67: 120 of 120. Specs: [editor](crates/vix-editor/spec/index.md#the-graphics-probe-t935),
   [PDF](crates/vix-editor/spec/pdf/index.md), [test](spec/test/index.md#end-to-end-tests-wait-on-a-signal-t928).)
 
 ## Ideas backlog (unscoped)
