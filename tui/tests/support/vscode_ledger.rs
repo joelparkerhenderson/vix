@@ -21,6 +21,9 @@ pub const SUMMARY_START: &str = "<!-- vscode-ledger:start -->";
 /// See [`SUMMARY_START`].
 pub const SUMMARY_END: &str = "<!-- vscode-ledger:end -->";
 
+/// The `IntelliJ` upstream keymap table (T904, T926), from the repository root.
+pub const INTELLIJ_TABLE: &str = "crates/vix-keymap-model/spec/upstream/index.md";
+
 /// The cell that means "none".
 pub const NONE: &str = "—";
 
@@ -152,4 +155,32 @@ pub fn with_summary(doc: &str, summary: &str) -> Option<String> {
     let start = doc.find(SUMMARY_START)? + SUMMARY_START.len();
     let end = doc[start..].find(SUMMARY_END)? + start;
     Some(format!("{}\n\n{summary}\n{}", &doc[..start], &doc[end..]))
+}
+
+/// The rows of the `IntelliJ` upstream table: those whose `Keymap` is code.
+pub fn intellij_rows(text: &str) -> Vec<Row> {
+    tables(text)
+        .into_iter()
+        .filter(|r| r.get("Keymap").starts_with('`'))
+        .collect()
+}
+
+/// The coverage figure for `keymap` that the generated keybinding reference
+/// shows (T926): how many of the table's `IntelliJ` actions run from
+/// `IntelliJ`'s own key, from another key, or from no key.
+pub fn intellij_coverage(text: &str, keymap: &str) -> String {
+    let rows: Vec<Row> = intellij_rows(text)
+        .into_iter()
+        .filter(|r| r.code("Keymap") == Some(keymap))
+        .collect();
+    let count = |status: &str| rows.iter().filter(|r| r.get("Status") == status).count();
+    format!(
+        "**Parity with `IntelliJ`:** of the {} most-used `IntelliJ` actions in the \
+         [upstream parity table](../../{INTELLIJ_TABLE}), {} run from `IntelliJ`'s \
+         own key, {} from another key and {} have no key (T926).",
+        rows.len(),
+        count("same"),
+        count("different key"),
+        count("not bound"),
+    )
 }

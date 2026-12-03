@@ -360,17 +360,30 @@ These Helix features are not implemented in Vix yet:
   rather than extend the selection.
 - The block cursor and per-mode cursor shape.
 
-## Parity with upstream (T904)
+## Parity with upstream (T904, T926)
 
 The IntelliJ and VS Code keymaps promise those editors' default keys, so the
 promise is checked against the editors' own definitions:
-[Keymaps: parity with IntelliJ upstream](upstream/index.md) lists each
-IntelliJ action with its key at a pinned intellij-community commit, and the
+[Keymaps: parity with IntelliJ upstream](upstream/index.md) lists the 60
+most-used IntelliJ actions, each in both IntelliJ keymaps, with its key in
+IntelliJ's own keymap files at intellij-community commit `dbf3592016dc`
+(`platform/platform-resources/src/keymaps/$default.xml` for Windows and
+`Mac OS X 10.5+.xml` for macOS, which inherits the rest with `control` and
+`meta` swapped by `MacOSDefaultKeymap.kt`; Apache-2.0, recorded as facts,
+no XML copied), the Vix key and action, and a reason for every deviation; the
 key rows of the [VS Code migration ledger](../../../spec/vscode-migration/index.md)
 list each VS Code command with its keys in VS Code 1.144.0's default
 keybindings (vendored in `keymaps/`). `tui/tests/keymap_upstream.rs` fails
 when a listed Vix binding changes, when a VS Code key moves upstream, or when
-a deviation has no reason.
+a deviation has no reason; it also fails when the IntelliJ table covers
+fewer than 60 actions in either keymap, lists an action for one IntelliJ
+keymap only, or names a Vix action id Vix does not have. Each IntelliJ
+keymap's generated keybinding reference
+([Windows](../../../docs/reference/keybindings-intellij-windows.md),
+[macOS](../../../docs/reference/keybindings-intellij-macos.md)) ends with the
+table's coverage figure (how many actions run from IntelliJ's key, from
+another key, or from none), written by `list_commands --write` and checked
+by `keymap_upstream::the_keybinding_reference_shows_intellij_coverage`.
 
 ## As implemented in Vix
 

@@ -16,7 +16,8 @@
 //! tests, fuzz targets, ignored tests, translation completeness and allowlist
 //! sizes, read from the source tree as text). It also rewrites the VS Code
 //! migration ledger's summary in `docs/vix-for-visual-studio-code-users/`
-//! (T890), between its marker comments.
+//! (T890), between its marker comments, and gives each `IntelliJ` keymap's
+//! page its coverage figure from the upstream parity table (T926).
 //!
 //! Run with: `cargo run --example list_commands`            (print, as before)
 //!       or: `cargo run --example list_commands -- --write` (regenerate docs/reference/)
@@ -475,6 +476,16 @@ fn render_keymap_keybindings(keymap: &vix::keymap_model::Keymap) -> String {
         out,
         "**{total} bindings** (plus the shared bindings above)."
     );
+    if keymap.id.starts_with("intellij") {
+        let path = workspace_root().join(vscode_ledger::INTELLIJ_TABLE);
+        let table =
+            fs::read_to_string(&path).unwrap_or_else(|e| panic!("reading {}: {e}", path.display()));
+        let _ = writeln!(
+            out,
+            "\n{}",
+            vscode_ledger::intellij_coverage(&table, keymap.id)
+        );
+    }
     out
 }
 
