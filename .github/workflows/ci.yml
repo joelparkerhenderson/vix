@@ -273,6 +273,7 @@ jobs:
             scripts/test-flaky-hunt \
             scripts/test-test-impact \
             scripts/test-bench-editors \
+            scripts/test-bench-compare \
             scripts/test-bench-budgets; do
             echo "==> $t"
             sh "$t"

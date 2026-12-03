@@ -312,14 +312,41 @@ benchmark what runs once at startup or what is dominated by I/O. See
 [`docs/performance/index.md`](../../docs/performance/index.md) for one
 machine's baseline numbers.
 
-**Planned, not built (T900).** Everything above is measured from inside
-the process. An outside-in comparison is agreed as a task, from
-[the OpenIDEA lessons](../lessons/openidea/index.md): `scripts/bench-compare`
-(T900) launches the release `vix` and other editors on the same project and
-records first frame, ready, memory of the whole process tree, CPU and quit
-time, keeping every attempt and stating the machine, versions and cache state
-beside every published number. It will run on demand and never become a
-timing threshold in `scripts/check` or CI.
+Everything above is measured from inside the process. Two outside-in
+harnesses launch the real release binary instead, on demand only:
+
+- `scripts/bench-editors` (T744, T830) opens a fixed file in Vix and the other
+  terminal editors installed, in a 120 × 40 pseudo-terminal, and reports time
+  to first screen, memory and idle CPU.
+- `scripts/bench-compare` (T900, from [the OpenIDEA lessons](../lessons/openidea/index.md))
+  launches the apps listed in `scripts/bench-compare.toml` (each with its
+  command, readiness marker and quit command: `vix`, Helix, Neovim and, on
+  macOS, Zed) on one project, the same way for each, and records time to the
+  first frame that shows the project (screen text for a terminal app, the
+  first on-screen window for a GUI app), ready (the start of the first 2 s
+  in which the whole process tree used under 10% of one core), CPU until
+  ready, idle CPU, peak and final memory of every process the launch started
+  (language servers included) and time to quit. Apps run interleaved, the
+  order rotating each round, after warm-up rounds; every attempt, failed
+  ones included, is kept with its reason in `runs.json`, and `report.md`
+  gives median (min–max) and valid/attempted per metric with the machine,
+  load, versions, project, cache state and run count. An app whose instance
+  is already running (the data file's `single_instance` patterns, for an
+  app that would hand the launch to that instance) is refused, never
+  killed. No comparison number is published without those conditions
+  beside it.
+
+Both share `scripts/benchlib.py`, which samples a process tree from its
+launch (T887, below). `scripts/bench-editors` also judges its runs against
+budgets (T886, [below](#whole-app-budgets)). Their self-tests run in the gate
+and in hosted CI on fixture programs and planted numbers and judge no time:
+`scripts/test-bench-editors` (a child that allocates and frees 200 MiB
+before its first screen shows a peak of at least 200 MiB and a settled
+figure under it; a helper forked and gone between two timed scans is still
+counted; the budget verdicts on planted runs) and `scripts/test-bench-compare`
+(a fake app measured on every round, quit by signal and by keys; a crash and
+a timeout that each fail every attempt with the reason; an app already
+running refused and left running; rotation, warm-ups and the report).
 
 ### Criterion budgets
 
@@ -360,8 +387,8 @@ default) either way. It reports and never fails: exit 0 whatever the numbers,
 
 The budget checkers and the baseline report have self-tests on planted
 numbers (`scripts/test-bench-editors`, `scripts/test-bench-budgets`) that
-run in the `push` tier of `scripts/check` and in CI's `scripts-tests` job;
-they time nothing. No timing check runs in the gate or in hosted CI.
+run, with `scripts/test-bench-compare`, in the `push` tier of
+`scripts/check` and in CI's `scripts-tests` job; they time nothing. No timing check runs in the gate or in hosted CI.
 
 A benchmark shows how fast a path is; whether work stays off the input
 thread is a correctness property and gets a deterministic test instead. The
@@ -374,37 +401,54 @@ slot is process-wide.
 
 ### Whole-app budgets
 
-Built by T886; the method is borrowed from
-[VSRustium](../lessons/vsrustium/index.md). `scripts/bench-editors` measures
-the real binary from outside, and every run it writes with `--json` records
-the 1-minute load average at the start and end of each launch, the highest of
-them (`max_load_1m`) and the commit. The rules:
+Built by T886 and T887; T892 (the desktop GUIs) is not. The method is
+borrowed from [VSRustium](../lessons/vsrustium/index.md).
+`scripts/bench-editors` measures the real binary from outside, and every run
+it writes with `--json` records the 1-minute load average at the start and
+end of each launch, the highest of them (`max_load_1m`) and the commit. The
+rules:
 
-- Each outside-in case and metric (time to first screen, memory of the whole
-  process tree, idle CPU) has a budget and a noise margin in one budgets file
-  next to the harness, `scripts/bench-editors-budgets.json`: the budget is
+- Each outside-in case and metric (time to first screen, the peak and the
+  settled memory of the whole process tree, idle CPU) has a budget and a
+  noise margin in one budgets file next to the harness, `scripts/bench-editors-budgets.json`: the budget is
   the median of the published samples and the margin their spread (max − min),
   with a floor (2 ms, 1 MiB, 1 % of a core). `scripts/bench-editors --check
   RUN.json` reads a `--json` run (`--targets` or the comparison, whose Vix
   rows it reads) and exits 1 when a median is over its budget by more than its
   margin; `--propose-budgets RUN.json` prints a budgets file from a run by
-  the same rule.
+  the same rule. The memory metrics are `peak_rss_mib` and
+  `settled_rss_mib`, and where the system reports them
+  `peak_footprint_mib`/`settled_footprint_mib` (macOS) or
+  `peak_uss_mib`/`settled_uss_mib` (Linux); a run from before T887, which
+  has only `tree_rss_mib`, is judged on that figure as its peak and has no
+  settled figure. A metric the checker does not know is a file error.
 - A time measured on a loaded machine (1-minute load over the file's
   `load_limit_1m`, or no load recorded) is **no result**: it neither passes
   nor fails, and the run is repeated. Memory and idle CPU are judged at any
   load. Exit codes: 0 all within budget, 1 one over, 3 none over but a verdict
   withheld (no result, or a budgeted case the run did not measure), 2 a usage
   or file error.
+- Memory is sampled from the launch, including on each child's start and
+  exit, and the peak and the settled figure are reported apart (built, T887:
+  `scripts/benchlib.py`'s `TreeSampler`). It scans every 0.25 s from the
+  child's exec (before it, the child is a copy of the harness) and again on
+  every fork, exec and exit of a process of the tree (kqueue on macOS; on
+  Linux the tree's child lists are re-read every 10 ms). A scan reads every
+  live process once: resident size, CPU time and, on macOS, the footprint
+  (`proc_pid_rusage`'s `phys_footprint`, what Activity Monitor calls Memory),
+  on Linux the USS (`smaps_rollup`'s private lines). The peak is the largest
+  sum of one scan, the settled figure the last scan. A process once seen
+  counts while it lives even if it is re-parented, and its CPU after it
+  exits. A peak that lasts less than the gap between two scans can still
+  be missed; the editor process's own `ru_maxrss` from `wait4` is kept
+  beside it.
 - Timing checks run on a quiet machine by hand, never in `scripts/check` or
   hosted CI, where a check that fails at random gets ignored. The checker's
   own self-test, `scripts/test-bench-editors` on planted runs (within budget,
-  over budget, over budget on a loaded machine), does run in the gate.
+  over budget, over budget on a loaded machine) and on fixture children (the
+  memory sampling), does run in the gate.
 - A budget changes only with a new measurement in `docs/performance` in the
   same commit, made by the maintainer; raising one says what the cost bought.
-
-**Planned, not built (T887).** Memory is sampled from the fork, including on
-each child's start and exit, and the peak and the settled figure are reported
-apart. Today the sampling starts at the first screen.
 
 ## Repository invariants
 

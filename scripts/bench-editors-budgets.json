@@ -20,7 +20,7 @@
         "budget": 13.2,
         "margin": 14.3
       },
-      "tree_rss_mib": {
+      "peak_rss_mib": {
         "budget": 19.0,
         "margin": 1.0
       },
@@ -34,7 +34,7 @@
         "budget": 60.1,
         "margin": 106.9
       },
-      "tree_rss_mib": {
+      "peak_rss_mib": {
         "budget": 35.6,
         "margin": 1.0
       },
@@ -48,7 +48,7 @@
         "budget": 80.1,
         "margin": 17.3
       },
-      "tree_rss_mib": {
+      "peak_rss_mib": {
         "budget": 127.2,
         "margin": 1.0
       },
@@ -62,7 +62,7 @@
         "budget": 14.6,
         "margin": 6.8
       },
-      "tree_rss_mib": {
+      "peak_rss_mib": {
         "budget": 20.9,
         "margin": 1.0
       },

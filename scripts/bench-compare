@@ -1,0 +1,641 @@
+#!/usr/bin/env python3
+"""Outside-in comparison of Vix and other editors on the same project (T900).
+
+Launches each app listed in the apps file (scripts/bench-compare.toml by
+default) on one project, from the outside and the same way for each, and
+measures what a user waits for:
+
+* first frame: from just before the launch until the frame that shows the
+  project: a screen-text marker for terminal editors (run in a 120 x 40
+  pseudo-terminal that answers terminal queries), the first on-screen window
+  of the launched process tree for GUI apps (its title must contain the
+  marker when the system lets the title be read);
+* ready: the start of the first --quiet seconds after the first frame in
+  which the whole process tree used under --ready-cpu percent of one core;
+  CPU until ready is the CPU time the tree used from launch to then;
+* idle CPU: the tree's CPU over --idle seconds after ready, with no input;
+* memory: resident memory (RSS) summed over every process the launch started,
+  language servers included, sampled from the launch every 0.25 s and on
+  every start and exit of one of them (scripts/benchlib.py, T887): the peak
+  and the final figure (the last scan before quitting); beside it USS on
+  Linux and footprint (phys_footprint) on macOS, which reports no USS;
+* quit: from sending the app's quit command (its last key) until every
+  process of the tree has exited.
+
+Scans are 0.25 s apart, plus one at the first frame and one on every start
+and exit, so ready is the time of a scan: when the tree is already quiet at
+the first frame, ready equals the first frame.
+
+Apps run interleaved: each round runs every app once, the order rotating by
+one app per round, after --warmups rounds that are kept but not summarized.
+Every attempt, failed ones included, is kept with its reason in
+OUT/runs.json, and OUT/report.md gives median (min-max) and valid/attempted
+per metric with the machine, load, versions, project, cache state and run
+count. An app with an instance already running (its "single_instance"
+command-line patterns) is refused, never killed: a GUI app would hand the
+project to that instance. A missing app is skipped and reported.
+
+Each app runs with HOME and the XDG directories pointed at a fresh temporary
+directory and its user configuration disabled where the app allows it, in
+the project directory. The project is used where it is, so pick one an
+editor may write state into (a scratch clone).
+
+Usage:
+    scripts/bench-compare --project DIR [--file REL] [--marker TEXT]
+        [--apps FILE] [--runs N] [--warmups N] [--out DIR] [APP ...]
+
+Nothing here runs in scripts/check or hosted CI: timing on a shared machine
+is not a gate (spec/test "Benchmarking"). scripts/test-bench-compare drives
+fake apps through it and judges no time.
+See docs/performance/index.md, "Outside-in comparison (T900)".
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import re
+import select
+import shutil
+import signal
+import subprocess
+import sys
+import tempfile
+import time
+from pathlib import Path
+
+sys.dont_write_bytecode = True
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from benchlib import (  # noqa: E402  (the path is set just above)
+    MIB, TerminalAnswerer, TreeSampler, cpu_between, fmt, kill_tree, machine,
+    screen_text, spawn_in_pty, summarize, window_lister,
+)
+
+try:
+    import tomllib
+except ImportError:  # Python < 3.11
+    tomllib = None
+
+ROWS, COLS = 40, 120
+REPO = Path(__file__).resolve().parent.parent
+DEFAULT_APPS = Path(__file__).resolve().parent / "bench-compare.toml"
+SAMPLE_INTERVAL = 0.25
+KEY_PAUSE = 0.1  # seconds between the parts of a quit given as a list
+
+# (JSON key, report title, digits) of the summarized metrics, in report order.
+METRICS = [
+    ("first_frame_ms", "First frame, ms", 1),
+    ("ready_ms", "Ready, ms", 0),
+    ("cpu_until_ready_s", "CPU until ready, s", 2),
+    ("idle_cpu_pct", "Idle CPU, %", 1),
+    ("peak_rss_mib", "Peak RSS, MiB", 1),
+    ("final_rss_mib", "Final RSS, MiB", 1),
+    ("peak_uss_mib", "Peak USS, MiB", 1),
+    ("final_uss_mib", "Final USS, MiB", 1),
+    ("peak_footprint_mib", "Peak footprint, MiB", 1),
+    ("final_footprint_mib", "Final footprint, MiB", 1),
+    ("quit_ms", "Quit, ms", 1),
+    ("processes", "Processes", 0),
+]
+
+
+def vix_bin() -> str:
+    """The Vix binary under test."""
+    return os.environ.get("VIX_BIN", str(REPO / "target" / "release" / "vix"))
+
+
+class Fail(Exception):
+    """An attempt that failed, with the reason kept in the results."""
+
+    def __init__(self, reason: str) -> None:
+        super().__init__(reason)
+        self.partial: dict = {}
+
+
+def expand(value, subs: dict[str, str]):
+    """Fill {placeholders} in a string or a list of strings."""
+    if isinstance(value, list):
+        return [expand(v, subs) for v in value]
+    if isinstance(value, str):
+        for k, v in subs.items():
+            value = value.replace("{" + k + "}", v)
+    return value
+
+
+def usage_error(message: str) -> None:
+    """Exit 2, as argparse does for a usage error."""
+    print(f"bench-compare: {message}", file=sys.stderr)
+    raise SystemExit(2)
+
+
+def load_apps(path: Path) -> list[dict]:
+    """The [[app]] tables of the apps file, checked."""
+    if tomllib is None:
+        usage_error("needs Python 3.11 or later (tomllib)")
+    data = tomllib.loads(path.read_text())
+    apps = data.get("app", [])
+    names = set()
+    for a in apps:
+        for key in ("name", "kind", "command", "marker", "quit"):
+            if key not in a:
+                usage_error(f"{path}: app {a.get('name', '?')} has no {key}")
+        if a["kind"] not in ("terminal", "gui"):
+            usage_error(f"{path}: app {a['name']}: kind is terminal or gui")
+        q = a["quit"]
+        if ("keys" in q) == ("signal" in q):
+            usage_error(f"{path}: app {a['name']}: quit has keys or a signal")
+        if a["name"] in names:
+            usage_error(f"{path}: app {a['name']} is listed twice")
+        names.add(a["name"])
+    return apps
+
+
+def default_marker(path: Path) -> str:
+    """A word of six letters or more from the first lines of the file that
+    are not markup (an HTML tag, an image or a badge)."""
+    try:
+        lines = path.read_text(errors="replace").splitlines()[:20]
+    except OSError:
+        return path.name
+    for line in lines:
+        if line.lstrip().startswith(("<", "[!", "![")):
+            continue
+        m = re.search(r"[A-Za-z]{6,}", line)
+        if m:
+            return m.group(0)
+    return path.name
+
+
+def running_instances(patterns: list[str]) -> list[tuple[int, str]]:
+    """Processes other than this one whose command line contains one of the
+    patterns (this run's own launches are gone by the time it asks)."""
+    if not patterns:
+        return []
+    out = subprocess.run(["ps", "-A", "-o", "pid=,command="], capture_output=True,
+                         text=True, check=False).stdout
+    found = []
+    me = os.getpid()
+    for line in out.splitlines():
+        parts = line.strip().split(None, 1)
+        if len(parts) != 2 or not parts[0].isdigit() or int(parts[0]) == me:
+            continue
+        if any(p in parts[1] for p in patterns):
+            found.append((int(parts[0]), parts[1]))
+    return found
+
+
+def app_env(home: Path) -> dict[str, str]:
+    """A clean environment rooted at a throwaway HOME."""
+    env = {
+        "PATH": os.environ.get("PATH", "/usr/bin:/bin"),
+        "HOME": str(home),
+        "XDG_CONFIG_HOME": str(home / ".config"),
+        "XDG_DATA_HOME": str(home / ".local" / "share"),
+        "XDG_STATE_HOME": str(home / ".local" / "state"),
+        "XDG_CACHE_HOME": str(home / ".cache"),
+        "TERM": "xterm-256color",
+        "COLORTERM": "truecolor",
+        "LANG": "en_US.UTF-8",
+        "LC_ALL": "en_US.UTF-8",
+    }
+    if "TMPDIR" in os.environ:
+        env["TMPDIR"] = os.environ["TMPDIR"]
+    return env
+
+
+def exit_reason(status: int | None) -> str:
+    """'exited with status N' or 'killed by signal N' for a waitpid status."""
+    if status is None:
+        return "exited"
+    if os.WIFSIGNALED(status):
+        return f"killed by signal {os.WTERMSIG(status)}"
+    return f"exited with status {os.WEXITSTATUS(status)}"
+
+
+class Launch:
+    """One launched app: its root process, its terminal (or none) and its
+    sampler."""
+
+    def __init__(self, app: dict, argv: list[str], env: dict[str, str],
+                 cwd: Path) -> None:
+        self.app = app
+        self.fd = None
+        self.status = None  # waitpid status once reaped
+        self.t0 = time.perf_counter()
+        if app["kind"] == "terminal":
+            self.pid, self.fd = spawn_in_pty(argv, env, cwd, ROWS, COLS)
+        else:
+            proc = subprocess.Popen(argv, env=env, cwd=cwd, stdin=subprocess.DEVNULL,
+                                    stdout=subprocess.DEVNULL,
+                                    stderr=subprocess.DEVNULL, start_new_session=True)
+            self.pid = proc.pid
+        self.sampler = TreeSampler(self.pid, self.t0, SAMPLE_INTERVAL)
+        self.raw = bytearray()
+        self.term = TerminalAnswerer()
+
+    def now(self) -> float:
+        """Seconds since the launch."""
+        return time.perf_counter() - self.t0
+
+    def reap(self) -> bool:
+        """Whether the root process has exited (reaping it if so)."""
+        if self.status is None:
+            try:
+                pid, status = os.waitpid(self.pid, os.WNOHANG)
+            except ChildProcessError:
+                return True
+            if pid == 0:
+                return False
+            self.status = status
+        return True
+
+    def step(self, limit: float) -> None:
+        """Wait up to `limit` seconds for output or a due scan."""
+        fds = self.sampler.fds() + ([self.fd] if self.fd is not None else [])
+        wait = max(0.0, min(limit, 0.02, self.sampler.wait_hint(time.perf_counter())))
+        if fds:
+            ready, _, _ = select.select(fds, [], [], wait)
+        else:
+            time.sleep(wait)
+            ready = []
+        self.sampler.service(ready)
+        if self.fd is not None and self.fd in ready:
+            try:
+                data = os.read(self.fd, 65536)
+            except OSError:
+                data = b""
+            if data:
+                self.raw += data
+                self.term.feed(self.fd, self.raw)
+                if len(self.raw) > 4 * MIB:  # keep the tail
+                    del self.raw[: len(self.raw) - MIB]
+                    self.term.reset()
+
+    def shows(self, marker: str, windows) -> str | None:
+        """How the project is shown, or None if it is not yet."""
+        if self.app["kind"] == "terminal":
+            return "marker" if marker.encode() in screen_text(self.raw) else None
+        found = windows.windows(self.sampler.pids() | {self.pid})
+        if any(title is not None and marker in title for _, title in found):
+            return "window title"
+        if found and all(title is None for _, title in found):
+            return "window (title unreadable)"
+        return None
+
+    def stop(self) -> None:
+        """Kill whatever of this launch is left (only processes it started)."""
+        kill_tree(self.sampler.pids() | ({self.pid} if self.status is None else set()),
+                  signal.SIGKILL)
+        deadline = time.perf_counter() + 5
+        while not self.reap() and time.perf_counter() < deadline:
+            time.sleep(0.01)
+        if self.fd is not None:
+            try:
+                os.close(self.fd)
+            except OSError:
+                pass
+            self.fd = None
+        self.sampler.close()
+
+
+def find_ready(scans: list, first: float, quiet: float, ready_cpu: float):
+    """The first scan after the first frame that starts `quiet` seconds in
+    which the tree used under `ready_cpu` percent of one core, or None."""
+    last = scans[-1]
+    for s in scans:
+        if s.t < first:
+            continue
+        if last.t - s.t < quiet:
+            return None
+        e = next(e for e in scans if e.t >= s.t + quiet)
+        if 100.0 * (e.cpu - s.cpu) / (e.t - s.t) < ready_cpu:
+            return s
+    return None
+
+
+def attempt(app: dict, argv: list[str], env: dict[str, str], cwd: Path,
+            marker: str, args: argparse.Namespace, windows) -> dict:
+    """One launch, measured; raises Fail with the reason when it fails."""
+    run = Launch(app, argv, env, cwd)
+    rec: dict = {}
+    try:
+        timeout = float(app.get("timeout", args.timeout))
+        while True:  # first frame
+            shown = run.shows(marker, windows)
+            if shown:
+                rec["first_frame_ms"] = run.now() * 1000
+                rec["shown_by"] = shown
+                # A scan at the frame, so a quiet window can start there.
+                run.sampler.scan("frame")
+                break
+            if run.reap():
+                raise Fail(f"{exit_reason(run.status)} before the first frame")
+            if run.now() > timeout:
+                raise Fail(f"no first frame within {timeout:g} s")
+            run.step(0.02)
+        first = run.sampler.scans[-1].t
+        ready_timeout = float(app.get("ready_timeout", args.ready_timeout))
+        ready = None
+        while ready is None:  # ready
+            if run.reap():
+                raise Fail(f"{exit_reason(run.status)} before it was ready")
+            if run.now() > ready_timeout:
+                raise Fail(f"not ready (under {args.ready_cpu:g}% of a core for "
+                           f"{args.quiet:g} s) within {ready_timeout:g} s")
+            run.step(0.05)
+            ready = find_ready(run.sampler.scans, first, args.quiet, args.ready_cpu)
+        rec["ready_ms"] = ready.t * 1000
+        rec["cpu_until_ready_s"] = ready.cpu
+        idle_start = run.now()
+        while run.now() < idle_start + args.idle:  # idle
+            if run.reap():
+                raise Fail(f"{exit_reason(run.status)} while idle")
+            run.step(idle_start + args.idle - run.now())
+        final = run.sampler.scan("final")
+        rec["idle_cpu_pct"] = cpu_between(run.sampler.scans, idle_start, final.t)
+        summary = run.sampler.summary()
+        rec["peak_rss_mib"] = summary["peak_rss_mib"]
+        rec["final_rss_mib"] = summary["settled_rss_mib"]
+        for kind in ("uss", "footprint"):
+            if f"peak_{kind}_mib" in summary:
+                rec[f"peak_{kind}_mib"] = summary[f"peak_{kind}_mib"]
+                rec[f"final_{kind}_mib"] = summary[f"settled_{kind}_mib"]
+        rec["processes"] = summary["processes"]
+        quit_cmd = app["quit"]  # quit
+        q0 = time.perf_counter()
+        if "keys" in quit_cmd:
+            if run.fd is None:
+                raise Fail("quit keys given for an app without a terminal")
+            keys = quit_cmd["keys"]
+            for i, chunk in enumerate([keys] if isinstance(keys, str) else keys):
+                if i:  # a pause, so Escape and what follows stay two keys
+                    pause = time.perf_counter() + KEY_PAUSE
+                    while time.perf_counter() < pause:
+                        run.step(pause - time.perf_counter())
+                os.write(run.fd, chunk.encode())
+                q0 = time.perf_counter()  # quit time runs from the last key
+        else:
+            os.kill(run.pid, getattr(signal, "SIG" + quit_cmd["signal"]))
+        quit_timeout = float(app.get("quit_timeout", args.quit_timeout))
+        while True:
+            run.step(0.01)
+            if run.reap():
+                run.sampler.scan("exit")
+                if not run.sampler.pids():
+                    break
+            if time.perf_counter() - q0 > quit_timeout:
+                raise Fail(f"did not quit within {quit_timeout:g} s")
+        rec["quit_ms"] = (time.perf_counter() - q0) * 1000
+        rec["exit"] = exit_reason(run.status)
+        return rec
+    except Fail as e:
+        rec.setdefault("processes", run.sampler.summary().get("processes"))
+        e.partial = rec
+        raise
+    finally:
+        rec["scans"] = [s.as_dict() for s in run.sampler.scans]
+        run.stop()
+
+
+def version_of(app: dict, subs: dict[str, str]) -> str:
+    """The first line of an app's version output."""
+    cmd = expand(app.get("version"), subs)
+    if not cmd:
+        return "unknown (no version command)"
+    try:
+        out = subprocess.run(cmd, capture_output=True, text=True, timeout=20,
+                             check=False)
+    except (OSError, subprocess.TimeoutExpired) as e:
+        return f"unknown ({e})"
+    text = (out.stdout or out.stderr).strip().splitlines()
+    return text[0].strip() if text else "unknown"
+
+
+def project_info(project: Path) -> dict:
+    """Name, commit and size of the project."""
+    info = {"name": project.name}
+    git = ["git", "-C", str(project)]
+    head = subprocess.run(git + ["rev-parse", "HEAD"], capture_output=True,
+                          text=True, check=False)
+    if head.returncode == 0:
+        info["commit"] = head.stdout.strip()
+        files = subprocess.run(git + ["ls-files"], capture_output=True, text=True,
+                               check=False).stdout.splitlines()
+        info["tracked files"] = str(len(files))
+    return info
+
+
+def report(results: dict) -> str:
+    """The Markdown report of a run."""
+    lines = [f"# bench-compare, {results['date']}", "", "Conditions:", ""]
+    m = results["machine"]
+    lines.append("- Machine: " + ", ".join(f"{k} {v}" for k, v in m.items()
+                                           if k != "load"))
+    lines.append(f"- Load average (1, 5, 15 min): {results['load_before']} before, "
+                 f"{results['load_after']} after")
+    p = results["project"]
+    lines.append("- Project: " + ", ".join(f"{k} {v}" for k, v in p.items())
+                 + f"; opened file `{results['file']}`, marker `{results['marker']}`")
+    lines.append(f"- Cache: {results['cache']}")
+    lines.append(f"- Runs: {results['runs']} per app after {results['warmups']} "
+                 "warm-up round(s), interleaved in rotating order")
+    lines.append(f"- Ready: under {results['ready_cpu']:g}% of one core for "
+                 f"{results['quiet']:g} s; idle CPU over {results['idle']:g} s after ready")
+    lines.append("- Terminal apps: a 120 x 40 pseudo-terminal answering terminal "
+                 "queries; every app with a fresh HOME")
+    for name, v in results["versions"].items():
+        lines.append(f"- {name}: {v}; `{' '.join(results['commands'][name])}`")
+    if results["missing"]:
+        lines.append("- Not installed (skipped): " + ", ".join(results["missing"]))
+    for name, why in results["refused"].items():
+        lines.append(f"- Refused: {name}: {why}")
+    lines.append("")
+    measured = [n for n in results["versions"] if n not in results["refused"]]
+    present = [(k, t, d) for k, t, d in METRICS
+               if any(a.get(k) is not None for a in results["attempts"])]
+    if measured:
+        lines += ["Each cell is median (min–max) over the valid runs, then "
+                  "valid/attempted.", ""]
+        lines.append("| App | " + " | ".join(t for _, t, _ in present) + " |")
+        lines.append("| --- | " + " | ".join("---" for _ in present) + " |")
+        for name in measured:
+            runs = [a for a in results["attempts"]
+                    if a["app"] == name and not a["warmup"]]
+            cells = []
+            for key, _, digits in present:
+                s = summarize([a.get(key) for a in runs if a["status"] == "valid"])
+                cells.append(f"{fmt(s, digits)}, {s['n']}/{len(runs)}")
+            lines.append(f"| {name} | " + " | ".join(cells) + " |")
+        lines.append("")
+    failed = [a for a in results["attempts"] if a["status"] != "valid"]
+    if failed:
+        lines += ["Attempts that did not count:", ""]
+        for a in failed:
+            tag = "warm-up" if a["warmup"] else f"round {a['round']}"
+            lines.append(f"- {a['app']}, {tag}: {a['status']}: {a['reason']}")
+    else:
+        lines.append("Every attempt was valid.")
+    lines.append("")
+    return "\n".join(lines)
+
+
+def prepare(apps: list[dict], project: Path, target: Path, marker: str, tmp: str,
+            results: dict, windows) -> list[dict]:
+    """The apps that can run here, each with its command and environment."""
+    live = []
+    for app in apps:
+        platforms = app.get("platforms")
+        if platforms and not any(sys.platform.startswith(p) for p in platforms):
+            results["missing"].append(f"{app['name']} (not on {sys.platform})")
+            continue
+        home = Path(tmp) / f"home-{app['name']}"
+        home.mkdir()
+        (home / "empty.toml").write_text("")
+        subs = {"vix": vix_bin(), "project": str(project), "file": str(target),
+                "home": str(home), "project_name": project.name, "marker": marker}
+        argv = expand(app["command"], subs)
+        exe = argv[0] if "/" in argv[0] else shutil.which(argv[0])
+        if not exe or not Path(exe).exists():
+            results["missing"].append(app["name"])
+            continue
+        if app["kind"] == "gui" and windows is None:
+            results["missing"].append(f"{app['name']} (no window list on {sys.platform})")
+            continue
+        results["versions"][app["name"]] = version_of(app, subs)
+        results["commands"][app["name"]] = [
+            a.replace(tmp, "$TMP").replace(str(project), "$PROJECT")
+            .replace(str(REPO), "$REPO") for a in argv]
+        live.append({"app": app, "argv": argv, "env": app_env(home),
+                     "marker": expand(app["marker"], subs)})
+    return live
+
+
+def run_rounds(live: list[dict], project: Path, args: argparse.Namespace,
+               results: dict, windows) -> None:
+    """Every round, every app once, in rotating order."""
+    for r in range(args.warmups + args.runs):
+        k = r % len(live) if live else 0
+        for entry in live[k:] + live[:k]:
+            app = entry["app"]
+            name = app["name"]
+            if name in results["refused"]:
+                continue
+            rec: dict = {"app": name, "round": r + 1 - args.warmups,
+                         "warmup": r < args.warmups}
+            try:
+                rec["load1"] = round(os.getloadavg()[0], 2)
+            except OSError:
+                pass
+            others = running_instances(app.get("single_instance", []))
+            if others:
+                pid, cmd = others[0]
+                why = (f"an instance is already running (pid {pid}: {cmd[:80]}); "
+                       "close it and run again: bench-compare never stops it")
+                results["refused"][name] = why
+                rec.update(status="refused", reason=why)
+                results["attempts"].append(rec)
+                print(f"  {name:10} refused: {why}", flush=True)
+                continue
+            try:
+                rec.update(attempt(app, entry["argv"], entry["env"], project,
+                                   entry["marker"], args, windows))
+                rec.update(status="valid", reason="")
+            except Fail as e:
+                rec.update(e.partial)
+                rec.update(status="failed", reason=str(e))
+            results["attempts"].append(rec)
+            tag = "warm-up" if rec["warmup"] else f"round {rec['round']}"
+            if rec["status"] == "valid":
+                print(f"  {name:10} {tag:>8}: frame {rec['first_frame_ms']:.1f} ms, "
+                      f"ready {rec['ready_ms']:.0f} ms, peak "
+                      f"{rec['peak_rss_mib']:.1f} MiB, quit {rec['quit_ms']:.1f} ms",
+                      flush=True)
+            else:
+                print(f"  {name:10} {tag:>8}: FAILED: {rec['reason']}", flush=True)
+
+
+def main() -> int:
+    """Run the comparison; write runs.json and report.md."""
+    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    ap.add_argument("--project", required=True, help="the project directory")
+    ap.add_argument("--file", default="README.md",
+                    help="file to open, relative to the project (default README.md)")
+    ap.add_argument("--marker", help="text that shows the project is on screen "
+                    "(default: a word from the file's first lines)")
+    ap.add_argument("--apps", default=str(DEFAULT_APPS), help="the apps file")
+    ap.add_argument("--runs", type=int, default=5, help="measured rounds")
+    ap.add_argument("--warmups", type=int, default=1, help="discarded rounds first")
+    ap.add_argument("--timeout", type=float, default=60.0,
+                    help="seconds to the first frame before an attempt fails")
+    ap.add_argument("--ready-timeout", type=float, default=120.0,
+                    help="seconds from launch to ready before an attempt fails")
+    ap.add_argument("--ready-cpu", type=float, default=10.0,
+                    help="percent of one core under which the tree is quiet")
+    ap.add_argument("--quiet", type=float, default=2.0,
+                    help="seconds the tree must stay quiet to be ready")
+    ap.add_argument("--idle", type=float, default=5.0,
+                    help="seconds of idle CPU measured after ready")
+    ap.add_argument("--quit-timeout", type=float, default=10.0,
+                    help="seconds to quit before an attempt fails")
+    ap.add_argument("--cache", default="warm",
+                    help="the cache state to report (this script never purges "
+                         "the OS file cache)")
+    ap.add_argument("--out", help="results directory (default "
+                    "target/bench-compare/DATE-TIME)")
+    ap.add_argument("only", nargs="*", metavar="APP", help="limit to these apps")
+    args = ap.parse_args()
+    if args.runs < 1 or args.warmups < 0:
+        ap.error("--runs must be at least 1 and --warmups at least 0")
+    project = Path(args.project).resolve()
+    target = project / args.file
+    if not project.is_dir() or not target.is_file():
+        ap.error(f"no file {args.file} in project {project}")
+    marker = args.marker or default_marker(target)
+    out = Path(args.out) if args.out else (
+        REPO / "target" / "bench-compare" / time.strftime("%Y%m%d-%H%M%S"))
+    apps = load_apps(Path(args.apps))
+    if args.only:
+        unknown = set(args.only) - {a["name"] for a in apps}
+        if unknown:
+            ap.error(f"not in {args.apps}: {', '.join(sorted(unknown))}")
+        apps = [a for a in apps if a["name"] in args.only]
+    out.mkdir(parents=True, exist_ok=True)
+
+    results: dict = {
+        "date": time.strftime("%Y-%m-%d %H:%M:%S %z"),
+        "machine": machine(),
+        "project": project_info(project),
+        "file": args.file,
+        "marker": marker,
+        "cache": f"{args.cache} (OS file cache not purged; {args.warmups} "
+                 "warm-up round(s) discarded)",
+        "runs": args.runs, "warmups": args.warmups,
+        "ready_cpu": args.ready_cpu, "quiet": args.quiet, "idle": args.idle,
+        "versions": {}, "commands": {}, "missing": [], "refused": {},
+        "attempts": [],
+    }
+    results["load_before"] = results["machine"].get("load", "unknown")
+    windows = window_lister()
+    with tempfile.TemporaryDirectory(prefix="vix-bench-compare.") as tmp:
+        live = prepare(apps, project, target, marker, tmp, results, windows)
+        print("Machine:", ", ".join(f"{k}: {v}" for k, v in results["machine"].items()))
+        print("Missing (skipped):", ", ".join(results["missing"]) or "none")
+        for n, v in results["versions"].items():
+            print(f"  {n}: {v}")
+        run_rounds(live, project, args, results, windows)
+    try:
+        results["load_after"] = " ".join(f"{x:.1f}" for x in os.getloadavg())
+    except OSError:
+        results["load_after"] = "unknown"
+    (out / "runs.json").write_text(json.dumps(results, indent=1) + "\n")
+    text = report(results)
+    (out / "report.md").write_text(text)
+    print()
+    print(text)
+    print(f"Results: {out}/runs.json and {out}/report.md")
+    return 1 if any(a["status"] != "valid" for a in results["attempts"]) else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

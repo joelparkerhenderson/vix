@@ -1,19 +1,41 @@
 #!/bin/sh
-# Tests for scripts/bench-editors --check and --propose-budgets (T886,
-# spec/test "Whole-app budgets").
+# Tests for scripts/bench-editors (spec/test "Whole-app budgets"): its memory
+# sampling from the launch (T887) and its --check and --propose-budgets
+# (T886).
 #
 #     scripts/test-bench-editors
 #
-# Times nothing and starts no editor: it plants --json runs and a budgets file
-# in a temporary directory and checks the verdicts and exit codes. A run within
-# budget exits 0; a time over budget exits 1; the same time over budget on a
-# machine whose 1-minute load went over the limit is "no result" (exit 3, not
-# a pass or a fail), and so is a run with no load recorded; memory and idle
-# CPU over budget fail at any load; a budgeted case missing from the run is
-# "not measured"; the comparison format (runs per editor) is read for Vix;
+# No editor, no build, no network, and no time is judged. Nothing outside a
+# temp directory is touched. Part of the push tier of scripts/check and of
+# CI's scripts-tests job.
+#
+# Budgets (T886): it plants --json runs and a budgets file and checks the
+# verdicts and exit codes. A run within budget exits 0; a time over budget
+# exits 1; the same time over budget on a machine whose 1-minute load went
+# over the limit is "no result" (exit 3, not a pass or a fail), and so is a
+# run with no load recorded; memory (peak and settled) and idle CPU over
+# budget fail at any load; a budgeted case missing from the run is "not
+# measured"; the comparison format (runs per editor) is read for Vix; a run
+# from before T887 (tree_rss_mib, no settled figure) is judged on its tree
+# figure as the peak; an unknown metric in the budgets is a file error;
 # --propose-budgets turns a run into a budgets file that run passes; and the
-# checked-in budgets file parses. Part of the push tier of scripts/check.
+# checked-in budgets file parses.
+#
+# Memory sampling (T887): a fixture program stands in for an editor in the
+# harness's pseudo-terminal, and the test proves that the process tree is
+# sampled from the launch, not from the first screen:
+#
+# * a child that allocates and frees 200 MiB before its first screen shows a
+#   peak of at least 200 MiB and a settled figure under it (RSS, and on macOS
+#   the footprint too);
+# * a child that forks a helper which exits again between two timed scans
+#   (the timer is set to 60 s, so no timed scan falls in the helper's life)
+#   is still counted: a scan taken on the fork shows two processes.
+#
+# The fixture's pauses only give the sampler something to see; nothing is
+# timed.
 set -u
+
 
 src=$(cd "$(dirname "$0")" && pwd)
 bench="$src/bench-editors"
@@ -45,7 +67,8 @@ cat >"$work/budgets.json" <<'E'
   "cases": {
     "empty workspace": {
       "first_screen_ms": {"budget": 20.0, "margin": 5.0},
-      "tree_rss_mib": {"budget": 20.0, "margin": 1.0},
+      "peak_rss_mib": {"budget": 20.0, "margin": 1.0},
+      "settled_rss_mib": {"budget": 20.0, "margin": 1.0},
       "idle_cpu_pct": {"budget": 0.0, "margin": 1.0}
     }
   }
@@ -60,9 +83,9 @@ plant() {
 {
   "date": "2026-12-02", "commit": "abcd1234", $top
   "runs": {"empty workspace": [
-    {"first_screen_ms": $2, "tree_rss_mib": $3, "idle_cpu_pct": $4, "load_1m": $load},
-    {"first_screen_ms": $2, "tree_rss_mib": $3, "idle_cpu_pct": $4, "load_1m": $load},
-    {"first_screen_ms": $2, "tree_rss_mib": $3, "idle_cpu_pct": $4, "load_1m": $load}
+    {"first_screen_ms": $2, "peak_rss_mib": $3, "settled_rss_mib": $3, "idle_cpu_pct": $4, "load_1m": $load},
+    {"first_screen_ms": $2, "peak_rss_mib": $3, "settled_rss_mib": $3, "idle_cpu_pct": $4, "load_1m": $load},
+    {"first_screen_ms": $2, "peak_rss_mib": $3, "settled_rss_mib": $3, "idle_cpu_pct": $4, "load_1m": $load}
   ]}
 }
 E
@@ -88,11 +111,11 @@ status "a time over budget on a loaded machine is no result" 3 "$(check loaded)"
 has "loaded: no result, with the load" "$work/loaded.out" "no result .*first_screen_ms.*load reached 25.0, over 10"
 hasnt "loaded: the time neither fails" "$work/loaded.out" "over .*first_screen_ms"
 hasnt "loaded: nor passes" "$work/loaded.out" "ok .*first_screen_ms"
-has "loaded: memory still judged" "$work/loaded.out" "ok .*tree_rss_mib"
+has "loaded: memory still judged" "$work/loaded.out" "ok .*peak_rss_mib"
 
 plant fat 40.0 30.0 5.0 25.0
 status "memory and idle CPU over budget fail at any load" 1 "$(check fat)"
-has "loaded: memory over budget" "$work/fat.out" "over .*tree_rss_mib: median 30.0"
+has "loaded: memory over budget" "$work/fat.out" "over .*peak_rss_mib: median 30.0"
 has "loaded: idle CPU over budget" "$work/fat.out" "over .*idle_cpu_pct: median 5.0"
 has "loaded: the time is still no result" "$work/fat.out" "no result .*first_screen_ms"
 
@@ -105,7 +128,7 @@ status "at budget plus margin, and a load at the limit, still passes" 0 "$(check
 
 cat >"$work/norender.json" <<'E'
 {"max_load_1m": 1.0, "runs": {"empty workspace": [
-  {"first_screen_ms": null, "tree_rss_mib": 20.0, "idle_cpu_pct": 0.0, "load_1m": 1.0}
+  {"first_screen_ms": null, "peak_rss_mib": 20.0, "settled_rss_mib": 20.0, "idle_cpu_pct": 0.0, "load_1m": 1.0}
 ]}}
 E
 status "a case that never rendered fails" 1 "$(check norender)"
@@ -113,7 +136,7 @@ has "never rendered: said so" "$work/norender.out" "no valid sample in 1 run"
 
 cat >"$work/other.json" <<'E'
 {"max_load_1m": 1.0, "runs": {"10k-line .rs": [
-  {"first_screen_ms": 40.0, "tree_rss_mib": 33.0, "idle_cpu_pct": 0.0, "load_1m": 1.0}
+  {"first_screen_ms": 40.0, "peak_rss_mib": 33.0, "settled_rss_mib": 33.0, "idle_cpu_pct": 0.0, "load_1m": 1.0}
 ]}}
 E
 status "a budgeted case missing from the run is withheld" 3 "$(check other)"
@@ -122,12 +145,37 @@ has "missing case: not measured" "$work/other.out" "not measured .*empty workspa
 cat >"$work/compare.json" <<'E'
 {"max_load_1m": 1.0, "runs": {
   "nano": {"empty workspace": {"argv": [], "runs": [
-    {"first_screen_ms": 99.0, "tree_rss_mib": 99.0, "idle_cpu_pct": 9.0, "load_1m": 1.0}]}},
+    {"first_screen_ms": 99.0, "peak_rss_mib": 99.0, "settled_rss_mib": 99.0, "idle_cpu_pct": 9.0, "load_1m": 1.0}]}},
   "vix": {"empty workspace": {"argv": [], "runs": [
-    {"first_screen_ms": 21.0, "tree_rss_mib": 20.0, "idle_cpu_pct": 0.0, "load_1m": 1.0}]}}
+    {"first_screen_ms": 21.0, "peak_rss_mib": 20.0, "settled_rss_mib": 20.0, "idle_cpu_pct": 0.0, "load_1m": 1.0}]}}
 }}
 E
 status "the comparison format is judged on Vix's runs" 0 "$(check compare)"
+
+cat >"$work/settling.json" <<'E'
+{"max_load_1m": 1.0, "runs": {"empty workspace": [
+  {"first_screen_ms": 21.0, "peak_rss_mib": 20.5, "settled_rss_mib": 30.0, "idle_cpu_pct": 0.0, "load_1m": 1.0}
+]}}
+E
+status "a settled figure over budget fails on its own" 1 "$(check settling)"
+has "settled over budget: named" "$work/settling.out" "over .*settled_rss_mib: median 30.0"
+has "settled over budget: the peak is judged apart" "$work/settling.out" "ok .*peak_rss_mib"
+
+cat >"$work/legacy.json" <<'E'
+{"max_load_1m": 1.0, "runs": {"empty workspace": [
+  {"first_screen_ms": 21.0, "peak_rss_mib": 9.0, "tree_rss_mib": 30.0, "processes": 1, "idle_cpu_pct": 0.0, "load_1m": 1.0}
+]}}
+E
+status "a run from before T887 is judged on its tree figure" 1 "$(check legacy)"
+has "pre-T887 run: the tree figure is the peak" "$work/legacy.out" "over .*peak_rss_mib: median 30.0"
+has "pre-T887 run: no settled figure to judge" "$work/legacy.out" "over .*settled_rss_mib: no valid sample"
+
+cat >"$work/badbudgets.json" <<'E'
+{"load_limit_1m": 10, "cases": {"empty workspace": {"tree_mib": {"budget": 1, "margin": 1}}}}
+E
+python3 "$bench" --check "$work/within.json" --budgets "$work/badbudgets.json" >"$work/bad.out" 2>&1
+status "an unknown metric in the budgets is a file error" 2 $?
+has "unknown metric: named" "$work/bad.out" "unknown metric 'tree_mib'"
 
 echo "not json" >"$work/broken.json"
 status "an unreadable run is a usage error" 2 "$(check broken)"
@@ -135,9 +183,9 @@ status "an unreadable run is a usage error" 2 "$(check broken)"
 echo "bench-editors --propose-budgets"
 cat >"$work/measured.json" <<'E'
 {"date": "2026-12-02", "commit": "abcd1234", "max_load_1m": 3.0, "runs": {"empty workspace": [
-  {"first_screen_ms": 12.0, "tree_rss_mib": 19.0, "idle_cpu_pct": 0.0, "load_1m": 3.0},
-  {"first_screen_ms": 13.0, "tree_rss_mib": 19.1, "idle_cpu_pct": 0.0, "load_1m": 3.0},
-  {"first_screen_ms": 20.0, "tree_rss_mib": 19.2, "idle_cpu_pct": 0.5, "load_1m": 3.0}
+  {"first_screen_ms": 12.0, "peak_rss_mib": 19.0, "settled_rss_mib": 19.0, "idle_cpu_pct": 0.0, "load_1m": 3.0},
+  {"first_screen_ms": 13.0, "peak_rss_mib": 19.1, "settled_rss_mib": 19.1, "idle_cpu_pct": 0.0, "load_1m": 3.0},
+  {"first_screen_ms": 20.0, "peak_rss_mib": 19.2, "settled_rss_mib": 19.2, "idle_cpu_pct": 0.5, "load_1m": 3.0}
 ]}}
 E
 python3 "$bench" --propose-budgets "$work/measured.json" >"$work/proposed.json" 2>&1
@@ -145,6 +193,7 @@ status "propose exits 0" 0 $?
 has "propose: budget is the median" "$work/proposed.json" '"budget": 13.0'
 has "propose: margin is the spread" "$work/proposed.json" '"margin": 8.0'
 has "propose: a margin has a floor" "$work/proposed.json" '"margin": 1.0'
+has "propose: the settled figure gets a budget too" "$work/proposed.json" '"settled_rss_mib"'
 has "propose: the measurement is named" "$work/proposed.json" '"commit": "abcd1234"'
 python3 "$bench" --check "$work/measured.json" --budgets "$work/proposed.json" >"$work/self.out" 2>&1
 status "the measured run passes its own proposed budgets" 0 $?
@@ -157,12 +206,105 @@ assert float(b["load_limit_1m"]) > 0
 assert b["measured"]["commit"] and b["measured"]["date"]
 for case, metrics in b["cases"].items():
     for metric, v in metrics.items():
-        assert metric in ("first_screen_ms", "tree_rss_mib", "idle_cpu_pct"), metric
+        assert metric in ("first_screen_ms", "peak_rss_mib", "settled_rss_mib",
+                          "peak_footprint_mib", "settled_footprint_mib",
+                          "peak_uss_mib", "settled_uss_mib", "idle_cpu_pct"), metric
         assert float(v["budget"]) >= 0 and float(v["margin"]) > 0, (case, metric)
 print("parsed")
 E
 has "it parses, names its measurement and has a margin per budget" "$work/real.out" "parsed"
 
+cat >"$work/fixture.py" <<'E'
+import mmap, os, sys, time
+mode = sys.argv[1]
+if mode == "alloc":
+    # An anonymous mapping, so closing it gives the memory back at once
+    # (a freed bytearray can stay with the allocator).
+    block = mmap.mmap(-1, 200 * 1024 * 1024)
+    for i in range(0, len(block), 4096):
+        block[i] = 1
+    time.sleep(1.0)
+    block.close()
+    time.sleep(0.3)
+    print("FIXTURETOP")
+    print("FIXTUREMID", flush=True)
+    time.sleep(60)
+elif mode == "helper":
+    print("FIXTURETOP")
+    print("FIXTUREMID", flush=True)
+    time.sleep(0.3)
+    child = os.fork()
+    if child == 0:
+        time.sleep(0.4)
+        os._exit(0)
+    os.waitpid(child, 0)
+    time.sleep(60)
+E
+
+echo "bench-editors memory sampling (T887)"
+if VIX_BENCH_SRC="$src" VIX_BENCH_WORK="$work" python3 - <<'E'
+import importlib.machinery
+import importlib.util
+import os
+import sys
+from pathlib import Path
+
+sys.dont_write_bytecode = True
+src = Path(os.environ["VIX_BENCH_SRC"])
+work = Path(os.environ["VIX_BENCH_WORK"])
+loader = importlib.machinery.SourceFileLoader("bench_editors", str(src / "bench-editors"))
+spec = importlib.util.spec_from_loader("bench_editors", loader)
+bench = importlib.util.module_from_spec(spec)
+loader.exec_module(bench)
+
+fails = 0
+
+
+def check(name, ok, detail=""):
+    global fails
+    if ok:
+        print(f"  ok   {name}")
+    else:
+        fails += 1
+        print(f"  FAIL {name} {detail}")
+
+
+env = {"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "HOME": str(work)}
+markers = (b"FIXTURETOP", b"FIXTUREMID")
+argv = [sys.executable, str(work / "fixture.py")]
+bench.SETTLE = 1.0
+
+r = bench.run_once(argv + ["alloc"], env, work, markers)
+check("the fixture drew its first screen", r["first_screen_ms"] is not None, r)
+check("the peak counts the 200 MiB freed before the first screen",
+      r["peak_rss_mib"] >= 200, f"(peak {r['peak_rss_mib']:.1f} MiB)")
+check("the settled figure is under the peak",
+      r["settled_rss_mib"] < 200, f"(settled {r['settled_rss_mib']:.1f} MiB)")
+check("the first scan is at the launch", r["scans"][0]["reason"] == "start"
+      and r["scans"][0]["t"] < 0.5, r["scans"][:1])
+if sys.platform == "darwin":
+    check("the footprint peak counts it too", r["peak_footprint_mib"] >= 200,
+          f"(peak footprint {r.get('peak_footprint_mib')})")
+    check("the footprint settles under it", r["settled_footprint_mib"] < 200,
+          f"(settled footprint {r.get('settled_footprint_mib')})")
+if sys.platform.startswith("linux"):
+    check("Linux reports USS", r.get("peak_uss_mib", 0) >= 200, r.get("peak_uss_mib"))
+
+bench.SAMPLE_INTERVAL = 60.0
+bench.SETTLE = 1.5
+r = bench.run_once(argv + ["helper"], env, work, markers)
+timed = [s for s in r["scans"] if s["reason"] == "timer"]
+seen = [s for s in r["scans"] if s["processes"] >= 2]
+check("no timed scan fell in the helper's life", not timed, timed)
+check("a scan taken on the fork counted the helper",
+      any(s["reason"] in ("fork", "exec") for s in seen), r["scans"])
+check("the most processes seen at once is 2", r["processes"] == 2, r["processes"])
+check("a scan was taken on the helper's exit",
+      any(s["reason"] == "exit" for s in r["scans"]), r["scans"])
+
+sys.exit(1 if fails else 0)
+E
+then :; else fails=$((fails + 1)); fi
 if [ "$fails" -ne 0 ]; then
 	echo "test-bench-editors: $fails failure(s)"
 	exit 1

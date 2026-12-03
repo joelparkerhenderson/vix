@@ -21,6 +21,14 @@ bench run would otherwise inherit — the release profile is tuned for a small
 shipped binary, not for representative hot-path timing, and workspace-wide
 LTO makes the final link slower to rerun casually.
 
+Two harnesses measure the real release binary from the outside instead, on
+demand only (never in `scripts/check` or CI): `scripts/bench-editors`
+(startup, memory and idle CPU against other terminal editors, and T830's
+targets with `--targets`; see [T744](#startup-and-memory-vs-other-editors-t744))
+and `scripts/bench-compare` (Vix, Helix, Neovim and Zed on one project:
+first frame, ready, memory, quit; see [T900](#outside-in-comparison-t900-measured-2026-12-02)).
+Build first with `cargo build --release -p vix-tui`.
+
 ## Baseline (measured 2026-09-15, `editor/open` re-measured after T121, `startup/*` added for T122)
 
 Apple M4 Max, macOS (Darwin 25.6.0), `rustc 1.98.0`, `cargo bench` (release,
@@ -583,8 +591,8 @@ T830 states four targets: an empty workspace on screen in under 100 ms
 the same way as the editor comparison below (a 120 × 40 pseudo-terminal that
 answers terminal queries, a throwaway `HOME`, warm cache, two discarded
 warm-up runs, median (min–max) of 10 runs, 5 for the 100 MB file; memory is
-the resident memory of the whole process tree, sampled every 0.25 s for 3 s
-after the first screen). The cases:
+the resident memory of the whole process tree; since T887 it is sampled from
+the launch, see [the method](#method)). The cases:
 
 - **empty workspace**: `vix` with no argument in an empty folder, until the
   menu bar's *Explorer* and the status line's *Ln 1:Col 1* are drawn;
@@ -595,9 +603,31 @@ after the first screen). The cases:
   first (it is over the 50 MB `large_file_mb`), the harness answers `v`, and
   the file opens in the [Large File Viewer](#large-file-viewer-t733).
 
-Apple M4 Max (16 cores), 128 GiB, macOS 27.2.1, release build of
-`task/t830`, load average around 40 (other builds running), a `PATH` of 123
-entries:
+**Re-measured 2026-12-02 with memory sampled from the launch (T887).** Apple
+M4 Max (16 cores), 128 GiB, macOS 27.2.1, release build of `41057cc6` plus
+the T887 harness (`vix 3.1.0`), load average 15–26 (other agents' builds
+running), a `PATH` of 123 entries. Memory is the whole process tree: the
+**peak** is the largest sum of one scan from the launch to the end, the
+**settled** figure the last scan, 3 s after the first screen; footprint is
+macOS's `phys_footprint` (what Activity Monitor calls Memory), which leaves
+out shared and clean file-backed pages that RSS counts. The memory target is
+judged on the peak RSS.
+
+| Case | Time to first screen, ms | Target | Peak RSS, MiB | Settled RSS, MiB | Peak footprint, MiB | Settled footprint, MiB | Target |
+| ---- | ------------------------ | ------ | ------------- | ---------------- | ------------------- | ---------------------- | ------ |
+| empty workspace | 13.1 (12.7–19.2) | < 100, later < 50: met | 18.9 (18.9–19.4) | 18.9 (18.9–19.4) | 6.7 (6.6–7.1) | 6.6 (6.6–7.1) | — |
+| 10k-line .rs | 73.5 (54.7–162.5) | — | 35.9 (35.5–36.8) | 35.9 (35.5–36.8) | 22.0 (21.5–22.9) | 22.0 (21.5–22.9) | — |
+| 100 MB .log, buffer | 80.1 (78.3–182.3) | — | 127.1 (127.0–127.3) | 127.1 (127.0–127.3) | 114.7 (114.6–114.9) | 114.6 (114.5–114.8) | < 50: not met |
+| 100 MB .log, viewer | 15.3 (15.1–22.2) | — | 20.8 (20.6–20.9) | 20.8 (20.6–20.9) | 8.3 (8.1–8.5) | 8.3 (8.1–8.5) | < 50: met |
+
+The peak and the settled figure agree in every case: Vix holds no more
+memory before its first screen than after it. Idle CPU was 0.1% of one core
+(0.2% in the viewer), about 2 ms of CPU in 2 s; the earlier harness read
+CPU time from `ps` in 10 ms steps and so showed 0. The slow outliers
+(162 ms, 182 ms) are the loaded machine.
+
+The first measurement (2026-12-01, `task/t830`, load average around 40,
+memory sampled for 3 s after the first screen only):
 
 | Case | Time to first screen, ms | Target | Memory, MiB | Target |
 | ---- | ------------------------ | ------ | ----------- | ------ |
@@ -813,6 +843,73 @@ Not covered: the cost of *editing* a 100 MB buffer. After an edit the
 longest line is measured again (~20 ms on that file), and features that
 read the whole text when it changes were not audited for it.
 
+### Re-measured with peak and settled memory (T887, 2026-12-02)
+
+The same comparison with memory sampled from the launch: the whole process
+tree every 0.25 s and on every fork, exec and exit of one of its processes,
+reported as the **peak** (the largest sum of one scan) and the **settled**
+figure (the last scan, 3 s after the first screen), as RSS and as macOS
+footprint (`phys_footprint`, what Activity Monitor calls Memory; it leaves
+out shared and clean file-backed pages). Same machine, macOS 27.2.1, Vix
+`3.1.0` built from `41057cc6` with the T887 harness; Vim 9.2, Neovim 0.12.7,
+Helix 25.07.1, Emacs 30.2, micro 2.0.15, nano 9.3, mg (`/usr/bin/mg`),
+Kakoune 2026.05.21. **Load average 18–30** while it ran (other agents'
+builds), so the times spread more than in October; the memory figures do
+not depend on load. Median (min–max) of 10 runs (10,000-line file) and 5
+runs (100 MB file) after 2 warm-ups.
+
+**10,000-line Rust file**
+
+| Editor | Time to first screen, ms | Peak RSS, MiB | Settled RSS, MiB | Peak footprint, MiB | Settled footprint, MiB | Idle CPU, % |
+| ------ | ------------------------ | ------------- | ---------------- | ------------------- | ---------------------- | ----------- |
+| Kakoune | 8.4 (7.3–10.6) | 4.3 (4.2–4.3) | 4.3 (4.2–4.3) | 2.6 (2.5–2.6) | 2.6 (2.5–2.6) | 0.0 |
+| nano | 10.0 (9.5–10.8) | 8.1 (8.1–8.1) | 8.1 (8.1–8.1) | 3.7 (3.7–3.7) | 3.7 (3.7–3.7) | 0.0 |
+| Vim | 17.7 (16.0–72.1) | 12.0 (12.0–12.1) | 12.0 (12.0–12.1) | 3.6 (3.6–3.7) | 3.6 (3.6–3.7) | 0.0 |
+| mg | 18.9 (11.2–265.5) | 2.4 (2.4–2.5) | 2.4 (2.4–2.5) | 2.3 (2.3–2.3) | 2.3 (2.3–2.3) | 0.0 |
+| Neovim | 35.7 (31.8–83.3) | 24.5 (24.3–24.6) | 24.5 (24.3–24.6) | 9.8 (9.7–9.9) | 9.8 (9.7–9.9) | 0.0 |
+| **Vix** | **68.8 (56.2–216.7)** | **36.1 (35.3–36.6)** | **36.1 (35.3–36.6)** | **22.2 (21.4–22.7)** | **22.2 (21.4–22.7)** | 0.1 |
+| micro | 96.6 (43.6–496.3) | 28.2 (27.2–28.4) | 28.2 (27.2–28.4) | 17.2 (16.3–17.4) | 17.2 (16.3–17.4) | 0.0 |
+| Emacs | 196.1 (188.6–243.4) | 53.3 (53.3–53.4) | 53.3 (53.3–53.4) | 26.9 (26.9–27.0) | 26.9 (26.9–27.0) | 0.0 |
+| Helix | 197.6 (192.2–390.8) | 53.4 (52.1–59.6) | 53.3 (52.1–53.8) | 40.4 (39.0–42.3) | 40.2 (38.9–40.6) | 0.0 |
+
+**100 MB plain-text log file**
+
+| Editor | Time to first screen, ms | Peak RSS, MiB | Settled RSS, MiB | Peak footprint, MiB | Settled footprint, MiB | Idle CPU, % |
+| ------ | ------------------------ | ------------- | ---------------- | ------------------- | ---------------------- | ----------- |
+| Vim | 68.0 (66.5–103.8) | 116.3 (116.3–116.3) | 116.3 (116.3–116.3) | 108.0 (107.9–108.0) | 108.0 (107.9–108.0) | 0.0 |
+| Kakoune | 80.9 (78.2–125.0) | 129.8 (129.8–129.9) ¹ | 129.8 (129.8–129.9) | 128.2 (128.2–128.2) | 128.2 (128.2–128.2) | 0.0 |
+| Neovim | 105.6 (102.8–145.5) | 129.3 (129.2–129.5) | 129.3 (129.2–129.5) | 114.8 (114.8–115.0) | 114.8 (114.8–115.0) | 0.0 |
+| **Vix** | **142.2 (80.6–384.3)** ² | **127.1 (127.1–127.2)** | **127.1 (127.1–127.2)** | **114.6 (114.6–114.8)** | **114.6 (114.6–114.8)** | 0.1 |
+| micro | 153.0 (151.9–261.9) | 352.2 (345.2–363.4) | 352.2 (345.2–363.4) | 341.5 (334.3–352.7) | 341.5 (334.3–352.7) | 95.5 (71.9–101.2) |
+| nano | 276.9 (273.3–483.3) | 158.9 (158.9–159.0) | 158.9 (158.9–159.0) | 154.6 (154.6–154.6) | 154.6 (154.6–154.6) | 0.0 |
+| Helix | 604.6 (553.9–672.3) | 505.8 (266.4–515.2) | 505.8 (266.4–515.2) | 495.0 (255.5–504.4) | 495.0 (255.5–504.4) | 0.0 |
+| Emacs | 686.5 (388.4–966.5) | 148.4 (148.4–148.5) | 148.4 (148.4–148.5) | 122.1 (122.0–122.2) | 122.1 (122.0–122.2) | 0.0 |
+| mg | 1311.9 (1245.4–2618.4) | 136.5 (136.5–136.5) | 136.5 (136.5–136.5) | 136.5 (136.4–136.5) | 136.5 (136.4–136.5) | 0.0 |
+
+¹ Kakoune's own `ru_maxrss` from `wait4` is 225.0 MiB: it holds more while
+loading the file, for less than the 0.25 s between two scans, inside the
+first 80 ms. Sampling cannot see a peak that short; `wait4` can, for one
+process, and the JSON keeps it (`maxrss_mib`). ² An earlier run the same
+evening, at load 15–22, read 75.5 ms (74.5–93.4) for Vix on this file with
+the same memory; the spread here is the load.
+
+What changed and what did not:
+
+- **Peak and settled agree for every editor but one.** No editor except
+  Kakoune on the 100 MB file holds noticeably more before its first screen
+  than after it, at this sampling rate. For Vix the peak equals the settled
+  figure in both files.
+- **Neovim's whole tree is counted from the start.** Its UI process alone
+  peaks at 10.4 MiB (`wait4`); its tree, now sampled from the launch,
+  holds 24.5 MiB, as before.
+- **Footprint orders the editors the same way on the 100 MB file**, and
+  shows how much of a small editor's RSS is shared code: Vim's 12 MiB RSS is
+  3.6 MiB of its own memory, Vix's 36 MiB is 22 MiB.
+- **Idle CPU**: Vix reads 0.1% of one core (about 2 ms of CPU in 2 s with
+  no input), the others 0.0; the earlier harness read `ps`'s 10 ms steps and
+  so showed 0 for all of them. micro keeps a core busy (96%) after opening
+  the 100 MB file.
+
 ### Method
 
 - **Time to first screen** is measured from just before `fork` until two
@@ -832,13 +929,23 @@ read the whole text when it changes were not audited for it.
   waited about 250 ms for it — an earlier version of the harness that did
   not answer it measured Vix at ~297 ms and Neovim at ~170 ms. Vix now
   sends no query at startup (unless `theme = "auto"`).
-- **Memory** is the resident memory of the editor's whole process tree,
-  sampled every 0.25 s for 3 s after the first screen; the cell is the
-  largest sample. For single-process editors it matches the process's peak
-  RSS from `wait4` (the number `/usr/bin/time -l` prints), which the script
-  also records.
+- **Memory** is the memory of the editor's whole process tree. Since T887
+  (2026-12-02) it is sampled from the launch: every 0.25 s from the
+  child's exec (before it, the child is a copy of the harness, not the
+  editor) and again on every fork, exec and exit of a process of the tree
+  (kqueue on macOS; on Linux the tree's child lists are re-read every
+  10 ms), until 3 s after the first screen. The **peak** is the largest sum
+  of one scan, the **settled** figure the last scan. Each scan reads RSS and,
+  on macOS, the footprint (`proc_pid_rusage`), on Linux the USS. A peak
+  shorter than 0.25 s can be missed; the editor process's own peak RSS from
+  `wait4` (the number `/usr/bin/time -l` prints) is kept in the JSON
+  beside it. Before T887 memory was sampled for 3 s after the first screen
+  only, so a peak before it was seen only through `wait4`, for the first
+  process alone.
 - **Idle CPU** is the CPU time the process tree used during the last 2 s of
-  those 3 s, with no input, as a percentage of one core.
+  those 3 s, with no input, as a percentage of one core. Since T887 it is
+  read from `proc_pid_rusage` (macOS) or `/proc` (Linux); before, from
+  `ps`, in 10 ms steps.
 - **No language server.** With a server for the file on `PATH` (rust-analyzer
   for the `.rs` file), Vix asks whether to trust the workspace before
   starting it, and the question covers the screen; the harness answers No
@@ -869,6 +976,103 @@ Reproduce: `cargo build --release -p vix-tui && scripts/bench-editors`
 (`--runs`, `--big-runs`, `--json PATH`, or a list of editor names to limit
 it). It needs about 100 MB free in `$TMPDIR`, installs nothing, and deletes
 its files afterwards.
+
+## Outside-in comparison (T900, measured 2026-12-02)
+
+`scripts/bench-compare` launches each app of `scripts/bench-compare.toml` on
+one project from the outside, the same way for each, and measures what a
+user waits for: the first frame that shows the project, ready (the start of
+the first 2 s in which the whole process tree used under 10% of one core),
+CPU until ready, idle CPU over the next 5 s, peak and final memory of every
+process the launch started (sampled as in [the method](#method)) and time to
+quit. Apps run interleaved, the order rotating each round, after a warm-up
+round; every attempt is kept with its reason. The raw runs, every scan
+included, are in [`bench-compare/`](bench-compare/).
+
+Conditions: Apple M4 Max (16 cores), 128 GiB, macOS 27.2.1, a `PATH` of 123
+entries, **load average 23–27** (other agents' builds running; the memory
+figures do not depend on it, the times do). Warm cache: the OS file cache was
+not purged, one warm-up round discarded; 5 measured rounds. Each terminal
+app runs in a 120 × 40 pseudo-terminal that answers terminal queries, with a
+fresh `HOME`, on the project's `README.md`:
+
+| App | Version | Command | Quit |
+| --- | ------- | ------- | ---- |
+| Vix | `vix 3.1.0`, release build of `41057cc6` | `vix README.md` | `Ctrl+Q` |
+| Helix | 25.07.1 (`a05c151b`) | `hx -c EMPTY.toml README.md` | `Esc`, `:q!` |
+| Neovim | 0.12.7 | `nvim --clean -n README.md` | `Esc`, `:qa!` |
+| Zed | 1.30.2 | `Zed.app/Contents/MacOS/zed PROJECT` | `SIGTERM` |
+
+**Zed was not measured**: an instance was already running on this machine,
+so every round refused it (the harness never stops an instance it did not
+start). None of the three is missing. No language server started in any app:
+none of them starts one for Markdown here (Marksman is not installed).
+
+**This repository** (`vix` at `41057cc6`, 2,608 tracked files, a scratch
+clone), marker *Vix IDE*:
+
+| App | First frame, ms | Ready, ms | CPU until ready, s | Idle CPU, % | Peak RSS, MiB | Final RSS, MiB | Peak footprint, MiB | Final footprint, MiB | Quit, ms | Processes | Valid |
+| --- | --------------- | --------- | ------------------ | ----------- | ------------- | -------------- | ------------------- | -------------------- | -------- | --------- | ----- |
+| **Vix** | **73.0 (71.3–172.6)** | **73 (71–173)** | **0.08 (0.07–0.09)** | **0.2 (0.1–0.2)** | **25.7 (25.0–33.7)** | **25.2 (24.8–25.8)** | **10.9 (10.4–13.6)** | **10.8 (10.3–11.3)** | **3.4 (2.4–5.5)** | **2** | **5/5** |
+| Helix | 96.4 (88.5–1120.5) | 97 (89–1121) | 0.06 (0.06–0.08) | 0.0 | 37.0 (36.8–37.3) | 37.0 (36.8–37.3) | 21.9 (21.6–22.1) | 21.9 (21.6–22.1) | 6.2 (3.7–13.4) | 1 | 5/5 |
+| Neovim | 72.6 (44.5–106.1) | 73 (45–106) | 0.04 (0.04–0.05) | 0.0 | 27.5 (27.3–28.0) | 27.5 (27.3–28.0) | 12.2 (12.0–12.7) | 12.2 (12.0–12.7) | 2.8 (2.4–13.9) | 2 | 5/5 |
+
+**A mid-size open-source project**: [fhir-sdk](https://github.com/FlixCoder/fhir-sdk)
+(Rust, at `77f92dd6`, 7,450 tracked files, a scratch clone), marker *FHIR
+SDK*:
+
+| App | First frame, ms | Ready, ms | CPU until ready, s | Idle CPU, % | Peak RSS, MiB | Final RSS, MiB | Peak footprint, MiB | Final footprint, MiB | Quit, ms | Processes | Valid |
+| --- | --------------- | --------- | ------------------ | ----------- | ------------- | -------------- | ------------------- | -------------------- | -------- | --------- | ----- |
+| **Vix** | **67.3 (63.9–132.6)** | **67 (64–133)** | **0.06 (0.06–0.07)** | **0.1 (0.1–0.2)** | **24.4 (24.3–26.7)** | **24.0 (23.8–24.2)** | **9.8 (9.6–10.8)** | **9.6 (9.3–9.8)** | **2.3 (2.0–6.3)** | **2** | **5/5** |
+| Helix | 130.0 (123.7–286.2) | 130 (124–286) | 0.09 (0.09–0.10) | 0.0 | 32.4 (32.3–33.0) | 32.4 (32.3–33.0) | 18.3 (18.2–18.8) | 18.3 (18.2–18.8) | 3.1 (2.7–34.2) | 1 | 5/5 |
+| Neovim | 40.3 (38.2–49.3) | 40 (38–49) | 0.04 (0.04–0.04) | 0.0 | 26.5 (26.4–26.6) | 26.5 (26.4–26.6) | 11.2 (11.1–11.3) | 11.2 (11.1–11.3) | 2.8 (2.7–2.9) | 2 | 5/5 |
+
+Every measured attempt was valid. The attempts that did not count, kept in
+the JSON: Vix's warm-up in both runs ("did not quit within 10 s", see
+below) and Zed's refusal.
+
+What the numbers say, without spin:
+
+- **First frame**: Neovim first (40–73 ms), Vix next (67–73 ms), Helix last
+  (96–130 ms). All three were ready at their first frame: none kept a core
+  busy after drawing it.
+- **Memory**: Vix holds the least resident memory of the three on both
+  projects (24–26 MiB against Neovim's 27 MiB and Helix's 32–37 MiB), and
+  its own memory (footprint) is about 10 MiB, level with Neovim and about
+  half of Helix. Vix's second process is `git`, which it runs at startup for
+  the branch and change marks; Neovim's is its embedded editor server.
+- **Idle CPU**: Vix 0.1–0.2% of one core (2–4 ms of CPU in 2 s with no
+  input), Helix and Neovim 0.0.
+- **Quit**: all three in a few milliseconds.
+- **Not the same work**: Vix draws its file explorer, tabs and Git status
+  around the file; Helix and Neovim run with their configuration disabled
+  and show the file alone. `ready` is "the process tree went quiet", not
+  "every feature has loaded".
+
+Two things the harness found:
+
+- **The first launch's Welcome dialog does not quit on `Ctrl+Q`.** With a
+  fresh `HOME`, Vix opens the Welcome dialog over the file, and `Ctrl+Q`
+  did nothing for 10 s; every later launch quit at once. The warm-up round
+  absorbs it here, and the attempt is kept as failed.
+- **A fresh clone made every launch pay for `git status`.** The first run on
+  fhir-sdk, straight after `git clone`, read Vix ready at 1,257 ms
+  (756–2,780), 0.90 s of CPU until ready and a peak of 84.3 MiB against a
+  final 24.2 MiB. The time and memory were Vix's `git status --porcelain`
+  child (about 1 s of CPU and 64 MiB on its own): in a fresh clone every
+  index entry is as new as the index, so git re-reads each file to be sure
+  it is unchanged, and Vix runs its read-only git commands with
+  `GIT_OPTIONAL_LOCKS=0` (deliberately, so it never takes `index.lock`
+  from under the user), so the refreshed index is not written back and the
+  next launch pays again. One plain `git status` in the
+  checkout took it to 0.02 s; the tables above are after it. A user who
+  clones and opens Vix pays this on each launch until something writes the
+  index.
+
+Reproduce: `cargo build --release -p vix-tui && scripts/bench-compare
+--project DIR --marker TEXT` (`--file`, `--runs`, `--warmups`, `--out`,
+and app names to limit it). Use a scratch clone: editors may write state
+into the project. Close a running Zed first or it is refused.
 
 ## Binary size budget (T514)
 
@@ -1541,7 +1745,8 @@ wait on some runs; the after runs set it.
 Two budgets files turn the numbers above into checks that fail, and a
 per-machine baseline keeps a run to compare later ones with. All three run by
 hand on a quiet machine; none runs in `scripts/check` or CI, where only their
-self-tests on planted numbers run (`scripts/test-bench-editors`,
+self-tests on planted numbers run (`scripts/test-bench-editors`, which also
+checks the memory sampling on fixture children, and
 `scripts/test-bench-budgets`). The rules are in
 [`spec/test`](../../spec/test/index.md#whole-app-budgets). Both budgets files
 belong to the maintainer: a budget changes only with the measurement it comes
@@ -1583,6 +1788,18 @@ budgets and their margins come from that loaded run** (the 10k-line file's
 margin is 107 ms, from one 160 ms outlier): they are wide, and should be
 re-measured on a quiet machine before a time verdict is trusted. The memory
 budgets do not depend on the load.
+
+The memory column above is the whole-tree figure of the harness before T887
+(the largest sample while the screen was up). With memory now sampled from the
+launch, that budget is keyed `peak_rss_mib` in the budgets file (it was
+`tree_rss_mib`), with the same values: the
+[T887 re-measure](#startup-and-memory-targets-end-to-end-t830-measured-2026-12-01) found Vix's peak equal to
+its settled figure and within 0.5 MiB of these medians in every case
+(18.9, 35.9, 127.1 and 20.8 MiB), so it passes them. `--check` and
+`--propose-budgets` also know `settled_rss_mib` and the footprint (macOS) or
+USS (Linux) pair; no budget is set for them yet, which is the maintainer's
+call with the next measurement. A `--json` run from before T887 is judged on
+its `tree_rss_mib` as the peak.
 
 Two things the harness needed for this run:
 

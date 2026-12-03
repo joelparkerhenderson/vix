@@ -243,8 +243,9 @@ does and exists on GitHub only; GitLab and Codeberg can call the same job.
   `test-build-package-repos`, `test-release-local`, `test-verify-release`,
   `test-desktop-apps`, `test-clean-room`, `test-check-groups`,
   `test-flaky-hunt`, `test-test-impact`, `test-bench-editors`,
-  `test-bench-budgets`; the last two feed planted numbers to the benchmark
-  budget checkers and time nothing), on `ubuntu-latest` with nothing installed beyond the
+  `test-bench-compare`, `test-bench-budgets`; the last three run the
+  benchmark harnesses on fixture programs and the budget checkers on planted
+  numbers, and judge no time), on `ubuntu-latest` with nothing installed beyond the
   runner image: each one works offline in a temporary directory with stub
   commands (no Docker, nfpm, createrepo_c or real key), and skips its optional
   checks when a tool (`plutil`, `lipo`, `ruby`, `brew`, …) is missing.

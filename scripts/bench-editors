@@ -8,12 +8,15 @@ fixed size and measures:
 * time to first screen: from just before fork until two marker words, one on
   the file's first line and one on its twentieth, have both been drawn (escape
   sequences stripped from the editor's output);
-* peak RSS of the editor process (ru_maxrss from wait4, the same number
-  `/usr/bin/time -l` / `-v` prints), after the screen has been up for
-  SETTLE seconds;
-* resident memory of the whole process tree (the editor and any children
-  it started, such as Neovim's embedded server), the largest of samples
-  taken every 0.25 s while the screen is up;
+* memory of the whole process tree (the editor and every process it
+  started, such as Neovim's embedded server), sampled from the fork every
+  0.25 s and again whenever a process of the tree starts or exits, until the
+  screen has been up for SETTLE seconds (T887): the **peak** (the largest
+  sum of one scan) and the **settled** figure (the last scan), as resident
+  memory (RSS) and, on macOS, as footprint (proc_pid_rusage's
+  phys_footprint, what Activity Monitor calls Memory; on Linux USS instead);
+  the editor process's own ru_maxrss from wait4 (the number
+  `/usr/bin/time -l` / `-v` prints) is kept in the JSON;
 * idle CPU: CPU time the process tree used in the last two seconds of that
   wait, with no input, as a percentage of one core.
 
@@ -65,27 +68,31 @@ See docs/performance/index.md, "Startup and memory vs other editors (T744)".
 from __future__ import annotations
 
 import argparse
-import fcntl
 import json
 import os
-import platform
-import pty
 import re
 import select
 import shutil
 import signal
 import statistics
-import struct
 import subprocess
 import sys
 import tempfile
-import termios
 import time
 from pathlib import Path
+
+sys.dont_write_bytecode = True
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from benchlib import (  # noqa: E402  (the path is set just above)
+    MIB, TerminalAnswerer, TreeSampler, cpu_between, kill_tree, machine,
+    screen_text, spawn_in_pty, summarize,
+)
+from benchlib import fmt as _fmt  # noqa: E402
 
 ROWS, COLS = 40, 120
 TOP, MID = b"BENCHTOPMARK", b"BENCHMIDMARK"
 SETTLE = 3.0  # seconds the screen stays up before the process is stopped
+SAMPLE_INTERVAL = 0.25  # seconds between timed scans of the process tree
 IDLE_WINDOW = 2.0  # the last part of SETTLE, used for idle CPU
 TIMEOUT = 60.0
 WARMUP = 2
@@ -143,33 +150,6 @@ EDITORS = {
     ),
 }
 
-# Terminal queries and the replies a typical xterm-compatible terminal sends.
-QUERIES = [
-    (re.compile(rb"\x1b\[0?c"), lambda m: b"\x1b[?62;22c"),
-    (re.compile(rb"\x1b\[>0?c"), lambda m: b"\x1b[>1;10;0c"),
-    (re.compile(rb"\x1b\[6n"), lambda m: b"\x1b[1;1R"),
-    (re.compile(rb"\x1b\[5n"), lambda m: b"\x1b[0n"),
-    (re.compile(rb"\x1b\[14t"), lambda m: b"\x1b[4;800;1200t"),
-    (re.compile(rb"\x1b\[16t"), lambda m: b"\x1b[6;20;10t"),
-    (re.compile(rb"\x1b\[18t"), lambda m: b"\x1b[8;40;120t"),
-    (re.compile(rb"\x1bP\$q[^\x1b]*\x1b\\"), lambda m: b"\x1bP0$r\x1b\\"),
-    (re.compile(rb"\x1b\]11;\?(?:\x07|\x1b\\)"),
-     lambda m: b"\x1b]11;rgb:0000/0000/0000\x1b\\"),
-    (re.compile(rb"\x1b\]10;\?(?:\x07|\x1b\\)"),
-     lambda m: b"\x1b]10;rgb:ffff/ffff/ffff\x1b\\"),
-    (re.compile(rb"\x1b\[\?(\d+)\$p"),
-     lambda m: b"\x1b[?" + m.group(1) + b";0$y"),
-]
-QUERY_ANY = re.compile(b"|".join(q.pattern for q, _ in QUERIES))
-ESCAPES = re.compile(
-    rb"\x1b\[[0-?]*[ -/]*[@-~]"          # CSI
-    rb"|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)"  # OSC
-    rb"|\x1b[P_^X][^\x1b]*\x1b\\"        # DCS / APC / PM / SOS
-    rb"|\x1b[()*+][0-9A-Za-z]"           # charset designation
-    rb"|\x1b[^\[\]P_^X()*+]"             # any other two-byte escape
-)
-
-
 def make_files(work: Path) -> dict[str, Path]:
     """Write the two input files; return {label: path}."""
     src = work / "ten_k_lines.rs"
@@ -208,53 +188,6 @@ def make_files(work: Path) -> dict[str, Path]:
             written += len(chunk)
             n += 1000
     return {"10k-line .rs": src, "100 MB .log": big}
-
-
-def _processes() -> dict[int, tuple[int, int, float]]:
-    """{pid: (parent pid, resident bytes, CPU seconds)} for every process."""
-    procs: dict[int, tuple[int, int, float]] = {}
-    if sys.platform.startswith("linux"):
-        tick = os.sysconf("SC_CLK_TCK")
-        page = os.sysconf("SC_PAGE_SIZE")
-        for d in Path("/proc").iterdir():
-            if not d.name.isdigit():
-                continue
-            try:
-                stat = (d / "stat").read_text()
-                rss_pages = int((d / "statm").read_text().split()[1])
-            except (OSError, ValueError, IndexError):
-                continue
-            fields = stat[stat.rindex(")") + 2:].split()
-            procs[int(d.name)] = (int(fields[1]), rss_pages * page,
-                                  (int(fields[11]) + int(fields[12])) / tick)
-        return procs
-    out = subprocess.run(["ps", "-A", "-o", "pid=,ppid=,rss=,time="],
-                         capture_output=True, text=True, check=False).stdout
-    for line in out.splitlines():
-        parts = line.split()
-        if len(parts) != 4:
-            continue
-        secs = 0.0
-        for p in parts[3].replace("-", ":").split(":"):
-            secs = secs * 60 + float(p)
-        procs[int(parts[0])] = (int(parts[1]), int(parts[2]) * 1024, secs)
-    return procs
-
-
-def tree_sample(root: int) -> tuple[int, float, int]:
-    """Resident bytes and CPU seconds summed over `root` and its descendants,
-    and how many processes that is."""
-    procs = _processes()
-    tree = {root}
-    grew = True
-    while grew:
-        grew = False
-        for pid, (ppid, _, _) in procs.items():
-            if ppid in tree and pid not in tree:
-                tree.add(pid)
-                grew = True
-    live = [procs[p] for p in tree if p in procs]
-    return sum(p[1] for p in live), sum(p[2] for p in live), len(live)
 
 
 def load_1m() -> float | None:
@@ -299,41 +232,33 @@ def run_once(argv: list[str], env: dict[str, str], cwd: Path,
              markers: tuple[bytes, ...] = (TOP, MID),
              answers: tuple[tuple[bytes, bytes], ...] = (),
              timeout: float = TIMEOUT) -> dict:
-    """One launch: time to the markers, peak RSS, idle CPU.
+    """One launch: time to the markers, peak and settled memory, idle CPU.
 
     `markers` must all have been drawn for the screen to count as shown.
     Each of `answers` is (prompt, keys): once `prompt` has been drawn, `keys`
-    are typed, once (how --targets answers Vix's large-file question)."""
+    are typed, once (how --targets answers Vix's large-file question).
+    The process tree is sampled from the launch (T887: from the exec, a
+    moment after the fork, before which the child is a copy of this script),
+    every SAMPLE_INTERVAL seconds and on every start or exit of one of its
+    processes."""
     load_before = load_1m()
     t0 = time.perf_counter()
-    pid, fd = pty.fork()
-    if pid == 0:  # child: size the terminal, then become the editor
-        try:
-            fcntl.ioctl(0, termios.TIOCSWINSZ, struct.pack("HHHH", ROWS, COLS, 0, 0))
-            os.chdir(cwd)
-            os.execvpe(argv[0], argv, env)
-        finally:
-            os._exit(127)
+    pid, fd = spawn_in_pty(argv, env, cwd, ROWS, COLS)
+    sampler = TreeSampler(pid, t0, SAMPLE_INTERVAL)
     raw = bytearray()
-    qpos = 0
+    term = TerminalAnswerer()
     shown = None
     pending = list(answers)
-    samples: list[tuple[float, int, float, int]] = []  # (time, rss, cpu, procs)
-    next_sample = 0.0
     deadline = t0 + timeout
     while True:
         now = time.perf_counter()
-        if shown is None and now > deadline:
+        end = deadline if shown is None else shown + SETTLE
+        if now >= end:
             break
-        if shown is not None:
-            if now >= next_sample or now >= shown + SETTLE:
-                rss, cpu, count = tree_sample(pid)
-                samples.append((time.perf_counter(), rss, cpu, count))
-                next_sample = now + 0.25
-            if now >= shown + SETTLE:
-                break
-        ready, _, _ = select.select([fd], [], [], 0.005)
-        if not ready:
+        wait = min(0.05, sampler.wait_hint(now), end - now)
+        ready, _, _ = select.select([fd] + sampler.fds(), [], [], max(0.0, wait))
+        sampler.service(ready)
+        if fd not in ready:
             continue
         try:
             data = os.read(fd, 65536)
@@ -342,40 +267,20 @@ def run_once(argv: list[str], env: dict[str, str], cwd: Path,
         if not data:
             break
         raw += data
-        # Answer any complete terminal query not yet answered.
-        last = qpos
-        for m in QUERY_ANY.finditer(raw, qpos):
-            for pattern, reply in QUERIES:
-                pm = pattern.fullmatch(m.group(0))
-                if pm:
-                    os.write(fd, reply(pm))
-                    break
-            last = m.end()
-        qpos = max(last, len(raw) - 32)
+        term.feed(fd, raw)
         if shown is None:
-            text = ESCAPES.sub(b"", raw)
+            text = screen_text(raw)
             while pending and pending[0][0] in text:
                 os.write(fd, pending.pop(0)[1])
                 # Only what is drawn after the answer counts as the screen.
                 raw.clear()
-                qpos = 0
+                term.reset()
                 text = b""
             if not pending and all(m in text for m in markers):
                 shown = time.perf_counter()
-                next_sample = shown
+    sampler.scan("final")
     # Stop the whole tree (Neovim's UI runs its editor in a child process).
-    pids = set()
-    procs = _processes()
-    stack = [pid]
-    while stack:
-        p = stack.pop()
-        pids.add(p)
-        stack += [c for c, (pp, _, _) in procs.items() if pp == p and c not in pids]
-    for p in pids:
-        try:
-            os.kill(p, signal.SIGKILL)
-        except ProcessLookupError:
-            pass
+    kill_tree(sampler.pids() | {pid}, signal.SIGKILL)
     # Drain so the child is not blocked writing, then reap it.
     while True:
         try:
@@ -386,21 +291,21 @@ def run_once(argv: list[str], env: dict[str, str], cwd: Path,
             break
     _, _, ru = os.wait4(pid, 0)
     os.close(fd)
+    sampler.close()
     rss = ru.ru_maxrss if sys.platform == "darwin" else ru.ru_maxrss * 1024
-    idle = None
-    window = [s for s in samples if s[0] >= samples[-1][0] - IDLE_WINDOW] if samples else []
-    if len(window) >= 2 and window[-1][0] > window[0][0]:
-        idle = 100.0 * (window[-1][2] - window[0][2]) / (window[-1][0] - window[0][0])
     load_after = load_1m()
     loads = [v for v in (load_before, load_after) if v is not None]
-    return {
+    scans = sampler.scans
+    last = scans[-1].t
+    result = {
         "first_screen_ms": None if shown is None else (shown - t0) * 1000,
-        "peak_rss_mib": rss / (1024 * 1024),
-        "tree_rss_mib": max((s[1] for s in samples), default=0) / (1024 * 1024),
-        "processes": max((s[3] for s in samples), default=0),
-        "idle_cpu_pct": idle,
+        "maxrss_mib": rss / MIB,
+        "idle_cpu_pct": cpu_between(scans, last - IDLE_WINDOW, last) if shown else None,
         "load_1m": max(loads) if len(loads) == 2 else None,
     }
+    result.update(sampler.summary())
+    result["scans"] = [s.as_dict() for s in scans]
+    return result
 
 
 def version(name: str) -> str:
@@ -416,34 +321,6 @@ def version(name: str) -> str:
         return f"unknown ({e})"
     text = (out.stdout or out.stderr).strip().splitlines()
     return text[0].strip() if text else "unknown"
-
-
-def machine() -> dict[str, str]:
-    """CPU, memory and OS of this machine."""
-    info = {"os": f"{platform.system()} {platform.release()}",
-            "arch": platform.machine(),
-            # Looking a program up stats every PATH entry, so its length can
-            # show in startup times (T830).
-            "PATH entries": str(len(os.environ.get("PATH", "").split(os.pathsep)))}
-    if sys.platform == "darwin":
-        def sysctl(key: str) -> str:
-            return subprocess.run(["sysctl", "-n", key], capture_output=True,
-                                  text=True, check=False).stdout.strip()
-        info["cpu"] = f"{sysctl('machdep.cpu.brand_string')} ({sysctl('hw.ncpu')} cores)"
-        info["ram"] = f"{int(sysctl('hw.memsize')) // 2**30} GiB"
-        info["os"] = "macOS " + subprocess.run(
-            ["sw_vers", "-productVersion"], capture_output=True, text=True,
-            check=False).stdout.strip() + f" (Darwin {platform.release()})"
-    else:
-        try:
-            cpu = [ln for ln in Path("/proc/cpuinfo").read_text().splitlines()
-                   if ln.startswith("model name")]
-            info["cpu"] = f"{cpu[0].split(':', 1)[1].strip()} ({os.cpu_count()} cores)"
-            mem = Path("/proc/meminfo").read_text().split()[1]
-            info["ram"] = f"{int(mem) // 2**20} GiB"
-        except (OSError, IndexError, ValueError):
-            pass
-    return info
 
 
 def editor_env(home: Path) -> dict[str, str]:
@@ -501,21 +378,20 @@ def prepare_home(name: str, home: Path, work: Path) -> None:
         decline_trust(home, work)
 
 
-def summarize(values: list[float]) -> dict:
-    """Median, min and max of the values that are present."""
-    vals = [v for v in values if v is not None]
-    if not vals:
-        return {"median": None, "min": None, "max": None, "n": 0}
-    return {"median": statistics.median(vals), "min": min(vals),
-            "max": max(vals), "n": len(vals)}
-
-
 def fmt(s: dict, digits: int = 0) -> str:
-    """'median (min–max)' for a summary."""
-    if not s["n"]:
-        return "did not render"
-    return (f"{s['median']:.{digits}f} "
-            f"({s['min']:.{digits}f}–{s['max']:.{digits}f})")
+    """'median (min–max)' for a summary, or why there is none."""
+    return _fmt(s, digits, "did not render")
+
+
+def mem_columns() -> list[tuple[str, str]]:
+    """(JSON key, column title) of the memory columns this system reports."""
+    cols = [("peak_rss_mib", "Peak RSS, MiB"), ("settled_rss_mib", "Settled RSS, MiB")]
+    if sys.platform == "darwin":
+        cols += [("peak_footprint_mib", "Peak footprint, MiB"),
+                 ("settled_footprint_mib", "Settled footprint, MiB")]
+    elif sys.platform.startswith("linux"):
+        cols += [("peak_uss_mib", "Peak USS, MiB"), ("settled_uss_mib", "Settled USS, MiB")]
+    return cols
 
 
 # T830's stated targets: (time to first screen in ms, memory in MiB); None
@@ -581,7 +457,8 @@ def targets(args: argparse.Namespace) -> int:
                 tag = "warm-up" if i < WARMUP else f"run {i + 1 - WARMUP}"
                 print(f"  {label:20} {tag:>8}: "
                       f"{'no screen' if shown is None else f'{shown:.1f} ms'}, "
-                      f"tree {r['tree_rss_mib']:.1f} MiB", flush=True)
+                      f"peak {r['peak_rss_mib']:.1f} MiB, "
+                      f"settled {r['settled_rss_mib']:.1f} MiB", flush=True)
             results["runs"][label] = runs
 
     def verdict(s: dict, target: float | None) -> str:
@@ -592,19 +469,23 @@ def targets(args: argparse.Namespace) -> int:
         return "met" if s["max"] < target else (
             "median met" if s["median"] < target else "not met")
 
+    cols = mem_columns()
     print()
+    print("Memory is the whole process tree, sampled from the fork; the target "
+          "is judged on the peak RSS.")
     print("| Case | Time to first screen, ms | Target | "
-          "Resident, whole process tree, MiB | Target | Idle CPU, % |")
+          + " | ".join(title for _, title in cols) + " | Target | Idle CPU, % |")
     print("| ---- | ------------------------ | ------ | "
-          "--------------------------------- | ------ | ----------- |")
+          + " | ".join("-" * len(title) for _, title in cols) + " | ------ | ----------- |")
     for label, runs in results["runs"].items():
         t_target, m_target = TARGETS[label]
         t = summarize([r["first_screen_ms"] for r in runs])
-        tr = summarize([r["tree_rss_mib"] for r in runs])
+        peak = summarize([r["peak_rss_mib"] for r in runs])
         c = summarize([r["idle_cpu_pct"] for r in runs])
         t_cell = "—" if t_target is None else f"< {t_target:.0f}: {verdict(t, t_target)}"
-        m_cell = "—" if m_target is None else f"< {m_target:.0f}: {verdict(tr, m_target)}"
-        print(f"| {label} | {fmt(t, 1)} | {t_cell} | {fmt(tr, 1)} | {m_cell} "
+        m_cell = "—" if m_target is None else f"< {m_target:.0f}: {verdict(peak, m_target)}"
+        mem = " | ".join(fmt(summarize([r.get(k) for r in runs]), 1) for k, _ in cols)
+        print(f"| {label} | {fmt(t, 1)} | {t_cell} | {mem} | {m_cell} "
               f"| {fmt(c, 1)} |")
     results["max_load_1m"] = max_load(results)
     print(f"Highest 1-minute load during the runs: {results['max_load_1m']}")
@@ -617,12 +498,31 @@ def targets(args: argparse.Namespace) -> int:
 
 BUDGETS = REPO / "scripts" / "bench-editors-budgets.json"
 # metric -> (kind, the floor of a proposed margin). Only "time" verdicts
-# depend on the machine's load.
+# depend on the machine's load. Memory is the whole process tree sampled from
+# the launch (T887): the peak and the settled figure, as RSS and, where the
+# system reports it, as footprint (macOS) or USS (Linux).
 METRICS = {
     "first_screen_ms": ("time", 2.0),
-    "tree_rss_mib": ("memory", 1.0),
+    "peak_rss_mib": ("memory", 1.0),
+    "settled_rss_mib": ("memory", 1.0),
+    "peak_footprint_mib": ("memory", 1.0),
+    "settled_footprint_mib": ("memory", 1.0),
+    "peak_uss_mib": ("memory", 1.0),
+    "settled_uss_mib": ("memory", 1.0),
     "idle_cpu_pct": ("idle CPU", 1.0),
 }
+
+
+def normalized(record: dict) -> dict:
+    """A run record in today's field names. A run from before T887 has no
+    settled figure: its whole-tree memory is tree_rss_mib (the largest
+    sample while the screen was up) and its peak_rss_mib is the editor
+    process's own wait4 figure, so the tree figure is read as the peak."""
+    if "tree_rss_mib" in record and "settled_rss_mib" not in record:
+        record = dict(record)
+        record["maxrss_mib"] = record.get("peak_rss_mib")
+        record["peak_rss_mib"] = record["tree_rss_mib"]
+    return record
 
 
 def vix_cases(run: dict) -> dict[str, list[dict]]:
@@ -632,10 +532,10 @@ def vix_cases(run: dict) -> dict[str, list[dict]]:
     if not isinstance(runs, dict):
         return {}
     if all(isinstance(v, list) for v in runs.values()):  # --targets
-        return dict(runs)
+        return {label: [normalized(r) for r in rs] for label, rs in runs.items()}
     vix = runs.get("vix", {})  # the comparison: {editor: {label: {runs}}}
-    return {label: data.get("runs", []) for label, data in vix.items()
-            if isinstance(data, dict)}
+    return {label: [normalized(r) for r in data.get("runs", [])]
+            for label, data in vix.items() if isinstance(data, dict)}
 
 
 def judge(run: dict, budgets: dict) -> tuple[list[tuple[str, str, str, str]], int]:
@@ -650,6 +550,9 @@ def judge(run: dict, budgets: dict) -> tuple[list[tuple[str, str, str, str]], in
     verdicts = []
     for case, metrics in budgets["cases"].items():
         for metric, b in metrics.items():
+            if metric not in METRICS:
+                raise ValueError(f"unknown metric {metric!r} in the budgets "
+                                 f"(known: {', '.join(METRICS)})")
             kind = METRICS[metric][0]
             budget, margin = float(b["budget"]), float(b["margin"])
             if case not in cases:
@@ -796,27 +699,27 @@ def main() -> int:
                     print(f"  {name:6} {label:13} {tag:>8}: "
                           f"{'no screen' if shown is None else f'{shown:.1f} ms'}, "
                           f"peak {r['peak_rss_mib']:.1f} MiB, "
-                          f"tree {r['tree_rss_mib']:.1f} MiB "
+                          f"settled {r['settled_rss_mib']:.1f} MiB "
                           f"({r['processes']} process(es))", flush=True)
                 results["runs"].setdefault(name, {})[label] = {
                     "argv": [a.replace(tmp, "$TMP") for a in argv], "runs": runs}
 
+    cols = mem_columns()
     print()
-    print("| Editor | File | Time to first screen, ms | Peak RSS, MiB "
-          "| Resident, whole process tree, MiB | Idle CPU, % |")
-    print("| ------ | ---- | ------------------------ | ------------- "
-          "| --------------------------------- | ----------- |")
+    print("Memory is the whole process tree, sampled from the fork.")
+    print("| Editor | File | Time to first screen, ms | "
+          + " | ".join(title for _, title in cols) + " | Idle CPU, % |")
+    print("| ------ | ---- | ------------------------ | "
+          + " | ".join("-" * len(title) for _, title in cols) + " | ----------- |")
     for name in installed:
         for label, data in results["runs"][name].items():
             runs = data["runs"]
             t = summarize([r["first_screen_ms"] for r in runs])
-            m = summarize([r["peak_rss_mib"] for r in runs])
-            tr = summarize([r["tree_rss_mib"] for r in runs])
             c = summarize([r["idle_cpu_pct"] for r in runs])
+            mem = " | ".join(fmt(summarize([r.get(k) for r in runs]), 1) for k, _ in cols)
             note = ("" if t["n"] == len(runs) else
                     f" ({len(runs) - t['n']} of {len(runs)} did not render in {TIMEOUT:.0f} s)")
-            print(f"| {name} | {label} | {fmt(t, 1)}{note} | {fmt(m, 1)} "
-                  f"| {fmt(tr, 1)} | {fmt(c, 1)} |")
+            print(f"| {name} | {label} | {fmt(t, 1)}{note} | {mem} | {fmt(c, 1)} |")
     results["max_load_1m"] = max_load(results)
     print(f"Highest 1-minute load during the runs: {results['max_load_1m']}")
     if args.json:
