@@ -529,7 +529,7 @@ impl App {
     }
 
     /// The names of the open overlays, bottom of the stack first (the
-    /// [`OverlayId`] variant names). For tests outside the crate that check
+    /// overlay table's own names, such as `"Palette"`). For tests outside the crate that check
     /// what an action opened and what one Esc closed (T925,
     /// `spec/accessibility` section 5).
     #[must_use]

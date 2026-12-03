@@ -62,13 +62,6 @@ fn replace_confirm() -> crate::app::ReplaceConfirm {
 /// Rows for the prompts, confirmations and choosers.
 fn dialogs() -> Vec<ByHand> {
     vec![
-        by_hand(OverlayId::GitRebase, |a| {
-            a.git_rebase = Some(crate::git::RebaseTodo::new(
-                "base".to_string(),
-                "main~1".to_string(),
-                vec![crate::git::TodoCommit::pick("1111111aaaa", "first")],
-            ));
-        }),
         ByHand {
             id: OverlayId::Notebook,
             setup: |_| {},
@@ -196,15 +189,6 @@ fn panels() -> Vec<ByHand> {
             let bundle = crate::fhir::parse_bundle(json).unwrap();
             a.fhir_bundle = Some(crate::fhir::BundlePanel::open(bundle));
         }),
-        by_hand(OverlayId::HttpEnvChooser, |a| {
-            crate::app::chooser::ChooserSlot::open_http_env(
-                &mut a.chooser,
-                crate::app::HttpEnvChooser {
-                    names: vec!["dev".into()],
-                    selected: 0,
-                },
-            );
-        }),
         by_hand(OverlayId::ChoiceList, |a| {
             a.choice_list = Some(crate::app::ide_parity::ChoiceList {
                 panel: vix_choice_list::Panel::new(
@@ -269,9 +253,6 @@ fn popups() -> Vec<ByHand> {
                 "BEGIN:VCARD\nFN:Ada\nEND:VCARD\n",
             )));
         }),
-        by_hand(OverlayId::ConflictList, |a| {
-            a.conflict_list = Some(crate::conflict_tool::List::new(Vec::new()));
-        }),
         ByHand {
             id: OverlayId::Completion,
             setup: |_| {},
@@ -332,6 +313,28 @@ fn table() -> Vec<ByHand> {
     let mut rows = dialogs();
     rows.extend(panels());
     rows.extend(popups());
+    #[cfg(feature = "git")]
+    rows.push(by_hand(OverlayId::GitRebase, |a| {
+        a.git_rebase = Some(crate::git::RebaseTodo::new(
+            "base".to_string(),
+            "main~1".to_string(),
+            vec![crate::git::TodoCommit::pick("1111111aaaa", "first")],
+        ));
+    }));
+    #[cfg(feature = "git")]
+    rows.push(by_hand(OverlayId::ConflictList, |a| {
+        a.conflict_list = Some(crate::conflict_tool::List::new(Vec::new()));
+    }));
+    #[cfg(feature = "http")]
+    rows.push(by_hand(OverlayId::HttpEnvChooser, |a| {
+        crate::app::chooser::ChooserSlot::open_http_env(
+            &mut a.chooser,
+            crate::app::HttpEnvChooser {
+                names: vec!["dev".into()],
+                selected: 0,
+            },
+        );
+    }));
     #[cfg(feature = "ai")]
     rows.push(by_hand(OverlayId::AiDiff, |a| {
         let review = crate::ai_diff::Review::from_texts("a\nb\n", "a\nB\n")
