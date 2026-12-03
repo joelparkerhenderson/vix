@@ -629,6 +629,36 @@ impl App {
         key.modifiers.contains(KeyModifiers::SHIFT)
     }
 
+    /// Whether the welcome panel lets `key` go on to the keymap (T932): a
+    /// command, never text. That is a `Ctrl` or `Alt` chord (`Ctrl+Q`,
+    /// Emacs's `C-x C-c`, a menu's `Alt` mnemonic), a function key other
+    /// than `F1` (which closes the panel), and in a modal keymap the key that
+    /// opens its command line, `:` (Vi, Spacemacs and Helix quit with `:q`),
+    /// plus Spacemacs's `SPC` leader (`SPC q q`).
+    pub(super) fn welcome_passes_key(&self, key: &KeyEvent) -> bool {
+        if Self::ctrl(key) || Self::alt(key) {
+            return true;
+        }
+        match key.code {
+            KeyCode::F(n) => n != 1,
+            KeyCode::Char(':') => matches!(
+                self.active_keymap(),
+                Keymap::Vi | Keymap::Spacemacs | Keymap::Helix
+            ),
+            KeyCode::Char(' ') => self.active_keymap() == Keymap::Spacemacs,
+            _ => false,
+        }
+    }
+
+    /// Whether `key` alone is bound to `file.quit` at the top level of the
+    /// active keymap's table: `Ctrl+Q` in the Apple, VS Code, Zed, Fresh and
+    /// ttt keymaps. The workspace-trust question quits on it (T932).
+    pub(super) fn is_quit_chord(&self, key: &KeyEvent) -> bool {
+        Self::ctrl_token(key, false).is_some_and(|t| {
+            vix_keybindings::lookup(&self.settings.keymap, "", &t) == Some("file.quit")
+        })
+    }
+
     /// Global shortcuts available when no modal is active (Apple keymap). Returns
     /// true if the key was consumed.
     fn global_key(&mut self, key: KeyEvent) -> bool {

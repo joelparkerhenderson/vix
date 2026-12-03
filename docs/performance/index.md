@@ -1054,7 +1054,9 @@ Two things the harness found:
 - **The first launch's Welcome dialog does not quit on `Ctrl+Q`.** With a
   fresh `HOME`, Vix opens the Welcome dialog over the file, and `Ctrl+Q`
   did nothing for 10 s; every later launch quit at once. The warm-up round
-  absorbs it here, and the attempt is kept as failed.
+  absorbs it here, and the attempt is kept as failed. (Fixed by T932: the
+  dialog's plain-`q` close key ignored the Control modifier, so `Ctrl+Q`
+  only closed it; now a command key closes it and goes on to quit.)
 - **A fresh clone made every launch pay for `git status`.** The first run on
   fhir-sdk, straight after `git clone`, read Vix ready at 1,257 ms
   (756–2,780), 0.90 s of CPU until ready and a peak of 84.3 MiB against a

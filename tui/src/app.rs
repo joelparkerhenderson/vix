@@ -167,6 +167,9 @@ mod semantic_tokens;
 mod session;
 mod snippet_vars;
 mod structural_replace;
+#[cfg(test)]
+#[path = "app/tests_t932_welcome_quit.rs"]
+mod t932_welcome_quit;
 mod task_problems;
 #[cfg(feature = "terminal")]
 mod terminal;
@@ -12099,8 +12102,17 @@ impl App {
     }
 
     /// Handle a key in the welcome panel: navigation keys scroll; Esc, Enter, F1 or `q` close
-    /// it.
-    fn welcome_key(&mut self, key: KeyEvent) {
+    /// it. A command key the panel has no use for ([`App::welcome_passes_key`]:
+    /// a `Ctrl` or `Alt` chord, another function key, a modal keymap's `:`)
+    /// closes it and returns `false`, so the key goes on as if the panel had
+    /// not been open: the keymap's quit chord quits from the first-launch
+    /// welcome as from the editor (T932). Returns `true` when the key was
+    /// used here.
+    fn welcome_key(&mut self, key: KeyEvent) -> bool {
+        if self.welcome_passes_key(&key) {
+            self.welcome = None;
+            return false;
+        }
         let page = (usize::from(self.layout.welcome.height)).max(1);
         match key.code {
             KeyCode::Up => {
@@ -12142,6 +12154,7 @@ impl App {
             }
             _ => {}
         }
+        true
     }
 
     /// Handle a mouse event in the welcome panel: the wheel scrolls it.

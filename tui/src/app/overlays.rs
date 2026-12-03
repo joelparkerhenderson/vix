@@ -518,7 +518,13 @@ pub(crate) const OVERLAYS: &[Overlay] = &[
             true
         }),
     },
-    unit!(Welcome, welcome, welcome_key),
+    // A command key the welcome panel has no use for closes it and goes on
+    // to the layers beneath and the keymap, so the quit chord quits (T932).
+    Overlay {
+        id: OverlayId::Welcome,
+        open: |a| a.welcome.is_some(),
+        key: Key::Handler(App::welcome_key),
+    },
     unit!(ScriptTrust, script_trust, script_trust_key),
 ];
 
