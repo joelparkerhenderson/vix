@@ -24,6 +24,10 @@
 #   licenses        per-binary license check (T648)
 #   identifiers     no tracked file holds a private identifier (T931,
 #                   scripts/identifier-scan)
+#   secret-history  no commit in the fetched history ever added a line that
+#                   looks like a real secret (T832, scripts/secret-scan-history
+#                   over every ref); refuses a shallow clone, which would scan
+#                   only its last commits
 #   check           identifiers, fmt, build, clippy, test, examples, doc,
 #                   reference-docs, man-page, licenses (the one Linux job on
 #                   every push)
@@ -112,6 +116,14 @@ job_man_page() {
 }
 job_licenses() { run python3 scripts/check-binary-licenses; }
 job_identifiers() { run python3 -I scripts/identifier-scan; }
+job_secret_history() {
+	# A shallow clone would pass while scanning only its tip: refuse it, so a
+	# workflow that forgot fetch-depth: 0 (or GIT_DEPTH: 0) fails loudly.
+	if [ "$(git rev-parse --is-shallow-repository 2>/dev/null)" != false ]; then
+		die "secret-history: not a full clone (shallow, or not a git repository); fetch the whole history (fetch-depth: 0, GIT_DEPTH: 0)"
+	fi
+	run sh scripts/secret-scan-history
+}
 job_check() {
 	job_identifiers
 	job_fmt
@@ -244,7 +256,7 @@ list)
 esac
 name=$(printf '%s' "$job" | tr '-' '_')
 case "$name" in
-fmt | clippy | build | test | examples | doc | reference_docs | man_page | licenses | identifiers | check | feature_combos | docs_check | docs_links | docs_links_external | docs | test_impact | verify | release_verify)
+fmt | clippy | build | test | examples | doc | reference_docs | man_page | licenses | identifiers | secret_history | check | feature_combos | docs_check | docs_links | docs_links_external | docs | test_impact | verify | release_verify)
 	"job_$name"
 	;;
 *) die "unknown job '$job' (try: scripts/ci list)" ;;

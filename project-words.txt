@@ -1046,3 +1046,6 @@ nonetwork
 EINPROGRESS
 drawchanged
 lsphints
+landlock
+bubblewrap
+privs

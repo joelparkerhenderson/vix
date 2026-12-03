@@ -293,12 +293,16 @@ read in a file.
   message.
 - **Entry points.** The panic hook; **Help → Report a Crash…**.
 - **Mitigations.** The report holds version, OS, panic message, location and
-  backtrace, with the home directory, the user name and quoted text scrubbed,
+  backtrace, with the working directory, the home directory, the user name
+  and quoted text scrubbed,
   and never buffer text or the environment (`tui/src/crash.rs`). Nothing is
   sent: the menu item opens a prefilled issue you review and submit yourself
   (`tui/src/app/crash_report.rs`).
-- **Open risks.** A backtrace frame can name a workspace path; the scrub
-  removes the home prefix, not the rest of the path.
+- **Open risks.** A backtrace frame or panic message can name a path
+  outside the working directory (another project, a dependency under a
+  custom path): the scrub replaces the working directory with `<cwd>`
+  (T832) and the home folder with `~`, so such a path keeps its part below
+  home. You see the report before anything leaves the machine.
 
 ### The HTTP client
 
@@ -340,7 +344,9 @@ read in a file.
   ever added (all refs by default, or a revision range), so a secret that was
   committed and later deleted is still found; the opt-in pre-push hook runs it
   over the commits a push adds, which also catches a commit made with
-  `--no-verify`. `scripts/identifier-scan` (T931,
+  `--no-verify`; and `scripts/ci secret-history` runs it over the whole
+  history on every push to `main`, pull request and weekly on all three
+  forges (T832; it refuses a shallow clone). `scripts/identifier-scan` (T931,
   `spec/private-identifiers`) finds private identifiers with generic rules
   plus a private list kept outside the repository, never printing what it
   matched: `scripts/check` runs it at every tier, CI in `scripts/ci check`,
@@ -349,9 +355,11 @@ read in a file.
 - **Open risks.** Text inside images (the demo GIFs) cannot be scanned;
   their sources are. The 2026-12-02 history scan found only synthetic
   fixtures and published project and vendor addresses (no home path, host
-  name or scratch path): left as they are. Only the listed token shapes are recognized, and the hooks
-  are opt-in (`make hooks`): a push from a clone without them, or with
-  `--no-verify`, is checked only by `tui/tests/secret_scan.rs` on the tree.
+  name or scratch path): left as they are. Only the listed token shapes are recognized. The hooks are
+  opt-in (`make hooks`), so a push from a clone without them, or with
+  `--no-verify`, is no longer stopped before it leaves the machine; the
+  forge job finds it after the push (T832), when the credential must be
+  revoked anyway.
   Full-history runs on 2026-11-27 (2,672 commits) and 2026-12-01 (2,864
   commits) found nothing.
 
@@ -378,6 +386,80 @@ you, which is out of scope (above).
 | ACP agent paths (`contain_on_disk` in `crates/vix-acp/src/policy.rs`; `acp_read`/`acp_write` in `tui/src/app/acp.rs`) | Absolute, no `..`, lexically under the root, then the canonical path (or its nearest existing ancestor) under the canonical root | A read of the path; a write becomes a pending diff, saved later by you | A dangling link `root/planted -> /outside/new` cannot be canonicalized, so it was judged by its parent (inside) and accepted | **Fixed:** a dangling link on the way is refused; test `symlink_out_of_root_is_refused`. **Closed (T857):** the check runs when the agent asks and the save when you save, so an agent with its own write access to the workspace could swap the file for a link in between; now the App remembers each file an agent proposed, and the writer (`write_active_to_disk_with` in `tui/src/app.rs`, through `acp_save_refused` in `tui/src/app/acp.rs`) runs `contain_on_disk` again on the final path right before the write and refuses one that leads out; test `a_link_swapped_in_after_the_agent_asked_is_refused_at_save_time`. **Closed (T832):** the few system calls between that check and the write; the save goes through `write_atomic_within` (`crates/vix-fileops/src/lib.rs`, via `Authority::write_atomic_within` and `Editor::save_active_within`), which resolves the path against the canonical root and then, on Unix, walks from the root to the file's directory with `openat(O_NOFOLLOW \| O_DIRECTORY)`, holding each directory open, refuses a symlink now at the file's name (`fstatat(AT_SYMLINK_NOFOLLOW)`), creates the temp with `O_EXCL \| O_NOFOLLOW` and `renameat`s it into the held directory, so a link swapped in for the file or any directory on the way is refused rather than followed; tests `write_atomic_within_refuses_a_file_swapped_for_a_link_after_the_check`, `write_atomic_within_refuses_a_directory_swapped_for_a_link_after_the_check` (a hook swaps the link in between) and `a_link_swapped_in_during_the_save_is_refused`. Left: a save that cannot rename (an unwritable directory, a hard-linked file or another owner's) writes in place by path after checking once more, so there the window remains; and off Unix the write is by path. |
 | Hot-exit backups and undo histories (`crates/vix-undo-store/src/hot_exit.rs`, `crates/vix-undo-store/src/lib.rs`) | File names are a SHA-256 of the identity, or a validated id; a tampered backup is rejected | `write_atomic_private` (new files `0600`) under the data and config directories | Planting a link there needs your account | Not exploitable. A restored backup goes into a buffer, not to disk. |
 | Crash reports (`tui/src/crash.rs`) and interrupted-save copies (`recovery_dir`) | None | `write_atomic_private` (was `fs::write`) of `crash-<stamp>.txt` under the data directory; `*.vixrecover` files created `0600` and `create_new` in a `0700` directory, published only after they read back intact (T865) | Same account | Not exploitable. **Closed (T857):** crash reports were written with the default mode (`0644` under the usual umask); they are now written with `write_atomic_private`, so a new report is `0600`; test `a_saved_report_is_private_to_its_owner` in `tui/src/crash.rs`. |
+
+## Sandboxing study (T832)
+
+A study of whether Vix could confine the programs it starts, and how. Vix
+does not sandbox any child process today (`SECURITY.md`: "Vix runs them; it
+does not sandbox them"); the goal stated at the top of this page is narrower,
+that content you did not write must not act as you. Adopting any of the
+options below is a maintainer decision (it adds a dependency, a setting and
+a helper mode); nothing here is built.
+
+**What Vix starts.** `tui/tests/spawn_sites.rs` lists every file that may
+start a process (37 today). By what the child needs:
+
+| Kind | Examples (spawn site) | Needs | Confinable? |
+| --- | --- | --- | --- |
+| Text filters | formatters (`crates/vix-format-tool/src/run.rs`), spell checkers (`crates/vix-spellcheck/src/lib.rs`), PDF to text (`crates/vix-editor/src/pdf/run.rs`), `rg`/`grep` (`tui/src/app/remote_search.rs`) | read the workspace (some read only stdin), write stdout; no network, no writes | **Yes**: the best first candidates |
+| Language tooling | language servers (`crates/vix-lsp/src/lib.rs`), debug adapters (`crates/vix-dap/src/lib.rs`), Jupyter kernels | read the workspace and toolchains, write caches and build folders, sometimes the network (dependency resolution), start compilers | Partly: write access to the workspace and caches leaves little to deny |
+| Your own commands | tasks, Run, the terminal (`crates/vix-terminal/src/lib.rs`), `ai_command`, `git`/`jj` | whatever you asked for | **No**: confining them is confining you |
+| Remote and credentials | `ssh`, `kubectl`, container engines, `az`, keyring and `password_command` helpers | network, your credentials, agents and sockets | No: their whole job is to use what a sandbox denies |
+| Agents | ACP agents (`crates/vix-acp/src/process.rs`), Codex and Claude Code | the provider's own permission rules | Not Vix's to tighten; Vix never loosens them |
+
+**Mechanisms.**
+
+- **Linux, Landlock.** An unprivileged process restricts its own file-system
+  access (kernel 5.13 and later; TCP bind and connect since ABI 4, kernel
+  6.7), and the restriction is inherited across `exec`, so it can confine a
+  child. It must be applied in the child before `exec`. Rust's
+  `CommandExt::pre_exec` is `unsafe`, which the workspace forbids
+  (`unsafe_code = "forbid"`), so the safe shape is a helper: `vix`
+  re-executes itself in a hidden mode that applies the rules with the
+  `landlock` crate (its `unsafe` stays inside the dependency) and then
+  `exec`s the real program. On a kernel without Landlock the helper can
+  only run the program unconfined or refuse; which one is the decision.
+- **Linux, seccomp-bpf.** Filters system calls, also inherited, after
+  `PR_SET_NO_NEW_PRIVS`. A filter that fits an arbitrary third-party
+  formatter or language server is brittle (each new tool or libc release
+  may need another call), so seccomp suits a fixed program Vix ships, not
+  the open set it runs. Same helper shape. Bubblewrap and user namespaces
+  are an outside dependency, and some distributions restrict unprivileged
+  user namespaces.
+- **macOS.** The App Sandbox applies to a signed, entitled app bundle as a
+  whole and is inherited by its children; a terminal editor that runs your
+  toolchains cannot live inside it, and the desktop GUIs would need every
+  tool they start to be reachable from inside it. `sandbox-exec` with a
+  Seatbelt profile confines one child (deny network, deny writes outside
+  given folders) without entitlements; its manual page has called it
+  deprecated for years, yet it still ships and agent CLIs (Codex, for
+  one) use it, so relying on it is a risk to record, not a blocker.
+- **Windows.** A Job object (kill-on-close, process and memory limits)
+  confines lifetime and resources, not files or network. AppContainer and
+  restricted tokens confine files and network but need access-control
+  entries granted on every folder the child may read, and the Win32 calls
+  are `unsafe`, so again a helper or a small dependency.
+
+**Recommendation, for a decision.**
+
+1. If anything, start with the text filters, opt-in (`[sandbox]
+   filters = true` or similar): on Linux a Landlock helper allowing reads of
+   the workspace and the tool's own installation and writes nowhere, with
+   TCP denied where the kernel can; on macOS `sandbox-exec` with a
+   deny-network, deny-write profile; on Windows unconfined. A filter that
+   fails under the sandbox reports so, naming the setting.
+2. On Windows, put every child in a kill-on-close Job object as process
+   hygiene (no stray language server after a crash), independent of 1.
+3. Leave language tooling, your own commands, remote tools and agents
+   unconfined, as now, and say so in `SECURITY.md`; workspace trust and the
+   per-server prompt stay their guard.
+4. Whichever is chosen, the helper becomes a listed spawn site and every
+   confined kind gets a test that a planted write or connection outside the
+   policy fails.
+
+Open for the maintainer: whether to build 1 and 2 at all; the
+unconfined-or-refuse choice on a kernel without Landlock; and whether
+depending on a deprecated macOS tool is acceptable.
 
 ## Checklist for a new feature
 

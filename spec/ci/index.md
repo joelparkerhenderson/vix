@@ -89,6 +89,7 @@ deliberately copied into each file, which is a standing risk of drift.
 | `examples`, `doc`, `reference-docs`, `man-page`, `licenses` | the headless examples (T505); rustdoc with warnings denied; the generated references and man page are current (T305, T307); the per-binary license check (T648) |
 | `identifiers` | `scripts/identifier-scan`: no tracked file holds a private identifier (T931, [`spec/private-identifiers`](../private-identifiers/index.md)) |
 | `check` | all of the above in order, `identifiers` first: the one Linux job on every push (T762) |
+| `secret-history` | `scripts/secret-scan-history` over every fetched ref: no commit ever added a line that looks like a real secret (T832); refuses a shallow clone. Run by the `secret-history` job of each forge's security workflow, not by `check` |
 | `feature-combos` | every feature combination (T587), run on the schedule and on tags |
 | `docs-check`, `docs-links`, `docs-links-external`, `docs` | `scripts/check-docs`; lychee offline (blocking); lychee http(s) (advisory, marked so by the workflow); the first two together |
 | `verify` | the signed gate attestation for the pushed tip (below) |
@@ -683,6 +684,23 @@ maintained release to move to (`instant`, `pin-utils`, `rustybuzz`,
 `bincode`, `chrono`, `paste`), each naming the GUI that reaches it. A
 vulnerability in either workspace is fixed in its lockfile, never ignored
 (`url` 2.5.9 in `gui/Cargo.lock` for RUSTSEC-2026-0592, 2026-12).
+
+### Secret scan of the history (T832)
+
+The `secret-history` job in each forge's security workflow (GitHub and
+Codeberg `security.yml`, the GitLab job of the same name) runs
+`scripts/ci secret-history`: `scripts/secret-scan-history` with the rules of
+`scripts/secret-patterns` over every line any fetched commit added, on every
+push to `main`, every pull request and on the weekly schedule. A secret
+pushed from a clone without the opt-in hooks, or with `--no-verify`, is
+found there even when a later commit deleted it. The checkout must hold the
+whole history (`fetch-depth: 0`, `GIT_DEPTH: "0"`); the job refuses a
+shallow clone rather than pass after scanning its tip. It needs only git,
+`sh` and `awk` (about 25 s over 3,000 commits) and sits beside `cargo
+deny`, outside `scripts/check`, which records it as delegated.
+`scripts/test-ci` checks the three jobs and runs the job in a throwaway
+repository: a clean history passes, a secret added and then deleted fails
+it, and a shallow clone and a folder that is no repository are refused.
 
 ## Generated reference (T305)
 
