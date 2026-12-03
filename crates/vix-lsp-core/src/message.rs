@@ -87,7 +87,21 @@ pub fn initialize_params(process_id: Option<u32>, folders: &[(String, String)]) 
                     "contextSupport": true
                 },
                 "signatureHelp": {},
-                "codeAction": {},
+                // Code actions as literals with their edits (T902): without
+                // this rust-analyzer answers none and clangd sends its fixes
+                // as commands only it can run.
+                "codeAction": {
+                    "codeActionLiteralSupport": {
+                        "codeActionKind": {
+                            "valueSet": [
+                                "", "quickfix", "refactor", "refactor.extract",
+                                "refactor.inline", "refactor.rewrite", "source",
+                                "source.organizeImports", "source.fixAll"
+                            ]
+                        }
+                    },
+                    "isPreferredSupport": true
+                },
                 "codeLens": {},
                 "formatting": {},
                 "rangeFormatting": {},
@@ -1894,6 +1908,21 @@ mod tests {
             hierarchy_item_params(&json!({"name": "f"})),
             json!({"item": {"name": "f"}})
         );
+    }
+
+    /// T902: without literal support rust-analyzer offered no code actions
+    /// and clangd sent its fixes as commands only it can run.
+    #[test]
+    fn initialize_params_ask_for_code_action_literals() {
+        let params = initialize_params(None, &[]);
+        let code_action = &params["capabilities"]["textDocument"]["codeAction"];
+        let kinds = code_action["codeActionLiteralSupport"]["codeActionKind"]["valueSet"]
+            .as_array()
+            .unwrap();
+        for kind in ["quickfix", "refactor", "source"] {
+            assert!(kinds.contains(&json!(kind)), "{kind}");
+        }
+        assert_eq!(code_action["isPreferredSupport"], true);
     }
 
     #[test]

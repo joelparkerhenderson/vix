@@ -8,7 +8,7 @@ use std::time::{Duration, Instant};
 use serde_json::Value;
 use vix_lsp_core::message::{self, DiagnosticReport};
 
-use crate::{Lsp, LspEvent, Pending, Target, canonical, uri_to_path};
+use crate::{Lsp, LspEvent, Pending, Target, canonical, report_items, uri_to_path};
 
 /// How long after the last `didChange` to a document its pull is sent, so a
 /// burst of keystrokes sends one request.
@@ -101,9 +101,13 @@ impl Lsp {
         let Some((main, related)) = message::parse_document_diagnostic_report(result) else {
             return;
         };
-        self.apply_report(lang, uri, main, events);
+        self.apply_report(lang, uri, main, report_items(result, "items"), events);
         for (other, report) in related {
-            self.apply_report(lang, &other, report, events);
+            let raw = result
+                .get("relatedDocuments")
+                .and_then(|docs| docs.get(&other))
+                .map_or_default(|r| report_items(r, "items"));
+            self.apply_report(lang, &other, report, raw, events);
         }
     }
 
@@ -113,12 +117,13 @@ impl Lsp {
         lang: &str,
         uri: &str,
         report: DiagnosticReport,
+        raw: Vec<Value>,
         events: &mut Vec<LspEvent>,
     ) {
         let result_id = match report {
             DiagnosticReport::Full { result_id, items } => {
                 let path = canonical(&uri_to_path(uri));
-                self.set_diagnostics(lang, &path, items);
+                self.set_diagnostics(lang, &path, items, raw);
                 events.push(LspEvent::Diagnostics(path));
                 result_id
             }
