@@ -132,7 +132,7 @@ action ids: run them from the command palette or look up their keys in the
 
 <!-- ide-parity:start -->
 
-Of 30 features, 19 are covered, 6 partly covered and 5 will not be built (generated from [the ledger](../../spec/ide-parity/index.md)).
+Of 30 features, 20 are covered, 5 partly covered and 5 will not be built (generated from [the ledger](../../spec/ide-parity/index.md)).
 
 | Feature | Status | Commands | Notes |
 |---|---|---|---|
