@@ -19,6 +19,7 @@
     )
 )]
 
+use std::hash::{DefaultHasher, Hash as _, Hasher as _};
 use std::io;
 use std::path::PathBuf;
 use std::time::Duration;
@@ -174,20 +175,20 @@ impl App {
         self.keep_status_message();
     }
 
-    /// How long the loop may wait for input before ticking again: short
-    /// while something is streaming or in flight (so its output appears
-    /// promptly), otherwise just often enough to keep the clock current.
+    /// Whether something is streaming or in flight, so its output may land
+    /// on any tick: the loop then waits 50 ms instead of 500 ms
+    /// and draws every pass (T893).
     #[must_use]
-    pub fn poll_interval(&self) -> Duration {
+    pub fn busy(&self) -> bool {
         #[cfg(feature = "ai-agents")]
         if self
             .native_panel
             .as_ref()
             .is_some_and(|p| p.panel.busy || p.active())
         {
-            return Duration::from_millis(50);
+            return true;
         }
-        if self.command_running()
+        self.command_running()
             || self.ai_replace_running()
             || self.dashboard_loading()
             || self.lsp_busy()
@@ -210,13 +211,65 @@ impl App {
             || self.inline_blame_busy()
             || self.git_fetch_busy()
             || self.workspace_search_busy()
-        {
-            Duration::from_millis(50)
-        } else {
-            Duration::from_millis(500)
+    }
+
+    /// How long the loop may wait for input before ticking again: short
+    /// while something is streaming or in flight (so its output appears
+    /// promptly), otherwise just often enough to notice files changed on
+    /// disk, auto-save and the clock box's seconds.
+    #[must_use]
+    pub fn poll_interval(&self) -> Duration {
+        if self.busy() { BUSY_WAIT } else { IDLE_WAIT }
+    }
+
+    /// A cheap fingerprint of what idle work can change on screen, compared
+    /// by [`crate::frame_gate`] after each tick so an idle wake that changed
+    /// nothing draws nothing (T893): the status line, the Messages count,
+    /// which overlays are open, every tab's text revision, dirty flag, path,
+    /// cursor and scroll, the clock box's time while it shows, and
+    /// [`App::request_frame`]'s count. Input and busy work draw anyway, so
+    /// only what changes with neither needs to be here.
+    #[must_use]
+    pub fn frame_stamp(&self) -> u64 {
+        let mut h = DefaultHasher::new();
+        self.frame_requests.hash(&mut h);
+        self.status.hash(&mut h);
+        self.messages.items.len().hash(&mut h);
+        self.visible.bits().hash(&mut h);
+        for overlay in super::overlays::OVERLAYS {
+            (overlay.open)(self).hash(&mut h);
         }
+        self.editor.active.hash(&mut h);
+        self.editor.tabs.len().hash(&mut h);
+        for tab in &self.editor.tabs {
+            tab.editor.revision().hash(&mut h);
+            tab.dirty.hash(&mut h);
+            tab.path.hash(&mut h);
+            tab.editor.get_cursor().hash(&mut h);
+            tab.editor.top_line().hash(&mut h);
+        }
+        if self.visible.contains(super::Visible::CLOCK) {
+            for row in self.clock.rows(&crate::clock::now_local()) {
+                row.value.ok().hash(&mut h);
+            }
+        }
+        h.finish()
+    }
+
+    /// Ask for the next frame: a background answer (a language server or
+    /// debug adapter event, an agent message, a rendered PDF page, a ghost
+    /// suggestion, a remote connect) changed what is shown in a way
+    /// [`App::frame_stamp`] does not otherwise see (T893).
+    pub fn request_frame(&mut self) {
+        self.frame_requests = self.frame_requests.wrapping_add(1);
     }
 }
+
+/// [`App::poll_interval`] while something is in flight.
+pub(crate) const BUSY_WAIT: Duration = Duration::from_millis(50);
+
+/// [`App::poll_interval`] with nothing in flight.
+pub(crate) const IDLE_WAIT: Duration = Duration::from_millis(500);
 
 #[cfg(test)]
 mod l1_event_loop_tests {

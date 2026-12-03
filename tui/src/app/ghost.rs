@@ -159,6 +159,7 @@ impl App {
             }
             Err(TryRecvError::Disconnected) => None,
         };
+        self.request_frame();
         if req.revision == c.revision
             && req.cursor == c.cursor
             && c.rest_blank

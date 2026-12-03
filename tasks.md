@@ -11395,7 +11395,7 @@ Ranked there by value over effort; the order below follows the ranking.
   samples in [`docs/performance`](docs/performance/index.md). Acceptance:
   macOS first; the run prints machine, load and versions; budgets join T886's
   file. Lesson 7.
-- [ ] **T893 — Draw only when something changed.** T749 found the TUI drawing
+- [x] **T893 — Draw only when something changed.** (Done, branch `task/drawchanged`: found that the event loop drew a frame on every wake, every 500 ms idle and every 50 ms while busy, with no cursor blink or animation of its own and the Clock box (seconds) as its only clock. Rule in the App spec ("Drawing only when something changed"): `vix::frame_gate::FrameGate` draws the first frame, after input, while `App::busy`, for `SETTLE` (1 s) after those, and when `App::frame_stamp` (status, Messages count, open overlays, each tab's revision/dirty/path/cursor/top line, the Clock box's values, `App::request_frame`'s count) changed; LSP, DAP, ACP, PDF, ghost-text, remote-connect and kernel answers call `request_frame`. `frame_gate::tests::an_idle_minute_draws_only_the_first_frames` (and one with a file open) run 120 passes of a real `App` 500 ms apart in simulated time and fail above 2 frames; both planted failures (an unconditional draw in `draw_if_due`, a tick that always changes the stamp) drew 120 and failed. `scripts/bench-editors vix` on the release build: idle CPU 0.0% for the 10k-line file and the 100 MB log (load 24–37).) T749 found the TUI drawing
   every 500 ms with no input (the whole idle CPU then). Find what the event
   loop draws today with no input and nothing pending (cursor blink, clocks,
   status refresh), write the rule into the App spec, and add a deterministic
@@ -11641,7 +11641,7 @@ and T925, then T924, T926, T927 and T928; T923 and T929 last.
   owner-check step (search for an existing owner, name it in the commit body
   or say none was found) before a new crate, module or responsibility; the
   check has a self-test with an oversize description.
-- [ ] **T928 — End-to-end tests wait on a signal, not on time.** IntelliJ's
+- [x] **T928 — End-to-end tests wait on a signal, not on time.** (Done: `VIX_TEST_FRAME_FILE` makes `vix` append `frame <n> keys <k>` after every frame (`vix::frame_signal`, `tui/spec` "Frame signal for end-to-end tests"); `tui/tests/e2e_tmux.rs` reads it from a named pipe, waits for each key to be read before sending the next and for a frame before looking at the screen again, and takes the pipe's end as the exit; no `sleep`, no resent `Ctrl+Q`; the one watchdog (5 s without a frame) is for the key the image test's stray graphics-query reader can take. Stress: 111/111 runs of the six tests, three loops in parallel with 12 CPU burners, load 24 to 88. `spec/test` "End-to-end tests wait on a signal" states the make-it-fail-first rule, shown on `screen_reader_mode_from_the_palette_is_confirmed` without its `Enter`.) IntelliJ's
   Driver tests never sleep and must be shown to fail when the action under
   test is removed. Acceptance: a test-only environment variable makes `vix`
   write a counter of drawn frames to a file after each frame;

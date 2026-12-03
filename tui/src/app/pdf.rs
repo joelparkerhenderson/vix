@@ -181,6 +181,7 @@ mod on {
         pub fn poll_pdf(&mut self) {
             while let Ok(done) = self.pdf.rx.try_recv() {
                 self.pdf_done(done);
+                self.request_frame();
             }
             self.pdf_start_renders();
         }
