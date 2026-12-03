@@ -1,7 +1,9 @@
 # Edit plan (vix-edit-plan)
 
-One plan type for every multi-file edit (T923, after IntelliJ's declarative
-edits in [`spec/lessons/intellij`](../../../spec/lessons/intellij/index.md)).
+One plan for every multi-file edit: files, ranges, new text, fingerprints,
+creates, renames and deletes, applied through a host target. Built for T923,
+after IntelliJ's declarative edits in
+[`spec/lessons/intellij`](../../../spec/lessons/intellij/index.md).
 An edit is described as data first and carried out second, so the same
 description can be previewed, tested, checked against the files it was
 planned from, or handed to another process.
