@@ -49,6 +49,18 @@ The workspace-trust question (`ScriptTrust`) is the topmost row, above even
 the first-run welcome: it guards project scripts, settings, environments and
 built-in language servers, so it must never sit hidden under another layer.
 
+No layer shown at a normal startup traps the quit key (T932). The welcome
+panel (`Welcome`, also What's New) closes and lets a command key through to
+the keymap: any `Ctrl`/`Alt` chord, a function key other than `F1`, a modal
+keymap's `:` and Spacemacs's `SPC`, so every keymap's quit key quits from it
+([welcome panel spec](../../crates/vix-welcome-panel/spec/index.md)). The
+trust question quits on a key the active keymap binds alone to `file.quit`
+(`Ctrl+Q` in Apple, VS Code, Zed, Fresh and ttt) without recording an answer
+(`App::is_quit_chord`); in the other keymaps `n` or `Esc` answers it first.
+Not changed: the hot-exit recovery offer (a `Confirm` shown at startup only
+after a crash left backups) still takes `r`/`d`/`x`/`n`/`Esc` only, since
+what quitting should do with backups still on offer is a separate decision.
+
 ## Order decisions
 
 The table follows the former *drawing* order, because that is what the user

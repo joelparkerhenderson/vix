@@ -29,7 +29,7 @@ kind = "terminal"
 command = ["{vix}", "{file}"]
 version = ["{vix}", "--version"]
 marker = "{marker}"
-quit = { keys = "\u0011" }  # Ctrl+Q (not on the first launch's Welcome dialog)
+quit = { keys = "\u0011" }  # Ctrl+Q (also from the first launch's Welcome dialog since T932)
 
 [[app]]
 name = "helix"
