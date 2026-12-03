@@ -357,7 +357,9 @@ impl App {
             self.fill_project_fields(&mut ws);
         }
         session.set_workspace(ws);
-        self.store_session(&session)
+        self.store_session(&session)?;
+        // Bookmarks are a key beside the sessions (T936).
+        self.store_bookmarks()
     }
 
     /// Load this workspace root's persisted project command cache, history,
@@ -533,6 +535,7 @@ impl App {
         if let Some(ws) = self.load_session().workspace(&key).cloned() {
             self.apply_session(&ws);
         }
+        self.restore_bookmarks();
         self.focus = Focus::Editor;
     }
 

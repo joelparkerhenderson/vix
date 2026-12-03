@@ -67,6 +67,8 @@ impl App {
         // workspace (if enabled).
         // Debugger breakpoints come back whatever was opened (T617).
         self.restore_breakpoints();
+        // So do the bookmarks and their mnemonics (T936).
+        self.restore_bookmarks();
         if cli.tutor {
             self.open_tutor();
         } else if cli.files.is_empty() {
