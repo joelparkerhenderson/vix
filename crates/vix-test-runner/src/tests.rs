@@ -349,3 +349,171 @@ fn a_rerun_merges_into_the_previous_suite() {
     assert_eq!(suite.cases.len(), 3);
     assert_eq!(suite.outcome, SuiteOutcome::Failed);
 }
+
+/// `go test -v` with a failing case: its location comes from the line its
+/// test printed, its target from the package line after it.
+#[test]
+fn parses_go_test_verbose_output() {
+    let out = "\
+=== RUN   TestSummarize
+--- PASS: TestSummarize (0.00s)
+=== RUN   TestOptInFailure
+    stats_test.go:25: VIX_FIXTURE_FAIL is set: this test fails on purpose
+--- FAIL: TestOptInFailure (0.00s)
+=== RUN   TestSkip
+    stats_test.go:30: skipped
+--- SKIP: TestSkip (0.00s)
+FAIL
+FAIL\texample.com/demo\t0.005s
+FAIL
+";
+    let s = parse_suite(out, 1, false);
+    assert_eq!(s.outcome, SuiteOutcome::Failed);
+    assert_eq!(s.tally(), (1, 1, 1));
+    let fail = s.cases.iter().find(|c| c.status == Status::Fail).unwrap();
+    assert_eq!(
+        fail.id,
+        TestId::new(Runner::GoTest, "example.com/demo", "", "TestOptInFailure")
+    );
+    assert_eq!(fail.location, Some(("stats_test.go".to_string(), 25)));
+    assert_eq!(
+        fail.id.rerun_command().as_deref(),
+        Some("go test -v -run '^TestOptInFailure$' example.com/demo")
+    );
+    let sub = TestId::new(Runner::GoTest, "", "", "TestA/case_1");
+    assert_eq!(
+        sub.rerun_command().as_deref(),
+        Some("go test -v -run '^TestA$/^case_1$' ./...")
+    );
+    // A rerun's case has the same identity, so it folds into the row.
+    let mut merged = s.clone();
+    let rerun = "=== RUN   TestOptInFailure\n--- PASS: TestOptInFailure (0.00s)\nPASS\nok  \texample.com/demo\t0.004s\n";
+    merged.merge(parse_suite(rerun, 0, false), 20);
+    assert_eq!(merged.cases.len(), 3);
+    assert_eq!(merged.tally(), (2, 0, 1));
+    assert_eq!(merged.outcome, SuiteOutcome::Passed);
+}
+
+/// A Go build failure is a process failure, and `no tests to run` is none.
+#[test]
+fn go_build_failures_and_empty_runs() {
+    let s = parse_suite(
+        "# example.com/demo\n./a.go:3:1: syntax error\nFAIL\texample.com/demo [build failed]\n",
+        1,
+        false,
+    );
+    assert_eq!(s.outcome, SuiteOutcome::ProcessFailed { exit_code: 1 });
+    let s = parse_suite(
+        "testing: warning: no tests to run\nPASS\nok  \texample.com/demo\t0.1s [no tests to run]\n",
+        0,
+        false,
+    );
+    assert_eq!(s.outcome, SuiteOutcome::NoTests);
+}
+
+/// CTest's result lines, with the failure location its test printed under
+/// `--output-on-failure`, and a rerun of one test in that build directory.
+#[test]
+fn parses_ctest_output() {
+    let out = "\
+Test project /work/c-app/build
+    Start 1: counts_words
+1/4 Test #1: counts_words .....................   Passed    0.01 sec
+    Start 2: Suite.name
+2/4 Test #2: Suite.name .......................   Passed    0.01 sec
+    Start 3: opt_in_failure
+3/4 Test #3: opt_in_failure ...................***Failed    0.00 sec
+test_stats.c:28: VIX_FIXTURE_FAIL is set: this test fails on purpose
+    Start 4: later
+4/4 Test #4: later ............................***Not Run   0.00 sec
+
+67% tests passed, 1 tests failed out of 4
+";
+    let s = parse_suite(out, 8, false);
+    assert_eq!(s.outcome, SuiteOutcome::Failed);
+    assert_eq!(s.tally(), (2, 1, 1));
+    let names: Vec<&str> = s.cases.iter().map(|c| c.label.as_str()).collect();
+    assert_eq!(
+        names,
+        ["Suite.name", "counts_words", "later", "opt_in_failure"]
+    );
+    let fail = s.cases.iter().find(|c| c.status == Status::Fail).unwrap();
+    assert_eq!(fail.id.target, "/work/c-app/build");
+    assert_eq!(fail.location, Some(("test_stats.c".to_string(), 28)));
+    assert_eq!(
+        fail.id.rerun_command().as_deref(),
+        Some("ctest --test-dir /work/c-app/build -R '^opt_in_failure$' --output-on-failure")
+    );
+    let dotted = s.cases.iter().find(|c| c.label == "Suite.name").unwrap();
+    assert_eq!(
+        dotted.id.rerun_command().as_deref(),
+        Some("ctest --test-dir /work/c-app/build -R '^Suite\\.name$' --output-on-failure")
+    );
+    assert_eq!(
+        parse_suite("Test project /b\nNo tests were found!!!\n", 0, false).outcome,
+        SuiteOutcome::NoTests
+    );
+    // Without its header a CTest case has no directory to rerun in.
+    assert_eq!(
+        TestId::new(Runner::Ctest, "", "", "x").rerun_command(),
+        None
+    );
+}
+
+/// Node's spec reporter: results, a suite whose closing line is no case, a
+/// skipped test, and the failure summary that gives the location.
+#[test]
+fn parses_node_test_spec_output() {
+    let out = "\
+✔ summarize counts words (0.4ms)
+▶ mean
+  ✔ of two words (0.1ms)
+✔ mean (0.3ms)
+﹣ later (0.1ms) # SKIP
+✖ opt-in failure (0.37ms)
+ℹ tests 4
+ℹ pass 2
+ℹ fail 1
+
+✖ failing tests:
+
+test at test/stats.test.ts:17:1
+✖ opt-in failure (0.37ms)
+  AssertionError [ERR_ASSERTION]: VIX_FIXTURE_FAIL is set
+";
+    let s = parse_suite(out, 1, false);
+    assert_eq!(s.outcome, SuiteOutcome::Failed);
+    assert_eq!(s.tally(), (2, 1, 1));
+    let labels: Vec<&str> = s.cases.iter().map(|c| c.label.as_str()).collect();
+    assert_eq!(
+        labels,
+        [
+            "later",
+            "of two words",
+            "opt-in failure",
+            "summarize counts words"
+        ]
+    );
+    let fail = s.cases.iter().find(|c| c.status == Status::Fail).unwrap();
+    assert_eq!(fail.location, Some(("test/stats.test.ts".to_string(), 17)));
+    assert_eq!(
+        fail.output_line, 13,
+        "the raw-output link is the failure summary"
+    );
+    assert_eq!(
+        fail.id.rerun_command().as_deref(),
+        Some("node --test --test-reporter=spec '--test-name-pattern=^opt-in failure$'")
+    );
+    assert_eq!(
+        parse_suite("ℹ tests 0\nℹ pass 0\n", 0, false).outcome,
+        SuiteOutcome::NoTests
+    );
+}
+
+#[test]
+fn regex_escape_escapes_metacharacters() {
+    assert_eq!(
+        regex_escape("a.b(c)[d]$^*+?|{}\\"),
+        "a\\.b\\(c\\)\\[d\\]\\$\\^\\*\\+\\?\\|\\{\\}\\\\"
+    );
+}

@@ -36,6 +36,19 @@ test_width = 40                # test panel width
   trailing pytest progress marker (`[ 50%]`, `[100%]`) is ignored. A pytest
   failure section (`____ test_name ____`) gives the row its location from the
   first `<file>.py:<line>:` line naming the case's own file.
+- `go test -v` (T903): `--- PASS|FAIL|SKIP: <name> (…)`, the location from the
+  first `<file>.go:<line>:` line the test printed under its `=== RUN`, the
+  package from the `ok`/`FAIL` line after its cases; `no tests to run` is no
+  tests and `[build failed]` a process failure.
+- CTest (T903): `<n>/<m> Test #<k>: <name> ....   Passed` (`***Failed`,
+  `***Timeout`, `***Exception` fail; `***Not Run`, `***Skipped` are ignored),
+  the build directory from the `Test project <dir>` header, and the location
+  from the first `<file>:<line>:` line a failed test printed under
+  `--output-on-failure`; `No tests were found` is no tests.
+- Node's test runner with the `spec` reporter (T903): `✔ <name> (…ms)`,
+  `✖ <name> (…ms)`, `﹣ <name> (…ms) # SKIP`; a suite's `▶ <name>` and its
+  closing line are not rows; the failure summary's `test at <file>:<line>:<col>`
+  gives the location; `ℹ tests 0` is no tests.
 - The panel lists cases sorted by label (grouping by module prefix), each with a
   ✓ / ✗ / ○ icon. **Click** a row to jump to its failure location (when known;
   a pytest row without one opens its file at the case's `def`).
@@ -53,7 +66,11 @@ A case is keyed by a `TestId`, never by its label:
 | `package` | from the test binary path (below); empty when it does not say         | empty                        |
 | `case`    | the libtest path (`tests::round_trip`)                                | the node id after the file (`TestA::test_x[1]`) |
 
-Any other runner's `NAME VERDICT` line is `Runner::Other` with only a case.
+`go test` (`Runner::GoTest`) keys a case by the package and the test
+(`TestA/sub`), CTest (`Runner::Ctest`) by the build directory and the test's
+name, Node (`Runner::NodeTest`) by the test's name alone (its file shows only
+in the failure summary, after the row). Any other runner's `NAME VERDICT` line
+is `Runner::Other` with only a case.
 So `tests::round_trip` failing in the library's unit tests and passing in an
 integration test is
 two rows; only rows whose case name repeats across targets show the target
@@ -73,7 +90,199 @@ its file, so its package stays unknown and the rerun omits `-p`.
   the target: `--lib`, `--bins` (the package's main binary), `--bin NAME` (a
   binary under the bin directory), `--test NAME`, `--bench NAME`, `--example NAME`, `--doc`;
 - pytest: `python -m pytest -v FILE::CASE`;
+- go test: `go test -v -run '^Name$/^sub
+
+Words that need it are single-quoted for the shell. A rerun's results are
+**merged** into the panel: the case with the same id is replaced (keeping its
+label), new ids are added, other rows stay, and the highlight stays on the
+same case. Test-at-point (`project.test_at_point`) and the local **Run test**
+code lens run through the same capture and merge, so their rows carry the
+same identity and can be rerun from the panel.
+
+## Suite outcome (T818)
+
+`parse_suite(output, exit_code, cancelled)` decides the suite's own outcome, in
+this order:
+
+| Outcome         | When                                                                  | Reported as                       |
+| --------------- | --------------------------------------------------------------------- | --------------------------------- |
+| `Cancelled`     | the user cancelled the run                                            | info                              |
+| `Failed`        | any case failed                                                       | error, with the tally             |
+| `ProcessFailed` | nonzero exit after a compile/collection error line (`error:`, `error[…]`, pytest `ERROR …`, `= ERRORS =`) | error, with the exit code         |
+| `NoTests`       | no cases, and a line saying none ran (`running 0 tests`, `collected 0 items`, `no tests ran`) | warning                           |
+| `ProcessFailed` | any other nonzero exit (a crash after some passes)                    | error, with the exit code         |
+| `Unrecognized`  | exit 0 but no recognized result line                                  | warning                           |
+| `Passed`        | otherwise                                                             | info, with the tally              |
+
+cargo's own `error: test failed, to rerun …` note after failing tests is not
+an error line. A merged rerun with no cases of its own (cancelled, failed to
+build, found nothing) sets the outcome to its own and keeps the rows;
+otherwise the outcome is recomputed over the merged rows.
+
+## Raw-output link
+
+Each case records the 0-based line of the captured output that explains it:
+its failure block's header when there is one, else its result line; the suite
+records its first error line. The host keeps the last full run's output with
+each rerun's appended (`Suite::merge` shifts a rerun's lines by where its
+output starts). **Show Test Output** opens that text read-only at the
+highlighted case's line, or at the error line when there are no cases.
+
+## As implemented in Vix
+
+The `test_runner` crate parses output into `Suite { outcome, cases, error_line }`
+of `TestCase { id, label, status, location, output_line }` (unit tested); the
+older label-only `parse` → `TestResult { name, status, location }` and `tally`
+remain as a view of it. The host (`tui/src/app/test_panel.rs`) runs a command
+with capture (`start_test_run` sets `AppFlags::TEST_CAPTURE`; `poll_command`
+buffers lines and calls `finish_test_run` on exit; `cancel_command` sets
+`AppFlags::TEST_CANCELLED`), renders the panel with `ui::draw_test_panel`, and
+routes row clicks and **Next Failed Test** to `jump_to_test`.
+
+The parsers of the three runners added for T903 are unit-tested on real
+output (`crates/vix-test-runner/src/tests.rs::parses_go_test_verbose_output`,
+`crates/vix-test-runner/src/tests.rs::parses_ctest_output`,
+`crates/vix-test-runner/src/tests.rs::parses_node_test_spec_output`), and the
+language smoke runs them against the demo workspace's Go, C and TypeScript
+apps (`scripts/language-smoke --debug`, [`crates/vix-dap/spec`](../../vix-dap/spec/index.md)).
+
+## Acceptance tests (T813)
+
+The [App acceptance tests](../../../spec/acceptance/index.md) that keep this spec's promises to other
+features:
+
+- **AT-7**: a failed test row leads by keyboard to its source line, its raw output and a rerun of only that case: `test_panel_keyboard_path_from_failed_row_to_source_rerun_and_output`.
+
+## Checked arithmetic
+
+The crate follows the `rust-checked-arithmetic` spec and, outside tests, denies `arithmetic_side_effects`, `integer_division`, `modulo_arithmetic`, `as_conversions`, `indexing_slicing` and `string_slice` (RCA-ENF-3). `tally` counts each status with `filter(..).count()`, the panic location is split with `rsplit_once`, output offsets are shifted with `saturating_add`, and binary paths are walked with `get`, so no slicing or bare counters remain.
+ PACKAGE` (`./...` when the output
+  named none);
+- CTest: `ctest --test-dir DIR -R '^name
+
+Words that need it are single-quoted for the shell. A rerun's results are
+**merged** into the panel: the case with the same id is replaced (keeping its
+label), new ids are added, other rows stay, and the highlight stays on the
+same case. Test-at-point (`project.test_at_point`) and the local **Run test**
+code lens run through the same capture and merge, so their rows carry the
+same identity and can be rerun from the panel.
+
+## Suite outcome (T818)
+
+`parse_suite(output, exit_code, cancelled)` decides the suite's own outcome, in
+this order:
+
+| Outcome         | When                                                                  | Reported as                       |
+| --------------- | --------------------------------------------------------------------- | --------------------------------- |
+| `Cancelled`     | the user cancelled the run                                            | info                              |
+| `Failed`        | any case failed                                                       | error, with the tally             |
+| `ProcessFailed` | nonzero exit after a compile/collection error line (`error:`, `error[…]`, pytest `ERROR …`, `= ERRORS =`) | error, with the exit code         |
+| `NoTests`       | no cases, and a line saying none ran (`running 0 tests`, `collected 0 items`, `no tests ran`) | warning                           |
+| `ProcessFailed` | any other nonzero exit (a crash after some passes)                    | error, with the exit code         |
+| `Unrecognized`  | exit 0 but no recognized result line                                  | warning                           |
+| `Passed`        | otherwise                                                             | info, with the tally              |
+
+cargo's own `error: test failed, to rerun …` note after failing tests is not
+an error line. A merged rerun with no cases of its own (cancelled, failed to
+build, found nothing) sets the outcome to its own and keeps the rows;
+otherwise the outcome is recomputed over the merged rows.
+
+## Raw-output link
+
+Each case records the 0-based line of the captured output that explains it:
+its failure block's header when there is one, else its result line; the suite
+records its first error line. The host keeps the last full run's output with
+each rerun's appended (`Suite::merge` shifts a rerun's lines by where its
+output starts). **Show Test Output** opens that text read-only at the
+highlighted case's line, or at the error line when there are no cases.
+
+## As implemented in Vix
+
+The `test_runner` crate parses output into `Suite { outcome, cases, error_line }`
+of `TestCase { id, label, status, location, output_line }` (unit tested); the
+older label-only `parse` → `TestResult { name, status, location }` and `tally`
+remain as a view of it. The host (`tui/src/app/test_panel.rs`) runs a command
+with capture (`start_test_run` sets `AppFlags::TEST_CAPTURE`; `poll_command`
+buffers lines and calls `finish_test_run` on exit; `cancel_command` sets
+`AppFlags::TEST_CANCELLED`), renders the panel with `ui::draw_test_panel`, and
+routes row clicks and **Next Failed Test** to `jump_to_test`.
+
+## Acceptance tests (T813)
+
+The [App acceptance tests](../../../spec/acceptance/index.md) that keep this spec's promises to other
+features:
+
+- **AT-7**: a failed test row leads by keyboard to its source line, its raw output and a rerun of only that case: `test_panel_keyboard_path_from_failed_row_to_source_rerun_and_output`.
+
+## Checked arithmetic
+
+The crate follows the `rust-checked-arithmetic` spec and, outside tests, denies `arithmetic_side_effects`, `integer_division`, `modulo_arithmetic`, `as_conversions`, `indexing_slicing` and `string_slice` (RCA-ENF-3). `tally` counts each status with `filter(..).count()`, the panic location is split with `rsplit_once`, output offsets are shifted with `saturating_add`, and binary paths are walked with `get`, so no slicing or bare counters remain.
+ --output-on-failure` (none without
+  the `Test project` header);
+- Node: `node --test --test-reporter=spec '--test-name-pattern=^name
+
+Words that need it are single-quoted for the shell. A rerun's results are
+**merged** into the panel: the case with the same id is replaced (keeping its
+label), new ids are added, other rows stay, and the highlight stays on the
+same case. Test-at-point (`project.test_at_point`) and the local **Run test**
+code lens run through the same capture and merge, so their rows carry the
+same identity and can be rerun from the panel.
+
+## Suite outcome (T818)
+
+`parse_suite(output, exit_code, cancelled)` decides the suite's own outcome, in
+this order:
+
+| Outcome         | When                                                                  | Reported as                       |
+| --------------- | --------------------------------------------------------------------- | --------------------------------- |
+| `Cancelled`     | the user cancelled the run                                            | info                              |
+| `Failed`        | any case failed                                                       | error, with the tally             |
+| `ProcessFailed` | nonzero exit after a compile/collection error line (`error:`, `error[…]`, pytest `ERROR …`, `= ERRORS =`) | error, with the exit code         |
+| `NoTests`       | no cases, and a line saying none ran (`running 0 tests`, `collected 0 items`, `no tests ran`) | warning                           |
+| `ProcessFailed` | any other nonzero exit (a crash after some passes)                    | error, with the exit code         |
+| `Unrecognized`  | exit 0 but no recognized result line                                  | warning                           |
+| `Passed`        | otherwise                                                             | info, with the tally              |
+
+cargo's own `error: test failed, to rerun …` note after failing tests is not
+an error line. A merged rerun with no cases of its own (cancelled, failed to
+build, found nothing) sets the outcome to its own and keeps the rows;
+otherwise the outcome is recomputed over the merged rows.
+
+## Raw-output link
+
+Each case records the 0-based line of the captured output that explains it:
+its failure block's header when there is one, else its result line; the suite
+records its first error line. The host keeps the last full run's output with
+each rerun's appended (`Suite::merge` shifts a rerun's lines by where its
+output starts). **Show Test Output** opens that text read-only at the
+highlighted case's line, or at the error line when there are no cases.
+
+## As implemented in Vix
+
+The `test_runner` crate parses output into `Suite { outcome, cases, error_line }`
+of `TestCase { id, label, status, location, output_line }` (unit tested); the
+older label-only `parse` → `TestResult { name, status, location }` and `tally`
+remain as a view of it. The host (`tui/src/app/test_panel.rs`) runs a command
+with capture (`start_test_run` sets `AppFlags::TEST_CAPTURE`; `poll_command`
+buffers lines and calls `finish_test_run` on exit; `cancel_command` sets
+`AppFlags::TEST_CANCELLED`), renders the panel with `ui::draw_test_panel`, and
+routes row clicks and **Next Failed Test** to `jump_to_test`.
+
+## Acceptance tests (T813)
+
+The [App acceptance tests](../../../spec/acceptance/index.md) that keep this spec's promises to other
+features:
+
+- **AT-7**: a failed test row leads by keyboard to its source line, its raw output and a rerun of only that case: `test_panel_keyboard_path_from_failed_row_to_source_rerun_and_output`.
+
+## Checked arithmetic
+
+The crate follows the `rust-checked-arithmetic` spec and, outside tests, denies `arithmetic_side_effects`, `integer_division`, `modulo_arithmetic`, `as_conversions`, `indexing_slicing` and `string_slice` (RCA-ENF-3). `tally` counts each status with `filter(..).count()`, the panic location is split with `rsplit_once`, output offsets are shifted with `saturating_add`, and binary paths are walked with `get`, so no slicing or bare counters remain.
+`, from
+  the workspace root, which finds the test files itself;
 - another runner: none (the action says it cannot rerun that row).
+
+Names are escaped for the regular expression each runner takes.
 
 Words that need it are single-quoted for the shell. A rerun's results are
 **merged** into the panel: the case with the same id is replaced (keeping its
