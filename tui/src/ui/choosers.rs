@@ -1035,11 +1035,15 @@ pub(super) fn draw_location_chooser(app: &mut App, frame: &mut Frame, area: Rect
                 .path
                 .file_name()
                 .map_or_default(|s| s.to_string_lossy().into_owned());
+            // A line carrying a bookmark with a mnemonic shows it first (T936).
+            let mark = app
+                .bookmark_mnemonic_at(&loc.path, loc.line)
+                .map_or_default(|c| format!("[{c}] "));
             match loc.path.parent() {
                 Some(dir) if !dir.as_os_str().is_empty() => {
-                    format!("{name}:{}  —  {}", loc.line, dir.display())
+                    format!("{mark}{name}:{}  —  {}", loc.line, dir.display())
                 }
-                _ => format!("{name}:{}", loc.line),
+                _ => format!("{mark}{name}:{}", loc.line),
             }
         })
         .collect();
@@ -1624,5 +1628,18 @@ mod tests {
         });
         let loc = text(&render(&mut a, 80, 16, draw_location_chooser));
         assert!(loc.contains("solo.rs:7"), "{loc}");
+        assert!(!loc.contains("[A]"), "{loc}");
+
+        // A line with a mnemonic bookmark shows the mnemonic first (T936).
+        a.bookmarks.push(crate::app::bookmarks::Bookmark {
+            location: crate::app::Location {
+                path: std::path::PathBuf::from("solo.rs"),
+                line: 7,
+                col: 1,
+            },
+            mnemonic: Some('A'),
+        });
+        let loc = text(&render(&mut a, 80, 16, draw_location_chooser));
+        assert!(loc.contains("[A] solo.rs:7"), "{loc}");
     }
 }

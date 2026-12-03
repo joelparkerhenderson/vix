@@ -19,6 +19,7 @@ mod acp;
 mod ai;
 #[cfg(not(feature = "ai"))]
 mod ai_off;
+pub(crate) mod bookmarks;
 mod code_lens;
 mod code_owners;
 mod command_palette;
@@ -532,6 +533,10 @@ pub enum PromptKind {
     /// The page to show in the active PDF tab (T803). Last, so no earlier
     /// variant's discriminant moves.
     PdfGoToPage,
+    /// **Toggle Bookmark with Mnemonic…**: one key, `0`–`9` or `A`–`Z` (T936).
+    BookmarkMnemonic,
+    /// **Go to Bookmark…**: one key, a bookmark's mnemonic (T936).
+    BookmarkGoto,
 }
 
 /// A single-line input prompt (open / save-as).
@@ -2708,8 +2713,12 @@ pub struct App {
     pub(crate) clip: Vec<PathBuf>,
     /// Position-history jump list (Alt+Left / Alt+Right).
     pub(crate) nav_history: Vec<Location>,
-    /// User bookmarks (file + line), toggled per line and navigable as a set.
-    pub(crate) bookmarks: Vec<Location>,
+    /// User bookmarks (file + line, and a mnemonic when one was given,
+    /// T936), toggled per line and navigable as a set.
+    pub(crate) bookmarks: Vec<bookmarks::Bookmark>,
+    /// The workspace key whose saved bookmarks were read back this run
+    /// (T936), so saving the session never wipes bookmarks it did not load.
+    pub(crate) bookmarks_loaded_for: Option<String>,
     /// Current index into [`App::nav_history`].
     pub(crate) nav_idx: usize,
     /// Terminal image picker; `None` until set from a real terminal (so tests
@@ -3413,6 +3422,7 @@ impl App {
             clip: Vec::new(),
             nav_history: Vec::new(),
             bookmarks: Vec::new(),
+            bookmarks_loaded_for: None,
             nav_idx: 0,
             picker: None,
             image_probe: None,
@@ -3721,6 +3731,13 @@ impl App {
             "bookmark.next" => self.bookmark_goto(true),
             "bookmark.prev" => self.bookmark_goto(false),
             "bookmark.list" => self.list_bookmarks(),
+            "bookmark.toggle_mnemonic" => self.open_bookmark_mnemonic_prompt(),
+            "bookmark.goto_mnemonic" => self.open_bookmark_goto_prompt(),
+            a if a.starts_with(bookmarks::GOTO_PREFIX)
+                || a.starts_with(bookmarks::TOGGLE_PREFIX) =>
+            {
+                self.run_bookmark_mnemonic_action(a);
+            }
             "file.save" => self.save(),
             "file.save_all" => self.save_all(),
             "file.save_as" => {
@@ -9800,70 +9817,6 @@ impl App {
         Some(Location { path, line, col })
     }
 
-    // ----- bookmarks ------------------------------------------------------
-
-    /// Toggle a bookmark on the current file's current line.
-    fn toggle_bookmark(&mut self) {
-        let Some(loc) = self.current_location() else {
-            return;
-        };
-        if let Some(i) = self
-            .bookmarks
-            .iter()
-            .position(|b| b.path == loc.path && b.line == loc.line)
-        {
-            self.bookmarks.remove(i);
-            self.status = t!("status.bookmark_removed").to_string();
-        } else {
-            self.bookmarks.push(loc);
-            self.status = t!("status.bookmark_added").to_string();
-        }
-    }
-
-    /// Jump to the next (or previous) bookmark across all files, wrapping. Sorted
-    /// by path then line so navigation order is stable.
-    fn bookmark_goto(&mut self, forward: bool) {
-        if self.bookmarks.is_empty() {
-            self.status = t!("status.no_bookmarks").to_string();
-            return;
-        }
-        let mut marks = self.bookmarks.clone();
-        marks.sort_by(|a, b| a.path.cmp(&b.path).then(a.line.cmp(&b.line)));
-        let here = self.current_location();
-        let key = |l: &Location| (l.path.clone(), l.line);
-        let target = if forward {
-            here.as_ref()
-                .and_then(|h| marks.iter().find(|m| key(m) > key(h)))
-                .or_else(|| marks.first())
-        } else {
-            here.as_ref()
-                .and_then(|h| marks.iter().rev().find(|m| key(m) < key(h)))
-                .or_else(|| marks.last())
-        };
-        if let Some(loc) = target.cloned() {
-            let area = self.editor_view();
-            self.with_jump(|s| {
-                s.open_path(&loc.path, false);
-                s.editor.goto(loc.line, Some(loc.col), area);
-                s.focus = Focus::Editor;
-            });
-        }
-    }
-
-    /// Open the bookmark list in the location chooser (Enter jumps).
-    fn list_bookmarks(&mut self) {
-        if self.bookmarks.is_empty() {
-            self.status = t!("status.no_bookmarks").to_string();
-            return;
-        }
-        let mut entries = self.bookmarks.clone();
-        entries.sort_by(|a, b| a.path.cmp(&b.path).then(a.line.cmp(&b.line)));
-        self.chooser.open_location(LocationChooser {
-            entries,
-            selected: 0,
-        });
-    }
-
     /// Run a cursor-moving jump `f`, recording the origin and destination in the
     /// position history so Alt+Left/Right can revisit them.
     fn with_jump<F: FnOnce(&mut Self)>(&mut self, f: F) {
@@ -11423,6 +11376,10 @@ impl App {
             .iter()
             .find_map(|m| find(m.items, action))
             .or_else(|| vix_action_catalog::title_key(action).map(|key| t!(key).to_string()))
+            .or_else(|| {
+                vix_action_catalog::dynamic_title_key(action)
+                    .map(|(key, mnemonic)| t!(key, mnemonic = mnemonic).to_string())
+            })
             .unwrap_or_else(|| action.to_string())
     }
 
@@ -11657,6 +11614,15 @@ impl App {
             KeyCode::Enter => self.open_selected_location(),
             KeyCode::Esc => {
                 self.chooser = None;
+            }
+            // A bookmark's mnemonic jumps to its row (T936).
+            KeyCode::Char(c) if !Self::ctrl(&key) && !Self::alt(&key) => {
+                if let Some(row) = self.location_row_for_mnemonic(c)
+                    && let Some(lc) = self.chooser.location_mut()
+                {
+                    lc.selected = row;
+                    self.open_selected_location();
+                }
             }
             _ => {}
         }
@@ -14330,6 +14296,20 @@ impl App {
             // A Ctrl chord is a command, never text: Ctrl+U used to type a
             // literal "u". (Ctrl+Alt is AltGr on some layouts, which types.)
             KeyCode::Char(_) if Self::ctrl(&key) && !Self::alt(&key) => {}
+            // The bookmark prompts take one key and answer at once (T936).
+            KeyCode::Char(c)
+                if self.prompt.as_ref().is_some_and(|p| {
+                    matches!(
+                        p.kind,
+                        PromptKind::BookmarkMnemonic | PromptKind::BookmarkGoto
+                    )
+                }) =>
+            {
+                if let Some(p) = self.prompt.as_mut() {
+                    p.input = c.to_string();
+                }
+                self.accept_prompt();
+            }
             KeyCode::Char(c) => {
                 if let Some(p) = self.prompt.as_mut() {
                     p.input.push(c);
@@ -14363,6 +14343,9 @@ impl App {
                 }
             }
             PromptKind::PdfGoToPage => self.pdf_go_to_page(&prompt.input),
+            PromptKind::BookmarkMnemonic | PromptKind::BookmarkGoto => {
+                self.accept_bookmark_prompt(prompt.kind, &prompt.input);
+            }
             PromptKind::Rename => self.rename_file(&prompt.input),
             PromptKind::RunCommand => self.run_command(&prompt.input),
             PromptKind::CoworkHost

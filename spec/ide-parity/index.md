@@ -48,7 +48,7 @@ them from this page.
 | IDE-6 | **Debugger depth** (conditional and log breakpoints, watches, evaluate, data breakpoints) | covered | `run.edit_breakpoint` `run.watch` `run.data_breakpoint` `run.function_breakpoint` | `debugger::edit_breakpoint_sets_condition_hit_count_and_log_message` `debugger::data_breakpoints_are_set_from_a_panel_variable` | T617. Data and instruction breakpoints need an adapter that supports them. |
 | IDE-7 | **TODO tool window** | covered | `tools.todo_tree` | `tui/src/app/picker_panels.rs::todo_tree_lists_comment_tags_navigates_folds_and_jumps` | T682. |
 | IDE-8 | **Structure view, breadcrumbs** | covered | `view.outline_dock` `view.breadcrumbs` | `editing::outline_sidebar_lists_symbols_and_follows_toggle` `editing::breadcrumb_shows_file_and_enclosing_symbol` |  |
-| IDE-9 | **Bookmarks with mnemonics, numbered** | partial | `bookmark.toggle` `bookmark.list` `bookmark.next` `bookmark.prev` | `editing::bookmarks_toggle_and_list` | Missing: bookmarks have no letter or digit mnemonic, and the IntelliJ keymaps bind no bookmark key ([upstream table](../../crates/vix-keymap-model/spec/upstream/index.md)). |
+| IDE-9 | **Bookmarks with mnemonics, numbered** | covered | `bookmark.toggle` `bookmark.list` `bookmark.next` `bookmark.prev` `bookmark.toggle_mnemonic` `bookmark.goto_mnemonic` | `editing::bookmarks_toggle_and_list` `tui/src/app/bookmarks/tests.rs::a_mnemonic_is_set_replaced_moved_and_toggled_off` `tui/src/app/bookmarks/tests.rs::bookmarks_and_mnemonics_survive_a_session_save_and_restart` `tui/src/app/bookmarks/tests.rs::the_intellij_keymaps_bind_the_bookmark_keys` | T936. Digit and letter mnemonics, saved with the session; the IntelliJ keymaps bind IntelliJ's bookmark keys except `Ctrl+7` and macOS's `F3` ([upstream table](../../crates/vix-keymap-model/spec/upstream/index.md)). No bookmark descriptions, gutter marks or Bookmarks tool window. |
 | IDE-10 | **Call and type hierarchy** | covered | `lsp.call_hierarchy` `lsp.call_hierarchy_outgoing` `lsp.type_hierarchy_supertypes` `lsp.type_hierarchy_subtypes` | `lsp::hierarchy_actions_list_results_and_alt_d_flips_the_direction` `lsp_smoke::hierarchy_follow_ups_reach_the_server_that_prepared_each_item` | T620. |
 | IDE-11 | **Peek Definition** (Visual Studio), **Quick Definition** (JetBrains) | covered | `nav.peek_definition` | `ide_parity::peek_definition_shows_the_definition_without_leaving_the_file` | T725. A read-only popup of the first definition, without syntax colors. |
 | IDE-12 | **Inlay hints, Code Vision / CodeLens** | covered | `view.inlay_hints` `view.code_lens` `lsp.code_lens_run` `lsp.code_lens` | `editing::inlay_hints_render_inline` `lsp_smoke::code_lenses_are_requested_resolved_refreshed_and_run_in_a_live_app` | T726. A client-side lens command other than Run (rust-analyzer's Debug) is reported as unsupported. |
@@ -88,8 +88,8 @@ engine of their own.
    Local History, Search Everywhere and run configurations are simpler than
    JetBrains'.
 2. The `partial` rows are the backlog. The cheap ones: Code Cleanup on
-   commit (IDE-4), bookmark mnemonics (IDE-9), changelists over named stashes
-   (IDE-14); a dependency view (IDE-25) is larger.
+   commit (IDE-4), changelists over named stashes (IDE-14); a dependency
+   view (IDE-25) is larger.
 3. Refactor and organize-imports quality depends on the server, so test new
    behavior with `rust-analyzer` and one other (the language smoke, T902).
 4. Treat the two big items as products, not features: Cowork and remote

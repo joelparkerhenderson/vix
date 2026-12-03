@@ -489,6 +489,16 @@ const GO_BOOKMARKS: &[Item] = &[
     Item::leaf("menu.item.edit.bookmark_next", "bookmark.next", ""),
     Item::leaf("menu.item.edit.bookmark_prev", "bookmark.prev", ""),
     Item::leaf("menu.item.edit.bookmark_list", "bookmark.list", ""),
+    Item::leaf(
+        "menu.item.edit.bookmark_toggle_mnemonic",
+        "bookmark.toggle_mnemonic",
+        "",
+    ),
+    Item::leaf(
+        "menu.item.edit.bookmark_goto_mnemonic",
+        "bookmark.goto_mnemonic",
+        "",
+    ),
 ];
 
 /// Go → Word: start/end/next/previous/Nth word.

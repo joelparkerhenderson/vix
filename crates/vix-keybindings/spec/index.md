@@ -410,6 +410,14 @@ looked up by `App::keymap_function_key` (with `App::shared_token`) through
   a picked target), `F9` → `run.continue` (Resume Program) and `C-F2` →
   `run.stop` (`Cmd+F2` on macOS, folded into `Ctrl`). `F5`/`S-F5` stay
   unbound there.
+- `IntelliJ`'s bookmark keys (T936): `intellij-windows` binds `F11` →
+  `bookmark.toggle`, `C-F11` → `bookmark.toggle_mnemonic` and `S-F11` →
+  `bookmark.list`; `intellij-macos` binds `A-F3` →
+  `bookmark.toggle_mnemonic` and `C-F3` → `bookmark.list` (`F3` stays the
+  shared Find Next). Both also bind the `Ctrl`-held digits `C-0` … `C-9` →
+  `bookmark.goto:<digit>` and `C-S-0` … `C-S-9` →
+  `bookmark.toggle:<digit>`, all but `7` (`C-7` is the Comment alias of
+  `C-/`). See [Navigation](../../../spec/navigation/index.md#bookmarks).
 
 None of these keys is in `SHARED`, and none was bound before in the keymap
 that gained it, so no binding was displaced (tested by
