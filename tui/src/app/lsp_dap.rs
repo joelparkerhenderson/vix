@@ -653,7 +653,7 @@ impl App {
             return;
         };
         // A built-in server installed since the file opened (T907).
-        self.relook_builtin_lsp_servers_for(&path);
+        self.refresh_builtin_lsp_servers_for(&path);
         if !self.lsp.handles(&path) {
             self.status = t!("status.lsp_inactive").to_string();
             return;

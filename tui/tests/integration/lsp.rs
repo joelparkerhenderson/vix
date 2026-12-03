@@ -699,7 +699,7 @@ fn a_missing_builtin_server_says_how_to_install_it() {
     );
 
     install_fakes(&["rust-analyzer"]);
-    app.relook_builtin_lsp_servers_for(&dir.join("main.rs"));
+    app.refresh_builtin_lsp_servers_for(&dir.join("main.rs"));
     assert_eq!(configured(&app), [("rust".into(), "rust-analyzer".into())]);
     assert_eq!(
         app.messages.items.len(),

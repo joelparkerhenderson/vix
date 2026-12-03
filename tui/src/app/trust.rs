@@ -226,7 +226,7 @@ impl App {
     /// installing a server the warning named): forget that they were looked
     /// up and add what is installed now. A server already configured is not
     /// added twice.
-    pub(crate) fn relook_builtin_lsp_servers_for(&mut self, path: &std::path::Path) {
+    pub(crate) fn refresh_builtin_lsp_servers_for(&mut self, path: &std::path::Path) {
         let Some(ext) = path.extension().and_then(|e| e.to_str()) else {
             return;
         };

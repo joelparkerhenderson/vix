@@ -65,7 +65,7 @@ suggested), or the project uses an addition that is not installed, Messages
 gets one warning per lookup with that command (`msg.lsp_builtin_missing`),
 as the rustup-proxy message below does for a proxy without its component.
 **LSP → Restart Server** looks the active file's languages up again
-(`App::relook_builtin_lsp_servers_for`), so a server installed after the
+(`App::refresh_builtin_lsp_servers_for`), so a server installed after the
 warning starts without reopening the workspace. Tests:
 `defaults::tests::every_program_has_an_install_hint`,
 `defaults::tests::a_preferred_alternative_runs_when_installed`,
