@@ -159,7 +159,8 @@ step) is the author's half of this list.
    in a published crate (`cargo semver-checks`, run by the full gate).
 4. **Check the bookkeeping.** A user-visible change has a `CHANGELOG.md` line
    under `[Unreleased]`; a task is ticked in `tasks.md` with its `(Done: …)`
-   note; regenerated files (`docs/reference/`) match their generator.
+   note; regenerated files (`docs/reference/`, the run status block in
+   `tasks.md`) match their generator.
 5. **Check provenance.** `git log --show-signature main..<branch>` shows every
    commit signed, and an AI-assisted commit ends with its `Co-Authored-By:`
    trailer. `scripts/attest --verify <rev>` says whether that tree passed the
