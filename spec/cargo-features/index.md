@@ -42,6 +42,7 @@ unflagged: it has no payoff and the heaviest coupling.
 | `matrix` | (none: Matrix accounts use the `im.*` actions) | implies `im`; `vix-matrix-protocol/net` (finding and starting the separate `vix-matrix` helper and pumping its JSON lines; the protocol types and codec stay compiled) and `tui/src/app/im_matrix.rs`. Adds no crates to `vix`. **Not** in `full`, `net` or `default` until the helper ships through the release channels; without it a Matrix account says the feature is missing (T793). See `spec/instant-message/matrix.md` |
 | `full` | umbrella for every capability except `ai-agents`, `cowork`, `jupyter` and `matrix` (including `lsp`, `dap`, `tasks`, `hunspell`); `default` enables it, and whole-product tests gate on it | all of the above |
 | `net` | umbrella for `http`, `ai`, `sql`, `im` | everything that can reach the network (`cowork` is separate: it is opt-in) |
+| `network-canary` | (none) | **Test-only** (T891): `tui/src/network_canary.rs` tries to connect to `192.0.2.1:9` (TEST-NET-1, never routed) two seconds after start-up with no input, so `tui/tests/network_sites.rs` and `scripts/network-capture --canary` can be shown to fail. In no umbrella, release or CI test build. See `spec/security` |
 
 `syntax-*` / `lang-*` (Tree-sitter grammars) are a separate, older axis and are
 unchanged.

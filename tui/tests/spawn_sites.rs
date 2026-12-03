@@ -255,7 +255,9 @@ fn only_allowlisted_files_can_start_a_child_process() {
     assert!(
         offenders.is_empty(),
         "new child-process spawn site(s): {offenders:?}. Gate each behind a capability \
-         feature, then add it to ALLOWED in tui/tests/spawn_sites.rs with the reason."
+         feature, then add it to ALLOWED in tui/tests/spawn_sites.rs with the reason \
+         (and, if the process reaches the network, to THROUGH_A_PROCESS in \
+         tui/tests/network_sites.rs with the user action that starts it)."
     );
 }
 

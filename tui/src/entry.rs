@@ -206,6 +206,10 @@ pub fn run() -> io::Result<()> {
         return Ok(());
     }
 
+    // T891: the test-only planted unprompted connection (`network-canary`).
+    #[cfg(feature = "network-canary")]
+    crate::network_canary::plant();
+
     // Opt this process into the real system clipboard. Everything that does not
     // call this — the test suite above all — copies and pastes through an
     // in-memory clipboard instead, so running the tests cannot overwrite what

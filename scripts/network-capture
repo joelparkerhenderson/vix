@@ -1,0 +1,632 @@
+#!/usr/bin/env python3
+"""No network without the user, checked from the outside (T891).
+
+Launches vix in a 120 x 40 pseudo-terminal on a throwaway HOME (and XDG
+directories) inside a small git workspace, types nothing for --seconds
+(default 600, ten minutes), and watches every process of its tree for
+network use:
+
+* macOS: nettop, logging every flow of every process once a second; a flow
+  belongs to the tree when its process id is one the launch started (the
+  T887 sampler in scripts/benchlib.py follows every fork through kqueue).
+* Linux: strace -f -e trace=connect,sendto,sendmsg,bind around vix, which
+  sees every attempt, failed ones included, and the resolver's own connect
+  when a host name is looked up; when strace is missing or not allowed
+  (ptrace restricted), ss -tunap polled every 0.5 s.
+
+It passes when no process of the tree attempted a connection to, sent to, or
+listened on a non-loopback address. Exit 0: pass; 1: something non-loopback
+was attempted (each finding is printed with its process, protocol, addresses
+and state); 2: no verdict (a usage error, no way to observe, vix exited
+before the time was up).
+
+--canary builds vix with the test-only network-canary feature, which plants
+a connection to 192.0.2.1:9 (TEST-NET-1, never routed) two seconds after
+start-up; the capture must then fail. Without --vix, vix is built with cargo
+(debug, or --release) and the executable cargo reports is used.
+
+Limits, also in spec/security: on macOS nettop samples once a second, so a
+connection opened and closed between two samples can be missed, and host
+name lookups go through mDNSResponder, outside the tree; on Linux the ss
+fallback has the same sampling limit. strace sees everything the tree's
+own system calls do.
+
+Usage:
+    scripts/network-capture [--seconds N] [--vix PATH | --release]
+        [--canary] [--out FILE.json] [--keep]
+    scripts/network-capture --self-test
+
+Opt-in: nothing here runs in scripts/check or CI except --self-test (the
+parsers on canned observer output), through scripts/test-network-capture.
+See spec/security, "No network without the user".
+"""
+
+from __future__ import annotations
+
+import argparse
+import ipaddress
+import json
+import os
+import re
+import select
+import shutil
+import signal
+import subprocess
+import sys
+import tempfile
+import time
+from dataclasses import asdict, dataclass
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+ROOT = HERE.parent
+sys.path.insert(0, str(HERE))
+
+ROWS, COLS = 40, 120
+
+
+@dataclass(frozen=True)
+class Flow:
+    """One socket or system call one process of the tree used."""
+
+    pid: int
+    process: str
+    proto: str  # tcp4, tcp6, udp4, udp6, or the system call on Linux
+    local: str
+    remote: str
+    state: str
+
+
+# ---------------------------------------------------------------------------
+# Addresses
+
+
+def is_loopback(host: str) -> bool:
+    """127.0.0.0/8, ::1 and an IPv4-mapped loopback; anything else
+    (a wildcard included) is not."""
+    host = host.strip("[]").split("%", 1)[0]
+    if host == "localhost":
+        return True
+    try:
+        ip = ipaddress.ip_address(host)
+    except ValueError:
+        return False
+    if isinstance(ip, ipaddress.IPv6Address) and ip.ipv4_mapped is not None:
+        ip = ip.ipv4_mapped
+    return ip.is_loopback
+
+
+def is_wildcard(host: str) -> bool:
+    """A socket end with no address yet."""
+    return host in ("*", "", "0.0.0.0", "::")
+
+
+def split_endpoint(text: str, v6: bool) -> tuple[str, str]:
+    """('host', 'port') from nettop's "host:port" (IPv4) or "host.port"
+    (IPv6); "*:*" and "*.*" are wildcards."""
+    sep = "." if v6 else ":"
+    if sep not in text:
+        return text, ""
+    host, port = text.rsplit(sep, 1)
+    return host, port
+
+
+def finding(flow: Flow) -> str | None:
+    """Why the flow breaks the rule, or None when it keeps to loopback."""
+    if flow.proto in ("connect", "sendto", "sendmsg"):
+        host = flow.remote.rpartition(":")[0]
+        return None if is_loopback(host) else f"{flow.proto} to a non-loopback address"
+    if flow.proto == "bind":
+        host, _, port = flow.local.rpartition(":")
+        if port in ("0", "") or is_loopback(host):
+            return None
+        return "bound a non-loopback address"
+    v6 = flow.proto.endswith("6")
+    lhost, _ = split_endpoint(flow.local, v6)
+    rhost, _ = split_endpoint(flow.remote, v6)
+    if not is_wildcard(rhost):
+        return None if is_loopback(rhost) else "connection to a non-loopback address"
+    if flow.state.lower() == "listen" and not is_loopback(lhost):
+        return "listening on a non-loopback address"
+    return None
+
+
+# ---------------------------------------------------------------------------
+# Observer output
+
+
+NETTOP_PROCESS = re.compile(r"^(?P<name>.+)\.(?P<pid>\d+)$")
+NETTOP_FLOW = re.compile(r"^(?P<proto>(?:tcp|udp)[46]) (?P<local>\S+)<->(?P<remote>\S+)$")
+
+
+def parse_nettop(lines, pids=None) -> list[Flow]:
+    """Flows from nettop -L CSV lines: a process row ("name.pid") is followed
+    by its flow rows ("tcp4 local<->remote", interface, state, ...). Only
+    the processes in pids are kept when it is given."""
+    flows: list[Flow] = []
+    pid, name = None, ""
+    for line in lines:
+        cols = line.rstrip("\n").split(",")
+        if len(cols) < 4 or cols[0] == "time":
+            continue
+        key = cols[1]
+        m = NETTOP_FLOW.match(key)
+        if m:
+            if pid is not None and (pids is None or pid in pids):
+                flows.append(Flow(pid, name, m["proto"], m["local"], m["remote"], cols[3]))
+            continue
+        p = NETTOP_PROCESS.match(key)
+        if p:
+            pid, name = int(p["pid"]), p["name"]
+    return flows
+
+
+STRACE_LINE = re.compile(r"^(?P<pid>\d+)\s+(?P<call>connect|sendto|sendmsg|bind)\((?P<args>.*)$")
+STRACE_V4 = re.compile(r'sin_port=htons\((?P<port>\d+)\), sin_addr=inet_addr\("(?P<host>[^"]+)"\)')
+STRACE_V6 = re.compile(r'sin6_port=htons\((?P<port>\d+)\).*?inet_pton\(AF_INET6, "(?P<host>[^"]+)"')
+STRACE_RESULT = re.compile(r"\)\s+=\s+(?P<result>[^)]*\)?)\s*$")
+
+
+def parse_strace(lines) -> list[Flow]:
+    """Internet-address system calls from an strace -f -o log (lines start
+    with the thread id); Unix and netlink sockets are ignored."""
+    flows: list[Flow] = []
+    for line in lines:
+        m = STRACE_LINE.match(line.strip())
+        if not m:
+            continue
+        args = m["args"]
+        a = STRACE_V4.search(args) or STRACE_V6.search(args)
+        if not a:
+            continue
+        r = STRACE_RESULT.search(args)
+        state = r["result"].strip() if r else ""
+        addr = f'{a["host"]}:{a["port"]}'
+        call = m["call"]
+        if call == "bind":
+            flows.append(Flow(int(m["pid"]), "", call, addr, "", state))
+        else:
+            flows.append(Flow(int(m["pid"]), "", call, "", addr, state))
+    return flows
+
+
+SS_USER = re.compile(r'\("(?P<name>[^"]*)",pid=(?P<pid>\d+)')
+
+
+def parse_ss(lines, pids=None) -> list[Flow]:
+    """Sockets from ss -tunapH: Netid State Recv-Q Send-Q Local Peer users."""
+    flows: list[Flow] = []
+    for line in lines:
+        cols = line.split()
+        if len(cols) < 6 or cols[0] not in ("tcp", "udp"):
+            continue
+        local, peer = cols[4], cols[5]
+        v6 = local.startswith("[") or local.count(":") > 1
+        proto = cols[0] + ("6" if v6 else "4")
+        for u in SS_USER.finditer(line):
+            pid = int(u["pid"])
+            if pids is not None and pid not in pids:
+                continue
+            # ss writes host:port, IPv6 hosts in brackets; normalize to the
+            # nettop form the classifier reads (IPv6 "host.port").
+            state = "Listen" if cols[1] == "LISTEN" else cols[1]
+            flows.append(Flow(pid, u["name"], proto, _ss_end(local, v6),
+                              _ss_end(peer, v6), state))
+    return flows
+
+
+def _ss_end(text: str, v6: bool) -> str:
+    host, _, port = text.rpartition(":")
+    host = host.strip("[]") or "*"
+    return f"{host}.{port}" if v6 else f"{host}:{port}"
+
+
+# ---------------------------------------------------------------------------
+# Observers
+
+
+class NettopObserver:
+    """nettop -L 0 over every process into a file, read as it grows (no
+    thread: the launch forks this process, and a fork beside a running
+    thread can deadlock), kept for the tree's pids."""
+
+    method = "nettop -L 0 -s 1 -n -x (macOS): every flow of the tree's processes once a second"
+
+    def __init__(self, log: Path) -> None:
+        self.out = open(log, "w")  # noqa: SIM115 (closed in stop)
+        self.proc = subprocess.Popen(["nettop", "-L", "0", "-s", "1", "-n", "-x"],
+                                     stdout=self.out, stderr=subprocess.DEVNULL)
+        self.log = open(log, errors="replace")  # noqa: SIM115 (closed in stop)
+        self.partial = ""
+        self.block: list[str] = []
+        self.flows: set[Flow] = set()
+
+    def poll(self) -> None:
+        """Parse what nettop wrote since the last call."""
+        text = self.partial + self.log.read()
+        lines = text.split("\n")
+        self.partial = lines.pop()
+        for line in lines:
+            if line.startswith("time,"):
+                self.flows.update(parse_nettop(self.block))
+                self.block = []
+            self.block.append(line)
+
+    def wrap(self, argv: list[str]) -> list[str]:
+        return argv
+
+    def stop(self, pids: set[int]) -> list[Flow]:
+        time.sleep(2.5)  # two more samples after the tree is gone
+        self.proc.terminate()
+        try:
+            self.proc.wait(5)
+        except subprocess.TimeoutExpired:
+            self.proc.kill()
+        self.out.close()
+        self.poll()
+        self.flows.update(parse_nettop(self.block + [self.partial]))
+        self.log.close()
+        return sorted((f for f in self.flows if f.pid in pids),
+                      key=lambda f: (f.pid, f.proto, f.remote))
+
+
+class StraceObserver:
+    """strace -f around the launch: every connect, sendto, sendmsg and bind."""
+
+    method = ("strace -f -e trace=connect,sendto,sendmsg,bind (Linux): every attempt "
+              "of every process of the tree")
+
+    def __init__(self, log: Path) -> None:
+        self.log = log
+
+    def poll(self) -> None:
+        """strace writes the log; it is read once, at the end."""
+
+    def wrap(self, argv: list[str]) -> list[str]:
+        return ["strace", "-f", "-qq", "-o", str(self.log),
+                "-e", "trace=connect,sendto,sendmsg,bind", "--"] + argv
+
+    def stop(self, pids: set[int]) -> list[Flow]:
+        try:
+            text = self.log.read_text(errors="replace")
+        except OSError:
+            return []
+        return parse_strace(text.splitlines())
+
+
+class SsObserver:
+    """ss -tunap polled every 0.5 s, kept for the tree's pids."""
+
+    method = "ss -tunapH polled every 0.5 s (Linux, strace unavailable)"
+
+    def __init__(self) -> None:
+        self.flows: set[Flow] = set()
+        self.next = 0.0
+
+    def poll(self) -> None:
+        """Run ss when the next 0.5 s is due."""
+        now = time.perf_counter()
+        if now < self.next:
+            return
+        self.next = now + 0.5
+        out = subprocess.run(["ss", "-tunapH"], capture_output=True, text=True,
+                             errors="replace").stdout
+        self.flows.update(parse_ss(out.splitlines()))
+
+    def wrap(self, argv: list[str]) -> list[str]:
+        return argv
+
+    def stop(self, pids: set[int]) -> list[Flow]:
+        self.poll()
+        return sorted((f for f in self.flows if f.pid in pids),
+                      key=lambda f: (f.pid, f.proto, f.remote))
+
+
+def strace_works() -> bool:
+    """strace is installed and allowed to trace here."""
+    if not shutil.which("strace"):
+        return False
+    r = subprocess.run(["strace", "-f", "-qq", "-o", os.devnull, "true"],
+                       capture_output=True)
+    return r.returncode == 0
+
+
+def observer(scratch: Path):
+    """The best way to watch on this system, or None."""
+    if sys.platform == "darwin":
+        return NettopObserver(scratch / "nettop.csv") if shutil.which("nettop") else None
+    if sys.platform.startswith("linux"):
+        if strace_works():
+            return StraceObserver(scratch / "strace.log")
+        if shutil.which("ss"):
+            return SsObserver()
+    return None
+
+
+# ---------------------------------------------------------------------------
+# The launch
+
+
+def build_vix(release: bool, canary: bool) -> str:
+    """Build vix with cargo and return the executable it reports."""
+    cmd = ["cargo", "build", "-p", "vix-tui", "--bin", "vix"]
+    if release:
+        cmd.append("--release")
+    if canary:
+        cmd += ["--features", "network-canary"]
+    print("network-capture: " + " ".join(cmd), file=sys.stderr)
+    r = subprocess.run(cmd + ["--message-format=json-render-diagnostics"], cwd=ROOT,
+                       stdout=subprocess.PIPE, text=True)
+    if r.returncode != 0:
+        sys.exit(2)
+    exe = None
+    for line in r.stdout.splitlines():
+        try:
+            msg = json.loads(line)
+        except ValueError:
+            continue
+        if msg.get("reason") == "compiler-artifact" and msg.get("executable") \
+                and msg.get("target", {}).get("name") == "vix":
+            exe = msg["executable"]
+    if not exe:
+        print("network-capture: cargo reported no vix executable", file=sys.stderr)
+        sys.exit(2)
+    return exe
+
+
+def make_home(base: Path) -> tuple[Path, dict[str, str]]:
+    """A throwaway HOME holding a small git workspace; the environment."""
+    home = base / "home"
+    work = home / "workspace"
+    (work / "src").mkdir(parents=True)
+    (work / "README.md").write_text("# Capture\n\nA workspace for scripts/network-capture.\n")
+    (work / "src" / "main.rs").write_text('fn main() {\n    println!("hello");\n}\n')
+    env = {
+        "PATH": os.environ.get("PATH", "/usr/bin:/bin"),
+        "HOME": str(home),
+        "XDG_CONFIG_HOME": str(home / ".config"),
+        "XDG_DATA_HOME": str(home / ".local" / "share"),
+        "XDG_STATE_HOME": str(home / ".local" / "state"),
+        "XDG_CACHE_HOME": str(home / ".cache"),
+        "TERM": "xterm-256color",
+        "COLORTERM": "truecolor",
+        "LANG": "en_US.UTF-8",
+        "GIT_CONFIG_NOSYSTEM": "1",
+    }
+    git = ["git", "-c", "user.name=Capture", "-c", "user.email=capture@example.invalid",
+           "-c", "commit.gpgsign=false"]
+    for args in (["init", "-q"], ["add", "-A"], ["commit", "-q", "-m", "init"]):
+        subprocess.run(git + args, cwd=work, env=env, check=True)
+    return work, env
+
+
+def wait_exit(pid: int, fd: int, sampler, obs, seconds: float) -> bool:
+    """Wait up to the given seconds for pid to exit, reading its terminal
+    and sampling meanwhile; whether it exited."""
+    deadline = time.perf_counter() + seconds
+    while time.perf_counter() < deadline:
+        r, _, _ = select.select([fd] + sampler.fds(), [], [], 0.2)
+        if fd in r:
+            try:
+                os.read(fd, 65536)
+            except OSError:
+                pass
+        sampler.service(r)
+        obs.poll()
+        try:
+            if os.waitpid(pid, os.WNOHANG)[0]:
+                return True
+        except ChildProcessError:
+            return True
+    return False
+
+
+def run(vix: str, seconds: float, obs, work: Path, env: dict[str, str]) -> dict:
+    """Launch vix, type nothing for the given seconds, quit, and collect."""
+    import benchlib  # the sys.path entry above
+
+    argv = obs.wrap([vix, "README.md"])
+    t0 = time.perf_counter()
+    pid, fd = benchlib.spawn_in_pty(argv, env, work, ROWS, COLS)
+    sampler = benchlib.TreeSampler(pid, t0, interval=1.0)
+    answer = benchlib.TerminalAnswerer()
+    raw = bytearray()
+    status = None
+    end = t0 + seconds
+    while True:
+        now = time.perf_counter()
+        if now >= end:
+            break
+        wait = min(end - now, sampler.wait_hint(now), 0.5)
+        r, _, _ = select.select([fd] + sampler.fds(), [], [], wait)
+        obs.poll()
+        if fd in r:
+            try:
+                chunk = os.read(fd, 65536)
+            except OSError:
+                chunk = b""
+            if chunk:
+                raw += chunk
+                answer.feed(fd, raw)
+                if len(raw) > 1 << 20:
+                    del raw[:]
+                    answer.reset()
+        sampler.service(r)
+        done, st = os.waitpid(pid, os.WNOHANG)
+        if done:
+            status = st
+            break
+    idle = time.perf_counter() - t0
+    if status is None:
+        # Quit: Ctrl+Q, then a signal to whatever is left.
+        try:
+            os.write(fd, b"\x11")
+        except OSError:
+            pass
+        # Keep reading the terminal while it exits: a process whose output
+        # nobody reads cannot finish closing its terminal.
+        if not wait_exit(pid, fd, sampler, obs, 5):
+            benchlib.kill_tree(sampler.pids(), signal.SIGTERM)
+            if not wait_exit(pid, fd, sampler, obs, 2):
+                benchlib.kill_tree(sampler.pids(), signal.SIGKILL)
+                wait_exit(pid, fd, sampler, obs, 5)
+    pids = set(sampler.known)
+    sampler.close()
+    os.close(fd)
+    flows = obs.stop(pids)
+    early = None
+    if status is not None:
+        early = f"vix exited before {seconds:g} s (wait status {status})"
+    return {"idle_s": round(idle, 1), "processes": len(pids), "flows": flows, "early": early}
+
+
+# ---------------------------------------------------------------------------
+# Self-test (parsers on canned observer output; no launch, no network)
+
+
+def self_test() -> int:
+    """Check the parsers and the rule on canned output."""
+    fails = 0
+
+    def check(name: str, ok: bool) -> None:
+        nonlocal fails
+        print(("ok    " if ok else "FAIL  ") + name)
+        fails += 0 if ok else 1
+
+    nettop = [
+        "time,,interface,state,bytes_in,bytes_out,rx_dupe,rx_ooo,re-tx,rtt_avg,rcvsize,tx_win,tc_class,tc_mgt,cc_algo,P,C,R,W,arch,",
+        "17:38:51.861661,vix.4242,,,0,0,0,0,0,,,,,,,,,,,,",
+        "17:38:51.861643,tcp4 198.51.100.7:65150<->192.0.2.1:9,en0,SynSent,0,0,0,0,0,0.00 ms,131072,0,BE,-,cubic,-,-,-,-,so,",
+        "17:38:51.861644,tcp4 127.0.0.1:50000<->127.0.0.1:50001,lo0,Established,0,0,0,0,0,,,,,,,,,,,,",
+        "17:38:51.861645,tcp6 ::1.50002<->*.*,lo0,Listen,,,,,,,,,,-,cubic,-,-,-,-,so,",
+        "17:38:51.861646,udp4 *:*<->*:*,,,,,,,,,,,,,,,,,,so,",
+        "17:38:51.861647,tcp6 *.8080<->*.*,,Listen,,,,,,,,,,-,cubic,-,-,-,-,so,",
+        "17:38:51.861648,tcp6 2001:db8::7.52964<->64:ff9b::cb00:7101.443,en0,Established,0,0,0,0,0,,,,,,,,,,,,",
+        "17:38:51.861661,other.99,,,0,0,0,0,0,,,,,,,,,,,,",
+        "17:38:51.861643,tcp4 203.0.113.2:1<->203.0.113.3:2,en0,Established,0,0,0,0,0,,,,,,,,,,,,",
+    ]
+    flows = parse_nettop(nettop, {4242})
+    found = [f for f in flows if finding(f)]
+    check("nettop: only the tree's flows are kept",
+          len(flows) == 6 and all(f.pid == 4242 for f in flows))
+    check("nettop: the planted SYN to 192.0.2.1 is a finding",
+          any(f.remote == "192.0.2.1:9" and f.state == "SynSent" for f in found))
+    check("nettop: a wildcard listener and an IPv6 connection are findings; loopback is not",
+          len(found) == 3 and not any("127.0.0.1" in f.remote or f.local.startswith("::1")
+                                      for f in found))
+
+    strace = [
+        '4242  connect(7, {sa_family=AF_INET, sin_port=htons(9), sin_addr=inet_addr("192.0.2.1")}, 16) = -1 EINPROGRESS (Operation now in progress)',
+        '4242  connect(8, {sa_family=AF_INET, sin_port=htons(5000), sin_addr=inet_addr("127.0.0.1")}, 16) = 0',
+        '4243  connect(3, {sa_family=AF_UNIX, sun_path="/var/run/nscd/socket"}, 110) = -1 ENOENT (No such file or directory)',
+        '4243  connect(4, {sa_family=AF_INET6, sin6_port=htons(443), sin6_flowinfo=htonl(0), inet_pton(AF_INET6, "2001:db8::1", &sin6_addr), sin6_scope_id=0}, 28) = -1 ENETUNREACH (Network is unreachable)',
+        '4243  connect(4, {sa_family=AF_INET6, sin6_port=htons(443), sin6_flowinfo=htonl(0), inet_pton(AF_INET6, "::1", &sin6_addr), sin6_scope_id=0}, 28) = 0',
+        '4244  bind(5, {sa_family=AF_INET, sin_port=htons(0), sin_addr=inet_addr("0.0.0.0")}, 16) = 0',
+        '4244  bind(5, {sa_family=AF_INET, sin_port=htons(8080), sin_addr=inet_addr("0.0.0.0")}, 16) = 0',
+        '4244  bind(6, {sa_family=AF_INET, sin_port=htons(8081), sin_addr=inet_addr("127.0.0.1")}, 16) = 0',
+        '4245  sendto(9, "x", 1, 0, {sa_family=AF_INET, sin_port=htons(53), sin_addr=inet_addr("203.0.113.53")}, 16) = 1',
+        '4245  sendto(9, "x", 1, MSG_NOSIGNAL, NULL, 0) = 1',
+    ]
+    flows = parse_strace(strace)
+    found = [f for f in flows if finding(f)]
+    check("strace: failed attempts are kept with their result",
+          any(f.remote == "2001:db8::1:443" and "ENETUNREACH" in f.state for f in found))
+    check("strace: the planted connect, an IPv6 attempt, a wildcard bind and a resolver send are findings",
+          sorted(f.remote or f.local for f in found)
+          == sorted(["192.0.2.1:9", "2001:db8::1:443", "0.0.0.0:8080", "203.0.113.53:53"]))
+
+    ss = [
+        'tcp SYN-SENT 0 1 198.51.100.8:40000 192.0.2.1:9 users:(("vix",pid=4242,fd=7))',
+        'tcp ESTAB 0 0 127.0.0.1:5000 127.0.0.1:5001 users:(("vix",pid=4242,fd=8))',
+        'tcp LISTEN 0 128 [::]:8080 [::]:* users:(("vix",pid=4242,fd=9))',
+        'tcp LISTEN 0 128 127.0.0.1:8081 0.0.0.0:* users:(("vix",pid=4242,fd=10))',
+        'tcp ESTAB 0 0 203.0.113.2:1 203.0.113.3:2 users:(("other",pid=99,fd=3))',
+    ]
+    flows = parse_ss(ss, {4242})
+    found = [f for f in flows if finding(f)]
+    check("ss: only the tree's sockets are kept", len(flows) == 4)
+    check("ss: the planted SYN and the wildcard listener are findings",
+          len(found) == 2 and any(f.remote == "192.0.2.1:9" for f in found))
+    check("loopback: 127.0.0.0/8, ::1 and ::ffff:127.0.0.1 are; a wildcard is not",
+          is_loopback("127.3.4.5") and is_loopback("::1") and is_loopback("::ffff:127.0.0.1")
+          and not is_loopback("*") and not is_loopback("0.0.0.0")
+          and not is_loopback("192.0.2.1"))
+    if fails:
+        print(f"network-capture --self-test: {fails} check(s) FAILED")
+        return 1
+    print("network-capture --self-test: all checks passed")
+    return 0
+
+
+# ---------------------------------------------------------------------------
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser(description=__doc__.split("\n\n", 1)[0])
+    ap.add_argument("--seconds", type=float, default=600.0,
+                    help="how long vix runs with no input (default 600)")
+    ap.add_argument("--vix", help="the vix executable (default: build one with cargo)")
+    ap.add_argument("--release", action="store_true", help="build with --release")
+    ap.add_argument("--canary", action="store_true",
+                    help="build with the test-only network-canary feature (must fail)")
+    ap.add_argument("--out", help="write the result as JSON to this file")
+    ap.add_argument("--keep", action="store_true", help="keep the throwaway HOME")
+    ap.add_argument("--self-test", action="store_true",
+                    help="check the parsers on canned output and exit")
+    args = ap.parse_args()
+    if args.self_test:
+        return self_test()
+    if args.seconds <= 0:
+        print("network-capture: --seconds must be positive", file=sys.stderr)
+        return 2
+    if args.vix and args.canary:
+        print("network-capture: --canary builds its own vix; drop --vix", file=sys.stderr)
+        return 2
+    vix = str(Path(args.vix or build_vix(args.release, args.canary)).resolve())
+    base = Path(tempfile.mkdtemp(prefix="vix-network-capture-"))
+    obs = None
+    try:
+        work, env = make_home(base)
+        obs = observer(base)
+        if obs is None:
+            print("network-capture: no way to observe here (needs nettop on macOS, "
+                  "strace or ss on Linux)", file=sys.stderr)
+            return 2
+        print(f"network-capture: vix in a {COLS} x {ROWS} terminal, no input for "
+              f"{args.seconds:g} s; {obs.method}", file=sys.stderr)
+        res = run(vix, args.seconds, obs, work, env)
+    finally:
+        if args.keep:
+            print(f"network-capture: kept {base}", file=sys.stderr)
+        else:
+            shutil.rmtree(base, ignore_errors=True)
+    findings = [(f, why) for f in res["flows"] if (why := finding(f))]
+    verdict = "fail" if findings else ("no verdict" if res["early"] else "pass")
+    out = {
+        "verdict": verdict,
+        "canary": args.canary,
+        "vix": os.path.relpath(vix, ROOT) if vix.startswith(str(ROOT) + os.sep) else Path(vix).name,
+        "seconds": args.seconds,
+        "idle_s": res["idle_s"],
+        "platform": sys.platform,
+        "method": obs.method,
+        "processes": res["processes"],
+        "early": res["early"],
+        "findings": [dict(asdict(f), why=why) for f, why in findings],
+        "other_sockets": len(res["flows"]) - len(findings),
+    }
+    if args.out:
+        Path(args.out).write_text(json.dumps(out, indent=2) + "\n")
+    for f, why in findings:
+        name = f" ({f.process})" if f.process else ""
+        print(f"  pid {f.pid}{name}: {why}: {f.proto} {f.local or '-'} -> "
+              f"{f.remote or '-'} {f.state}")
+    if res["early"]:
+        print(f"network-capture: {res['early']}")
+    print(f"network-capture: {verdict.upper()}: {len(findings)} non-loopback attempt(s) by "
+          f"{res['processes']} process(es) in {res['idle_s']:g} s with no input")
+    return 1 if findings else (2 if res["early"] else 0)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

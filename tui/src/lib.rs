@@ -64,6 +64,8 @@ pub mod crash;
 pub mod entry;
 pub(crate) mod geo;
 pub mod mcp;
+#[cfg(feature = "network-canary")]
+mod network_canary;
 pub mod profile;
 pub mod remote;
 pub mod stall;
