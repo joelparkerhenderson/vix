@@ -855,8 +855,8 @@ fn every_lsp_action_applies_a_mock_servers_reply() {
         at_x(&mut app);
         app.run_action(action);
         settle(&mut app);
-        let screen = draw_frame(&mut app, 120, 40);
         if let Some(text) = shows {
+            let screen = screen_showing(&mut app, text, timeout);
             assert!(screen.contains(text), "{action}: {screen}");
         }
         draw_frame(&mut app, 50, 16);
@@ -894,6 +894,21 @@ fn every_lsp_action_applies_a_mock_servers_reply() {
 
     app.lsp.shutdown();
     fs::remove_dir_all(&root).ok();
+}
+
+/// The screen once it shows `text`, or after `timeout`: a reply can take
+/// longer than a fixed settle on a loaded machine.
+#[cfg(feature = "lsp")]
+fn screen_showing(app: &mut App, text: &str, timeout: Duration) -> String {
+    let until = Instant::now() + timeout;
+    loop {
+        let screen = draw_frame(app, 120, 40);
+        if screen.contains(text) || Instant::now() >= until {
+            return screen;
+        }
+        app.poll_lsp();
+        std::thread::sleep(Duration::from_millis(10));
+    }
 }
 
 #[cfg(feature = "lsp")]
