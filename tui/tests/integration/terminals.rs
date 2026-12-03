@@ -316,6 +316,20 @@ fn an_exited_terminal_restarts_in_place_keeping_its_transcript() {
     app.run_action("terminal.restart");
 }
 
+/// A test's terminal runs `/bin/sh`, never the developer's `$SHELL` with its
+/// start-up files and history (T934; `common::test_shell`).
+#[test]
+fn a_test_terminal_runs_bin_sh_not_the_developers_shell() {
+    let dir = unique_dir("t934-shell");
+    let mut app = app_at(&dir);
+    app.run_action("tools.terminal");
+    // `$0` is the program the PTY started; the shell expands it, so the
+    // typed echo of the line never matches "now:".
+    run_line(&mut app, r#"echo "now:$0:$((9*104))""#);
+    until_tab_shows(&mut app, 0, "now:/bin/sh:936");
+    app.run_action("terminal.close");
+}
+
 /// With capture off, Ctrl chords stay with the editor instead of reaching the
 /// shell; toggling again gives them back (T666).
 #[test]

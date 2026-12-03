@@ -104,6 +104,15 @@ assert_eq!(app.editor.active_tab().unwrap().text(), "ello");
   The app's own git calls still read global config, so the local settings are
   what keep a global `commit.gpgsign=true` or a passphrase-protected SSH key
   from signing, failing or hanging a test (T792).
+- **The developer's shell is not run either.** An integrated terminal opened
+  in a test runs `/bin/sh`, never `$SHELL`: `common.rs`'s App builders
+  (`app_at`, `app_with`, `app_at_with`) set the App's `terminal_shell`
+  from `test_shell`, which only tests set (T934). An interactive `zsh` or
+  `bash` reads the developer's start-up files, which may start a framework
+  and other programs (language-manager hooks), and writes the developer's
+  history file when it exits; an interactive `/bin/sh` reads no start-up
+  file unless `ENV` names one. `terminals::a_test_terminal_runs_bin_sh_not_the_developers_shell`
+  keeps it so.
 - **`#[ignore]` is for what CI cannot provide**, with the reason in the
   attribute: the untracked `./dictionaries` set, a real `rust-analyzer` or
   Vim, the language smoke's real servers, toolchains and adapters, a test that only runs as another test's child process, and a known-flaky
@@ -792,6 +801,20 @@ test retry; the test still runs once and fails on any error Vix reports. The
 same hunt turned up `cat`'s late copy of a pasted line once more, landing
 between two echoed keys (2 in 480); the test now waits for both copies of the
 line before it types.
+
+T934: `terminals::an_exited_terminal_restarts_in_place_keeping_its_transcript`
+failed a gate at a load of about 28 ("timed out after 10s waiting for the
+condition"), and alone took 1.4 to 10.75 s. Timing each step under load
+showed the time went to the first command's answer: the test's terminal ran
+the developer's `$SHELL` (an interactive `zsh` and every start-up file
+it reads), and that start-up, not Vix, took
+over 10 s at a load of 50 to 180, in every terminal test of the module, not
+only this one. Vix's restart and exit path was never the slow part. The
+tests now run `/bin/sh` (see "The developer's shell is not run either"
+above). With the old and new test binaries run side by side, twelve copies
+of each at a time under 24 busy loops and a second build (load 160 to
+300), 63 of 120 runs of the module failed before (this test in 32) and 0 of
+120 after, and the slowest run of the module went from 19.7 s to 1.4 s.
 
 A hunt that starts its copies as background jobs of `sh` (`cmd &`) runs
 them with SIGINT ignored, which a child cannot undo with a `trap`, so every
