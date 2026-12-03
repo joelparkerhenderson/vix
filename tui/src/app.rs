@@ -66,6 +66,8 @@ mod git;
 mod git_fetch;
 #[cfg(feature = "git")]
 mod git_graph;
+#[cfg(feature = "git")]
+mod git_merge;
 #[cfg(not(feature = "git"))]
 mod git_off;
 #[cfg(feature = "git")]
@@ -2361,6 +2363,9 @@ pub struct App {
     /// The interactive rebase todo overlay (T633: **Git → Rebase →
     /// Interactive Rebase…**), when open.
     pub(crate) git_rebase: Option<crate::git::RebaseTodo>,
+    /// The three-pane merge editor (T937: **Git → Merge Editor…**), when
+    /// open.
+    pub(crate) git_merge: Option<crate::conflict_tool::merge::MergeEditor>,
     /// The OC container panel (T702-T704), when open.
     pub(crate) oc: Option<crate::oci_panel::Panel>,
     /// The IM menu's state: inbox, dock panel, connections (T752).
@@ -3274,6 +3279,7 @@ impl App {
             git_log: None,
             git_graph: None,
             git_rebase: None,
+            git_merge: None,
             oc: None,
             im: im::ImState::new(&settings),
             im_dialog: None,

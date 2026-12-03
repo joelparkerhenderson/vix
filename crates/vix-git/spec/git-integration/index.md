@@ -6,8 +6,9 @@ and computing in-editor diff gutters in-process. The logic lives in the internal
 `git` crate; the host caches git state and renders it.
 
 **Status:** Phases 1–2 shipped — read-only awareness, a stage/unstage/commit
-changes panel, branch switching, and push/pull/fetch. Conflict resolution is a
-future phase.
+changes panel, branch switching, and push/pull/fetch. Conflicts are resolved by the
+conflict tool: per block, from a list, or in the three-pane merge editor
+(T937, [conflict tool spec](../../../vix-conflict-tool/spec/index.md)).
 
 ## Awareness (read-only)
 
@@ -120,5 +121,4 @@ When the buffer has unsaved edits, both blames pass its text on stdin with
 
 ## Roadmap
 
-- Merge-conflict resolution UI.
 - Inline blame in the soft-wrap renderer (currently the non-wrapped view only).

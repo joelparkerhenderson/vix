@@ -150,6 +150,30 @@ pub(crate) fn fixture_git(dir: &Path, args: &[&str]) -> String {
     String::from_utf8_lossy(&out.stdout).into_owned()
 }
 
+/// Run `git merge --no-edit <branch>` in `dir` for a fixture that wants
+/// the merge to stop on a conflict (T937): git's exit code 1 is expected,
+/// anything else fails the test. Isolated like [`fixture_git`].
+#[cfg(feature = "git")]
+pub(crate) fn fixture_conflicting_merge(dir: &Path, branch: &str) {
+    let out = std::process::Command::new("git")
+        .current_dir(dir)
+        .env(
+            "GIT_CONFIG_GLOBAL",
+            if cfg!(windows) { "NUL" } else { "/dev/null" },
+        )
+        .env("GIT_CONFIG_NOSYSTEM", "1")
+        .env("GIT_TERMINAL_PROMPT", "0")
+        .args(["merge", "-q", "--no-edit", branch])
+        .output()
+        .expect("git must be on PATH to build a fixture repo");
+    assert_eq!(
+        out.status.code(),
+        Some(1),
+        "the merge should stop on a conflict: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
 /// Initialize a git repo at `dir` on branch `main` with a deterministic
 /// identity, for tests that need a throwaway repo. Extracted (Run H, T523)
 /// after this `git init` + `git config` sequence was found copy-pasted at 13

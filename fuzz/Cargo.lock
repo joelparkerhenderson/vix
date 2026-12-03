@@ -2568,6 +2568,7 @@ version = "3.1.0"
 name = "vix-conflict-tool"
 version = "3.1.0"
 dependencies = [
+ "similar",
  "vix-list-state",
 ]
 

@@ -276,6 +276,7 @@ A handful of ids are dynamically suffixed (`view.theme:Dark`, `script:my_script`
 | `git.log_since_1_week_ago` | Since 1 week ago | Menu |
 | `git.log_subproject` | Log | Menu |
 | `git.merge_branch` | Merge… | Menu |
+| `git.merge_editor` | Merge Editor… | Menu |
 | `git.new_branch` | New… | Menu |
 | `git.open_at_revision` | Open File at Revision… | Menu |
 | `git.pull_ff` | Fast Forward | Menu |
@@ -1050,4 +1051,4 @@ A handful of ids are dynamically suffixed (`view.theme:Dark`, `script:my_script`
 | `workspace.open` | Open Workspace from File… | Menu |
 | `workspace.save` | Save Workspace into File… | Menu |
 
-**1043 actions.**
+**1044 actions.**

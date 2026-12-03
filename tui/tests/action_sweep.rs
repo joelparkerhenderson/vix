@@ -417,6 +417,7 @@ const ESCAPE_EXCEPTIONS: &[(&str, &str)] = &[
 /// test there keeps this list equal to its table.
 const OPENED_BY_HAND: &[&str] = &[
     "GitRebase",
+    "GitMerge",
     "Notebook",
     "QueryReplace",
     "Confirm",

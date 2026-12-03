@@ -181,6 +181,114 @@ pub(super) fn draw_git_rebase(app: &mut App, frame: &mut Frame, area: Rect) {
     app.layout.chooser = chunk(&chunks, 0);
 }
 
+/// **Git → Merge Editor…** (T937): the whole screen split into theirs |
+/// result | yours (theirs | base | result | yours with the base shown), each
+/// pane scrolled to the highlighted change, and the key hint. A change line
+/// is marked in the gutter (`!` an undecided conflict, `~` a pending
+/// non-conflicting change, `✓` decided), so its state never rests on
+/// color alone.
+pub(super) fn draw_git_merge(app: &mut App, frame: &mut Frame, area: Rect) {
+    use crate::conflict_tool::merge::Pane;
+    let Some(m) = app.git_merge.as_ref() else {
+        return;
+    };
+    frame.render_widget(Clear, area);
+    let block = Block::default()
+        .style(theme::base())
+        .borders(Borders::ALL)
+        .border_type(BorderType::Rounded)
+        .border_style(theme::title(true))
+        .title(format!(
+            " {} {} ",
+            icon::BRANCH,
+            t!(
+                "ui.git_merge",
+                path = m.path,
+                conflicts = m.conflicts_left(),
+                pending = m.pending()
+            )
+        ));
+    let inner = block.inner(area);
+    frame.render_widget(block, area);
+    let rows = Layout::default()
+        .direction(Direction::Vertical)
+        .constraints([Constraint::Min(1), Constraint::Length(1)])
+        .split(inner);
+    let mut panes = vec![(Pane::Theirs, t!("ui.git_merge_theirs"))];
+    if m.show_base {
+        panes.push((Pane::Base, t!("ui.git_merge_base")));
+    }
+    panes.push((Pane::Result, t!("ui.git_merge_result")));
+    panes.push((Pane::Yours, t!("ui.git_merge_yours")));
+    let n = u32::try_from(panes.len()).unwrap_or(1);
+    let cols = Layout::default()
+        .direction(Direction::Horizontal)
+        .constraints(panes.iter().map(|_| Constraint::Ratio(1, n)))
+        .split(chunk(&rows, 0));
+    for (i, (pane, label)) in panes.iter().enumerate() {
+        draw_merge_pane(frame, chunk(&cols, i), m, *pane, label);
+    }
+    let hint = Line::from(Span::styled(
+        t!("ui.git_merge_hint").to_string(),
+        theme::dim(),
+    ));
+    frame.render_widget(Paragraph::new(hint), chunk(&rows, 1));
+}
+
+/// One pane of the merge editor, scrolled so the highlighted change sits a
+/// third of the way down.
+fn draw_merge_pane(
+    frame: &mut Frame,
+    rect: Rect,
+    m: &crate::conflict_tool::merge::MergeEditor,
+    pane: crate::conflict_tool::merge::Pane,
+    label: &str,
+) {
+    use crate::conflict_tool::merge::{Pane, State};
+    let block = Block::default()
+        .style(theme::base())
+        .borders(Borders::ALL)
+        .border_type(BorderType::Rounded)
+        .border_style(theme::title(pane == Pane::Result))
+        .title(format!(" {label} "));
+    let inner = block.inner(rect);
+    frame.render_widget(block, rect);
+    let lines = m.pane_lines(pane);
+    let h = usize::from(inner.height);
+    let first = m
+        .selected
+        .and_then(|s| lines.iter().position(|l| l.chunk == Some(s)))
+        .unwrap_or(0);
+    let scroll = first.minus(h.quot(3));
+    let out: Vec<Line> = lines
+        .iter()
+        .skip(scroll)
+        .take(h)
+        .map(|l| {
+            let mark = match l.chunk.map(|c| m.state(c)) {
+                Some(State::Conflict) => '!',
+                Some(State::Pending) => '~',
+                Some(State::Resolved) => '✓',
+                _ => ' ',
+            };
+            let text = if l.placeholder {
+                format!("{mark} ┄")
+            } else {
+                format!("{mark} {}", l.text.replace('\t', "    "))
+            };
+            let style = if l.chunk.is_some() && l.chunk == m.selected {
+                theme::selected()
+            } else if l.placeholder {
+                theme::dim()
+            } else {
+                theme::base()
+            };
+            Line::from(Span::styled(text, style))
+        })
+        .collect();
+    frame.render_widget(Paragraph::new(out), inner);
+}
+
 /// Draw the read-only diff viewer overlay (about 80% of the screen).
 pub(super) fn draw_diff_view(app: &mut App, frame: &mut Frame, area: Rect) {
     use crate::diff_view::Kind;
@@ -1054,11 +1162,12 @@ mod tests {
     /// Every chooser draws nothing while it is not the open one.
     #[test]
     fn closed_choosers_draw_nothing() {
-        let draws: [fn(&mut App, &mut Frame, Rect); 14] = [
+        let draws: [fn(&mut App, &mut Frame, Rect); 15] = [
             draw_branch_chooser,
             draw_stash_chooser,
             draw_worktree_chooser,
             draw_git_rebase,
+            draw_git_merge,
             draw_diff_view,
             draw_workspace_chooser,
             draw_macro_chooser,
