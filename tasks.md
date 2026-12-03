@@ -11641,7 +11641,7 @@ and T925, then T924, T926, T927 and T928; T923 and T929 last.
   owner-check step (search for an existing owner, name it in the commit body
   or say none was found) before a new crate, module or responsibility; the
   check has a self-test with an oversize description.
-- [ ] **T928 — End-to-end tests wait on a signal, not on time.** IntelliJ's
+- [x] **T928 — End-to-end tests wait on a signal, not on time.** (Done: `VIX_TEST_FRAME_FILE` makes `vix` append `frame <n> keys <k>` after every frame (`vix::frame_signal`, `tui/spec` "Frame signal for end-to-end tests"); `tui/tests/e2e_tmux.rs` reads it from a named pipe, waits for each key to be read before sending the next and for a frame before looking at the screen again, and takes the pipe's end as the exit; no `sleep`, no resent `Ctrl+Q`; the one watchdog (5 s without a frame) is for the key the image test's stray graphics-query reader can take. Stress: 111/111 runs of the six tests, three loops in parallel with 12 CPU burners, load 24 to 88. `spec/test` "End-to-end tests wait on a signal" states the make-it-fail-first rule, shown on `screen_reader_mode_from_the_palette_is_confirmed` without its `Enter`.) IntelliJ's
   Driver tests never sleep and must be shown to fail when the action under
   test is removed. Acceptance: a test-only environment variable makes `vix`
   write a counter of drawn frames to a file after each frame;
