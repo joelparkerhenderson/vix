@@ -814,6 +814,13 @@ JSON-RPC error reply that was surfaced to the user). `Lsp::restart_language`
 restarts one server by language id, exactly like `Lsp::restart` does for one
 file's servers, and clears its error and failed state.
 
+`Lsp::readiness(path)` (T924) says whether the first server handling a
+file can answer in full yet: `Readiness::Starting` (configured but not
+spawned, or `initialize` pending), `Busy` (running with a `$/progress`
+task in flight, with that task's line), `Failed`, `Ready`, or `NoServer`.
+The host shows it on surfaces that list a server's answers, such as
+workspace symbols ([`vix-workspace-search`](../../vix-workspace-search/spec/index.md#readiness-t924)).
+
 **View → LSP Status…** (`lsp.status`) is a live overlay over
 `statuses()` (re-read every frame): one block per server — header with name
 and state, then command, root, extensions, open files, progress,

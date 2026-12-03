@@ -493,6 +493,37 @@ pub enum ServerState {
     Failed,
 }
 
+/// Whether the language server for a file can answer in full yet (T924):
+/// what a surface that shows a server's answers says while it cannot, so a
+/// short list is not taken for a complete one.
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum Readiness {
+    /// No server handles the file, or LSP is off.
+    NoServer,
+    /// Configured for the file but not initialized yet (not spawned, or
+    /// waiting on its `initialize` answer).
+    Starting {
+        /// The server's language id.
+        language_id: String,
+    },
+    /// Initialized, with `$/progress` work in flight (indexing, loading a
+    /// workspace): answers may still be partial.
+    Busy {
+        /// The server's language id.
+        language_id: String,
+        /// The newest in-flight task, `title: message (n%)`.
+        progress: String,
+    },
+    /// It could not be started, or crashed past its respawn budget.
+    Failed {
+        /// The server's language id.
+        language_id: String,
+    },
+    /// Initialized with nothing in progress.
+    Ready,
+}
+
 /// The most recent problem a language server had (T732). The host
 /// translates the fixed kinds; [`ServerError::Request`] carries the server's
 /// own message.
@@ -1003,6 +1034,40 @@ impl Lsp {
     #[must_use]
     pub fn handles(&self, path: &Path) -> bool {
         self.enabled && self.config_for(path).is_some()
+    }
+
+    /// Whether `path`'s server can answer in full yet (T924): starting,
+    /// busy with `$/progress` work, failed, or ready. Uses the first server
+    /// handling `path`, as [`Lsp::encoding_for`] does.
+    ///
+    /// # Examples
+    /// ```
+    /// use std::path::{Path, PathBuf};
+    /// use vix_lsp::{Lsp, Readiness};
+    /// let lsp = Lsp::new(false, Vec::new(), &[PathBuf::from("/")]);
+    /// assert_eq!(lsp.readiness(Path::new("/a.rs")), Readiness::NoServer);
+    /// ```
+    #[must_use]
+    pub fn readiness(&self, path: &Path) -> Readiness {
+        if !self.enabled {
+            return Readiness::NoServer;
+        }
+        let Some(config) = self.config_for(path) else {
+            return Readiness::NoServer;
+        };
+        let language_id = config.language_id;
+        match self.servers.get(&language_id) {
+            Some(s) if !s.ready => Readiness::Starting { language_id },
+            Some(s) => match s.progress.last() {
+                Some((_, task)) => Readiness::Busy {
+                    language_id,
+                    progress: task.line(),
+                },
+                None => Readiness::Ready,
+            },
+            None if self.failed.contains(&language_id) => Readiness::Failed { language_id },
+            None => Readiness::Starting { language_id },
+        }
     }
 
     /// Diagnostics for `path` from every server handling it, merged
@@ -3743,8 +3808,18 @@ mod tests {
             extensions: vec!["fk".into()],
         };
         let mut lsp = Lsp::new(true, vec![cfg], &[PathBuf::from("/")]);
-        lsp.did_open(Path::new("/tmp/a.fk"), "x");
+        let fk = Path::new("/tmp/a.fk");
+        assert_eq!(
+            lsp.readiness(fk),
+            Readiness::Starting {
+                language_id: "fake".into()
+            },
+            "configured, not spawned yet"
+        );
+        assert_eq!(lsp.readiness(Path::new("/tmp/a.txt")), Readiness::NoServer);
+        lsp.did_open(fk, "x");
         assert_eq!(lsp.statuses()[0].state, ServerState::Starting);
+        assert!(matches!(lsp.readiness(fk), Readiness::Starting { .. }));
         let mut events = Vec::new();
         let progress = |token: &str, value: Value| {
             json!({"jsonrpc": "2.0", "method": "$/progress",

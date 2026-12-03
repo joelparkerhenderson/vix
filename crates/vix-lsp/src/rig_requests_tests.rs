@@ -8,8 +8,8 @@ use serde_json::{Value, json};
 
 use crate::rig_tests::{LANG, Rig, edit_a, file, loc, rng};
 use crate::{
-    EditReply, EditReplyKind, HierarchyDirection, HierarchyItem, LspEvent, RenamePrepared,
-    ServerError, path_to_uri,
+    EditReply, EditReplyKind, HierarchyDirection, HierarchyItem, LspEvent, Readiness,
+    RenamePrepared, ServerError, path_to_uri,
 };
 
 fn uri() -> String {
@@ -46,6 +46,33 @@ fn a_server_that_is_still_starting_queues_messages_until_initialized() {
     rig.initialize(json!({"capabilities": {}}));
     assert_eq!(rig.methods(), ["initialized", "textDocument/didOpen"]);
     assert!(!rig.lsp.busy());
+}
+
+/// T924: a starting server, then a ready one, then one busy with
+/// `$/progress` work, then ready again once the work ends.
+#[test]
+fn readiness_follows_initialize_and_progress() {
+    let mut rig = Rig::new(false);
+    let starting = Readiness::Starting {
+        language_id: LANG.into(),
+    };
+    assert_eq!(rig.lsp.readiness(&file()), starting);
+    rig.initialize(json!({"capabilities": {}}));
+    assert_eq!(rig.lsp.readiness(&file()), Readiness::Ready);
+    let progress = |value: Value| {
+        json!({"jsonrpc": "2.0", "method": "$/progress",
+               "params": {"token": "idx", "value": value}})
+    };
+    rig.deliver(progress(json!({"kind": "begin", "title": "Indexing"})));
+    assert_eq!(
+        rig.lsp.readiness(&file()),
+        Readiness::Busy {
+            language_id: LANG.into(),
+            progress: "Indexing".into()
+        }
+    );
+    rig.deliver(progress(json!({"kind": "end"})));
+    assert_eq!(rig.lsp.readiness(&file()), Readiness::Ready);
 }
 
 #[test]
