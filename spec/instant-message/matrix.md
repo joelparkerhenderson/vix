@@ -172,8 +172,9 @@ A separate program avoids every blocker above:
   IRC.
 
 What it costs: a second binary to build, test and ship. It needs its own CI
-job (clippy, tests and `cargo deny` with the RUSTSEC-2026-0319 and
-RUSTSEC-2026-0459 ignores), its own entry in the per-binary license table
+job (clippy, tests and `cargo deny`, which at first needed the
+RUSTSEC-2026-0319 and RUSTSEC-2026-0459 ignores; `matrix-sdk` 0.20 made
+both unnecessary), its own entry in the per-binary license table
 (`matrix-sdk` and vodozemac are Apache-2.0, so it gets the same license as
 `vix`), and, for release channels, packaging. The first slice ships it as
 a source build and on crates.io only, as `vix-zgui` did. Starting it is a
@@ -242,7 +243,7 @@ names aren't unique, so one could pass for another person.
 ## First slice (T793, done)
 
 1. A `matrix/` workspace (excluded from the root one, like `gui/`) with
-   the `vix-matrix` binary: `matrix-sdk` 0.19 with `default-features =
+   the `vix-matrix` binary: `matrix-sdk` 0.20 (0.19 when the slice landed) with `default-features =
    false` and `e2e-encryption`, `sqlite` and `bundled-sqlite`, plus `ring` as
    the `rustls` provider. It implements password login, restore, sync,
    joined rooms, send, join and leave, and the protocol above, and has its

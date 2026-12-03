@@ -22,7 +22,7 @@ vix-matrix-protocol = { path = "../../crates/vix-matrix-protocol", version = "3.
 # helper installs `ring` as the process's rustls provider (`main`).
 # `bundled-sqlite` builds SQLite from source, so a release binary does not
 # depend on the system's SQLite version.
-matrix-sdk = { version = "0.19.1", default-features = false, features = ["e2e-encryption", "sqlite", "bundled-sqlite"] }
+matrix-sdk = { version = "0.20.0", default-features = false, features = ["e2e-encryption", "sqlite", "bundled-sqlite"] }
 # Vix's own rustls line: `ring`, no aws-lc, no logging.
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
 tokio = { version = "1.54.1", features = ["rt-multi-thread", "macros", "sync", "time"] }

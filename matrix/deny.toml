@@ -13,30 +13,13 @@
 # its id here with a dated note rather than lowering the bar globally.
 yanked = "deny"
 ignore = [
-    # 2026-11-10: `anymap2` is unmaintained (no vulnerability). It is a
-    # direct, non-optional dependency of `matrix-sdk` (the helper's Matrix
-    # client, T758/T793, spec/instant-message/matrix.md):
-    #   vix-matrix -> matrix-sdk 0.19.1 -> anymap2 0.13.0
-    # No fixed version exists. The way out is upstream (matrix-sdk dropping
-    # it); revisit with each matrix-sdk release.
-    "RUSTSEC-2026-0319",
     # 2026-11-30: `chrono` is unmaintained (RUSTSEC-2026-0543; no
     # vulnerability). Reached only through matrix-sdk's OAuth support:
-    #   vix-matrix -> matrix-sdk 0.19.1 -> oauth2 5.0.0 -> chrono 0.4.45
+    #   vix-matrix -> matrix-sdk 0.20.0 -> oauth2 5.0.0 -> chrono 0.4.45
     # No maintained release replaces it; revisit with each matrix-sdk release.
+    # (matrix-sdk 0.20 dropped `anymap2`, RUSTSEC-2026-0319, and moved to
+    # `libsqlite3-sys` 0.39.1, past RUSTSEC-2026-0459; both ignores are gone.)
     "RUSTSEC-2026-0543",
-    # 2026-11-09: the SQLite bundled by `libsqlite3-sys` < 0.39.0 (SQLite
-    # < 3.54.0) can expose stale memory when a crafted database is opened
-    # with a crafted `-wal` file (CVE-2026-119375). The root workspace no
-    # longer reaches it (its sqlx uses libsqlite3-sys 0.40); the helper
-    # reaches it through matrix-sdk's encrypted store:
-    #   matrix-sdk-sqlite 0.19.1 -> rusqlite 0.40.2 -> libsqlite3-sys 0.38.2
-    # and rusqlite 0.40, the version matrix-sdk-sqlite 0.19 requires, pins
-    # `^0.38.2`. The databases are the helper's own files under Vix's data
-    # directory, never ones a user opens, so the attack needs a local
-    # attacker who can already write there. Remove this entry once a
-    # matrix-sdk release moves to libsqlite3-sys >= 0.39.0.
-    "RUSTSEC-2026-0459",
 ]
 
 [licenses]
