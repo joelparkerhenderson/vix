@@ -158,6 +158,36 @@ given on the command line (see `crates/vix-dap/spec`). An older file loads with
 none (`#[serde(default)]`). Data and instruction breakpoints are tied to one
 running program and are not saved.
 
+## Bookmarks (T936)
+
+The top-level key `bookmarks` (`BOOKMARKS_KEY`) is an array of tables, one
+per bookmark of every workspace: the workspace key `root` (as
+`WorkspaceSession::root`), the absolute `path`, the 1-based `line` and
+`col`, and the optional `mnemonic` (`"0"`–`"9"` or `"A"`–`"Z"`, see
+[Navigation](../../../spec/navigation/index.md#bookmarks)). Like
+`last_seen_version` it is not a field of `Session` or `WorkspaceSession`,
+whose fields are fixed by the published 3.x API, but a key beside them:
+`Session::bookmarks(root)` / `bookmarks_from(path, root)` read one
+workspace's (`BookmarkRecord`, `#[non_exhaustive]`, built with
+`BookmarkRecord::new`) in the order they were saved, without ever creating
+the file; `Session::record_bookmarks(root, marks)` /
+`record_bookmarks_to(path, root, marks)` replace that workspace's and keep
+everything else. `Session::save` / `save_to` and `record_seen_version` keep
+the key the file already holds. When bookmarks are recorded, those of a
+workspace the file no longer keeps a session for (one dropped past the most
+recent 50) are dropped, so the file does not grow without bound; the
+recorded workspace's own are always kept. A file without the key (any file
+written before T936) reads as no bookmarks.
+
+The host saves the bookmarks after the session (`App::save_session`) and
+reads them back at startup and on a workspace switch
+(`App::restore_bookmarks`); a run that never read them back and made none
+leaves the saved ones alone. Tests:
+`tests::bookmarks_round_trip_per_workspace_and_survive_other_writes` and
+`tests::the_user_file_version_and_bookmarks_round_trip_in_the_isolated_config_dir`
+in `crates/vix-session/src/lib.rs`, and
+`tui/src/app/bookmarks/tests.rs::bookmarks_and_mnemonics_survive_a_session_save_and_restart`.
+
 ## Roadmap
 
 - Per-workspace "reopen last session" command for the disabled-by-default case.

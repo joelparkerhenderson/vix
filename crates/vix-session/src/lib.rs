@@ -69,12 +69,80 @@ pub const MAX_RECENT_REMOTES: usize = 10;
 /// [`Session::record_seen_version_to`], and [`Session::save_to`] keeps it.
 pub const LAST_SEEN_VERSION_KEY: &str = "last_seen_version";
 
+/// The top-level `session.toml` key holding every workspace's bookmarks
+/// (T936), an array of tables with the workspace `root` beside each
+/// [`BookmarkRecord`]'s fields. Like [`LAST_SEEN_VERSION_KEY`] it sits
+/// outside [`Session`]'s fields, which are fixed by the published 3.x API:
+/// read it with [`Session::bookmarks_from`], write it with
+/// [`Session::record_bookmarks_to`], and [`Session::save_to`] keeps it.
+pub const BOOKMARKS_KEY: &str = "bookmarks";
+
+/// One saved bookmark (T936): a file, a 1-based line and column, and the
+/// optional mnemonic (`0`–`9` or `A`–`Z`) that `IntelliJ`'s **Toggle
+/// Bookmark with Mnemonic** gives it. Build one with [`BookmarkRecord::new`].
+#[non_exhaustive]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct BookmarkRecord {
+    /// Absolute path of the bookmarked file.
+    pub path: String,
+    /// 1-based line.
+    pub line: usize,
+    /// 1-based column.
+    pub col: usize,
+    /// The bookmark's mnemonic, if it has one.
+    pub mnemonic: Option<char>,
+}
+
+impl BookmarkRecord {
+    /// A bookmark on `path` at `line` and `col`, with `mnemonic` when
+    /// it has one.
+    #[must_use]
+    pub fn new(path: impl Into<String>, line: usize, col: usize, mnemonic: Option<char>) -> Self {
+        BookmarkRecord {
+            path: path.into(),
+            line,
+            col,
+            mnemonic,
+        }
+    }
+}
+
+/// One row of the [`BOOKMARKS_KEY`] array: a bookmark and its workspace.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+struct StoredBookmark {
+    /// The workspace key (`WorkspaceSession::root`) the bookmark belongs to.
+    root: String,
+    /// See [`BookmarkRecord::path`].
+    path: String,
+    /// See [`BookmarkRecord::line`].
+    line: usize,
+    /// See [`BookmarkRecord::col`].
+    col: usize,
+    /// See [`BookmarkRecord::mnemonic`]; left out when there is none.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    mnemonic: Option<char>,
+}
+
 /// The keys of `session.toml` that live beside [`Session`]'s own fields.
 #[derive(Debug, Default, Deserialize)]
 #[serde(default)]
 struct Extras {
     /// See [`LAST_SEEN_VERSION_KEY`].
     last_seen_version: Option<String>,
+    /// See [`BOOKMARKS_KEY`].
+    bookmarks: Vec<StoredBookmark>,
+}
+
+impl Extras {
+    /// The extra keys `path` holds; none when it is missing or unreadable.
+    fn read(path: &std::path::Path) -> Extras {
+        std::fs::read_to_string(path)
+            .ok()
+            .and_then(|text| toml::from_str::<Extras>(&text).ok())
+            .unwrap_or_default()
+    }
 }
 
 /// What [`Session::save_to`] writes: the session plus the extra keys.
@@ -86,6 +154,9 @@ struct Stored<'a> {
     /// The session's own fields, at the top level of the file.
     #[serde(flatten)]
     session: &'a Session,
+    /// See [`BOOKMARKS_KEY`]; left out when there are none.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    bookmarks: Vec<StoredBookmark>,
 }
 
 /// One workspace's restorable editor state.
@@ -353,10 +424,12 @@ impl Session {
     /// Returns a [`confy::ConfyError`] if the file cannot be written or
     /// serialized.
     pub fn save_to(&self, path: &std::path::Path) -> Result<(), confy::ConfyError> {
-        // The extra keys (T826) are kept from the file being replaced.
+        // The extra keys (T826, T936) are kept from the file being replaced.
+        let extras = Extras::read(path);
         let stored = Stored {
-            last_seen_version: Self::last_seen_version_from(path),
+            last_seen_version: extras.last_seen_version,
             session: self,
+            bookmarks: extras.bookmarks,
         };
         confy::store_path(path, stored)?;
         vix_fileops::restrict_to_owner(path);
@@ -376,10 +449,7 @@ impl Session {
     /// [`Session::last_seen_version`] for an explicit file.
     #[must_use]
     pub fn last_seen_version_from(path: &std::path::Path) -> Option<String> {
-        std::fs::read_to_string(path)
-            .ok()
-            .and_then(|text| toml::from_str::<Extras>(&text).ok())
-            .and_then(|extras| extras.last_seen_version)
+        Extras::read(path).last_seen_version
     }
 
     /// Record `version` as the last one whose release notes were seen, in
@@ -404,6 +474,76 @@ impl Session {
         let stored = Stored {
             last_seen_version: Some(version.to_string()),
             session: &session,
+            bookmarks: Extras::read(path).bookmarks,
+        };
+        confy::store_path(path, stored)?;
+        vix_fileops::restrict_to_owner(path);
+        Ok(())
+    }
+
+    /// The bookmarks saved for the workspace `root` in the user's
+    /// `session.toml` ([`BOOKMARKS_KEY`], T936), in the order they were
+    /// saved; none when the file or the key is missing. Never creates the
+    /// file.
+    #[must_use]
+    pub fn bookmarks(root: &str) -> Vec<BookmarkRecord> {
+        Self::user_file()
+            .ok()
+            .map_or_default(|path| Self::bookmarks_from(&path, root))
+    }
+
+    /// [`Session::bookmarks`] for an explicit file.
+    #[must_use]
+    pub fn bookmarks_from(path: &std::path::Path, root: &str) -> Vec<BookmarkRecord> {
+        Extras::read(path)
+            .bookmarks
+            .into_iter()
+            .filter(|b| b.root == root)
+            .map(|b| BookmarkRecord::new(b.path, b.line, b.col, b.mnemonic))
+            .collect()
+    }
+
+    /// Replace the bookmarks saved for the workspace `root` in the user's
+    /// `session.toml` with `marks`, leaving the saved sessions and every
+    /// other workspace's bookmarks as they are (T936).
+    ///
+    /// # Errors
+    /// Returns a [`confy::ConfyError`] if the file cannot be written.
+    pub fn record_bookmarks(root: &str, marks: &[BookmarkRecord]) -> Result<(), confy::ConfyError> {
+        Self::record_bookmarks_to(&Self::user_file()?, root, marks)
+    }
+
+    /// [`Session::record_bookmarks`] for an explicit file; the file is
+    /// created when missing and narrowed to owner-only on Unix. Bookmarks of
+    /// a workspace the file no longer keeps a session for (one dropped past
+    /// the most recent 50) are dropped too, so the file does not grow
+    /// without bound; `root`'s own are always kept.
+    ///
+    /// # Errors
+    /// Returns a [`confy::ConfyError`] if the file cannot be written.
+    pub fn record_bookmarks_to(
+        path: &std::path::Path,
+        root: &str,
+        marks: &[BookmarkRecord],
+    ) -> Result<(), confy::ConfyError> {
+        let session = Self::load_existing_from(path);
+        let extras = Extras::read(path);
+        let mut bookmarks: Vec<StoredBookmark> = extras
+            .bookmarks
+            .into_iter()
+            .filter(|b| b.root != root && session.workspace(&b.root).is_some())
+            .collect();
+        bookmarks.extend(marks.iter().map(|m| StoredBookmark {
+            root: root.to_string(),
+            path: m.path.clone(),
+            line: m.line,
+            col: m.col,
+            mnemonic: m.mnemonic,
+        }));
+        let stored = Stored {
+            last_seen_version: extras.last_seen_version,
+            session: &session,
+            bookmarks,
         };
         confy::store_path(path, stored)?;
         vix_fileops::restrict_to_owner(path);
@@ -623,8 +763,56 @@ mod tests {
     }
 
     #[test]
-    fn the_user_file_version_round_trips_in_the_isolated_config_dir() {
+    fn bookmarks_round_trip_per_workspace_and_survive_other_writes() {
+        let path = temp_session("bookmarks");
+        assert_eq!(Session::bookmarks_from(&path, "/a"), []);
+        let mut s = Session::default();
+        s.set_workspace(ws("/a"));
+        s.set_workspace(ws("/b"));
+        s.save_to(&path).unwrap();
+        let a = vec![
+            BookmarkRecord::new("/a/x.rs", 3, 1, Some('A')),
+            BookmarkRecord::new("/a/y.rs", 9, 4, None),
+        ];
+        let b = vec![BookmarkRecord::new("/b/z.rs", 1, 1, Some('7'))];
+        Session::record_bookmarks_to(&path, "/a", &a).unwrap();
+        Session::record_bookmarks_to(&path, "/b", &b).unwrap();
+        assert_eq!(Session::bookmarks_from(&path, "/a"), a);
+        assert_eq!(Session::bookmarks_from(&path, "/b"), b);
+        let text = std::fs::read_to_string(&path).unwrap();
+        assert!(text.contains("mnemonic = \"A\""), "{text}");
+        // A session save and a release-notes write keep them ...
+        let mut s = Session::load_from(&path);
+        s.set_workspace(ws("/a"));
+        s.save_to(&path).unwrap();
+        Session::record_seen_version_to(&path, "3.2.0").unwrap();
+        assert_eq!(Session::bookmarks_from(&path, "/a"), a);
+        assert_eq!(Session::bookmarks_from(&path, "/b"), b);
+        assert_eq!(Session::load_from(&path).workspaces.len(), 2);
+        // ... recording one workspace's replaces only those ...
+        Session::record_bookmarks_to(&path, "/a", &[]).unwrap();
+        assert_eq!(Session::bookmarks_from(&path, "/a"), []);
+        assert_eq!(Session::bookmarks_from(&path, "/b"), b);
+        // ... and a workspace the file keeps no session for loses its own.
+        Session::record_bookmarks_to(&path, "/gone", &b).unwrap();
+        assert_eq!(Session::bookmarks_from(&path, "/gone"), b);
+        Session::record_bookmarks_to(&path, "/a", &a).unwrap();
+        assert_eq!(Session::bookmarks_from(&path, "/gone"), []);
+        assert_eq!(Session::bookmarks_from(&path, "/b"), b);
+        // An older file without the key loads with none.
+        let old = temp_session("bookmarks-old");
+        std::fs::write(&old, "[[workspaces]]\nroot = \"/a\"\n").unwrap();
+        assert_eq!(Session::bookmarks_from(&old, "/a"), []);
+    }
+
+    #[test]
+    fn the_user_file_version_and_bookmarks_round_trip_in_the_isolated_config_dir() {
+        // One test, so two writers of the one user file never race.
         Session::record_seen_version("9.9.9").unwrap();
+        assert_eq!(Session::last_seen_version().as_deref(), Some("9.9.9"));
+        let marks = [BookmarkRecord::new("/r/a.rs", 2, 1, Some('Z'))];
+        Session::record_bookmarks("/r", &marks).unwrap();
+        assert_eq!(Session::bookmarks("/r"), marks);
         assert_eq!(Session::last_seen_version().as_deref(), Some("9.9.9"));
     }
 

@@ -144,6 +144,90 @@ const MACOS: &[Binding] = &[
         key_token: "C-F2",
         action_id: "run.stop",
     },
+    // Bookmarks (T936): Option+F3 and Cmd+F3 (F3 itself is Find Next in
+    // every Vix keymap), and Go to / Toggle Bookmark <digit> on
+    // Ctrl+<digit> / Ctrl+Shift+<digit>. Not 7: Ctrl+7 is what some
+    // terminals send for Ctrl+/ (Comment).
+    Binding {
+        key_token: "A-F3",
+        action_id: "bookmark.toggle_mnemonic",
+    },
+    Binding {
+        key_token: "C-F3",
+        action_id: "bookmark.list",
+    },
+    Binding {
+        key_token: "C-0",
+        action_id: "bookmark.goto:0",
+    },
+    Binding {
+        key_token: "C-1",
+        action_id: "bookmark.goto:1",
+    },
+    Binding {
+        key_token: "C-2",
+        action_id: "bookmark.goto:2",
+    },
+    Binding {
+        key_token: "C-3",
+        action_id: "bookmark.goto:3",
+    },
+    Binding {
+        key_token: "C-4",
+        action_id: "bookmark.goto:4",
+    },
+    Binding {
+        key_token: "C-5",
+        action_id: "bookmark.goto:5",
+    },
+    Binding {
+        key_token: "C-6",
+        action_id: "bookmark.goto:6",
+    },
+    Binding {
+        key_token: "C-8",
+        action_id: "bookmark.goto:8",
+    },
+    Binding {
+        key_token: "C-9",
+        action_id: "bookmark.goto:9",
+    },
+    Binding {
+        key_token: "C-S-0",
+        action_id: "bookmark.toggle:0",
+    },
+    Binding {
+        key_token: "C-S-1",
+        action_id: "bookmark.toggle:1",
+    },
+    Binding {
+        key_token: "C-S-2",
+        action_id: "bookmark.toggle:2",
+    },
+    Binding {
+        key_token: "C-S-3",
+        action_id: "bookmark.toggle:3",
+    },
+    Binding {
+        key_token: "C-S-4",
+        action_id: "bookmark.toggle:4",
+    },
+    Binding {
+        key_token: "C-S-5",
+        action_id: "bookmark.toggle:5",
+    },
+    Binding {
+        key_token: "C-S-6",
+        action_id: "bookmark.toggle:6",
+    },
+    Binding {
+        key_token: "C-S-8",
+        action_id: "bookmark.toggle:8",
+    },
+    Binding {
+        key_token: "C-S-9",
+        action_id: "bookmark.toggle:9",
+    },
 ];
 
 /// `IntelliJ` Windows-keymap bindings (top-level context only); differs from the macOS table in the "go to" family.
@@ -248,6 +332,93 @@ const WINDOWS: &[Binding] = &[
     Binding {
         key_token: "C-F2",
         action_id: "run.stop",
+    },
+    // Bookmarks (T936): IntelliJ's F11 family, and Go to / Toggle Bookmark
+    // <digit> on Ctrl+<digit> / Ctrl+Shift+<digit>. Not 7: Ctrl+7 is what
+    // some terminals send for Ctrl+/ (Comment).
+    Binding {
+        key_token: "F11",
+        action_id: "bookmark.toggle",
+    },
+    Binding {
+        key_token: "C-F11",
+        action_id: "bookmark.toggle_mnemonic",
+    },
+    Binding {
+        key_token: "S-F11",
+        action_id: "bookmark.list",
+    },
+    Binding {
+        key_token: "C-0",
+        action_id: "bookmark.goto:0",
+    },
+    Binding {
+        key_token: "C-1",
+        action_id: "bookmark.goto:1",
+    },
+    Binding {
+        key_token: "C-2",
+        action_id: "bookmark.goto:2",
+    },
+    Binding {
+        key_token: "C-3",
+        action_id: "bookmark.goto:3",
+    },
+    Binding {
+        key_token: "C-4",
+        action_id: "bookmark.goto:4",
+    },
+    Binding {
+        key_token: "C-5",
+        action_id: "bookmark.goto:5",
+    },
+    Binding {
+        key_token: "C-6",
+        action_id: "bookmark.goto:6",
+    },
+    Binding {
+        key_token: "C-8",
+        action_id: "bookmark.goto:8",
+    },
+    Binding {
+        key_token: "C-9",
+        action_id: "bookmark.goto:9",
+    },
+    Binding {
+        key_token: "C-S-0",
+        action_id: "bookmark.toggle:0",
+    },
+    Binding {
+        key_token: "C-S-1",
+        action_id: "bookmark.toggle:1",
+    },
+    Binding {
+        key_token: "C-S-2",
+        action_id: "bookmark.toggle:2",
+    },
+    Binding {
+        key_token: "C-S-3",
+        action_id: "bookmark.toggle:3",
+    },
+    Binding {
+        key_token: "C-S-4",
+        action_id: "bookmark.toggle:4",
+    },
+    Binding {
+        key_token: "C-S-5",
+        action_id: "bookmark.toggle:5",
+    },
+    Binding {
+        key_token: "C-S-6",
+        action_id: "bookmark.toggle:6",
+    },
+    Binding {
+        key_token: "C-S-8",
+        action_id: "bookmark.toggle:8",
+    },
+    Binding {
+        key_token: "C-S-9",
+        action_id: "bookmark.toggle:9",
     },
 ];
 

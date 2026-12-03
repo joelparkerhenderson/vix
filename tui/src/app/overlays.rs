@@ -52,6 +52,8 @@ pub(crate) enum OverlayId {
     GitPanel,
     /// The `GitRebase` layer (below `Prompt`: its reword prompt opens over it).
     GitRebase,
+    /// The `GitMerge` layer: the three-pane merge editor (T937).
+    GitMerge,
     /// The `Notebook` layer (T804; below `Prompt` and `Confirm`: the
     /// Jupyter trust question and the kernel picker open over it).
     Notebook,
@@ -368,6 +370,7 @@ pub(crate) const OVERLAYS: &[Overlay] = &[
     // Below `Prompt`: `r` opens a reword prompt over the rebase overlay, and the
     // prompt has to win the key.
     unit!(GitRebase, git_rebase, git_rebase_key),
+    unit!(GitMerge, git_merge, git_merge_key),
     Overlay {
         id: OverlayId::Notebook,
         open: App::notebook_open,

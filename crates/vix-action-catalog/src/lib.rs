@@ -855,6 +855,39 @@ pub fn title_key(action_id: &str) -> Option<&'static str> {
     CATALOG.iter().find(|a| a.id == action_id).map(|a| a.title)
 }
 
+/// The title key of a dynamically suffixed action whose title names its
+/// suffix, and that suffix: `bookmark.goto:3` is
+/// `("action.bookmark_goto_mnemonic", "3")`, rendered with the suffix as its
+/// `mnemonic` argument ("Go to Bookmark 3", T936). `None` for every other
+/// id, including a bare prefix with no suffix.
+///
+/// # Examples
+///
+/// ```
+/// use vix_action_catalog::dynamic_title_key;
+///
+/// assert_eq!(
+///     dynamic_title_key("bookmark.toggle:A"),
+///     Some(("action.bookmark_toggle_mnemonic", "A"))
+/// );
+/// assert_eq!(dynamic_title_key("bookmark.goto:"), None);
+/// assert_eq!(dynamic_title_key("bookmark.toggle"), None);
+/// ```
+#[must_use]
+pub fn dynamic_title_key(action_id: &str) -> Option<(&'static str, &str)> {
+    [
+        ("bookmark.goto:", "action.bookmark_goto_mnemonic"),
+        ("bookmark.toggle:", "action.bookmark_toggle_mnemonic"),
+    ]
+    .into_iter()
+    .find_map(|(prefix, key)| {
+        action_id
+            .strip_prefix(prefix)
+            .filter(|rest| !rest.is_empty())
+            .map(|rest| (key, rest))
+    })
+}
+
 /// Enumerates every action id `App::run_action` can dispatch, by reading
 /// `tui/src/app.rs`'s own dispatch chain out of the source tree.
 ///
@@ -881,6 +914,8 @@ pub mod dispatch_scan {
         "view.keymap:",
         "script:",
         "view.time_zone:",
+        "bookmark.goto:",
+        "bookmark.toggle:",
     ];
 
     /// `(file relative to the workspace root, function name)`, in the same
@@ -938,6 +973,7 @@ pub mod dispatch_scan {
             "run_git_stash_worktree_action",
         ),
         ("tui/src/app/git_rebase.rs", "run_git_rebase_action"),
+        ("tui/src/app/git_merge.rs", "run_git_merge_action"),
         ("tui/src/app/jj.rs", "run_jj_action"),
         ("tui/src/app/oc.rs", "run_oc_action"),
         ("tui/src/app/im.rs", "run_im_action"),

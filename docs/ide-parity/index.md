@@ -132,7 +132,7 @@ action ids: run them from the command palette or look up their keys in the
 
 <!-- ide-parity:start -->
 
-Of 30 features, 19 are covered, 6 partly covered and 5 will not be built (generated from [the ledger](../../spec/ide-parity/index.md)).
+Of 30 features, 20 are covered, 5 partly covered and 5 will not be built (generated from [the ledger](../../spec/ide-parity/index.md)).
 
 | Feature | Status | Commands | Notes |
 |---|---|---|---|
@@ -144,13 +144,13 @@ Of 30 features, 19 are covered, 6 partly covered and 5 will not be built (genera
 | **Debugger depth** (conditional and log breakpoints, watches, evaluate, data breakpoints) | covered | `run.edit_breakpoint` `run.watch` `run.data_breakpoint` `run.function_breakpoint` | T617. Data and instruction breakpoints need an adapter that supports them. |
 | **TODO tool window** | covered | `tools.todo_tree` | T682. |
 | **Structure view, breadcrumbs** | covered | `view.outline_dock` `view.breadcrumbs` |  |
-| **Bookmarks with mnemonics, numbered** | partial | `bookmark.toggle` `bookmark.list` `bookmark.next` `bookmark.prev` | Missing: bookmarks have no letter or digit mnemonic, and the IntelliJ keymaps bind no bookmark key ([upstream table](../../crates/vix-keymap-model/spec/upstream/index.md)). |
+| **Bookmarks with mnemonics, numbered** | covered | `bookmark.toggle` `bookmark.list` `bookmark.next` `bookmark.prev` `bookmark.toggle_mnemonic` `bookmark.goto_mnemonic` | T936. Digit and letter mnemonics, saved with the session; the IntelliJ keymaps bind IntelliJ's bookmark keys except `Ctrl+7` and macOS's `F3` ([upstream table](../../crates/vix-keymap-model/spec/upstream/index.md)). No bookmark descriptions, gutter marks or Bookmarks tool window. |
 | **Call and type hierarchy** | covered | `lsp.call_hierarchy` `lsp.call_hierarchy_outgoing` `lsp.type_hierarchy_supertypes` `lsp.type_hierarchy_subtypes` | T620. |
 | **Peek Definition** (Visual Studio), **Quick Definition** (JetBrains) | covered | `nav.peek_definition` | T725. A read-only popup of the first definition, without syntax colors. |
 | **Inlay hints, Code Vision / CodeLens** | covered | `view.inlay_hints` `view.code_lens` `lsp.code_lens_run` `lsp.code_lens` | T726. A client-side lens command other than Run (rust-analyzer's Debug) is reported as unsupported. |
 | **Postfix completion and live templates** | covered | `tools.snippets` | T727. Postfix templates expand on Tab; they are not offered in the completion popup, and there are no user-defined postfix templates. |
 | **Changelists and Shelve** (JetBrains) | partial | `git.stash` `git.stash_list` | Git stashes stand in for shelves (list, review, pop, drop). Missing: changelists. |
-| **Interactive rebase, annotate/blame, three-way merge** | partial | `git.rebase_interactive` `git.blame` `git.blame_inline` `git.conflict_list` | Conflicts are resolved hunk by hunk (ours, theirs, both) from a list. Missing: a three-pane merge editor. |
+| **Interactive rebase, annotate/blame, three-way merge** | covered | `git.rebase_interactive` `git.blame` `git.blame_inline` `git.conflict_list` `git.merge_editor` | T937: a three-pane merge editor (theirs, result, yours; the base on demand) with accept left, right, both or neither per change, apply non-conflicting changes, and `git add` on a save that leaves no marker. The result pane is not edited in place, choices are per change rather than per line, and it takes one conflicted file at a time. |
 | **Services tool window** (Docker, databases, servers) | covered | `oc.containers` `oc.images` `db.connections` | The OC menu (T700 onward) for containers; databases are IDE-20. |
 | **Remote Development, Gateway, Remote-SSH** | covered | `file.open_remote` `file.reconnect_remote` `oc.open_workspace` | Own spec: [remote editing](../../spec/remote-editing/index.md). Runs against a real Kubernetes cluster and WSL are still open (T718a, T718b). |
 | **Code With Me, Live Share** | covered | `cowork.host` `cowork.join` `cowork.follow` | Behind the opt-in `cowork` Cargo feature. Own spec: [cowork](../../spec/cowork/index.md). |
