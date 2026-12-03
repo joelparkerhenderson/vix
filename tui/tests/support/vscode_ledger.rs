@@ -1,10 +1,12 @@
 //! Reads the markdown tables of the keymap and migration ledgers: the VS Code
-//! migration ledger (T890, `spec/vscode-migration/index.md`) and the
+//! migration ledger (T890, `spec/vscode-migration/index.md`), the
 //! `IntelliJ` upstream keymap table (T904,
-//! `crates/vix-keymap-model/spec/upstream/index.md`). Shared by
-//! `tests/vscode_ledger.rs`, `tests/keymap_upstream.rs` and the
-//! `list_commands` example, which writes the ledger's summary into
-//! `docs/vix-for-visual-studio-code-users/index.md` with `--write`.
+//! `crates/vix-keymap-model/spec/upstream/index.md`) and the IDE parity
+//! ledger (T905, `spec/ide-parity/index.md`). Shared by
+//! `tests/vscode_ledger.rs`, `tests/keymap_upstream.rs`,
+//! `tests/ide_parity_ledger.rs` and the `list_commands` example, which
+//! writes the ledgers' summaries into `docs/vix-for-visual-studio-code-users/`
+//! and `docs/ide-parity/` with `--write`.
 #![allow(
     dead_code,
     reason = "shared by a test binary and an example, each using a part"
@@ -152,9 +154,70 @@ pub fn summary(rows: &[Row]) -> String {
 /// `doc` with the text between the summary markers replaced by `summary`,
 /// or `None` when the markers are missing.
 pub fn with_summary(doc: &str, summary: &str) -> Option<String> {
-    let start = doc.find(SUMMARY_START)? + SUMMARY_START.len();
-    let end = doc[start..].find(SUMMARY_END)? + start;
-    Some(format!("{}\n\n{summary}\n{}", &doc[..start], &doc[end..]))
+    with_block(doc, SUMMARY_START, SUMMARY_END, summary)
+}
+
+/// `doc` with the text between the marker lines `start` and `end` replaced
+/// by `body`, or `None` when either marker is missing.
+pub fn with_block(doc: &str, start: &str, end: &str, body: &str) -> Option<String> {
+    let from = doc.find(start)? + start.len();
+    let to = doc[from..].find(end)? + from;
+    Some(format!("{}\n\n{body}\n{}", &doc[..from], &doc[to..]))
+}
+
+/// The IDE parity ledger (T905), from the repository root.
+pub const PARITY_LEDGER: &str = "spec/ide-parity/index.md";
+
+/// The user guide that shows the ledger's statuses, from the repository root.
+pub const PARITY_GUIDE: &str = "docs/ide-parity/index.md";
+
+/// The IDE parity ledger's statuses, in the order the guide counts them.
+pub const PARITY_STATUSES: &[&str] = &["covered", "partial", "won't"];
+
+/// The section every "won't" row sits in, and only those.
+pub const WONT_SECTION: &str = "Won't do";
+
+/// The marker lines around the generated statuses in the IDE parity guide.
+pub const PARITY_START: &str = "<!-- ide-parity:start -->";
+/// See [`PARITY_START`].
+pub const PARITY_END: &str = "<!-- ide-parity:end -->";
+
+/// The rows of the IDE parity ledger: those whose `ID` is `IDE-n`.
+pub fn parity_rows(text: &str) -> Vec<Row> {
+    tables(text)
+        .into_iter()
+        .filter(|r| r.get("ID").starts_with("IDE-"))
+        .collect()
+}
+
+/// The guide's view of the IDE parity ledger: a count per status, then one
+/// row per feature with its status, the commands that run it and the notes.
+pub fn parity_summary(rows: &[Row]) -> String {
+    let count = |status: &str| rows.iter().filter(|r| r.get("Status") == status).count();
+    let mut out = format!(
+        "Of {} features, {} are covered, {} partly covered and {} will not be built \
+         (generated from [the ledger](../../{PARITY_LEDGER})).\n\n\
+         | Feature | Status | Commands | Notes |\n|---|---|---|---|\n",
+        rows.len(),
+        count("covered"),
+        count("partial"),
+        count("won't"),
+    );
+    for r in rows {
+        let commands = if r.get("Action").is_empty() {
+            NONE
+        } else {
+            r.get("Action")
+        };
+        let _ = writeln!(
+            out,
+            "| {} | {} | {commands} | {} |",
+            r.get("Feature (Visual Studio / JetBrains)"),
+            r.get("Status"),
+            r.get("Notes"),
+        );
+    }
+    out
 }
 
 /// The rows of the `IntelliJ` upstream table: those whose `Keymap` is code.

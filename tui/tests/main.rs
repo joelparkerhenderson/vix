@@ -30,6 +30,9 @@ mod spec_refs;
 #[path = "support/vscode_ledger.rs"]
 mod ledger;
 
+#[path = "support/task_status.rs"]
+mod task_status;
+
 mod acceptance_links;
 mod action_catalog;
 mod action_sweep;
@@ -43,6 +46,7 @@ mod docs_crate_graph;
 mod e2e_tmux;
 mod example_scripts;
 mod i18n_keys;
+mod ide_parity_ledger;
 mod keymap_upstream;
 mod keymaps_reference;
 mod lsp_file_ops;
@@ -58,6 +62,7 @@ mod secret_scan;
 mod snapshots;
 mod spawn_sites;
 mod spec_test_names;
+mod task_status_block;
 mod vscode_ledger;
 
 /// The libtest name of the test `name` in the module at `module` (pass
