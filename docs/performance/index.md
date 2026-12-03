@@ -1502,6 +1502,75 @@ reproduction, typing `x`, `y`, `z` with the whole index in, returned in
 1.6 / 102 / 16 ms in this build (the audit measured 0 / 195 / 167 ms in a
 debug build; `x` alone is under the 2-character minimum and scans nothing).
 
+## File watching and incremental rendering (T830, measured 2026-12-03)
+
+T830's last two engineering items, measured on the same machine as above
+(Apple M4 Max, macOS 27.2.1, `bench` and `release` profiles of this
+branch, load average 15–35 from other agents' builds; read the ratios).
+
+**File watching.** Vix has no OS file watcher: open files are stat'ed once a
+second for outside changes, the workspace manifests with them, and while a
+language server has registered file watchers (rust-analyzer registers
+`**/*.rs` and others) the workspace is walked for the files they cover
+(`vix_lsp_core::file_ops::scan_watched`, at most 10,000 directory entries).
+That walk ran on the event loop every 3 seconds. `tui/examples/watch_scan_cost.rs`
+times it with a `**/*.rs` watcher (medians of 15):
+
+| Tree | Walk only | Walk, stat and match | Compare with the last walk | On the event loop before | On the event loop after |
+| ---- | --------- | -------------------- | -------------------------- | ------------------------ | ----------------------- |
+| this checkout (1,027 covered files, walk complete) | 17.9 ms | 23.0 ms | 1.1 ms | 24 ms every 3 s | 0.01 ms |
+| generated, 10,000 `.rs` files (cut at the entry budget) | 6.6 ms | 38.3 ms | 8.8 ms | 47 ms every 3 s | 0.01 ms |
+
+(An earlier run at load 63 read 47–73 ms and 9–12 ms for the generated
+tree.) So with a language server running, an idle Vix stalled its event loop
+for 25–85 ms every 3 seconds, and a key pressed then waited for it. The walk
+and the comparison now run on a worker thread
+(`App::scan_watched_with`, `Lsp::watch_matcher`); the event loop pays the
+thread start and, on a later once-a-second poll, takes the answer (both
+about 10 µs). The CPU is the same, now off the event loop: about 1.5% of one
+core in a 10,000-file tree. The once-a-second stat of the open files and of
+at most 256 subprojects' manifests (T800g) is unchanged.
+
+An OS watcher (FSEvents, inotify, kqueue through the `notify` crate) would
+save that CPU, report changes within milliseconds rather than up to 4 s, and
+lift the 10,000-entry budget (a larger tree is never walked to the end, so
+deletions past the budget are not reported). It was not added: it is a new
+dependency with a backend per platform, a remote workspace (SSH, containers)
+cannot use it and keeps the poll, and workspace search, the other candidate,
+does not need it (§ Workspace search in a large checkout: a watcher could
+save about 0.1 s of `lstat`s, not the reads). Whether to add it is left to
+the maintainer (`tasks.md`, T830).
+
+**Incremental rendering.** Since T893 Vix draws a frame only when something
+on screen may have changed; what a frame sends is only the cells that
+changed, since `ratatui` keeps the last frame and writes the difference, and
+the terminal is cleared only after a suspend. Measured in a real 120 × 40
+pseudo-terminal on the release binary (a throwaway `HOME` and the
+benchmarks' terminal answerer from `scripts/benchlib.py`; a 10,000-line
+`.txt` file, second launch so the Welcome dialog is gone), bytes written to
+the terminal:
+
+| Moment | Bytes |
+| ------ | ----- |
+| first screen | 6,832 |
+| 10 s idle after it | 0 |
+| a typed character (10 keys) | 171–244 each (the first adds the modified mark) |
+| a cursor move down (10 keys) | 150–167 each |
+| Page Down (5 keys) | 83–137 each |
+| 10 s idle after the keys | 0 |
+
+A keystroke sends a few percent of a screen: the changed line, the status
+line's position and modified mark, and the cursor. Building the frame does
+not grow with the file either (§ A keystroke in a very large file, T858).
+The guard is `frame_gate::tests::a_keystroke_redraws_only_the_cells_it_changed`
+(cells, not bytes, so it does not depend on the terminal's escape codes):
+on a 100 × 30 test terminal with a 200-line file, the first frame changes
+3,000 cells, an unchanged frame 0, a typed character 41 and a cursor move 3;
+it fails at a tenth of the screen.
+
+Reproduce: `cargo run --profile bench --example watch_scan_cost -p vix-tui
+-- [root] [samples]` (no root: the generated tree, removed afterwards).
+
 ## Crate benchmarks (measured 2026-12-01)
 
 The `tui/benches/` files time the App and the paths it drives. These live

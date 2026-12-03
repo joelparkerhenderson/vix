@@ -177,6 +177,38 @@ impl Watcher {
     }
 }
 
+/// Every registered watcher and the workspace roots their globs are relative
+/// to, as one owned value: what a watcher scan on a worker thread matches
+/// paths against (T830), since the servers that registered the watchers stay
+/// with the host.
+#[derive(Clone, Debug, Default)]
+pub struct WatchMatcher {
+    /// The watchers, from every server.
+    watchers: Vec<Watcher>,
+    /// The workspace folders.
+    roots: Vec<PathBuf>,
+}
+
+impl WatchMatcher {
+    /// A matcher over `watchers`, with relative globs taken from `roots`.
+    #[must_use]
+    pub fn new(watchers: Vec<Watcher>, roots: Vec<PathBuf>) -> Self {
+        Self { watchers, roots }
+    }
+
+    /// Whether any watcher covers `path` ([`Watcher::covers`]).
+    #[must_use]
+    pub fn covers(&self, path: &Path) -> bool {
+        self.watchers.iter().any(|w| w.covers(path, &self.roots))
+    }
+
+    /// The workspace folders a scan walks.
+    #[must_use]
+    pub fn roots(&self) -> &[PathBuf] {
+        &self.roots
+    }
+}
+
 /// A `client/registerCapability` entry.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Registration {
@@ -712,6 +744,31 @@ mod tests {
         let missing = scan_watched(&[root.join("does-not-exist")], &covers, SCAN_MAX_ENTRIES);
         assert!(missing.is_complete());
         let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn watch_matcher_covers_what_its_watchers_cover() {
+        let watchers = parse_watchers(&json!({"watchers": [
+            {"globPattern": "**/*.toml"},
+            {"globPattern": "src/*.rs"}
+        ]}));
+        let roots = vec![PathBuf::from("/proj")];
+        let matcher = WatchMatcher::new(watchers.clone(), roots.clone());
+        assert_eq!(matcher.roots(), roots.as_slice());
+        for path in [
+            "/proj/Cargo.toml",
+            "/proj/a/b.toml",
+            "/proj/src/lib.rs",
+            "/proj/src/a/b.rs",
+            "/x.txt",
+        ] {
+            let path = Path::new(path);
+            let one = watchers.iter().any(|w| w.covers(path, &roots));
+            assert_eq!(matcher.covers(path), one, "{}", path.display());
+        }
+        assert!(matcher.covers(Path::new("/proj/src/lib.rs")));
+        assert!(!matcher.covers(Path::new("/proj/src/a/b.rs")));
+        assert!(!WatchMatcher::default().covers(Path::new("/proj/Cargo.toml")));
     }
 
     #[test]
