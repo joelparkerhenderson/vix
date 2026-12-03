@@ -20,6 +20,11 @@
 #      compiled alone with rustc (it needs no crate) and run, about a second.
 #      It reads the working tree, not the index. VIX_SKIP_PRECOMMIT_LINTS=1
 #      skips it.
+#   5. private identifiers (T931): each staged file, as staged, through
+#      scripts/identifier-scan --staged (home paths, personal addresses,
+#      machine names, scratch paths, the private list kept outside the
+#      repository; spec/private-identifiers). It prints path, line and rule,
+#      never the value. Without python3 it is skipped with a note.
 #
 # `git commit --no-verify` skips the hook; scripts/check and CI run the same
 # checks (cargo fmt --check and the two cargo tests) on the whole tree.
@@ -163,6 +168,19 @@ if [ "${VIX_SKIP_PRECOMMIT_LINTS:-}" != 1 ] && [ -f "$lints" ] &&
 		fi
 	else
 		echo "pre-commit: rustc not found, code lints not run." >&2
+	fi
+fi
+
+# 5. private identifiers
+idscan="$top/scripts/identifier-scan"
+if [ -f "$idscan" ]; then
+	if command -v python3 >/dev/null 2>&1; then
+		if ! python3 -I "$idscan" --staged >"$work/out" 2>&1; then
+			fail "the private-identifier scan refused the staged files:"
+			sed 's/^/  /' "$work/out" >&2
+		fi
+	else
+		echo "pre-commit: python3 not found, private identifiers not checked." >&2
 	fi
 fi
 

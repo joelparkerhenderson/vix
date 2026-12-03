@@ -411,3 +411,77 @@ fn a_bad_timeout_line_stops_the_send() {
     assert!(!app.http_running());
     assert!(last_message(&app).is_some_and(|m| m.contains("@timeout soon")));
 }
+
+// ----- T930: a cookie over plain HTTP needs the opt-in and a local host -----
+
+#[test]
+fn a_plain_http_cookie_is_refused_without_the_opt_in() {
+    let mut app = app_at(&temp("http-cookie-off"));
+    assert!(!app.settings.http.allow_local_cookie, "off by default");
+    // A secret variable too: the refusal comes before the question.
+    buffer_with(
+        &mut app,
+        "GET http://127.0.0.1:1/s\nCookie: session={{$processEnv HOME}}\n",
+        0,
+    );
+    app.messages.items.clear();
+    app.http_send();
+    assert!(!app.http_running(), "nothing is sent");
+    assert!(!asking(&app), "nothing is asked");
+    assert_eq!(
+        last_message(&app),
+        Some(t!("msg.http_cookie_not_opted_in").to_string())
+    );
+    assert_eq!(app.status, t!("status.http_cookie_refused").to_string());
+}
+
+#[test]
+fn the_opt_in_still_refuses_a_cookie_to_another_host() {
+    let mut app = app_at(&temp("http-cookie-remote"));
+    app.settings.http.allow_local_cookie = true;
+    buffer_with(&mut app, "GET http://192.0.2.1:9/s\ncookie: s=1\n", 0);
+    app.messages.items.clear();
+    app.http_send();
+    assert!(!app.http_running(), "nothing is sent");
+    assert_eq!(
+        last_message(&app),
+        Some(t!("msg.http_cookie_not_local", host = "192.0.2.1").to_string())
+    );
+}
+
+#[test]
+fn the_opt_in_sends_a_cookie_to_a_loopback_server() {
+    let (port, server) = serve_once("ok");
+    let mut app = app_at(&temp("http-cookie-local"));
+    app.settings.http.allow_local_cookie = true;
+    buffer_with(
+        &mut app,
+        &format!("GET http://127.0.0.1:{port}/s\nCookie: s=1\n"),
+        0,
+    );
+    app.http_send();
+    assert!(app.http_running());
+    wait_for_response(&mut app);
+    let request = server.join().unwrap().to_ascii_lowercase();
+    assert!(request.contains("cookie: s=1"), "{request}");
+    assert_eq!(app.status, t!("status.http_done").to_string());
+}
+
+#[test]
+fn a_variable_that_makes_the_url_plain_http_is_caught_before_sending() {
+    // The check reads the request after its variables are expanded, so a
+    // file variable that fills in the scheme and host is seen.
+    let mut app = app_at(&temp("http-cookie-var"));
+    buffer_with(
+        &mut app,
+        "@base = http://127.0.0.1:1\nGET {{base}}/s\nCookie: s=1\n",
+        0,
+    );
+    app.messages.items.clear();
+    app.http_send();
+    assert!(!app.http_running());
+    assert_eq!(
+        last_message(&app),
+        Some(t!("msg.http_cookie_not_opted_in").to_string())
+    );
+}

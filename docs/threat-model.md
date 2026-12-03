@@ -309,7 +309,14 @@ read in a file.
 - **Mitigations.** Only `http` and `https` URLs are sent
   (`crates/vix-http-client/src/lib.rs`). A request is sent only when you send
   it. Azure tokens come from `az` by argv
-  (`crates/vix-http-client/src/aad.rs`).
+  (`crates/vix-http-client/src/aad.rs`). A `Cookie` header over plain
+  `http://` is refused before any connection unless you opted in with
+  `[http] allow_local_cookie = true`, and even then it may go only to
+  `localhost`, `127.0.0.0/8` or `::1` (T930, `plain_cookie_refusal` in
+  `crates/vix-http-client/src/lib.rs`, checked again after variables expand
+  in `tui/src/app/http.rs`); a settings bundle cannot turn the opt-in on
+  (`crates/vix-settings-bundle/src/lib.rs`). Any request with a credential
+  header follows no redirect.
 - **Open risks.** No loopback or private-address guard (an accepted risk in
   `SECURITY.md`). Closed by T848: requests default to a 10 s connect and 60 s
   inactivity timeout, overridable with `# @timeout` and
@@ -321,7 +328,8 @@ read in a file.
 
 ### The repository itself
 
-- **Assets.** Credentials that could be committed by mistake.
+- **Assets.** Credentials that could be committed by mistake, and private
+  identifiers: home paths, personal addresses, machine names, scratch paths.
 - **Mitigations.** `tui/tests/secret_scan.rs` fails `cargo test` when a
   tracked file holds a private key header, an AWS access key id, a GitHub,
   Slack, Anthropic or OpenAI-style token of real length; deliberate fakes need
@@ -332,8 +340,16 @@ read in a file.
   ever added (all refs by default, or a revision range), so a secret that was
   committed and later deleted is still found; the opt-in pre-push hook runs it
   over the commits a push adds, which also catches a commit made with
-  `--no-verify`.
-- **Open risks.** Only the listed token shapes are recognized, and the hooks
+  `--no-verify`. `scripts/identifier-scan` (T931,
+  `spec/private-identifiers`) finds private identifiers with generic rules
+  plus a private list kept outside the repository, never printing what it
+  matched: `scripts/check` runs it at every tier, CI in `scripts/ci check`,
+  the hooks on staged files and on the commits a push adds, and agents
+  before each commit.
+- **Open risks.** Text inside images (the demo GIFs) cannot be scanned;
+  their sources are. The 2026-12-02 history scan found only synthetic
+  fixtures and published project and vendor addresses (no home path, host
+  name or scratch path): left as they are. Only the listed token shapes are recognized, and the hooks
   are opt-in (`make hooks`): a push from a clone without them, or with
   `--no-verify`, is checked only by `tui/tests/secret_scan.rs` on the tree.
   Full-history runs on 2026-11-27 (2,672 commits) and 2026-12-01 (2,864
@@ -396,6 +412,9 @@ page and `SECURITY.md` in the same change.
 - [ ] **No secret in the change.** `tui/tests/secret_scan.rs` passes; a test
       fixture that needs a full-length fake is allowlisted there with a
       reason.
+- [ ] **No private identifier in the change.** `scripts/identifier-scan`
+      passes (run before each commit); a synthetic fixture is allowlisted in
+      `scripts/identifier-patterns` with a reason.
 
 The longer [Security Checklist](security-checklist.md) covers the same ground
 in more general terms.
@@ -429,6 +448,11 @@ maintainer's to do.
       rewriting history unasked. `cargo test -p vix-tui --test main secret_scan::`
       passes and the `allow` lines in `scripts/secret-patterns` still have
       reasons that hold.
+- [ ] **Private identifiers in history.** `scripts/identifier-scan --history`
+      over all refs, with the maintainer's private list in place; each
+      finding (commit, path and rule, never the value) is judged, and
+      history is never rewritten unasked. The allow lines in
+      `scripts/identifier-patterns` still have reasons that hold.
 - [ ] **Threat model.** Each trust boundary above still matches the code:
       features added since the last audit that run something, read project
       configuration, talk to the network, hold a secret or take a path from

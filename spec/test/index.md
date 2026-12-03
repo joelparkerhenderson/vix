@@ -311,16 +311,56 @@ benchmark what runs once at startup or what is dominated by I/O. See
 [`docs/performance/index.md`](../../docs/performance/index.md) for one
 machine's baseline numbers.
 
-**Planned, not built (T900, T901).** Everything above is measured from inside
-the process. Two additions are agreed as tasks, from
-[the OpenIDEA lessons](../lessons/openidea/index.md): an outside-in comparison
-(`scripts/bench-compare`, T900) that launches the release `vix` and other
-editors on the same project and records first frame, ready, memory of the
-whole process tree, CPU and quit time, keeping every attempt and stating the
-machine, versions and cache state beside every published number; and budgets
-for the user-facing Criterion bench ids with a relative tolerance and an
-absolute floor (`scripts/bench-budgets`, T901), set by the maintainer. Both run
-on demand; neither becomes a timing threshold in `scripts/check` or CI.
+**Planned, not built (T900).** Everything above is measured from inside
+the process. An outside-in comparison is agreed as a task, from
+[the OpenIDEA lessons](../lessons/openidea/index.md): `scripts/bench-compare`
+(T900) launches the release `vix` and other editors on the same project and
+records first frame, ready, memory of the whole process tree, CPU and quit
+time, keeping every attempt and stating the machine, versions and cache state
+beside every published number. It will run on demand and never become a
+timing threshold in `scripts/check` or CI.
+
+### Criterion budgets
+
+`scripts/bench-budgets.json` (T901, from the OpenIDEA lessons) names an
+upper bound, the mean in microseconds, for each user-facing bench id: a
+keystroke and its frame (`editor/keystroke`), opening a file
+(`editor/open`), workspace search's first result, palette filtering
+(`palette/fuzzy`), a whole redraw (`render/frame`), and the crate benches on
+the keystroke path (`core/render`, `palette/rank`, `greedy_wrap/words`). The
+file also holds a relative regression tolerance (20 %), an absolute floor
+(microseconds) and the name of a saved Criterion baseline. After a
+`cargo bench`, `scripts/bench-budgets` reads `target/criterion/` and reports
+each id as within budget, **over budget** (mean over its bound) or
+**regressed** (mean more than the tolerance over the same id in the saved
+baseline, and by more than the floor, so noise in a microsecond number does
+not count); an id with no estimate is reported as missing and fails only with
+`--strict`. It exits 1 on an over-budget or regressed id, and gives no verdict
+(exit 3) while the 1-minute load is over the file's limit. It times nothing.
+
+The budgets file is **changed by the maintainer only**, never by an agent to
+make a run pass, and each change comes with the measured run it was set from,
+recorded in [`docs/performance`](../../docs/performance/index.md) in the
+same commit. The run is saved as the comparison baseline with
+`cargo bench -- --save-baseline budget` (a plain `cargo bench` overwrites
+Criterion's own `base` with every run, so it cannot be the reference).
+
+### A baseline per machine
+
+Criterion compares a run only with the run before it. `scripts/bench-baseline
+record` (T929, from the IntelliJ lessons) keeps the mean and median of every
+bench in the last run under a machine name, in `bench-baselines/<name>.json`
+with the date, commit and `rustc` version; the directory is ignored by Git,
+and the maintainer commits one with `git add -f` when a decision rests on it.
+`scripts/bench-baseline compare` prints, per bench, the recorded mean, the
+current one and the change, flagging a change over `--threshold` (10 % by
+default) either way. It reports and never fails: exit 0 whatever the numbers,
+2 for a usage error or a machine with no baseline.
+
+The budget checkers and the baseline report have self-tests on planted
+numbers (`scripts/test-bench-editors`, `scripts/test-bench-budgets`) that
+run in the `push` tier of `scripts/check` and in CI's `scripts-tests` job;
+they time nothing. No timing check runs in the gate or in hosted CI.
 
 A benchmark shows how fast a path is; whether work stays off the input
 thread is a correctness property and gets a deterministic test instead. The
@@ -331,28 +371,39 @@ watchdog that releases it after 20 s so a regression fails instead of
 hanging. Such tests live in a test binary of their own, since the authority
 slot is process-wide.
 
-### Whole-app budgets (planned)
+### Whole-app budgets
 
-**Status: not built.** Tasks T886, T887 and T892; the method is borrowed from
-[VSRustium](../lessons/vsrustium/index.md). Today `scripts/bench-editors`
-measures the real binary from outside and
-[`docs/performance`](../../docs/performance/index.md) records the numbers, but
-no number fails anything. The rules once built:
+Built by T886; the method is borrowed from
+[VSRustium](../lessons/vsrustium/index.md). `scripts/bench-editors` measures
+the real binary from outside, and every run it writes with `--json` records
+the 1-minute load average at the start and end of each launch, the highest of
+them (`max_load_1m`) and the commit. The rules:
 
-- Each outside-in case and metric has a budget and a noise margin, taken from
-  the spread of the published samples, in one budgets file next to the
-  harness. A check exits 1 when a median is over its budget by more than its
-  margin.
-- A time measured on a loaded machine (1-minute load over the file's limit)
-  is no result: it neither passes nor fails, and the run is repeated. Memory
-  and idle CPU are judged at any load.
-- Memory is sampled from the fork, including on each child's start and exit,
-  and the peak and the settled figure are reported apart.
+- Each outside-in case and metric (time to first screen, memory of the whole
+  process tree, idle CPU) has a budget and a noise margin in one budgets file
+  next to the harness, `scripts/bench-editors-budgets.json`: the budget is
+  the median of the published samples and the margin their spread (max − min),
+  with a floor (2 ms, 1 MiB, 1 % of a core). `scripts/bench-editors --check
+  RUN.json` reads a `--json` run (`--targets` or the comparison, whose Vix
+  rows it reads) and exits 1 when a median is over its budget by more than its
+  margin; `--propose-budgets RUN.json` prints a budgets file from a run by
+  the same rule.
+- A time measured on a loaded machine (1-minute load over the file's
+  `load_limit_1m`, or no load recorded) is **no result**: it neither passes
+  nor fails, and the run is repeated. Memory and idle CPU are judged at any
+  load. Exit codes: 0 all within budget, 1 one over, 3 none over but a verdict
+  withheld (no result, or a budgeted case the run did not measure), 2 a usage
+  or file error.
 - Timing checks run on a quiet machine by hand, never in `scripts/check` or
   hosted CI, where a check that fails at random gets ignored. The checker's
-  own self-test, on planted runs, does run in the gate.
+  own self-test, `scripts/test-bench-editors` on planted runs (within budget,
+  over budget, over budget on a loaded machine), does run in the gate.
 - A budget changes only with a new measurement in `docs/performance` in the
-  same commit; raising one says what the cost bought.
+  same commit, made by the maintainer; raising one says what the cost bought.
+
+**Planned, not built (T887).** Memory is sampled from the fork, including on
+each child's start and exit, and the peak and the settled figure are reported
+apart. Today the sampling starts at the first screen.
 
 ## Repository invariants
 
