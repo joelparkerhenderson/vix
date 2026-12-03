@@ -112,6 +112,9 @@ positions.
 2. **Go → Bookmarks → Next Bookmark** (`bookmark.next`) and
    **Go → Bookmarks → Previous Bookmark** (`bookmark.prev`) cycle through them.
 3. **Go → Bookmarks → Bookmarks…** (`bookmark.list`) lists them all.
+4. **Go → Bookmarks → Toggle Bookmark with Mnemonic…** (`bookmark.toggle_mnemonic`)
+   gives the line's bookmark a digit or letter; **Go → Bookmarks → Go to Bookmark…**
+   (`bookmark.goto_mnemonic`) and that key jump back to it.
 
 ### Jump anywhere on screen with labels
 

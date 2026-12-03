@@ -8,6 +8,7 @@ repository.workspace = true
 description = "Parse Git merge-conflict markers, resolve the conflict under the cursor, and list every conflict in a buffer for the Conflict overlay"
 
 [dependencies]
+similar = { workspace = true }
 vix-list-state = { workspace = true }
 
 [lints]

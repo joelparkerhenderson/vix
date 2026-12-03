@@ -33,9 +33,11 @@ automatically: Vix's "no telemetry, no phone-home" promise
   `frontend: vix-egui` and so on for a GUI); the panic message, at most 500 characters, with text between
   backquotes and double-quoted text over 40 characters replaced by
   `<removed>` (the standard library quotes string contents that way); the
-  panic's location in Vix's source; and a backtrace. The home directory is
-  replaced by `~` and the user name (three characters or more) by `<user>`
-  everywhere. No buffer text, no environment, no host name.
+  panic's location in Vix's source; and a backtrace. The working directory
+  Vix was started in (usually the workspace) is replaced by `<cwd>` unless
+  it is `/` or the home folder itself (T832), then the home directory by
+  `~` and the user name (three characters or more) by `<user>`
+  everywhere, so a path under the workspace keeps only its part below it. No buffer text, no environment, no host name.
 - **Next start.** `App::start` reports the newest report once, in the status
   line and the message drawer (`status.crash_report_waiting`); a `last-seen`
   file in the same folder records that it was mentioned.

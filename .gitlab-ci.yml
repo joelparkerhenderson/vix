@@ -106,6 +106,18 @@ deny:
     - cargo deny --config gui/deny.toml --manifest-path gui/Cargo.toml --workspace check advisories
     - cargo deny --config matrix/deny.toml --manifest-path matrix/Cargo.toml --workspace check advisories
 
+# Secret scan of the whole git history (T832): the rules of
+# scripts/secret-patterns over every line any fetched commit added. In step
+# with the secret-history jobs of .github/workflows/security.yml and
+# .forgejo/workflows/security.yml. GIT_DEPTH 0: scripts/ci refuses a shallow
+# clone.
+secret-history:
+  stage: check
+  variables:
+    GIT_DEPTH: "0"
+  script:
+    - scripts/ci secret-history
+
 # Broken-link gate for the docs (T002, spec/ci/index.md). Offline: only local
 # files, deterministic, no network — part of the gate.
 docs-links:

@@ -178,6 +178,51 @@ impl FileStatus {
     }
 }
 
+/// The staged files a cleanup before commit (T938) may rewrite, and the ones
+/// it must leave alone.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct CleanupTargets {
+    /// Fully staged files (added, modified or renamed, with no unstaged
+    /// change): the working copy is what the index holds, so the whole file
+    /// can be cleaned and staged again.
+    pub files: Vec<String>,
+    /// Staged files that also have unstaged changes. Cleaning one would
+    /// stage its unstaged hunks too, so these are skipped.
+    pub partly_staged: Vec<String>,
+}
+
+/// Sort `rows` (from [`status`]) into the files a cleanup before commit may
+/// rewrite and the partly staged ones it skips (T938). Deleted, conflicted and
+/// unstaged-only paths are in neither list.
+///
+/// # Examples
+/// ```
+/// use vix_git::{cleanup_targets, parse_status};
+/// let rows = parse_status("M  a.rs\nMM b.rs\nD  c.rs\n M d.rs\n");
+/// let t = cleanup_targets(&rows);
+/// assert_eq!(t.files, ["a.rs"]);
+/// assert_eq!(t.partly_staged, ["b.rs"]);
+/// ```
+#[must_use]
+pub fn cleanup_targets(rows: &[FileStatus]) -> CleanupTargets {
+    let mut out = CleanupTargets::default();
+    for row in rows {
+        if !matches!(
+            row.staged,
+            Some(Change::Added | Change::Modified | Change::Renamed)
+        ) {
+            continue;
+        }
+        if row.unstaged.is_some() {
+            out.partly_staged.push(row.path.clone());
+        } else {
+            out.files.push(row.path.clone());
+        }
+    }
+    out
+}
+
 /// Parse `git status --porcelain` (v1) output into one [`FileStatus`] per path.
 ///
 /// Each line is `XY <path>`, where `X` is the index status and `Y` the
@@ -1096,6 +1141,43 @@ pub fn index_blob(dir: &Path, rel_path: &str) -> Option<String> {
     out.status
         .success()
         .then(|| String::from_utf8_lossy(&out.stdout).into_owned())
+}
+
+/// The versions git keeps in the index for a file a merge left conflicted
+/// (T937, the merge editor): stage 1 (the common ancestor), stage 2 (yours,
+/// `HEAD`) and stage 3 (theirs, the incoming side). A stage is `None` when
+/// git has none: no base for a file both sides added, no side for a file
+/// that side deleted.
+#[derive(Clone, PartialEq, Eq, Debug)]
+#[non_exhaustive]
+pub struct ConflictStages {
+    /// Stage 1: the common ancestor.
+    pub base: Option<String>,
+    /// Stage 2: yours.
+    pub ours: Option<String>,
+    /// Stage 3: theirs.
+    pub theirs: Option<String>,
+}
+
+#[cfg(feature = "process")]
+/// The conflict stages of `rel_path` (`git show :1:path`, `:2:`, `:3:`),
+/// or `None` when the index holds neither yours nor theirs, so the file is
+/// not in an unresolved merge (T937).
+#[must_use]
+pub fn conflict_stages(dir: &Path, rel_path: &str) -> Option<ConflictStages> {
+    let (cwd, path) = repo_target(dir, rel_path);
+    let stage = |n: u8| {
+        let out = git(&cwd, &["show", &format!(":{n}:{path}")]).ok()?;
+        out.status
+            .success()
+            .then(|| String::from_utf8_lossy(&out.stdout).into_owned())
+    };
+    let stages = ConflictStages {
+        base: stage(1),
+        ours: stage(2),
+        theirs: stage(3),
+    };
+    (stages.ours.is_some() || stages.theirs.is_some()).then_some(stages)
 }
 
 #[cfg(feature = "process")]
@@ -2154,6 +2236,16 @@ mod tests {
             GutterBase::parse(" branch: dev "),
             GutterBase::Branch("dev".into())
         );
+    }
+
+    #[test]
+    fn cleanup_targets_skip_partly_staged_deleted_and_unstaged_files() {
+        let rows = parse_status(
+            "A  new.rs\nM  mod.rs\nAM half.rs\nMM both.rs\nD  gone.rs\nUU war.rs\n M dirty.rs\n?? loose.rs\nR  old.rs -> moved.rs\n",
+        );
+        let t = cleanup_targets(&rows);
+        assert_eq!(t.files, ["new.rs", "mod.rs", "moved.rs"]);
+        assert_eq!(t.partly_staged, ["half.rs", "both.rs"]);
     }
 
     #[test]

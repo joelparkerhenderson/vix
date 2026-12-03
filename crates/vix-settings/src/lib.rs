@@ -95,6 +95,9 @@ pub struct Settings {
     /// What happens to a file's content on save, before it's written (T149).
     #[serde(flatten)]
     pub save: SaveSettings,
+    /// What Git → Commit does to the staged files first (T938).
+    #[serde(flatten)]
+    pub commit: CommitSettings,
     /// Editor-session behaviors: autosave, sticky scroll, persistent undo (T149).
     #[serde(flatten)]
     pub editor_behavior: EditorBehaviorSettings,
@@ -800,6 +803,22 @@ impl Default for SaveSettings {
     }
 }
 
+/// What Git → Commit does to the staged files before it commits (T938),
+/// like the "before commit" checks of an IDE's commit dialog.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(default)]
+#[non_exhaustive]
+pub struct CommitSettings {
+    /// Before Git → Commit, run Code Cleanup on every fully staged file
+    /// (trailing whitespace, blank lines at the end, the final newline), then
+    /// its formatter (Prettier when `prettier_languages` lists the language,
+    /// else the language server's for a file open in a tab) and the language
+    /// server's organize imports, and stage the result. A file with unstaged
+    /// changes too is skipped, so its unstaged hunks are never touched. Off by
+    /// default.
+    pub cleanup_on_commit: bool,
+}
+
 /// Where the terminal's own cursor goes (the `accessibility.terminal_cursor`
 /// setting; `spec/accessibility`). Written as a string: `"follow"`,
 /// `"steady"` or `"hidden"`.
@@ -1096,6 +1115,7 @@ impl Default for Settings {
             scrollbar: ScrollbarSettings::default(),
             misc: MiscSettings::default(),
             save: SaveSettings::default(),
+            commit: CommitSettings::default(),
             editor_behavior: EditorBehaviorSettings::default(),
             typing: TypingSettings::default(),
             startup: StartupSettings::default(),
@@ -1912,6 +1932,7 @@ theme = "light"
             CompletionSettings::default().lsp_auto_complete
         );
         assert!(!s.completion.format_on_type);
+        assert!(!s.commit.cleanup_on_commit, "cleanup on commit is opt-in");
     }
 
     #[test]

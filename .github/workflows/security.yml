@@ -77,3 +77,19 @@ jobs:
         run: |
           cargo deny --config gui/deny.toml --manifest-path gui/Cargo.toml --workspace check advisories
           cargo deny --config matrix/deny.toml --manifest-path matrix/Cargo.toml --workspace check advisories
+
+  # The secret rules of scripts/secret-patterns over every line any fetched
+  # commit added (T832), so a secret pushed from a clone without the opt-in
+  # hooks, or with --no-verify, is still found, even after a later commit
+  # deleted it. Needs only git, sh and awk; about 25 s for the whole history.
+  secret-history:
+    name: secret scan of the whole git history
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          # Every commit and ref: scripts/ci secret-history refuses a shallow clone.
+          fetch-depth: 0
+      - name: scripts/ci secret-history
+        run: scripts/ci secret-history

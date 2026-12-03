@@ -79,6 +79,7 @@ field is absent.
 | `preview_tabs` | boolean | `true` | Open single-clicked / arrow-scanned files in an ephemeral preview tab. |
 | `trim_trailing_whitespace` | boolean | `true` | On save, strip trailing spaces and tabs from every line. |
 | `ensure_final_newline` | boolean | `true` | On save, append a final newline if the file does not end with one. |
+| `cleanup_on_commit` | boolean | `false` | Before Git → Commit, clean up every fully staged file (Code Cleanup's whitespace pass, Prettier or the language server's formatter, organize imports) and stage the result; partly staged files are skipped (T938). Held in `CommitSettings` (`Settings::commit`). See [cleanup before commit](../../vix-git/spec/git-panel/index.md#cleanup-before-commit-t938). |
 | `indent_style` | string | `"spaces"` | Indentation inserted by Tab: `"spaces"` or `"tabs"`. |
 | `tab_width` | integer | `4` | Number of spaces per indent when `indent_style` is `"spaces"`. |
 | `wrap_column` | integer | `80` | Column that **Edit → Wrap** hard-wraps (fills) the selection or the paragraph at the cursor to. |

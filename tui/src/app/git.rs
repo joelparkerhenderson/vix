@@ -180,6 +180,7 @@ impl App {
             other if self.run_git_stash_worktree_action(other) => {}
             other if self.run_git_review_action(other) => {}
             other if self.run_git_rebase_action(other) => {}
+            other if self.run_git_merge_action(other) => {}
             "git.amend" => {
                 if !self.commit_signing_blocked() {
                     self.git_op(crate::git::commit_amend, "status.git_amended");
@@ -1132,6 +1133,18 @@ impl App {
         if self.commit_signing_blocked() {
             return;
         }
+        // T938: clean the staged files up first; the commit follows once
+        // the cleanup (and any language-server step) is done.
+        if self.settings.commit.cleanup_on_commit {
+            self.begin_commit_cleanup(message);
+            return;
+        }
+        self.git_commit_now(message);
+    }
+
+    /// `git commit -m <message>` with a checked, non-empty `message`, then
+    /// report the outcome.
+    pub(super) fn git_commit_now(&mut self, message: &str) {
         match crate::git::commit(&self.root, message) {
             Ok(()) => self.status = t!("status.git_committed").into(),
             Err(e) => self

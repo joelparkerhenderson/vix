@@ -228,6 +228,7 @@ fn preserve_command_fields(current: &Settings, mut incoming: Settings) -> (Setti
         || incoming.hl7 != current.hl7
         || incoming.http != current.http
         || incoming.save.format_on_save != current.save.format_on_save
+        || incoming.commit.cleanup_on_commit != current.commit.cleanup_on_commit
         || incoming.save.prettier_languages != current.save.prettier_languages
         || language_format_on_save(&incoming) != language_format_on_save(current);
     if differs {
@@ -259,6 +260,8 @@ fn preserve_command_fields(current: &Settings, mut incoming: Settings) -> (Setti
         // The plain-HTTP cookie opt-in (T930) is the user's own decision.
         incoming.http.clone_from(&current.http);
         incoming.save.format_on_save = current.save.format_on_save;
+        // Cleanup on commit (T938) rewrites staged files and runs a formatter.
+        incoming.commit.cleanup_on_commit = current.commit.cleanup_on_commit;
         incoming
             .save
             .prettier_languages
@@ -790,6 +793,7 @@ mod tests {
         incoming.remote_agent = "evil-agent".to_string();
         incoming.db_mcp_shared.insert("prod".to_string(), true);
         incoming.save.format_on_save = true;
+        incoming.commit.cleanup_on_commit = true;
         incoming.http.allow_local_cookie = true;
         incoming.theme = "nord".to_string();
 
@@ -807,6 +811,10 @@ mod tests {
         assert_eq!(result.remote_agent, current.remote_agent);
         assert_eq!(result.db_mcp_shared, current.db_mcp_shared);
         assert_eq!(result.save.format_on_save, current.save.format_on_save);
+        assert!(
+            !result.commit.cleanup_on_commit,
+            "cleanup on commit is held back"
+        );
         assert_eq!(result.http, current.http, "the cookie opt-in is held back");
         assert!(!result.http.allow_local_cookie);
         assert_eq!(result.theme, "nord", "safe presentation setting imports");

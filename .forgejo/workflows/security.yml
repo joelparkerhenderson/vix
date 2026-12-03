@@ -88,3 +88,17 @@ jobs:
         run: |
           cargo deny --config gui/deny.toml --manifest-path gui/Cargo.toml --workspace check advisories
           cargo deny --config matrix/deny.toml --manifest-path matrix/Cargo.toml --workspace check advisories
+
+  # The secret rules of scripts/secret-patterns over every line any fetched
+  # commit added (T832); in step with the GitHub job of the same name.
+  secret-history:
+    name: secret scan of the whole git history
+    runs-on: docker
+    steps:
+      - name: Checkout
+        uses: https://code.forgejo.org/actions/checkout@v4
+        with:
+          # Every commit and ref: scripts/ci secret-history refuses a shallow clone.
+          fetch-depth: 0
+      - name: scripts/ci secret-history
+        run: scripts/ci secret-history

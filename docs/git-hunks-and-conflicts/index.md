@@ -9,7 +9,8 @@ time:
 - **Hunks.** Move between the changed regions of a file, then stage,
   unstage or revert one of them without touching the rest of the file.
 - **Merge conflicts.** Find the conflict blocks git left in a file and keep
-  ours, theirs or both, one block at a time or from a list of all of them.
+  ours, theirs or both, one block at a time, from a list of all of them, or
+  in the three-pane merge editor.
 
 Every command here is on the **Git** menu and in the command palette (type
 `>` and part of the title). None of them has a default key in the shared
@@ -258,9 +259,52 @@ tui/src/app/git/tests.rs
 clicking_a_conflict_row_selects_and_jumps);
 crates/vix-conflict-tool/spec/index.md (workspace-wide is a non-goal). -->
 
+## The merge editor
+
+**Git → Merge Editor…** (`git.merge_editor`) shows a conflicted file in
+three panes, the way IntelliJ and VS Code do: **Theirs** (the branch you are
+merging in) on the left, the **Result** in the middle and **Yours** (your
+branch, `HEAD`) on the right. It opens on the active file if it is
+conflicted, otherwise on the first conflicted file in `git status`.
+
+Vix reads the three versions git keeps for the file (the common ancestor,
+yours and theirs) and splits the file into changes. A change only one side
+made, or both made the same way, does not conflict; a change both made
+differently is a conflict. Each change line has a mark in the gutter: `!` a
+conflict still to decide, `~` a change not applied yet, `✓` decided.
+
+| Key | Action |
+| --- | --- |
+| `n` / `p` (or `↓` / `↑`, `F7` / `Shift+F7`) | Next / previous change |
+| `t` or `←` | Take theirs (the left pane) |
+| `o` or `→` | Take yours (the right pane) |
+| `b` | Take both, yours first |
+| `i` | Ignore both: keep the ancestor's text |
+| `u` | Undo the decision for this change |
+| `a` | Apply every non-conflicting change |
+| `v` | Show or hide the **Base** pane (the common ancestor) |
+| `s` or `Ctrl+S` | Save |
+| `Esc` or `q` | Close without saving |
+
+Saving writes the Result pane to the file (a conflict you have not decided
+is written back with `<<<<<<< yours` / `=======` / `>>>>>>> theirs`
+markers). Once every change is decided and no marker is left, saving also
+stages the file (`git add`), which tells git the conflict is resolved, and
+closes the editor. A file with unsaved edits in its tab is refused until you
+save or revert them. A file that has conflict markers but is not part of a
+merge git knows about (say, one you pasted) opens too, without a Base pane.
+
+The Result pane is not editable: save, then edit the file as usual.
+
+<!-- Sources: crates/vix-conflict-tool/spec/index.md (Merge editor, T937);
+crates/vix-conflict-tool/src/merge.rs; tui/src/app/git_merge.rs;
+tui/src/ui/choosers.rs (draw_git_merge); crates/vix-i18n/locales/ui.yml
+(ui.git_merge*); tui/tests/integration/git.rs (merge_editor_*). -->
+
 ## Finishing the merge
 
-Resolving a block only edits the buffer. To finish:
+The merge editor stages a file itself when you save it fully resolved.
+Resolving a block in the buffer only edits the buffer. To finish:
 
 1. Save the file.
 2. In **Git → Changes…**, select the file and press `s` (or `Space`) to stage

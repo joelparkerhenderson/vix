@@ -64,10 +64,10 @@ use boxes::{draw_calendar, draw_clock, draw_dashboard};
 use choice_list::draw_choice_list;
 use choosers::{
     draw_branch_chooser, draw_capture_chooser, draw_clipboard_chooser, draw_context_menu,
-    draw_diff_view, draw_encoding_chooser, draw_git_log, draw_git_panel, draw_git_rebase,
-    draw_http_env_chooser, draw_location_chooser, draw_macro_chooser, draw_recent_chooser,
-    draw_refile_chooser, draw_spell_suggest, draw_stash_chooser, draw_task_chooser,
-    draw_workspace_chooser, draw_worktree_chooser,
+    draw_diff_view, draw_encoding_chooser, draw_git_log, draw_git_merge, draw_git_panel,
+    draw_git_rebase, draw_http_env_chooser, draw_location_chooser, draw_macro_chooser,
+    draw_recent_chooser, draw_refile_chooser, draw_spell_suggest, draw_stash_chooser,
+    draw_task_chooser, draw_workspace_chooser, draw_worktree_chooser,
 };
 #[cfg(feature = "script")]
 use choosers::{draw_plugin_chooser, draw_script_chooser};
@@ -543,6 +543,7 @@ fn draw_overlay(app: &mut App, frame: &mut Frame, area: Rect, menu_bar: Rect, id
         OverlayId::WorkspaceSearch => draw_workspace_search(app, frame, area),
         OverlayId::KeybindingEditor => draw_keybinding_editor(app, frame, area),
         OverlayId::GitRebase => draw_git_rebase(app, frame, area),
+        OverlayId::GitMerge => draw_git_merge(app, frame, area),
         OverlayId::Notebook => edit_surfaces::draw_notebook(app, frame, area),
         OverlayId::Prompt => draw_prompt(app, frame, area),
         OverlayId::QueryReplace => draw_query_replace(app, frame, area),
@@ -1298,6 +1299,7 @@ mod frame_tests {
         choosers::draw_stash_chooser(app, frame, area);
         choosers::draw_worktree_chooser(app, frame, area);
         choosers::draw_git_rebase(app, frame, area);
+        choosers::draw_git_merge(app, frame, area);
         choosers::draw_diff_view(app, frame, area);
         choosers::draw_workspace_chooser(app, frame, area);
         choosers::draw_macro_chooser(app, frame, area);

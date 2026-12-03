@@ -402,6 +402,8 @@ pub const COMMANDS: &[(&str, &str)] = &[
     ("cmd.bookmark_next", "bookmark.next"),
     ("cmd.bookmark_prev", "bookmark.prev"),
     ("cmd.bookmark_list", "bookmark.list"),
+    ("cmd.bookmark_toggle_mnemonic", "bookmark.toggle_mnemonic"),
+    ("cmd.bookmark_goto_mnemonic", "bookmark.goto_mnemonic"),
     ("cmd.outline", "nav.outline"),
     ("cmd.explorer_filter_include", "explorer.filter_include"),
     ("cmd.explorer_filter_exclude", "explorer.filter_exclude"),
