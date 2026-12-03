@@ -81,6 +81,12 @@ Only an explicit `y` trusts; `n`/`Esc` decline; Enter and every other key
 are ignored. Because the prompt opens at startup or on reload, keys arriving
 within 250 ms of it opening (`SCRIPT_TRUST_KEY_GUARD`) are dropped as well
 (T655), so a key typed ahead of the prompt can never answer it.
+The keymap's quit chord (a key bound alone to `file.quit`: `Ctrl+Q` in the
+Apple, VS Code, Zed, Fresh and ttt keymaps) quits from the prompt without
+answering it (T932): no decision is recorded, so nothing is trusted and the
+question comes back on the next launch; the unsaved-changes question still
+runs first. Quitting approves nothing, so the 250 ms guard does not apply to it
+(`t932_welcome_quit::the_trust_question_quits_on_ctrl_q_without_answering`).
 The same prompt and decision also gate a workspace's `.vix/settings.toml`
 (T627, `crates/vix-settings/spec`), so the prompt lives in
 `tui/src/app/trust.rs` and exists in every build, `script` capability or not.

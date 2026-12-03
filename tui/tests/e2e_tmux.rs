@@ -193,6 +193,33 @@ fn edit_save_and_quit_in_a_real_terminal() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// A first launch (a fresh scratch config) shows the Welcome dialog, and
+/// Ctrl+Q quits from it as from the editor (T932: `scripts/bench-compare`'s
+/// warm-up once saw "did not quit within 10 s" there).
+#[test]
+fn ctrl_q_quits_from_the_first_launch_welcome() {
+    let dir = workspace("welcome-quit");
+    std::fs::write(dir.join("w.txt"), "x\n").unwrap();
+    let Some(s) = Session::start("welcome-quit", &dir, &["w.txt"]) else {
+        return;
+    };
+    s.wait_for("press Esc to close it");
+    // One Ctrl+Q, never resent: before T932 the first one only closed the
+    // dialog (its `q` close key ignored the Control modifier) and the app
+    // stayed up.
+    s.keys(&["C-q"]);
+    let deadline = Instant::now() + Duration::from_secs(20);
+    while !s.ended() {
+        assert!(
+            Instant::now() < deadline,
+            "one Ctrl+Q did not quit from the Welcome dialog; screen:\n{}",
+            s.screen()
+        );
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// `vix some-folder` opens that folder as the workspace: its files are in the
 /// explorer and nothing reports a failed open; Ctrl+Q then quits.
 #[test]

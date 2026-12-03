@@ -43,6 +43,34 @@ already existed): its dismissal is persisted by turning the
 the user-facing switch to see it again. It is not duplicated in
 `session.toml`.
 
+## Keys, and quitting from it (T932)
+
+The host's `App::welcome_key` (`tui/src/app.rs`) owns the keys. The arrows,
+`PgUp`/`PgDn`, `Space`, `Home` and `End` scroll; `Esc`, `Enter`, `F1` and a
+plain `q` close the panel. A *command* key the panel has no use for closes it
+and goes on to the keymap as if the panel had not been open
+(`App::welcome_passes_key` in `tui/src/app/keymap.rs`): any `Ctrl` or `Alt`
+chord, a function key other than `F1`, and, in the modal keymaps, the key
+that opens the command line, `:` (Vi, Spacemacs, Helix), plus Spacemacs's
+`SPC` leader. So each keymap's quit key quits from the first-launch welcome
+and from What's New exactly as from the editor: `Ctrl+Q` in the Apple,
+VS Code, Zed, Fresh and ttt keymaps, `C-x C-c` in Emacs, `:q`/`:qa` in Vi,
+Spacemacs and Helix, `SPC q q` in Spacemacs, and **File → Quit** through
+`Alt+F` in `IntelliJ`, Eclipse and Sublime, which bind no quit key. The usual
+unsaved-changes question still comes first. Other plain keys stay with the
+panel, so nothing is typed into the buffer behind it.
+
+Before T932 the plain-`q` close arm ignored the modifiers: `Ctrl+Q` only
+closed the dialog, and a second one was needed to quit. `scripts/bench-compare`
+(T900) saw it as a warm-up launch that "did not quit within 10 s".
+
+Tests: `tui/src/app/tests_t932_welcome_quit.rs` compares each quit sequence
+from the panel and from the editor in all 14 keymaps
+(`every_keymaps_quit_key_quits_from_the_welcome_panel`), checks `Alt+F` opens
+the File menu, the unsaved-changes question, and that plain keys stay; the
+end-to-end `e2e_tmux::ctrl_q_quits_from_the_first_launch_welcome` starts the
+real binary in tmux with a fresh scratch config and sends one `Ctrl+Q`.
+
 ## Checked arithmetic
 
 The crate follows the `rust-checked-arithmetic` spec and, outside tests, denies `arithmetic_side_effects`, `integer_division`, `modulo_arithmetic`, `as_conversions`, `indexing_slicing` and `string_slice` (RCA-ENF-3). Scrolling uses `checked_*` with declared fallbacks; the old `saturating_*` calls are gone.

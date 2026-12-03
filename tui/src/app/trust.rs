@@ -279,6 +279,16 @@ impl App {
     /// or on reload, so an Enter or `y` typed ahead of it must not approve a
     /// hostile clone's `.vix/scripts/` or `.vix/settings.toml`.
     pub(super) fn script_trust_key(&mut self, key: KeyEvent) {
+        // The keymap's quit chord quits without answering (T932): no
+        // decision is recorded, so nothing is trusted and the question comes
+        // back next time; the usual unsaved-changes prompt still runs. Not
+        // guarded, since quitting approves nothing.
+        if self.is_quit_chord(&key) {
+            self.script_trust = None;
+            self.script_trust_opened_at = None;
+            self.run_action("file.quit");
+            return;
+        }
         if self
             .script_trust_opened_at
             .is_some_and(|t| t.elapsed() < super::SCRIPT_TRUST_KEY_GUARD)

@@ -11710,6 +11710,42 @@ Two rules the maintainer stated directly, each specified and enforced.
   and published project or vendor addresses, reported to the maintainer by
   commit, path and rule.)
 
+## Run BENCH — findings from T900
+
+What the outside-in comparison (T900) found while measuring.
+
+- [x] **T932 — First-launch Welcome dialog ignores Ctrl+Q.** T900's
+  `scripts/bench-compare` warm-up on a fresh config saw "did not quit within
+  10 s". Acceptance: the global quit chord (`Ctrl+Q` and whatever each keymap
+  binds to quit) quits from the Welcome dialog as from the editor, with the
+  usual unsaved-changes handling, in every keymap; spec'd in the owning spec;
+  a unit test and an end-to-end test with a fresh scratch config proving
+  `Ctrl+Q` exits; other modal overlays shown at startup checked for the same
+  trap, findings recorded, fixed only where clearly the same bug. (Done,
+  branch `task/welcomequit`: cause, the dialog's plain-`q` close arm in
+  `App::welcome_key` ignored modifiers, so `Ctrl+Q` only closed it. Now
+  `App::welcome_passes_key` lets a command key through after closing the
+  panel (its overlay row returns `false`): any `Ctrl`/`Alt` chord, a
+  function key but `F1`, `:` in Vi, Spacemacs and Helix, `SPC` in
+  Spacemacs. Measured in-process for all 14 keymaps, every quit sequence
+  (`Ctrl+Q`, `C-x C-c`, `:qa`, `SPC q q`) quits from the panel exactly when
+  it quits from the editor; IntelliJ, Eclipse and Sublime bind no quit key and
+  reach **File → Quit** by `Alt+F`. Tests: `tui/src/app/tests_t932_welcome_quit.rs`
+  (5 tests) and `e2e_tmux::ctrl_q_quits_from_the_first_launch_welcome`, one
+  `Ctrl+Q` to the real binary in tmux with a fresh scratch home: fails
+  ("one Ctrl+Q did not quit") with the fix disabled, passes with it. Other
+  startup overlays: no tips overlay exists; What's New shares the panel and
+  is fixed with it; the workspace-trust question had the same trap and now
+  quits on a key bound alone to `file.quit` (`Ctrl+Q` in Apple, VS Code,
+  Zed, Fresh, ttt) without recording an answer (`App::is_quit_chord`; in
+  Emacs, Vi and the rest `n`/`Esc` still answers first); the hot-exit
+  recovery offer (startup `Confirm`, only after a crash) also ignores
+  `Ctrl+Q` and is left for the maintainer, since what quitting should do
+  with backups still on offer is a separate decision. Specs:
+  [welcome panel](crates/vix-welcome-panel/spec/index.md#keys-and-quitting-from-it-t932),
+  [overlay priority](spec/overlay-priority/index.md),
+  [script trust](crates/vix-script/spec/index.md).)
+
 ## Ideas backlog (unscoped)
 
 Bigger or more speculative than the tasks above — not yet sized, not yet
@@ -12004,6 +12040,9 @@ CI-discovered rounds to get genuinely right on Windows).
 
 28. **Run SEC (maintainer security rules, 2026-12-02):** T930 and T931 are
     done.
+
+29. **Run BENCH (findings from T900):** T932 is done; the hot-exit recovery
+    offer's quit key waits for the maintainer.
 
 When a task is finished: check its box here, note the branch/merge commit,
 and record anything learned that changes later tasks.
