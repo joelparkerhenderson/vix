@@ -760,6 +760,7 @@ impl App {
             host.answer_permission(false);
         }
         for msg in host.proc.drain() {
+            self.request_frame();
             let step = host.client.handle(&msg);
             host.send_all(&step.out);
             for event in step.events {

@@ -11395,7 +11395,7 @@ Ranked there by value over effort; the order below follows the ranking.
   samples in [`docs/performance`](docs/performance/index.md). Acceptance:
   macOS first; the run prints machine, load and versions; budgets join T886's
   file. Lesson 7.
-- [ ] **T893 — Draw only when something changed.** T749 found the TUI drawing
+- [x] **T893 — Draw only when something changed.** (Done, branch `task/drawchanged`: found that the event loop drew a frame on every wake, every 500 ms idle and every 50 ms while busy, with no cursor blink or animation of its own and the Clock box (seconds) as its only clock. Rule in the App spec ("Drawing only when something changed"): `vix::frame_gate::FrameGate` draws the first frame, after input, while `App::busy`, for `SETTLE` (1 s) after those, and when `App::frame_stamp` (status, Messages count, open overlays, each tab's revision/dirty/path/cursor/top line, the Clock box's values, `App::request_frame`'s count) changed; LSP, DAP, ACP, PDF, ghost-text, remote-connect and kernel answers call `request_frame`. `frame_gate::tests::an_idle_minute_draws_only_the_first_frames` (and one with a file open) run 120 passes of a real `App` 500 ms apart in simulated time and fail above 2 frames; both planted failures (an unconditional draw in `draw_if_due`, a tick that always changes the stamp) drew 120 and failed. `scripts/bench-editors vix` on the release build: idle CPU 0.0% for the 10k-line file and the 100 MB log (load 24–37).) T749 found the TUI drawing
   every 500 ms with no input (the whole idle CPU then). Find what the event
   loop draws today with no input and nothing pending (cursor blink, clocks,
   status refresh), write the rule into the App spec, and add a deterministic
