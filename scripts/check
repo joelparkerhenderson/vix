@@ -687,6 +687,12 @@ if in_tier push; then
 	step_begin "scripts/test-bench-budgets (T901, T929)" test-bench-budgets
 	sh "$(dirname "$0")/test-bench-budgets"
 	step_end
+
+	# T891: the network capture's parsers and loopback rule on canned
+	# observer output; the capture itself (ten idle minutes) is opt-in.
+	step_begin "scripts/test-network-capture (T891)" test-network-capture
+	sh "$(dirname "$0")/test-network-capture"
+	step_end
 fi
 
 if in_tier full; then

@@ -274,7 +274,8 @@ jobs:
             scripts/test-test-impact \
             scripts/test-bench-editors \
             scripts/test-bench-compare \
-            scripts/test-bench-budgets; do
+            scripts/test-bench-budgets \
+            scripts/test-network-capture; do
             echo "==> $t"
             sh "$t"
           done

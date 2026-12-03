@@ -1037,4 +1037,10 @@ outsidein
 gitindex
 hardlinks
 termflake
+addrs
+sendto
+sendmsg
+tunap
+nonetwork
+EINPROGRESS
 drawchanged
