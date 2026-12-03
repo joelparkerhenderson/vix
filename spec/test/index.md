@@ -769,6 +769,30 @@ measured; the page ends with pointers to them. `tui/tests/quality_metrics.rs`
 tests the counters on small inputs (masking, test/property/ignore counts,
 catalog parsing, the allowlist reader, number formatting and line rounding).
 
+### Generated run status (T888)
+
+The status at the top of "Suggested execution order" in `tasks.md` is
+generated, not written by hand (lesson 3 of
+[VSRustium](../lessons/vsrustium/index.md)). Between the lines
+`<!-- status:start -->` and `<!-- status:end -->` (each a line of its own; a
+marker quoted in a sentence does not count), `cargo run --example
+list_commands -p vix-tui -- --write` writes the total of tasks and how many
+are ticked, partial and open, then a table with the same counts per `## `
+heading and the ids of the tasks left under it. A task is a line `- [x] **T<n>`
+(ticked), `- [~] **T<n>` (partial: started, some of it done, what is left said
+in the task) or `- [ ] **T<n>` (open), indented subtasks (`T718b`) included;
+lines in a fenced block and checkboxes without a task id (`**(a)**`) are not
+tasks. The counter is `tui/tests/support/task_status.rs`, shared by the
+example and the test.
+
+`tui/tests/task_status_block.rs` runs in every gate tier that runs the
+`vix-tui` tests: `the_tasks_md_status_block_is_current` fails when the block
+differs from what the command would write, with the command to run, and when a
+task line has another checkbox (`[X]`); the other tests plant a small file to
+check the states, subtasks, headings, a fence, a quoted marker and that a tick
+without regenerating is stale. A flaky-test quarantine (see "Flaky tests") may
+name a partial task as well as an open one.
+
 ### Secret scanning (T832)
 
 `tui/tests/secret_scan.rs` fails `cargo test` when a tracked file holds what

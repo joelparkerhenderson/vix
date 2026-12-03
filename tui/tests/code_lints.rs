@@ -24,7 +24,7 @@
 //!    every Rust file of `tui/`, `crates/*/` and `gui/*/` (`src/`, `tests/`,
 //!    `examples/` and `benches/`, test code included; T863): a bare `#[ignore]` fails, and a
 //!    quarantined flaky test must read `#[ignore = "flaky: T<n>, <reason>"]`
-//!    with `T<n>` an open task in `tasks.md`, so a quarantine cannot outlive
+//!    with `T<n>` an open or partial task in `tasks.md`, so a quarantine cannot outlive
 //!    the work that is meant to end it.
 //!
 //! A last test keeps the GitHub and Forgejo pull-request templates identical,
@@ -582,11 +582,16 @@ fn ignore_problem(reason: Option<&str>, open: &BTreeSet<String>) -> Option<Strin
     })
 }
 
-/// The ids of the open tasks (`- [ ] **T<n>`) in `tasks.md`'s text.
+/// The ids of the open and partial tasks (`- [ ] **T<n>`, `- [~] **T<n>`) in
+/// `tasks.md`'s text.
 fn open_tasks(tasks: &str) -> BTreeSet<String> {
     tasks
         .lines()
-        .filter_map(|l| l.trim_start().strip_prefix("- [ ] **T"))
+        .filter_map(|l| {
+            let l = l.trim_start();
+            l.strip_prefix("- [ ] **T")
+                .or_else(|| l.strip_prefix("- [~] **T"))
+        })
         .map(|rest| {
             let digits: String = rest.chars().take_while(char::is_ascii_digit).collect();
             format!("T{digits}")
@@ -764,10 +769,12 @@ fn the_ignore_rule_reads_attributes_and_reasons() {
             Some("flaky: T9, races the watcher")
         ]
     );
-    let open = open_tasks("- [ ] **T9 — Fix it.**\n- [x] **T10 — Done.**\n  - [ ] **T11 x\n");
+    let open = open_tasks(
+        "- [ ] **T9 — Fix it.**\n- [x] **T10 — Done.**\n  - [ ] **T11 x\n- [~] **T13 — Started.**\n",
+    );
     assert_eq!(
         open,
-        ["T11", "T9"]
+        ["T11", "T13", "T9"]
             .into_iter()
             .map(String::from)
             .collect::<BTreeSet<_>>()

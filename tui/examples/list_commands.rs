@@ -17,7 +17,8 @@
 //! sizes, read from the source tree as text). It also rewrites the VS Code
 //! migration ledger's summary in `docs/vix-for-visual-studio-code-users/`
 //! (T890), between its marker comments, and gives each `IntelliJ` keymap's
-//! page its coverage figure from the upstream parity table (T926).
+//! page its coverage figure from the upstream parity table (T926), and
+//! regenerates the run status block of `tasks.md` (T888), between its markers.
 //!
 //! Run with: `cargo run --example list_commands`            (print, as before)
 //!       or: `cargo run --example list_commands -- --write` (regenerate docs/reference/)
@@ -39,6 +40,8 @@ vix_i18n::surface!();
 mod crate_graph;
 #[path = "../tests/support/quality_metrics.rs"]
 mod quality_metrics;
+#[path = "../tests/support/task_status.rs"]
+mod task_status;
 #[path = "../tests/support/vscode_ledger.rs"]
 mod vscode_ledger;
 
@@ -111,10 +114,25 @@ fn write_reference_docs(root: &Path) {
         );
     }
     write_vscode_ledger_summary(root);
+    write_task_status(root);
     println!(
         "Wrote docs/reference/{{actions,settings,keybindings-shared,crate-layers,quality-metrics}}.md and {} keybindings-<keymap>.md files",
         KEYMAPS.len()
     );
+}
+
+/// Rewrite the run status block of `tasks.md` (T888) between its markers.
+fn write_task_status(root: &Path) {
+    let path = root.join("tasks.md");
+    let text = fs::read_to_string(&path).unwrap_or_else(|e| panic!("reading tasks.md: {e}"));
+    let updated = task_status::with_status(&text).unwrap_or_else(|| {
+        panic!(
+            "tasks.md has no {} … {} block",
+            task_status::START,
+            task_status::END
+        )
+    });
+    write(&path, &updated);
 }
 
 /// Rewrite the VS Code migration ledger's summary (T890) between its markers
