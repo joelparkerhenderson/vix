@@ -1738,15 +1738,17 @@ mod tests {
         assert_eq!(b.history.entries.len(), 0);
         press(&mut b, KeyCode::Char('d')); // nothing left to delete
         press(&mut b, KeyCode::Char('?')); // ignored
-        press(&mut b, KeyCode::Esc);
-        assert_eq!(b.view, View::Workbench);
+        // With no connection there is no workbench to go back to: leaving
+        // closes the browser (T925).
+        let out = b.handle_key(key(KeyCode::Esc), Pages::default());
+        assert_eq!(out, Outcome::Close);
 
         b.saved.upsert("one", "select 1");
         b.open_saved();
         press(&mut b, KeyCode::Delete);
         assert_eq!(b.saved.queries.len(), 0);
-        press(&mut b, KeyCode::Char('q'));
-        assert_eq!(b.view, View::Workbench);
+        let out = b.handle_key(key(KeyCode::Char('q')), Pages::default());
+        assert_eq!(out, Outcome::Close);
     }
 
     #[test]
