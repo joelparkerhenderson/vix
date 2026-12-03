@@ -706,6 +706,7 @@ fi
 if in_tier full; then
 	record docs-links delegated "forge job: scripts/ci docs-links (lychee)"
 	record deny delegated "forge job: security.yml (cargo-deny)"
+	record secret-history delegated "forge job: security.yml (scripts/ci secret-history)"
 fi
 
 print_summary

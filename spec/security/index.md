@@ -90,8 +90,12 @@ it adds no step the release process does not already have.
   each commit added (default: all refs; or a `git log` revision range),
   reports commit, path, line and rule without the secret, and exits non-zero
   on a finding; the pre-push hook runs it over the commits a push adds
-  ([`spec/local-ci`](../local-ci/index.md)). It is opt-in, not part of
-  `cargo test`, and never rewrites history.
+  ([`spec/local-ci`](../local-ci/index.md)). It is not part of `cargo test`
+  and never rewrites history. On the forges, `scripts/ci secret-history`
+  runs it over the whole fetched history on every push to `main`, every
+  pull request and weekly (the `secret-history` job of each forge's security
+  workflow, T832), and refuses a shallow clone, so a push from a clone
+  without the hooks is still checked ([`spec/ci`](../ci/index.md)).
 - **No private identifiers (T931).** A public repository holds no home
   paths, personal addresses, machine names, scratch paths or entries of the
   maintainer's private list. `scripts/identifier-scan` checks the tree at
