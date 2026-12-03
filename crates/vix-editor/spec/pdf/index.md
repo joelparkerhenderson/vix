@@ -97,10 +97,12 @@ for a text tab's language and encoding). The opening and opened messages name
 the file by its workspace-relative path, as "Opened …" does for text.
 
 A PDF or image named on the command line opens after the terminal is in raw
-mode (`tui/src/entry.rs`): the graphics probe's query thread restores the
-terminal mode it found when it ends, and from cooked mode (a terminal slow
-to answer the query, or tmux with no outer terminal) that left every key
-echoed and none reaching Vix.
+mode (`tui/src/entry.rs`): the library's graphics probe used to restore the
+terminal mode it found from a thread when it ended, and from cooked mode (a
+terminal slow to answer the query, or tmux with no outer terminal) that left
+every key echoed and none reaching Vix. Vix's own probe (T935, [editor
+spec](../index.md#the-graphics-probe-t935)) reads on the calling thread and
+leaves raw mode as it found it.
 
 ## Text view
 

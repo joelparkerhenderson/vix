@@ -98,6 +98,41 @@ report as a warning. Non-UTF-8 text reloads lossily and read-only, as on open.
 A buffer already past the limit (the user confirmed opening it large) is
 re-read under the hard ceiling instead. Dirty buffers are never reloaded.
 
+### The graphics probe (T935)
+
+The probe must leave nothing reading the terminal once it returns. On Unix
+it writes the image library's query (`ratatui_image` `cap_parser::Parser::query`:
+a kitty graphics query, `ESC [ c`, `ESC [ 16t`, then `ESC [ 5 n`) and reads
+the answer on the calling thread, one byte at a time, from the input the
+event loop reads (standard input when it is a terminal, else `/dev/tty`),
+each read after a `poll` with a timeout (`tui/src/graphics_probe.rs`):
+
+- It stops at the answer to the closing `ESC [ 5 n`, so a key pressed after
+  the answer is left for the event loop.
+- It gives up when the terminal is quiet for 250 ms (`QUIET`) or the whole
+  answer takes over 2 s (`LIMIT`), and then nothing is left reading: the
+  library's own `Picker::from_query_stdio` reads on a thread that, when the
+  terminal never answers (tmux with no outer terminal, some terminals and
+  pipes), stays blocked in a read after the query times out and takes the
+  next key, so Vix waited for input that was gone.
+- With no answer it falls back as the library does: half blocks, or the
+  environment's guess (iTerm2 under some terminals) when the terminal reports
+  its size in pixels. A kitty or Sixel answer is used only with a cell size.
+- WezTerm and Konsole are not asked about kitty or Sixel (the library does
+  not trust either there).
+- A key typed while the probe waits for an answer is read by the probe and
+  lost; an answer that arrives after the probe gave up reaches the event
+  loop as input. Both are limited to the probe's quarter second.
+
+On Windows the console input is not a file descriptor to poll, so the
+library's probe is used, with the same 250 ms timeout.
+
+Tests: `graphics_probe::tests` (the answer is read up to the status report
+and no further; with no answer the probe gives up and a key written after
+reaches the next reader; trickling answers stop at the limit; picker
+fallbacks) and `e2e_tmux::an_image_on_the_command_line_leaves_the_keyboard_working`
+(every key reaches Vix after an image on the command line, with no resend).
+
 ## Editing commands
 
 The **Edit** menu groups the commands that act on the active buffer. Leaf

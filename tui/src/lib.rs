@@ -64,6 +64,8 @@ pub mod crash;
 pub mod entry;
 pub mod frame_signal;
 pub(crate) mod geo;
+#[cfg(all(unix, feature = "image"))]
+pub(crate) mod graphics_probe;
 pub mod mcp;
 pub mod profile;
 pub mod remote;
