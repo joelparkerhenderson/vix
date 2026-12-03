@@ -12,6 +12,7 @@ expression: screen
                │> Go to Start                                                       │
                │> Go to End                                                         │
                │> Go to Line End                                                    │
+               │> Go to Bookmark…                                                   │
                │> Go to Line Number                                                 │
                │> Go to Line Start                                                  │
                │> Go to Paragraph End                                               │
@@ -19,12 +20,11 @@ expression: screen
                │> Go to Section End                                                 │
                │> Go to Definition                                                  │
                │> Go › Go to Percent…                                               │
-               │> Go › Go to Byte…                                                  │
-               │> Go to Paragraph Start                                             │───────────────
-  Output ─────│> Go to Symbol in File                                              │───────────────
-(no output yet)│> Go › Go to Declaration                                            │
+               │> Go › Go to Byte…                                                  │───────────────
+  Output ─────│> Go to Paragraph Start                                             │───────────────
+(no output yet)│> Go to Symbol in File                                              │
+               │> Go › Go to Declaration                                            │
                │> Go to Symbol in Workspace                                         │
-               │> Go › Jump to Line (labels)                                        │
                │prefixes:   (none) files   > commands   # buffers   : line          │
                │@ symbols   Tab accept   Esc close                                  │
                ╰────────────────────────────────────────────────────────────────────╯

@@ -2,10 +2,12 @@
 
 The `intellij-macos` and `intellij-windows` keymaps (see
 [Keymaps](../index.md)) promise IntelliJ's default keys. This table holds that
-promise to IntelliJ's own keymap files, row by row (T904, widened by T926): the IntelliJ action id, its default key
+promise to IntelliJ's own keymap files, row by row (T904, widened by T926 and T936): the IntelliJ action id, its default key
 upstream, the key Vix binds, and the Vix action. Every row that is not
 `same` says why. The table covers the 60 most-used IntelliJ actions (navigation,
-search, editing, refactoring, running and debugging), each once per keymap;
+search, editing, refactoring, running and debugging) and, since T936, every
+bookmark key (Toggle Bookmark with Mnemonic and the twenty numbered Go to and
+Toggle Bookmark actions, checked at the same commit), each once per keymap;
 the keys every editor keymap shares (undo, the clipboard, select all) are not
 listed, since the editor handles them the same way in every keymap. When
 IntelliJ gives an action several keys, the row names the main-keyboard one
@@ -171,7 +173,49 @@ newer commit by hand and update the commit above.
 | `intellij-macos` | `SelectAllOccurrences` | `meta control G` | — | `edit.select_all_occurrences` | not bound | `Cmd+Ctrl+G` reaches a terminal as `Ctrl+G`, which is Find Next in Vix (the FindNext row); run it from the command palette. |
 | `intellij-windows` | `ActivateProjectToolWindow` | `alt 1` | — | `view.toggle_explorer_focus` | not bound | Not bound in the IntelliJ keymaps; run it from the command palette. |
 | `intellij-macos` | `ActivateProjectToolWindow` | `meta 1` | — | `view.toggle_explorer_focus` | not bound | Many terminals cannot send `Cmd+1` or `Ctrl+1`; run it from the command palette. |
-| `intellij-windows` | `ToggleBookmark` | `F11` | — | `bookmark.toggle` | not bound | Not bound in the IntelliJ keymaps; run it from the command palette. |
-| `intellij-macos` | `ToggleBookmark` | `F3` | — | `bookmark.toggle` | not bound | `F3` is Find Next in every Vix keymap; run Toggle Bookmark from the command palette. |
-| `intellij-windows` | `ShowBookmarks` | `shift F11` | — | `bookmark.list` | not bound | Not bound in the IntelliJ keymaps; run it from the command palette. |
-| `intellij-macos` | `ShowBookmarks` | `meta F3` | — | `bookmark.list` | not bound | Not bound in the IntelliJ keymaps; run it from the command palette. |
+| `intellij-windows` | `ToggleBookmark` | `F11` | `F11` | `bookmark.toggle` | same |  |
+| `intellij-macos` | `ToggleBookmark` | `F3` | — | `bookmark.toggle` | not bound | `F3` is Find Next in every Vix keymap; run Toggle Bookmark from the command palette or with `Ctrl+Shift+<digit>`. |
+| `intellij-windows` | `ShowBookmarks` | `shift F11` | `S-F11` | `bookmark.list` | same |  |
+| `intellij-macos` | `ShowBookmarks` | `meta F3` | `C-F3` | `bookmark.list` | same |  |
+| `intellij-windows` | `ToggleBookmarkWithMnemonic` | `control F11` | `C-F11` | `bookmark.toggle_mnemonic` | same |  |
+| `intellij-macos` | `ToggleBookmarkWithMnemonic` | `alt F3` | `A-F3` | `bookmark.toggle_mnemonic` | same |  |
+| `intellij-windows` | `GotoBookmark0` | `control 0` | `C-0` | `bookmark.goto:0` | same |  |
+| `intellij-macos` | `GotoBookmark0` | `control 0` | `C-0` | `bookmark.goto:0` | same |  |
+| `intellij-windows` | `GotoBookmark1` | `control 1` | `C-1` | `bookmark.goto:1` | same |  |
+| `intellij-macos` | `GotoBookmark1` | `control 1` | `C-1` | `bookmark.goto:1` | same |  |
+| `intellij-windows` | `GotoBookmark2` | `control 2` | `C-2` | `bookmark.goto:2` | same |  |
+| `intellij-macos` | `GotoBookmark2` | `control 2` | `C-2` | `bookmark.goto:2` | same |  |
+| `intellij-windows` | `GotoBookmark3` | `control 3` | `C-3` | `bookmark.goto:3` | same |  |
+| `intellij-macos` | `GotoBookmark3` | `control 3` | `C-3` | `bookmark.goto:3` | same |  |
+| `intellij-windows` | `GotoBookmark4` | `control 4` | `C-4` | `bookmark.goto:4` | same |  |
+| `intellij-macos` | `GotoBookmark4` | `control 4` | `C-4` | `bookmark.goto:4` | same |  |
+| `intellij-windows` | `GotoBookmark5` | `control 5` | `C-5` | `bookmark.goto:5` | same |  |
+| `intellij-macos` | `GotoBookmark5` | `control 5` | `C-5` | `bookmark.goto:5` | same |  |
+| `intellij-windows` | `GotoBookmark6` | `control 6` | `C-6` | `bookmark.goto:6` | same |  |
+| `intellij-macos` | `GotoBookmark6` | `control 6` | `C-6` | `bookmark.goto:6` | same |  |
+| `intellij-windows` | `GotoBookmark7` | `control 7` | — | `bookmark.goto_mnemonic` | not bound | Some terminals send `Ctrl+/` as `Ctrl+7`, so `Ctrl+7` is Comment in Vix; go to bookmark 7 with **Go to Bookmark…** and `7`. |
+| `intellij-macos` | `GotoBookmark7` | `control 7` | — | `bookmark.goto_mnemonic` | not bound | Some terminals send `Ctrl+/` as `Ctrl+7`, so `Ctrl+7` is Comment in Vix; go to bookmark 7 with **Go to Bookmark…** and `7`. |
+| `intellij-windows` | `GotoBookmark8` | `control 8` | `C-8` | `bookmark.goto:8` | same |  |
+| `intellij-macos` | `GotoBookmark8` | `control 8` | `C-8` | `bookmark.goto:8` | same |  |
+| `intellij-windows` | `GotoBookmark9` | `control 9` | `C-9` | `bookmark.goto:9` | same |  |
+| `intellij-macos` | `GotoBookmark9` | `control 9` | `C-9` | `bookmark.goto:9` | same |  |
+| `intellij-windows` | `ToggleBookmark0` | `control shift 0` | `C-S-0` | `bookmark.toggle:0` | same |  |
+| `intellij-macos` | `ToggleBookmark0` | `control shift 0` | `C-S-0` | `bookmark.toggle:0` | same |  |
+| `intellij-windows` | `ToggleBookmark1` | `control shift 1` | `C-S-1` | `bookmark.toggle:1` | same |  |
+| `intellij-macos` | `ToggleBookmark1` | `control shift 1` | `C-S-1` | `bookmark.toggle:1` | same |  |
+| `intellij-windows` | `ToggleBookmark2` | `control shift 2` | `C-S-2` | `bookmark.toggle:2` | same |  |
+| `intellij-macos` | `ToggleBookmark2` | `control shift 2` | `C-S-2` | `bookmark.toggle:2` | same |  |
+| `intellij-windows` | `ToggleBookmark3` | `control shift 3` | `C-S-3` | `bookmark.toggle:3` | same |  |
+| `intellij-macos` | `ToggleBookmark3` | `control shift 3` | `C-S-3` | `bookmark.toggle:3` | same |  |
+| `intellij-windows` | `ToggleBookmark4` | `control shift 4` | `C-S-4` | `bookmark.toggle:4` | same |  |
+| `intellij-macos` | `ToggleBookmark4` | `control shift 4` | `C-S-4` | `bookmark.toggle:4` | same |  |
+| `intellij-windows` | `ToggleBookmark5` | `control shift 5` | `C-S-5` | `bookmark.toggle:5` | same |  |
+| `intellij-macos` | `ToggleBookmark5` | `control shift 5` | `C-S-5` | `bookmark.toggle:5` | same |  |
+| `intellij-windows` | `ToggleBookmark6` | `control shift 6` | `C-S-6` | `bookmark.toggle:6` | same |  |
+| `intellij-macos` | `ToggleBookmark6` | `control shift 6` | `C-S-6` | `bookmark.toggle:6` | same |  |
+| `intellij-windows` | `ToggleBookmark7` | `control shift 7` | — | `bookmark.toggle_mnemonic` | not bound | Kept free beside `Ctrl+7`, which is Comment in Vix (some terminals send `Ctrl+/` as `Ctrl+7`); toggle bookmark 7 with **Toggle Bookmark with Mnemonic…** and `7`. |
+| `intellij-macos` | `ToggleBookmark7` | `control shift 7` | — | `bookmark.toggle_mnemonic` | not bound | Kept free beside `Ctrl+7`, which is Comment in Vix (some terminals send `Ctrl+/` as `Ctrl+7`); toggle bookmark 7 with **Toggle Bookmark with Mnemonic…** and `7`. |
+| `intellij-windows` | `ToggleBookmark8` | `control shift 8` | `C-S-8` | `bookmark.toggle:8` | same |  |
+| `intellij-macos` | `ToggleBookmark8` | `control shift 8` | `C-S-8` | `bookmark.toggle:8` | same |  |
+| `intellij-windows` | `ToggleBookmark9` | `control shift 9` | `C-S-9` | `bookmark.toggle:9` | same |  |
+| `intellij-macos` | `ToggleBookmark9` | `control shift 9` | `C-S-9` | `bookmark.toggle:9` | same |  |

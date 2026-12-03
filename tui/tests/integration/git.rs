@@ -1954,3 +1954,193 @@ diff --git a/a.txt b/a.txt
         .to_string()
     );
 }
+
+// ----- merge editor (T937) ------------------------------------------------
+
+/// The base of the merge editor fixture: seven lines.
+#[cfg(feature = "git")]
+const MERGE_BASE: &str = "one\ntwo\nthree\nfour\nfive\nsix\nseven\n";
+
+/// A repo where `git merge topic` stopped on a conflict in `f.txt`: line 1
+/// changed only on `main` (yours), line 4 on both sides (the conflict),
+/// line 7 only on `topic` (theirs). The app has `f.txt` open.
+#[cfg(feature = "git")]
+fn conflicted_merge(tag: &str) -> (PathBuf, App) {
+    let dir = unique_dir(tag);
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(&dir).unwrap();
+    let dir = dir.canonicalize().unwrap();
+    init_git_repo(&dir, "Test");
+    fs::write(dir.join("f.txt"), MERGE_BASE).unwrap();
+    commit_all(&dir, "base");
+    fixture_git(&dir, &["checkout", "-q", "-b", "topic"]);
+    fs::write(
+        dir.join("f.txt"),
+        "one\ntwo\nthree\nfour-theirs\nfive\nsix\nSEVEN\n",
+    )
+    .unwrap();
+    commit_all(&dir, "theirs");
+    fixture_git(&dir, &["checkout", "-q", "main"]);
+    fs::write(
+        dir.join("f.txt"),
+        "ONE\ntwo\nthree\nfour-yours\nfive\nsix\nseven\n",
+    )
+    .unwrap();
+    commit_all(&dir, "yours");
+    fixture_conflicting_merge(&dir, "topic");
+    let mut app = app_at(&dir);
+    app.refresh_git();
+    app.open_initial(&dir.join("f.txt"));
+    (dir, app)
+}
+
+/// The files git still lists as unmerged in `dir`.
+#[cfg(feature = "git")]
+fn unmerged(dir: &Path) -> String {
+    fixture_git(dir, &["diff", "--name-only", "--diff-filter=U"])
+}
+
+#[test]
+#[cfg(feature = "git")]
+fn merge_editor_resolves_a_real_conflicted_merge_and_stages_it() {
+    let (dir, mut app) = conflicted_merge("merge-editor");
+    app.run_action("git.merge_editor");
+    let m = app.git_merge.as_ref().expect("the merge editor opened");
+    assert!(m.has_base, "the base came from the index's stage 1");
+    assert_eq!(
+        (m.change_count(), m.conflicts_left(), m.pending()),
+        (3, 1, 2)
+    );
+    assert_eq!(app.open_overlay_names(), ["GitMerge"]);
+    let screen = draw_frame(&mut app, 160, 30);
+    for text in ["four-theirs", "four-yours", "<<<<<<< yours"] {
+        assert!(screen.contains(text), "{text} is drawn:\n{screen}");
+    }
+    assert!(screen.contains(&t!("ui.git_merge_result").to_string()));
+
+    // Saving with decisions left writes the markers back and stages nothing.
+    app.on_key(key('s'));
+    assert!(app.git_merge.is_some(), "still open with decisions left");
+    assert_eq!(
+        app.status,
+        t!("status.git_merge_saved", path = "f.txt", count = 3).to_string()
+    );
+    assert!(
+        fs::read_to_string(dir.join("f.txt"))
+            .unwrap()
+            .contains("<<<<<<< yours")
+    );
+    assert_eq!(unmerged(&dir).trim(), "f.txt");
+
+    // Apply the two one-sided changes, show the base, take theirs, save.
+    app.on_key(key('a'));
+    assert_eq!(
+        app.status,
+        t!("status.git_merge_applied", count = 2).to_string()
+    );
+    app.on_key(key('v'));
+    assert!(app.git_merge.as_ref().unwrap().show_base);
+    assert!(draw_frame(&mut app, 160, 30).contains(&t!("ui.git_merge_base").to_string()));
+    app.on_key(keycode(KeyCode::Left));
+    app.on_key(key('s'));
+    assert!(app.git_merge.is_none(), "closed once resolved");
+    assert_eq!(
+        app.status,
+        t!("status.git_merge_resolved", path = "f.txt").to_string()
+    );
+    assert_eq!(
+        fs::read_to_string(dir.join("f.txt")).unwrap(),
+        "ONE\ntwo\nthree\nfour-theirs\nfive\nsix\nSEVEN\n"
+    );
+    assert_eq!(unmerged(&dir).trim(), "", "git add marked it resolved");
+    let tab = app.editor.active_tab().unwrap();
+    assert!(!tab.dirty, "the open buffer holds the saved result");
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+#[cfg(feature = "git")]
+fn merge_editor_keys_move_decide_undo_and_close() {
+    let (dir, mut app) = conflicted_merge("merge-editor-keys");
+    app.run_action("git.merge_editor");
+    let selected = |app: &App| app.git_merge.as_ref().unwrap().selected;
+    assert_eq!(selected(&app), Some(2), "the conflict is highlighted first");
+    app.on_key(key('n'));
+    assert_eq!(selected(&app), Some(4));
+    app.on_key(key('p'));
+    app.on_key(keycode(KeyCode::Up));
+    assert_eq!(selected(&app), Some(0));
+    app.on_key(func(7));
+    app.on_key(keycode(KeyCode::Down));
+    assert_eq!(selected(&app), Some(4));
+    app.on_key(key('p'));
+    for (k, expect) in [
+        (key('b'), "one\ntwo\nthree\nfour-yours\nfour-theirs\n"),
+        (key('i'), "one\ntwo\nthree\nfour\n"),
+        (keycode(KeyCode::Right), "one\ntwo\nthree\nfour-yours\n"),
+    ] {
+        app.on_key(k);
+        assert!(
+            app.git_merge.as_ref().unwrap().result().starts_with(expect),
+            "{expect}"
+        );
+        app.on_key(key('u'));
+        assert_eq!(app.git_merge.as_ref().unwrap().conflicts_left(), 1);
+    }
+    app.on_key(esc());
+    assert!(app.git_merge.is_none());
+    assert_eq!(app.status, t!("status.git_merge_closed").to_string());
+    assert_eq!(unmerged(&dir).trim(), "f.txt", "closing changes nothing");
+
+    // An edited buffer is not replaced under the user.
+    app.on_key(key('x'));
+    app.run_action("git.merge_editor");
+    assert!(app.git_merge.is_none());
+    assert_eq!(
+        app.status,
+        t!("status.git_merge_dirty", path = "f.txt").to_string()
+    );
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+#[cfg(feature = "git")]
+fn merge_editor_reads_markers_when_git_has_no_stages() {
+    let dir = unique_dir("merge-editor-markers");
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(&dir).unwrap();
+    let dir = dir.canonicalize().unwrap();
+    init_git_repo(&dir, "Test");
+    fs::write(dir.join("plain.txt"), "nothing\n").unwrap();
+    fs::write(dir.join("m.txt"), TWO_CONFLICTS).unwrap();
+    commit_all(&dir, "seed");
+    let mut app = app_at(&dir);
+    app.refresh_git();
+    app.open_initial(&dir.join("plain.txt"));
+    app.run_action("git.merge_editor");
+    assert!(app.git_merge.is_none());
+    assert_eq!(app.status, t!("status.no_conflict").to_string());
+
+    app.open_initial(&dir.join("m.txt"));
+    app.run_action("git.merge_editor");
+    let m = app.git_merge.as_ref().expect("opened from the markers");
+    assert!(!m.has_base);
+    assert_eq!(m.conflicts_left(), 2);
+    app.on_key(key('v'));
+    assert_eq!(app.status, t!("status.git_merge_no_base").to_string());
+    app.on_key(key('o'));
+    app.on_key(key('n'));
+    app.on_key(key('t'));
+    app.on_key(ctrl('s'));
+    assert!(app.git_merge.is_none());
+    let saved = fs::read_to_string(dir.join("m.txt")).unwrap();
+    assert!(
+        saved.contains("ours1") && saved.contains("theirs2"),
+        "{saved}"
+    );
+    assert!(
+        !saved.contains("theirs1") && !saved.contains("<<<<<<<"),
+        "{saved}"
+    );
+    let _ = fs::remove_dir_all(&dir);
+}

@@ -489,6 +489,16 @@ const GO_BOOKMARKS: &[Item] = &[
     Item::leaf("menu.item.edit.bookmark_next", "bookmark.next", ""),
     Item::leaf("menu.item.edit.bookmark_prev", "bookmark.prev", ""),
     Item::leaf("menu.item.edit.bookmark_list", "bookmark.list", ""),
+    Item::leaf(
+        "menu.item.edit.bookmark_toggle_mnemonic",
+        "bookmark.toggle_mnemonic",
+        "",
+    ),
+    Item::leaf(
+        "menu.item.edit.bookmark_goto_mnemonic",
+        "bookmark.goto_mnemonic",
+        "",
+    ),
 ];
 
 /// Go → Word: start/end/next/previous/Nth word.
@@ -1978,6 +1988,7 @@ const GIT: &[Item] = &[
     SEP,
     Item::leaf("menu.item.git.conflict_next", "git.conflict_next", ""),
     Item::leaf("menu.item.git.conflict_list", "git.conflict_list", ""),
+    Item::leaf("menu.item.git.merge_editor", "git.merge_editor", ""),
     Item::sub("menu.item.git.resolve", GIT_RESOLVE),
     SEP,
     Item::leaf("menu.item.git.amend", "git.amend", ""),

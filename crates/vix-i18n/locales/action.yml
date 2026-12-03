@@ -5,6 +5,38 @@ _version: 2
 # Action title catalog (T147) — titles for run_action ids with no menu leaf
 # of their own. See crates/vix-action-catalog.
 # ---------------------------------------------------------------------------
+action.bookmark_goto_mnemonic:
+  en: "Go to Bookmark %{mnemonic}"
+  es: "Ir al marcador %{mnemonic}"
+  fr: "Aller au signet %{mnemonic}"
+  de: "Zu Lesezeichen %{mnemonic} springen"
+  cy: "Mynd i Nod Tudalen %{mnemonic}"
+  ga: "Téigh go Leabharmharc %{mnemonic}"
+  gd: "Rach gu Comharra-leabhair %{mnemonic}"
+  pl: "Przejdź do zakładki %{mnemonic}"
+  pt: "Ir para o marcador %{mnemonic}"
+  ru: "Перейти к закладке %{mnemonic}"
+  ar: "الانتقال إلى الإشارة المرجعية %{mnemonic}"
+  hi: "बुकमार्क %{mnemonic} पर जाएँ"
+  bn: "বুকমার্ক %{mnemonic}-এ যান"
+  zh: "转到书签 %{mnemonic}"
+  ja: "ブックマーク %{mnemonic} へ移動"
+action.bookmark_toggle_mnemonic:
+  en: "Toggle Bookmark %{mnemonic}"
+  es: "Alternar marcador %{mnemonic}"
+  fr: "Basculer le signet %{mnemonic}"
+  de: "Lesezeichen %{mnemonic} umschalten"
+  cy: "Toglo Nod Tudalen %{mnemonic}"
+  ga: "Scoránaigh Leabharmharc %{mnemonic}"
+  gd: "Toglaich Comharra-leabhair %{mnemonic}"
+  pl: "Przełącz zakładkę %{mnemonic}"
+  pt: "Alternar marcador %{mnemonic}"
+  ru: "Переключить закладку %{mnemonic}"
+  ar: "تبديل الإشارة المرجعية %{mnemonic}"
+  hi: "बुकमार्क %{mnemonic} टॉगल करें"
+  bn: "বুকমার্ক %{mnemonic} টগল করুন"
+  zh: "切换书签 %{mnemonic}"
+  ja: "ブックマーク %{mnemonic} を切り替え"
 action.add_tab:
   en: "New Tab"
   es: "Nueva pestaña"

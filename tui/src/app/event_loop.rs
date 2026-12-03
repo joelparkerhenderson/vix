@@ -67,6 +67,8 @@ impl App {
         // workspace (if enabled).
         // Debugger breakpoints come back whatever was opened (T617).
         self.restore_breakpoints();
+        // So do the bookmarks and their mnemonics (T936).
+        self.restore_bookmarks();
         if cli.tutor {
             self.open_tutor();
         } else if cli.files.is_empty() {
@@ -125,6 +127,8 @@ impl App {
         // Drain language-server messages (diagnostics, hover/definition/completion
         // responses) and sync the active document.
         self.poll_lsp();
+        // A cleanup before commit whose language-server step timed out (T938).
+        self.poll_commit_cleanup();
         // Inline ghost text (T618): debounce, request and collect.
         self.poll_ghost();
         // Code lenses (T726): notice edits, refresh when due, resolve visible.
@@ -192,6 +196,7 @@ impl App {
             || self.ai_replace_running()
             || self.dashboard_loading()
             || self.lsp_busy()
+            || self.commit_cleanup_pending()
             || self.pomodoro_running()
             || self.terminal_running()
             || self.dap_busy()

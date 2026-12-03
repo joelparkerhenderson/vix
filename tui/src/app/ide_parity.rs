@@ -148,6 +148,10 @@ pub(crate) enum CodeActionIntent {
     Organize,
     /// Code cleanup's language-server step: same as organize, then a summary.
     Cleanup,
+    /// The cleanup before commit (T938): organize the imports of the file it
+    /// is on, then move on to that file's formatting.
+    #[cfg(feature = "git")]
+    CommitCleanup,
 }
 
 impl CodeActionIntent {
@@ -157,6 +161,8 @@ impl CodeActionIntent {
             Self::Menu => &[],
             Self::Refactor => &["refactor"],
             Self::Organize | Self::Cleanup => &["source.organizeImports"],
+            #[cfg(feature = "git")]
+            Self::CommitCleanup => &["source.organizeImports"],
         }
     }
 }
@@ -615,13 +621,18 @@ impl App {
                     None => t!("status.organize_none").to_string(),
                 };
             }
+            #[cfg(feature = "git")]
+            CodeActionIntent::CommitCleanup => self.commit_cleanup_code_actions(actions),
         }
     }
 
     /// Apply the first action that carries an edit. `None` when there are no
     /// actions, `Some(false)` when none had an inline edit (command-only),
     /// `Some(true)` when an edit was applied.
-    fn apply_first_edit(&mut self, actions: Vec<crate::lsp::CodeAction>) -> Option<bool> {
+    pub(super) fn apply_first_edit(
+        &mut self,
+        actions: Vec<crate::lsp::CodeAction>,
+    ) -> Option<bool> {
         if actions.is_empty() {
             return None;
         }

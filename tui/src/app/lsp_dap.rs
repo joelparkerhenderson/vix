@@ -967,6 +967,8 @@ impl App {
             self.write_active_to_disk();
             self.editor.active = active;
         }
+        // A cleanup before commit (T938) waiting on this file's formatting.
+        self.commit_cleanup_formatted(path);
     }
 
     /// An edit-returning LSP reply for `path` arrived after the document
@@ -978,6 +980,8 @@ impl App {
             self.format_save_pending = None;
         }
         self.status = t!("status.lsp_edits_stale").to_string();
+        // A cleanup before commit (T938) commits the file unformatted.
+        self.commit_cleanup_formatted(path);
     }
 
     /// Jump to the next (`forward`) or previous diagnostic ("issue") in the active
