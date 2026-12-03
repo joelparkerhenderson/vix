@@ -304,6 +304,7 @@ RUSTDOCFLAGS
 dtolnay
 Swatinem
 catthehacker
+cachix
 curlimages
 lychee
 retarget
