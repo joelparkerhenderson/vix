@@ -291,10 +291,11 @@ pub fn run() -> io::Result<()> {
     app.terminal_caps = crate::term_caps::TerminalCaps::from_process_env();
 
     // The terminal goes into raw mode before `App::start` opens anything: an
-    // image or PDF named on the command line runs the graphics probe, whose
-    // query thread puts back the terminal mode it found when it finishes. If
-    // that were cooked mode (a terminal slow to answer, or tmux with no outer
-    // terminal), every key would echo and none would reach Vix.
+    // image or PDF named on the command line runs the graphics probe, which
+    // needs raw mode to read the answer. The library's probe (still used on
+    // Windows) puts back the terminal mode it found from a thread when it
+    // finishes; if that were cooked mode, every key would echo and none would
+    // reach Vix.
     let mut terminal = ratatui::init();
     // Wrap ratatui's panic hook so the extra terminal modes Vix turns on below
     // (hover mouse, mouse capture, bracketed paste, focus change, kitty
@@ -393,17 +394,27 @@ fn finish_profiler(profiler: Option<&Profiler>) {
 }
 
 /// Ask the terminal which image protocol it speaks (kitty, iTerm2, Sixel, or
-/// half blocks) and its cell size, for [`App::image_probe`]. The timeout is
-/// short (the library's default is 2 s) so a terminal that never answers
-/// the queries costs at most a quarter second, once.
-#[cfg(feature = "image")]
+/// half blocks) and its cell size, for [`App::image_probe`]. On Unix the
+/// answer is read on this thread from the event loop's own input, so a
+/// terminal that never answers leaves nothing reading the terminal once the
+/// probe gives up (`crate::graphics_probe`, T935); a terminal that goes
+/// quiet costs at most a quarter second, once.
+#[cfg(all(unix, feature = "image"))]
+fn probe_terminal_graphics() -> Option<ratatui_image::picker::Picker> {
+    crate::graphics_probe::probe()
+}
+
+/// Ask the terminal which image protocol it speaks, for [`App::image_probe`],
+/// through the library's own query (Windows: its console input is not a file
+/// descriptor to poll). The timeout is short (the library's default is 2 s).
+#[cfg(all(not(unix), feature = "image"))]
 fn probe_terminal_graphics() -> Option<ratatui_image::picker::Picker> {
     ratatui_image::picker::Picker::from_query_stdio_with_options(graphics_query_options()).ok()
 }
 
 /// The options [`probe_terminal_graphics`] queries the terminal with: the
 /// library's defaults with a 250 ms timeout.
-#[cfg(feature = "image")]
+#[cfg(all(not(unix), feature = "image"))]
 fn graphics_query_options() -> ratatui_image::picker::cap_parser::QueryStdioOptions {
     ratatui_image::picker::cap_parser::QueryStdioOptions {
         timeout: Duration::from_millis(250),
@@ -1040,8 +1051,10 @@ mod tests {
             );
             assert_eq!(background_from(None, None), None);
         }
-        #[cfg(feature = "image")]
+        #[cfg(all(not(unix), feature = "image"))]
         assert_eq!(graphics_query_options().timeout, Duration::from_millis(250));
+        #[cfg(all(unix, feature = "image"))]
+        assert_eq!(crate::graphics_probe::QUIET, Duration::from_millis(250));
         // `run_early_modes` handles `--version` and `--version --json`.
         assert!(run_early_modes(&cli(&["--version"])));
         assert!(run_early_modes(&cli(&["--version", "--json"])));
