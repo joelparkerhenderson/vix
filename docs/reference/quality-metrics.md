@@ -24,13 +24,13 @@ Every other number (crates, tests, keys, allowlist entries) is exact.
 | Workspace crates (`tui/` and `crates/`) | 149 |
 | Desktop GUI crates (`gui/`) | 7 |
 | Lines of Rust in `src/` | 384,000 |
-| Lines of Rust in `tests/` | 73,000 |
+| Lines of Rust in `tests/` | 74,000 |
 | Lines of Rust elsewhere (`benches/`, `examples/`, `build.rs`) | 6,000 |
-| Test functions (`#[test]`, `#[tokio::test]`) | 7,793 |
+| Test functions (`#[test]`, `#[tokio::test]`) | 7,807 |
 | Property tests (`#[test]` in `proptest!`) | 135 in 61 blocks |
 | Fuzz targets (`fuzz/fuzz_targets/`) | 29 |
 | Criterion benchmark files (`benches/`) | 15 |
-| Ignored tests (`#[ignore]`) | 8 (none in flaky quarantine) |
+| Ignored tests (`#[ignore]`) | 10 (none in flaky quarantine) |
 | Lint suppressions in `src/` (`allow`/`expect` attributes) | 202 |
 | Translation keys (`crates/vix-i18n/locales/`) | 4,397 in 12 files |
 | Requirements marked `Untested:` in specs (T920) | 0 |
@@ -194,8 +194,8 @@ file of the crate, property tests included.
 | `vix-list-state` | 300 | 0 | 17 | 0 | 0 |
 | `vix-locale-model` | 300 | 0 | 6 | 0 | 0 |
 | `vix-lorem` | 100 | 0 | 3 | 0 | 0 |
-| `vix-lsp` | 7,100 | 0 | 116 | 0 | 0 |
-| `vix-lsp-core` | 5,400 | 300 | 120 | 2 | 0 |
+| `vix-lsp` | 7,300 | 0 | 117 | 0 | 0 |
+| `vix-lsp-core` | 5,400 | 300 | 121 | 2 | 0 |
 | `vix-macros` | 400 | 0 | 4 | 0 | 0 |
 | `vix-markdown-preview` | 500 | 0 | 13 | 0 | 0 |
 | `vix-matrix-protocol` | 1,100 | 400 | 19 | 4 | 0 |
@@ -232,7 +232,7 @@ file of the crate, property tests included.
 | `vix-tags` | 500 | 0 | 14 | 1 | 0 |
 | `vix-tasks` | 8,300 | 600 | 185 | 10 | 0 |
 | `vix-terminal` | 2,200 | 0 | 38 | 0 | 0 |
-| `vix-test-runner` | 1,000 | 0 | 18 | 0 | 0 |
+| `vix-test-runner` | 1,500 | 0 | 23 | 0 | 0 |
 | `vix-text-information-panel` | 300 | 0 | 6 | 0 | 0 |
 | `vix-textops` | 2,000 | 0 | 51 | 4 | 0 |
 | `vix-theme` | 600 | 0 | 14 | 0 | 0 |
@@ -240,7 +240,7 @@ file of the crate, property tests included.
 | `vix-theme-model` | 1,200 | 0 | 13 | 0 | 0 |
 | `vix-time-zone-model` | 2,700 | 0 | 4 | 0 | 0 |
 | `vix-todo-tree` | 500 | 0 | 8 | 0 | 0 |
-| `vix-tui` | 135,100 | 51,600 | 2,996 | 0 | 7 |
+| `vix-tui` | 135,100 | 53,100 | 3,003 | 0 | 9 |
 | `vix-tutor` | 500 | 0 | 14 | 0 | 0 |
 | `vix-undo-store` | 1,100 | 0 | 17 | 0 | 0 |
 | `vix-undo-tree-panel` | 500 | 0 | 7 | 0 | 0 |

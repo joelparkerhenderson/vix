@@ -50,6 +50,10 @@ mod im;
 mod keybindings;
 mod keymaps;
 mod large_file;
+// The language smoke (T902, T903): real servers, toolchains and adapters,
+// every test ignored but one that checks its data files.
+#[cfg(all(unix, feature = "lsp", feature = "dap", feature = "tasks"))]
+mod lang_smoke;
 mod lsp;
 mod lsp_file_ops;
 mod mcp;

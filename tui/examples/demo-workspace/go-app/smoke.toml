@@ -1,0 +1,35 @@
+# What the language smoke expects from this fixture (T902, T903; see
+# tui/tests/fixtures/language-tools.toml for the pinned tools). People change
+# it when the fixture changes, never to make a run pass. A position is
+# file:line:column, 1-based, the column counted in characters as the status
+# line shows it; several sit after an emoji (two UTF-16 units, one character),
+# so a client that sends the wrong column fails them.
+language = "go"
+language_id = "go"
+extensions = ["go"]
+
+[lsp]
+open = ["stats.go", "main.go", "stats_test.go"]
+# A diagnostic on this line means the server has analyzed the package.
+ready = "main.go:9"
+completion = { at = "stats_test.go:9:29", expect = ["Words", "Letters"] }
+hover = { at = "stats_test.go:9:29", expect = "Words is the number of words." }
+definition = { at = "stats_test.go:9:29", expect = "stats.go:11:2" }
+dependency_definition = { at = "stats.go:18:21", expect = "src/strings/strings.go" }
+references = { at = "stats.go:17:7", expect = ["main.go:7", "stats.go:17", "stats_test.go:16", "stats_test.go:9"] }
+quick_fix = { at = "main.go:9:2", diagnostic = "self-assignment", fix = "Remove", expect = ["main.go:9:\t"] }
+rename = { at = "stats.go:17:7", to = "SummaryOf", expect = ["stats.go:16:// SummaryOf counts the words of text: runs of characters between whitespace.", "stats.go:17:func SummaryOf(text string) Summary {", "main.go:7:\tsummary := SummaryOf(text)", "stats_test.go:9:\twords := SummaryOf(\"😀 ok\").Words"] }
+format = { line = "stats.go:19", garbled = "\tletters   :=    0", expect = "\tletters := 0" }
+
+[run]
+# Programs the run needs (each must answer --version or version), a tasks.toml task, and
+# a line of its output.
+requires = ["go"]
+task = "run"
+output = "4 words, 16 letters"
+test_command = "go test -v ./..."
+tests = ["TestMeanLength", "TestOptInFailure", "TestSummarize"]
+failing = "TestOptInFailure"
+failing_at = "stats_test.go:25"
+
+# No [debug] cases yet: the pinned adapter (Delve) serves DAP over TCP only.

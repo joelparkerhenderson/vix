@@ -1,0 +1,9 @@
+# Run -> Debug Target...: debug the word counter with the debug adapter whose
+# adapter_id is "lldb-dap" (a debug_adapters entry in your settings), after
+# the "build" task (crates/vix-tasks/spec/index.md, Debug targets).
+
+[[debug]]
+name = "wordcount"
+adapter = "lldb-dap"
+before = ["build"]
+program = "build/wordcount"

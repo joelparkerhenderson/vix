@@ -1,0 +1,43 @@
+# What the language smoke expects from this fixture (T902, T903; see
+# tui/tests/fixtures/language-tools.toml for the pinned tools). People change
+# it when the fixture changes, never to make a run pass. A position is
+# file:line:column, 1-based, the column counted in characters as the status
+# line shows it; several sit after an emoji (two UTF-16 units, one character),
+# so a client that sends the wrong column fails them.
+language = "c"
+language_id = "c"
+extensions = ["c", "h"]
+
+[lsp]
+open = ["stats.c", "stats.h", "test_stats.c"]
+# A diagnostic on this line means the server has parsed the file.
+ready = "stats.c:26"
+completion = { at = "test_stats.c:19:35", expect = ["words", "letters"] }
+hover = { at = "test_stats.c:19:35", expect = "The number of words." }
+definition = { at = "test_stats.c:19:35", expect = "stats.h:9:9" }
+dependency_definition = { at = "stats.c:10:15", expect = "_ctype.h" }
+references = { at = "stats.h:14:17", expect = ["stats.c:6", "stats.h:14", "test_stats.c:19", "test_stats.c:24"] }
+quick_fix = { at = "stats.c:26:9", diagnostic = "extraneous parentheses", fix = "remove extraneous parentheses", expect = ["stats.c:26:    if (s.words == 0) {"] }
+rename = { at = "stats.h:14:17", to = "summary_of", expect = ["stats.h:14:struct summary summary_of(const char *text);", "stats.c:6:struct summary summary_of(const char *text) {", "test_stats.c:19:    int words = summary_of(\"😀 ok\").words;"] }
+format = { line = "stats.c:7", garbled = "    struct summary s={0,0};", expect = "    struct summary s = {0, 0};" }
+
+[run]
+# Programs the run needs (each must answer --version or version), a tasks.toml task, and
+# a line of its output.
+requires = ["cmake", "ctest", "cc"]
+task = "run"
+output = "9 words"
+test_command = "ctest --test-dir build --output-on-failure"
+tests = ["counts_words", "mean_length_of_two_words", "opt_in_failure"]
+failing = "opt_in_failure"
+failing_at = "test_stats.c:28"
+
+[debug]
+# A .vix/run.toml debug target, started with the pinned adapter.
+target = "wordcount"
+breakpoint = "wordcount.c:24"
+frame = "main"
+variable = "text"
+evaluate = { expression = "count_words(text)", expect = "9" }
+step_over = 25
+output = "9 words"

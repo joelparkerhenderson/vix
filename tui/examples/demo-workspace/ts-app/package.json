@@ -1,0 +1,10 @@
+{
+  "name": "demo-ts-app",
+  "private": true,
+  "type": "module",
+  "description": "The TypeScript app of the demo workspace; runs on Node 23.6 or later, which runs .ts files itself.",
+  "scripts": {
+    "start": "node src/main.ts",
+    "test": "node --test --test-reporter=spec test/"
+  }
+}

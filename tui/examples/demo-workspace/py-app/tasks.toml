@@ -1,0 +1,10 @@
+# Named tasks for Tools -> Tasks... when this directory is the workspace
+# (the language smoke opens it so; crates/vix-tasks/spec/index.md).
+
+[[task]]
+name = "run"
+command = "python3 main.py"
+
+[[task]]
+name = "test"
+command = "python3 -m pytest -v -p no:cacheprovider"

@@ -665,6 +665,17 @@ lifecycle resolution, Run, Test at Point and clangd through the real `App`).
 Code: `vix_tasks::cmake`, `tui/src/app/cmake.rs` (`App::run_cmake_action`),
 `App::resolve_lifecycle`, `ChoicePurpose::Cmake`.
 
+## Language smoke (T903)
+
+Each app of the demo workspace (`tui/examples/demo-workspace/{rust,py,go,c,ts}-app`)
+carries a `tasks.toml` (`run`, `test`, and `build` where there is one) and,
+where a pinned adapter can debug it, a `.vix/run.toml` debug target whose
+`before` is the `build` task. The ignored language smoke runs the `run` task
+from **Tools → Tasks…**, the tests through the Test panel and the debug
+target from **Run → Debug Target…** against the real toolchains, and checks
+the output, the rows and the stops (see [`crates/vix-dap/spec`](../../vix-dap/spec/index.md)
+"Real-adapter smoke (T903)"; `scripts/language-smoke --debug`).
+
 ## Acceptance tests (T813)
 
 The [App acceptance tests](../../../spec/acceptance/index.md) that keep this spec's promises to other

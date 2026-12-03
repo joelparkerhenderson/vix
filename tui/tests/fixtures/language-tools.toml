@@ -1,0 +1,127 @@
+# The language servers and debug adapters the language smoke uses, pinned
+# (T902, T903). `scripts/language-smoke` and the ignored tests in
+# `tui/tests/integration/lang_smoke.rs` read this file; the fixtures they
+# drive are the demo workspace's apps, each with the results it expects in its
+# own `smoke.toml`.
+#
+# One [[tool]] per server or adapter:
+#
+# - `language`: the fixture it serves (rust, python, go, c, typescript).
+# - `kind`: "server" (a language server) or "adapter" (a debug adapter).
+# - `version`: text the version command must print. A tool that prints
+#   another version is skipped with a line saying so (set
+#   VIX_SMOKE_ANY_VERSION=1 to run it anyway, for a trial before re-pinning).
+#   An empty version means not pinned yet: the smoke skips the tool until
+#   someone runs it on the version they pin here.
+# - `candidates`: ways to start it, tried in order; the first that prints the
+#   pinned version is used. `~` is the home directory, and one `*` in a
+#   path tries every match, greatest name first (an editor extension's
+#   bundled copy, say). `env` adds environment variables, expanded the same way.
+# - `version_args` (default ["--version"]) are added to the candidate's
+#   command to print its version; `version_command` replaces that command.
+# - `install`: the hint printed when no candidate starts.
+# - `skip`: a reason the smoke cannot use the tool at all, printed instead
+#   of running it.
+# - `launch` (adapters): arguments every `launch` request carries, as the
+#   `debug_adapters` setting's `launch` table does.
+#
+# People change this file, together with a run on the new version that
+# passed. Never change a version, or an expected result, to make a run pass.
+# Checked on the maintainer's machine 2026-12-02 (macOS 27, arm64).
+
+[[tool]]
+name = "rust-analyzer"
+language = "rust"
+kind = "server"
+version = "0.3.3138"
+install = "rustup component add rust-analyzer, or the server bundled with the VS Code rust-analyzer extension"
+candidates = [
+  { command = ["rust-analyzer"] },
+  { command = ["~/.vscode/extensions/rust-lang.rust-analyzer-*/server/rust-analyzer"] },
+]
+
+[[tool]]
+name = "basedpyright"
+language = "python"
+kind = "server"
+version = ""
+install = "pipx install basedpyright (or npm install -g pyright for pyright-langserver)"
+candidates = [
+  { command = ["basedpyright-langserver", "--stdio"] },
+  { command = ["pyright-langserver", "--stdio"] },
+]
+version_command = ["basedpyright", "--version"]
+
+[[tool]]
+name = "gopls"
+language = "go"
+kind = "server"
+version = "v0.17.1"
+install = "go install golang.org/x/tools/gopls@v0.17.1"
+candidates = [{ command = ["gopls"] }, { command = ["~/go/bin/gopls"] }]
+version_args = ["version"]
+
+[[tool]]
+name = "clangd"
+language = "c"
+kind = "server"
+version = "clangd version 21.0.0"
+install = "Xcode's command line tools (xcode-select --install), or LLVM's clangd"
+candidates = [{ command = ["clangd"] }, { command = ["xcrun", "clangd"] }]
+
+[[tool]]
+name = "typescript-language-server"
+language = "typescript"
+kind = "server"
+version = ""
+install = "npm install -g typescript typescript-language-server"
+candidates = [{ command = ["typescript-language-server", "--stdio"] }]
+
+[[tool]]
+name = "lldb-dap"
+language = "rust"
+kind = "adapter"
+version = "LLVM version 21.0.0"
+install = "Xcode (xcrun lldb-dap), or LLVM's lldb-dap"
+candidates = [{ command = ["lldb-dap"] }, { command = ["xcrun", "lldb-dap"] }]
+
+[[tool]]
+name = "lldb-dap"
+language = "c"
+kind = "adapter"
+version = "LLVM version 21.0.0"
+install = "Xcode (xcrun lldb-dap), or LLVM's lldb-dap"
+candidates = [{ command = ["lldb-dap"] }, { command = ["xcrun", "lldb-dap"] }]
+
+[[tool]]
+name = "debugpy"
+language = "python"
+kind = "adapter"
+version = "1.8.20"
+install = "python3 -m pip install debugpy==1.8.20, or the VS Code Python Debugger extension"
+candidates = [
+  { command = ["python3", "-m", "debugpy.adapter"] },
+  { command = ["python3", "-m", "debugpy.adapter"], env = { PYTHONPATH = "~/.vscode/extensions/ms-python.debugpy-*/bundled/libs" } },
+]
+version_command = ["python3", "-c", "import debugpy; print(debugpy.__version__)"]
+# Program output as DAP output events, not a terminal Vix would have to open.
+launch = { console = "internalConsole" }
+
+[[tool]]
+name = "delve"
+language = "go"
+kind = "adapter"
+version = ""
+install = "go install github.com/go-delve/delve/cmd/dlv@latest"
+skip = "dlv dap serves the Debug Adapter Protocol on a TCP port only, and Vix starts adapters over stdio (crates/vix-dap/spec, Remote workspaces)"
+candidates = [{ command = ["dlv", "dap"] }]
+version_args = ["version"]
+
+[[tool]]
+name = "js-debug"
+language = "typescript"
+kind = "adapter"
+version = ""
+install = "the js-debug-dap release of microsoft/vscode-js-debug"
+skip = "js-debug's dapDebugServer serves the Debug Adapter Protocol on a TCP port only, and Vix starts adapters over stdio (crates/vix-dap/spec, Remote workspaces)"
+candidates = [{ command = ["node", "dapDebugServer.js"] }]
