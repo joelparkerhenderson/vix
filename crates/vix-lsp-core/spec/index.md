@@ -72,7 +72,10 @@ path, its notification against the new one. `FileOp` names the methods and
 capability keys; `file_operation_params` builds the `files` array.
 `parse_registrations`/`parse_unregistrations`/`parse_watchers` decode
 `client/registerCapability` and `client/unregisterCapability`;
-`Watcher::covers` says whether a file is one a watcher's glob names, and
+`Watcher::covers` says whether a file is one a watcher's glob names;
+`WatchMatcher` holds every registered watcher with the workspace roots as one
+owned value (`covers`, `roots`), so the host can hand a scan to a worker
+thread (T830; `file_ops::tests::watch_matcher_covers_what_its_watchers_cover`); and
 `scan_watched`/`diff_snapshots` are the bounded recursive scan: it visits at
 most `SCAN_MAX_ENTRIES` (10 000) directory entries, descends at most
 `SCAN_MAX_DEPTH` (16) levels, reads each directory in sorted order, follows no

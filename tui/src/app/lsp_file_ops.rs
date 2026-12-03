@@ -3,7 +3,9 @@
 //! creates and deletes first ask servers for their `will*Files` edits (held
 //! for at most [`FILE_OP_WAIT`]), then tell them with `did*Files`; and a
 //! bounded recursive scan lets servers' registered `**/*.x` file watchers see
-//! files nobody has open.
+//! files nobody has open. The scan walks the tree on a worker thread
+//! (T830): the event loop starts it and picks up its changes on a later
+//! poll, so a large workspace never stalls a frame.
 //!
 //! One operation can be held at a time. While it waits, the work that would
 //! follow is parked as a [`FileOpCont`] and run when the last server has
@@ -25,10 +27,11 @@
 use crate::geo::{Geo, later};
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
+use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
 use crate::lsp_core::file_ops::{
-    self, FileChangeType, FileOp, FileOpItem, WatchSnapshot, diff_snapshots,
+    self, FileChangeType, FileOp, FileOpItem, WatchMatcher, WatchSnapshot, diff_snapshots,
 };
 
 use super::App;
@@ -38,7 +41,7 @@ use super::dir_edit::DirEditConfirm;
 /// before going ahead anyway.
 const FILE_OP_WAIT: Duration = Duration::from_secs(3);
 
-/// How often the recursive watcher scan runs.
+/// How long after one recursive watcher scan lands the next one starts.
 const SCAN_EVERY: Duration = Duration::from_secs(3);
 
 /// How many subproject directories have their manifests stat'ed on each
@@ -80,8 +83,12 @@ pub(crate) struct PendingFileOp {
 pub(crate) struct WatchState {
     /// When the next scan is due; `None` until the first.
     next_scan: Option<Instant>,
-    /// The covered files the last scan found.
+    /// The covered files the last scan found; taken by a scan in flight,
+    /// which compares its walk with it and hands its own back.
     snapshot: Option<WatchSnapshot>,
+    /// A scan running on a worker thread (T830): its new snapshot and the
+    /// changes since the old one arrive here.
+    job: Option<mpsc::Receiver<ScanDone>>,
     /// File changes the host already told servers about itself.
     announced: Vec<(PathBuf, FileChangeType)>,
     /// The directories below the workspace root that hold a watched manifest
@@ -91,6 +98,22 @@ pub(crate) struct WatchState {
     /// Each open file's nearest subproject directory, from the walk up to the
     /// workspace root (T800g, T800c's lookup); looked up once per open file.
     walked: HashMap<PathBuf, Option<PathBuf>>,
+}
+
+/// What a recursive watcher scan on a worker thread hands back.
+pub(crate) type ScanDone = (WatchSnapshot, Vec<(PathBuf, FileChangeType)>);
+
+/// Walk `matcher`'s roots for the files it covers and compare them with
+/// `old` (none: the first scan, which only records the baseline). What the
+/// worker thread runs; a free function so tests can run it on the spot.
+pub(crate) fn rescan(matcher: &WatchMatcher, old: Option<&WatchSnapshot>) -> ScanDone {
+    let new = file_ops::scan_watched(
+        matcher.roots(),
+        &|p| matcher.covers(p),
+        file_ops::SCAN_MAX_ENTRIES,
+    );
+    let found = old.map_or_default(|old| diff_snapshots(old, &new));
+    (new, found)
 }
 
 impl WatchState {
@@ -226,31 +249,66 @@ impl App {
     pub(super) fn reset_watch_scan(&mut self) {
         self.watch_scan.snapshot = None;
         self.watch_scan.next_scan = None;
+        // A scan in flight finishes on its own; nobody reads its answer.
+        self.watch_scan.job = None;
     }
 
     /// Scan the workspace for files servers' registered watchers cover and add
-    /// the created, changed and deleted ones to `events` (T623). Runs at most
-    /// every [`SCAN_EVERY`], visits at most [`file_ops::SCAN_MAX_ENTRIES`]
-    /// directory entries, and its first run only records the baseline.
+    /// the created, changed and deleted ones to `events` (T623). The walk runs
+    /// on a worker thread (T830): this call adds what the last finished scan
+    /// found and, when none is in flight and [`SCAN_EVERY`] has passed since
+    /// the last one landed, starts the next. Each scan visits at most
+    /// [`file_ops::SCAN_MAX_ENTRIES`] directory entries, and the first only
+    /// records the baseline.
     pub(super) fn scan_watched_files(&mut self, events: &mut Vec<(PathBuf, FileChangeType)>) {
+        let matcher = self.lsp.watch_matcher();
+        self.scan_watched_with(matcher, events);
+    }
+
+    /// [`App::scan_watched_files`] with the watchers and roots given.
+    pub(super) fn scan_watched_with(
+        &mut self,
+        matcher: WatchMatcher,
+        events: &mut Vec<(PathBuf, FileChangeType)>,
+    ) {
         let now = Instant::now();
+        if let Some(job) = &self.watch_scan.job {
+            match job.try_recv() {
+                Ok((new, found)) => {
+                    self.watch_scan.job = None;
+                    self.watch_scan.snapshot = Some(new);
+                    self.watch_scan.next_scan = Some(later(now, SCAN_EVERY));
+                    self.add_scan_changes(found, events);
+                }
+                Err(mpsc::TryRecvError::Empty) => {}
+                // The worker died: the next scan records a new baseline.
+                Err(mpsc::TryRecvError::Disconnected) => self.watch_scan.job = None,
+            }
+            return;
+        }
         if self.watch_scan.next_scan.is_some_and(|t| now < t) {
             return;
         }
         self.watch_scan.next_scan = Some(later(now, SCAN_EVERY));
-        let roots = self.lsp.watch_roots();
-        if roots.is_empty() {
+        if matcher.roots().is_empty() {
             return;
         }
-        let lsp = &self.lsp;
-        let new =
-            file_ops::scan_watched(&roots, &|p| lsp.watch_covers(p), file_ops::SCAN_MAX_ENTRIES);
-        let found = self
-            .watch_scan
-            .snapshot
-            .as_ref()
-            .map_or_default(|old| diff_snapshots(old, &new));
-        self.watch_scan.snapshot = Some(new);
+        let old = self.watch_scan.snapshot.take();
+        let (tx, rx) = mpsc::channel();
+        std::thread::spawn(move || {
+            // The App may have reset the scan meanwhile: nobody waits then.
+            let _ = tx.send(rescan(&matcher, old.as_ref()));
+        });
+        self.watch_scan.job = Some(rx);
+    }
+
+    /// Add a finished scan's changes to `events`, leaving out those the host
+    /// already announced itself and paths already there.
+    fn add_scan_changes(
+        &mut self,
+        found: Vec<(PathBuf, FileChangeType)>,
+        events: &mut Vec<(PathBuf, FileChangeType)>,
+    ) {
         for change in found {
             if let Some(i) = self.watch_scan.announced.iter().position(|a| *a == change) {
                 self.watch_scan.announced.remove(i);
@@ -345,6 +403,92 @@ mod tests {
         app.scan_watched_files(&mut events);
         assert_eq!(events.len(), 0);
 
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Run scans until the one in flight lands, adding its changes to `events`.
+    fn land(app: &mut App, matcher: &WatchMatcher, events: &mut Vec<(PathBuf, FileChangeType)>) {
+        let deadline = Instant::now() + Duration::from_secs(20);
+        while app.watch_scan.job.is_some() {
+            assert!(Instant::now() < deadline, "the watcher scan never landed");
+            app.scan_watched_with(matcher.clone(), events);
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    }
+
+    /// The recursive watcher scan walks on a worker thread (T830): the call
+    /// that starts it returns with the walk in flight and nothing installed,
+    /// a later poll picks up its snapshot and changes, a change the host
+    /// announced itself is not repeated, and a reset drops a scan in flight.
+    #[test]
+    fn the_watcher_scan_walks_on_a_worker_and_lands_on_a_later_poll() {
+        use crate::app::cov4::{app_at, temp};
+        let dir = temp("watch-scan-worker");
+        std::fs::create_dir_all(dir.join("deep")).unwrap();
+        std::fs::write(dir.join("deep/old.cfg"), "1").unwrap();
+        std::fs::write(dir.join("deep/note.txt"), "1").unwrap();
+        let mut app = app_at(&dir);
+        let watchers = file_ops::parse_watchers(&serde_json::json!({
+            "watchers": [{"globPattern": "**/*.cfg"}]
+        }));
+        let matcher = WatchMatcher::new(watchers, vec![dir.clone()]);
+
+        let mut events = Vec::new();
+        app.scan_watched_with(matcher.clone(), &mut events);
+        assert!(app.watch_scan.job.is_some(), "the walk is in flight");
+        assert!(app.watch_scan.snapshot.is_none(), "nothing installed yet");
+        land(&mut app, &matcher, &mut events);
+        assert_eq!(
+            app.watch_scan.snapshot.as_ref().map(WatchSnapshot::len),
+            Some(1)
+        );
+        assert!(events.is_empty(), "the first scan is the baseline");
+        // Not due again until SCAN_EVERY after it landed.
+        app.scan_watched_with(matcher.clone(), &mut events);
+        assert!(app.watch_scan.job.is_none());
+
+        std::fs::write(dir.join("deep/new.cfg"), "1").unwrap();
+        std::fs::write(dir.join("deep/new.txt"), "1").unwrap();
+        app.watch_scan.next_scan = None;
+        app.scan_watched_with(matcher.clone(), &mut events);
+        land(&mut app, &matcher, &mut events);
+        assert_eq!(
+            events,
+            vec![(dir.join("deep/new.cfg"), FileChangeType::Created)]
+        );
+
+        events.clear();
+        let gone = (dir.join("deep/old.cfg"), FileChangeType::Deleted);
+        app.watch_scan.announced.push(gone.clone());
+        std::fs::remove_file(&gone.0).unwrap();
+        app.watch_scan.next_scan = None;
+        app.scan_watched_with(matcher.clone(), &mut events);
+        land(&mut app, &matcher, &mut events);
+        assert!(events.is_empty(), "{events:?}");
+        assert_eq!(app.watch_scan.announced, Vec::new());
+
+        app.watch_scan.next_scan = None;
+        app.scan_watched_with(matcher.clone(), &mut events);
+        app.reset_watch_scan();
+        assert!(app.watch_scan.job.is_none());
+        assert!(app.watch_scan.snapshot.is_none());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn rescan_compares_with_the_old_snapshot() {
+        use crate::app::cov4::temp;
+        let dir = temp("watch-rescan");
+        std::fs::write(dir.join("a.cfg"), "1").unwrap();
+        let watchers = file_ops::parse_watchers(&serde_json::json!({
+            "watchers": [{"globPattern": "**/*.cfg"}]
+        }));
+        let matcher = WatchMatcher::new(watchers, vec![dir.clone()]);
+        let (first, found) = rescan(&matcher, None);
+        assert_eq!(found, Vec::new());
+        std::fs::write(dir.join("b.cfg"), "1").unwrap();
+        let (_, found) = rescan(&matcher, Some(&first));
+        assert_eq!(found, vec![(dir.join("b.cfg"), FileChangeType::Created)]);
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

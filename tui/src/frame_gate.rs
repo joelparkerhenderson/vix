@@ -245,6 +245,66 @@ mod tests {
         assert!(frames <= 2, "an idle minute drew {frames} frames");
     }
 
+    /// The cells a frame changed on a test terminal: what ratatui sends the
+    /// real terminal for that frame, since it writes only the cells that
+    /// differ from the last frame (`Buffer::diff`).
+    fn cells_changed(terminal: &mut Terminal<TestBackend>, app: &mut App) -> usize {
+        let before = terminal.backend().buffer().clone();
+        terminal.draw(|f| crate::ui::draw(app, f)).expect("draw");
+        before.diff(terminal.backend().buffer()).len()
+    }
+
+    /// Incremental rendering (T830): a frame sends the terminal only the
+    /// cells that changed. With a 200-line file open on a 100 × 30 screen
+    /// (3,000 cells), the first frame draws the screen, an unchanged frame
+    /// sends nothing, and a typed character or a cursor move sends a small
+    /// part of it: the edited line, the gutter and the status line.
+    #[test]
+    fn a_keystroke_redraws_only_the_cells_it_changed() {
+        use vix_input::{KeyCode, KeyEvent, KeyModifiers};
+        let mut app = ScratchApp::new(Settings::default());
+        let path = app.workspace().join("cells.txt");
+        let text: String = (0..200).fold(String::new(), |mut s, i| {
+            use std::fmt::Write as _;
+            let _ = writeln!(s, "line {i} of the file");
+            s
+        });
+        std::fs::write(&path, text).expect("write");
+        app.open_initial(&path);
+        let mut terminal = Terminal::new(TestBackend::new(100, 30)).expect("test terminal");
+        let screen = 100 * 30;
+        let first = cells_changed(&mut terminal, &mut app);
+        assert!(
+            first > screen / 4,
+            "the first frame draws the screen: {first} cells"
+        );
+        // Let anything deferred after opening land, then the screen is steady.
+        for _ in 0..3 {
+            app.tick();
+            cells_changed(&mut terminal, &mut app);
+        }
+        assert_eq!(
+            cells_changed(&mut terminal, &mut app),
+            0,
+            "an unchanged frame"
+        );
+        app.on_key(KeyEvent::new(KeyCode::Char('x'), KeyModifiers::NONE));
+        app.tick();
+        let typed = cells_changed(&mut terminal, &mut app);
+        app.on_key(KeyEvent::new(KeyCode::Down, KeyModifiers::NONE));
+        app.tick();
+        let moved = cells_changed(&mut terminal, &mut app);
+        assert!(typed > 0 && moved > 0, "typed {typed}, moved {moved}");
+        assert!(
+            typed < screen / 10,
+            "a typed character redrew {typed} of {screen} cells"
+        );
+        assert!(
+            moved < screen / 10,
+            "a cursor move redrew {moved} of {screen} cells"
+        );
+    }
+
     #[test]
     fn what_idle_work_changes_is_drawn() {
         let mut app = ScratchApp::new(Settings::default());
