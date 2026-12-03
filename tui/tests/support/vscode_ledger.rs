@@ -238,7 +238,7 @@ pub fn intellij_coverage(text: &str, keymap: &str) -> String {
         .collect();
     let count = |status: &str| rows.iter().filter(|r| r.get("Status") == status).count();
     format!(
-        "**Parity with `IntelliJ`:** of the {} most-used `IntelliJ` actions in the \
+        "**Parity with `IntelliJ`:** of the {} `IntelliJ` actions in the \
          [upstream parity table](../../{INTELLIJ_TABLE}), {} run from `IntelliJ`'s \
          own key, {} from another key and {} have no key (T926).",
         rows.len(),

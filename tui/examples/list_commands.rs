@@ -194,6 +194,9 @@ fn resolve_title(id: &str) -> (String, &'static str) {
     if let Some(key) = action_catalog::title_key(id) {
         return (t!(key).to_string(), "Catalog");
     }
+    if let Some((key, mnemonic)) = action_catalog::dynamic_title_key(id) {
+        return (t!(key, mnemonic = mnemonic).to_string(), "Catalog");
+    }
     if let Some(&(label_key, _)) = COMMANDS.iter().find(|(_, action)| *action == id) {
         return (t!(label_key).to_string(), "Palette");
     }

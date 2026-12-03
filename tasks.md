@@ -11878,6 +11878,52 @@ Tests that failed a full gate and passed alone; each is hunted to its cause
   `vix` draws no frames), load 56 to 67: 120 of 120. Specs: [editor](crates/vix-editor/spec/index.md#the-graphics-probe-t935),
   [PDF](crates/vix-editor/spec/pdf/index.md), [test](spec/test/index.md#end-to-end-tests-wait-on-a-signal-t928).)
 
+## Run PARITY: partial rows of the IDE parity ledger (T905)
+
+The `partial` rows of [the IDE parity ledger](spec/ide-parity/index.md),
+one task each, after the maintainer's "go" on the research recommendations
+([VSRustium](spec/lessons/vsrustium/index.md),
+[OpenIDEA](spec/lessons/openidea/index.md),
+[IntelliJ](spec/lessons/intellij/index.md)).
+
+- [x] **T936 — Bookmark mnemonics, as in IntelliJ (IDE-9).** Toggle Bookmark
+  with Mnemonic (a digit 0–9 or a letter A–Z per bookmark), Go to Bookmark
+  by mnemonic, Show Bookmarks lists them with their mnemonics, and the
+  mnemonics persist with the bookmarks in the session. Actions in the
+  palette and **Go → Bookmarks**, 15 locales, IntelliJ's keys bound where
+  nothing in Vix conflicts (what stays unbound recorded), the upstream
+  table's rows, tests for toggle, set, replace, jump and persistence; flip
+  IDE-9 to covered. (Done: new
+  `tui/src/app/bookmarks.rs` (the existing toggle, next, previous and list
+  moved there) with `bookmark.toggle_mnemonic` and `bookmark.goto_mnemonic`
+  (one-key prompts, new `PromptKind::BookmarkMnemonic`/`BookmarkGoto`) and
+  the dynamic `bookmark.goto:<c>`/`bookmark.toggle:<c>` (new
+  `DYNAMIC_PREFIXES`, titled "Go to Bookmark 3" through
+  `vix_action_catalog::dynamic_title_key`). Setting a mnemonic another
+  bookmark holds moves it, as IntelliJ does; the same mnemonic on its own
+  line removes the bookmark. Location lists show `[A] file:line` and jump
+  on a typed mnemonic. Bookmarks were not saved at all before; they are
+  now a `bookmarks` key beside the sessions in `session.toml`
+  (`vix_session::BookmarkRecord`, `Session::bookmarks`/`record_bookmarks`
+  and their `_from`/`_to` forms; not a `WorkspaceSession` field, which
+  the published 3.x API fixes), restored at startup and on a workspace
+  switch, never wiped by a run that did not read them back. Keys,
+  checked against intellij-community `dbf3592016dc`: `intellij-windows`
+  `F11`, `C-F11`, `S-F11`; `intellij-macos` `A-F3`, `C-F3`; both
+  `C-<digit>` (GotoBookmarkN) and `C-S-<digit>` (ToggleBookmarkN).
+  Left unbound: `7` in both (`C-7` is the Comment alias of `Ctrl+/`),
+  and macOS `F3` (ToggleBookmark; Find Next in every Vix keymap). 42 new
+  upstream rows; the generated IntelliJ coverage line now reads "of the 81
+  IntelliJ actions" (Windows 41 same, macOS 42). Tests:
+  `tui/src/app/bookmarks/tests.rs` (5: set/replace/move/toggle off, go to
+  and the per-mnemonic actions, the list, session save and restart with
+  workspace switches, the IntelliJ keys), two in `vix-session`, and the
+  `[A]` label in `ui::choosers`. Specs: [navigation](spec/navigation/index.md#bookmarks),
+  [session](crates/vix-session/spec/index.md#bookmarks-t936),
+  [keybindings](crates/vix-keybindings/spec/index.md),
+  [upstream table](crates/vix-keymap-model/spec/upstream/index.md);
+  IDE-9 is covered.)
+
 ## Ideas backlog (unscoped)
 
 Bigger or more speculative than the tasks above — not yet sized, not yet
