@@ -6595,6 +6595,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "vix-edit-plan"
+version = "3.1.0"
+dependencies = [
+ "proptest",
+]
+
+[[package]]
 name = "vix-edit-sql"
 version = "3.1.0"
 dependencies = [
@@ -7450,6 +7457,7 @@ dependencies = [
  "vix-doctor",
  "vix-edit-bytes",
  "vix-edit-outline",
+ "vix-edit-plan",
  "vix-edit-sql",
  "vix-edit-table",
  "vix-edit-value",

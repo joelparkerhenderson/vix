@@ -357,7 +357,7 @@ jobs:
       - name: cargo semver-checks
         # A crate with no crates.io release yet has no baseline to compare
         # against: add `--exclude <crate>` until its first publish.
-        run: cargo semver-checks --workspace
+        run: cargo semver-checks --workspace --exclude vix-edit-plan
 
   # Broken-link gate for the docs (T002, spec/ci/index.md). The offline pass
   # only walks local files (deterministic, no network) and is part of the

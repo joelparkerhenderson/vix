@@ -777,6 +777,14 @@ Positions in every one of these edits are in the server's negotiated position
 encoding (see "Position encoding"), so an edit after a non-ASCII character
 lands on the right character.
 
+**One plan type (T923).** Every one of these edits is built as an
+[`EditPlan`](../../vix-edit-plan/spec/index.md) (`App::lsp_edit_plan`): one
+ranged change per file, in the negotiated encoding, bound to a fingerprint of
+the text Vix has for that file when the plan is made, and applied by the App's
+one apply path (`App::apply_plan`), which skips a file whose text changed
+since. A previewed edit keeps its plan, so applying it acts on exactly what was
+reviewed.
+
 ## Remote workspaces (T710, T716)
 
 Servers start through the workspace authority (`vix_authority::current().command`),

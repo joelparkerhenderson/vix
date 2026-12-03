@@ -1,7 +1,7 @@
 {
   "$schema": "https://llmstxt.org/llms.json",
   "name": "Vix",
-  "summary": "Vix is a keyboard-friendly terminal text editor (a \"Simple Terminal Rust IDE\") built on ratatui: a thin App shell (package vix-tui in tui/, building the vix command) over 148 focused vix-* member crates in a Cargo workspace (edition 2024), with desktop GUIs in gui/.",
+  "summary": "Vix is a keyboard-friendly terminal text editor (a \"Simple Terminal Rust IDE\") built on ratatui: a thin App shell (package vix-tui in tui/, building the vix command) over 149 focused vix-* member crates in a Cargo workspace (edition 2024), with desktop GUIs in gui/.",
   "description": "Development is specification-driven: each crate owns a spec at crates/<crate>/spec/index.md; cross-cutting and app-level specs live under spec/. When behavior and spec disagree, decide which is correct and make them match. AGENTS.md is the canonical entry point for both human and AI contributors — read it first. The workspace version is 2.0.2 (released 2026-11-07).",
   "repository": "https://github.com/vixide/vix",
   "version": "2.0.2",

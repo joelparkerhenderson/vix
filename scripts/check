@@ -364,7 +364,7 @@ main_target=${CARGO_TARGET_DIR:-$(pwd)/target}
 # worktree and kept warm; removing the worktree removes them. Crate sources come
 # from cargo's own registry cache, which is shared and safe under its lock.
 semver_target=${VIX_SEMVER_TARGET:-$(pwd)/target.semver}
-semver_excludes=""
+semver_excludes="--exclude vix-edit-plan"
 
 # Run cargo-semver-checks on the whole workspace (minus the crates that have no
 # release yet) or, with --scope changed, only on the changed crates and their
