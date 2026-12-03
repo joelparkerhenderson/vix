@@ -278,6 +278,66 @@ crate names is read-only or a listed writer), and
 over and over beside 150 `git add` runs, none failing (17 of 150 failed
 with the variable removed).
 
+## The racily clean index of a fresh clone (T933)
+
+A status without optional locks also never saves what it learned about the
+files. In a fresh clone most files are no older than the index itself (by
+the second, git's rule when it is built without nanosecond timestamps, as on
+macOS), so git cannot trust their stat data and hashes every one of them on
+every status: on a 7,450-file repository about 1 s of CPU and an 84 MiB
+peak per launch, forever, until the user runs a plain `git status`.
+
+So the first status, `is_dirty` or `status_in` for a repository in a
+session (`refresh_index_once`, keyed by its top level) first refreshes such
+an index, once, whatever the outcome:
+
+1. **Only locally, only when worth it.** Nothing happens under a remote
+   authority, in split-index mode (`rev-parse --shared-index-path`), when
+   `index.lock` exists, or when fewer than `REFRESH_MIN_RACY_ENTRIES`
+   (1,000) entries and `REFRESH_MIN_RACY_BYTES` (16 MiB) of files are
+   racily clean (`racy_entries`, from `git ls-files --debug`: an entry
+   whose recorded mtime second is not older than the index's; about 10 ms
+   on this repository). Below that, hashing costs a status milliseconds.
+2. **Hash without the lock.** The index is copied beside itself with its
+   modification time kept (a newer copy would hide the racy entries from
+   git, which would then write their stat data unchecked; the refresh stops
+   if the time cannot be kept), and
+   `GIT_INDEX_FILE=<copy> git update-index -q --refresh --force-write-index`
+   hashes them there and smudges whatever it cannot vouch for. The user's
+   index and its lock are not touched while git works.
+3. **Install the way git does.** `index.lock` is created exclusively (an
+   existing lock means a git command is writing: give up), the refreshed
+   copy is written into it with the index's permissions, the index is
+   compared byte for byte with the copy that was refreshed (a difference
+   means the user's git wrote meanwhile: give up, theirs wins), and the lock
+   is renamed over the index. Every other way out removes our lock.
+
+Why not `git update-index --refresh` on the index itself, or one status with
+optional locks: either holds `index.lock` for the whole hash (about a second
+at launch on the large repository), and a `git add` the user starts then
+fails. Here the lock is held only to write and compare one file, once per
+repository per session, and only for an index that needs it; a lock failure
+is silent and never retried. The guarantee of T800b stands:
+`status_never_makes_a_concurrent_git_add_fail` still sees 0 of 150 fail.
+
+Measured on fresh `git clone --no-hardlinks` clones of this repository
+(2,663 files, all of them racily clean; load about 20): each status as Vix
+runs it took 0.28 s wall, 0.28 s CPU (user 0.17, sys 0.11) and a 25 MiB peak
+before; the one refresh took 0.26 s wall and 0.26 s CPU; every status after
+took 0.04 s wall, 0.04 s CPU and a 10 MiB peak.
+
+Tests: `crates/vix-git/tests/index_refresh.rs`:
+`a_racy_clean_index_is_written_once_per_session` (a racy scratch repository
+of 1,024 files: the first status writes the index, no entry stays racy,
+nothing is left beside it, later runs never write again),
+`a_file_changed_behind_matching_stat_data_is_still_reported` (same size,
+same mtime, ctime ignored: the refresh must hash, not copy stat data; it
+fails if the copy gets a new time), `a_held_index_lock_is_left_alone_and_status_still_works`,
+`a_small_racy_index_is_not_worth_a_lock`, `outside_a_repository_there_is_no_index`;
+unit tests `index_refresh::tests` for the count and for `install` (an
+unchanged index replaced, a changed one kept, a held lock left alone). Code:
+`crates/vix-git/src/index_refresh.rs::refresh_racy_index`.
+
 ## Literal pathspecs (T651)
 
 Every runner sets `GIT_LITERAL_PATHSPECS=1`, so a path is always a file name

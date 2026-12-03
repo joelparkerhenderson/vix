@@ -19,5 +19,9 @@ vix-authority = { workspace = true, optional = true }
 vix-civil-date = { workspace = true }
 vix-list-state = { workspace = true }
 
+[dev-dependencies]
+# Test scratch directories under the per-process isolated root (spec/test).
+vix-fileops = { workspace = true, features = ["isolated-user-dirs"] }
+
 [lints]
 workspace = true

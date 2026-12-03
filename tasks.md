@@ -11745,6 +11745,42 @@ What the outside-in comparison (T900) found while measuring.
   [overlay priority](spec/overlay-priority/index.md),
   [script trust](crates/vix-script/spec/index.md).)
 
+- [x] **T933 — Git: refresh a racily clean index once per session.** In a
+  fresh clone (racily clean index: file mtimes not older than the index),
+  every launch's read-only `git status --porcelain` run with
+  `GIT_OPTIONAL_LOCKS=0` (T800b) re-hashes every file because the
+  refreshed index is never written back: about 1 s of CPU and an 84 MiB
+  peak per launch on a 7,450-file repository, until the user runs a plain
+  `git status`. Acceptance: at most once per repository per session, and
+  only when the index is racy and the status expensive, refresh the index
+  in a way that cannot make a concurrent user git command fail on
+  `index.lock` (no waiting, no retry loop, a lock failure silent);
+  `status_never_makes_a_concurrent_git_add_fail` still passes; specified
+  next to T800b in the `vix-git` spec; a test with a racy scratch
+  repository whose index is written once; before/after measured on a fresh
+  clone. (Done, branch `task/gitindex`: `vix_git::refresh_racy_index`
+  (`crates/vix-git/src/index_refresh.rs`), run once per repository per
+  session by `status`, `is_dirty` and `status_in`. Instead of the
+  suggested `git update-index -q --refresh` on the index itself, which
+  holds `index.lock` for the whole hash, git refreshes a private copy of the
+  index (same mtime, `GIT_INDEX_FILE`, `--force-write-index`) and Vix
+  installs it the way git does: `index.lock` created exclusively, the index
+  compared byte for byte with the copy, the lock renamed over it; a held
+  lock or a changed index gives up silently. Only locally, not in
+  split-index mode, and only with at least 1,000 racy entries or 16 MiB
+  (`racy_entries`, `git ls-files --debug`, about 10 ms). Measured on three
+  fresh `git clone --no-hardlinks` clones of this repository (2,663 files;
+  1,505, 2,663 and 2,663 racy; load about 20; `/usr/bin/time -l`): each
+  status as Vix runs it 0.19–0.35 s wall, 0.19–0.30 s CPU, 20–25 MiB peak
+  before; the one refresh 0.21–0.27 s wall, 0.18–0.26 s CPU; every status
+  after 0.04–0.07 s wall, 0.03–0.04 s CPU, 10 MiB peak, and a second
+  refresh "not needed". Tests: `crates/vix-git/tests/index_refresh.rs`
+  (written once, a same-size same-mtime change still reported, a held lock
+  left alone, a small index not refreshed, no repository) and
+  `index_refresh::tests`; `status_never_makes_a_concurrent_git_add_fail`
+  passes (0 of 150). Not measured on the 7,450-file repository of T900,
+  which is not in this repository. [Git spec](crates/vix-git/spec/index.md#the-racily-clean-index-of-a-fresh-clone-t933).)
+
 ## Ideas backlog (unscoped)
 
 Bigger or more speculative than the tasks above — not yet sized, not yet
@@ -12040,8 +12076,8 @@ CI-discovered rounds to get genuinely right on Windows).
 28. **Run SEC (maintainer security rules, 2026-12-02):** T930 and T931 are
     done.
 
-29. **Run BENCH (findings from T900):** T932 is done; the hot-exit recovery
-    offer's quit key waits for the maintainer.
+29. **Run BENCH (findings from T900):** T932 and T933 are done; the hot-exit
+    recovery offer's quit key waits for the maintainer.
 
 When a task is finished: check its box here, note the branch/merge commit,
 and record anything learned that changes later tasks.
