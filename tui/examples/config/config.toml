@@ -373,3 +373,9 @@ matrix_helper = ""
 # for the language.
 [jupyter_kernels]
 # python = "python3"
+
+# Which built-in language server runs for a language with alternatives
+# (crates/vix-lsp/spec/index.md). Empty runs the first one installed; a
+# preferred one that is not installed falls back to that.
+[lsp_preferred]
+# python = "basedpyright-langserver"

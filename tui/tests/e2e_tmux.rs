@@ -28,12 +28,6 @@ use std::time::{Duration, Instant};
 /// Generous, since the machine can be very busy while the suite runs.
 const DEADLINE: Duration = Duration::from_secs(30);
 
-/// How long `vix` goes without drawing a frame before
-/// `Session::press_past_probe` takes it to be waiting on input that a stray
-/// reader took. An idle `vix` draws twice a second, so this is ten frames
-/// missed: a watchdog for a stopped loop, never a pause a passing test waits.
-const STALLED: Duration = Duration::from_secs(5);
-
 /// One line of `vix`'s frame signal (`VIX_TEST_FRAME_FILE`, T928).
 #[derive(Clone, Copy, Debug, Default)]
 struct Frame {
@@ -223,48 +217,6 @@ impl Session {
         while let Waited::Frame(_) = self.next_frame(deadline, what) {}
     }
 
-    /// Send `key` until `vix` reads it, for a key a stray graphics-query
-    /// reader may take first (`an_image_on_the_command_line_leaves_the_keyboard_working`).
-    ///
-    /// The reader takes one read of the terminal, then ends. If it takes the
-    /// key, either `vix` never saw it and keeps drawing (it polls for input
-    /// after every frame, so a key it can read is read before the second frame
-    /// whose loop began after the key was sent; three frames without it mean
-    /// it was taken), or `vix` had been woken for it and now waits to read
-    /// input that is gone, drawing nothing until the next key (an idle `vix`
-    /// draws twice a second, so [`STALLED`] without a frame means that). In
-    /// both cases the key is sent again; sent again, it reaches `vix`.
-    fn press_past_probe(&self, key: &str) {
-        let deadline = Instant::now() + DEADLINE;
-        let before = self.sent.get();
-        while Instant::now() < deadline {
-            // Lines already waiting were written before this send.
-            while self.frames.try_recv().is_ok() {}
-            self.tmux_send(key);
-            let mut seen = 0;
-            while seen < 3 {
-                match self.frames.recv_timeout(STALLED) {
-                    Ok(f) if f.keys > before => {
-                        // Read now; count it once however often it was sent.
-                        self.sent.set(f.keys);
-                        return;
-                    }
-                    Ok(_) => seen += 1,
-                    Err(RecvTimeoutError::Timeout) => break,
-                    Err(RecvTimeoutError::Disconnected) => {
-                        panic!("vix exited while waiting for {key:?}")
-                    }
-                }
-            }
-        }
-        panic!("vix never read {key:?}; screen:\n{}", self.screen());
-    }
-
-    /// Send one tmux key name without counting it.
-    fn tmux_send(&self, key: &str) {
-        assert!(self.tmux(&["send-keys", "-t", "e2e", key]).status.success());
-    }
-
     /// Quit with one Ctrl+Q and wait for `vix` to exit. Every earlier key was
     /// read on its own (see [`Session::keys`]), so one is enough.
     fn quit(&self) {
@@ -448,19 +400,15 @@ fn an_image_on_the_command_line_leaves_the_keyboard_working() {
         return;
     };
     s.wait_for("dot.png");
-    // The graphics query gave up waiting for an answer, but its reader thread
-    // is still blocked reading the terminal and takes whatever arrives next:
-    // one key may be taken by it instead of reaching Vix. `press_past_probe`
-    // sees that from the frame signal and sends the key again; after that
-    // every key reaches Vix.
-    s.press_past_probe("Escape");
-    s.press_past_probe("C-p");
+    // The graphics query got no answer and gave up, leaving nothing reading
+    // the terminal (T935): every key, the first one too, reaches Vix.
+    s.keys(&["Escape"]);
+    s.keys(&["C-p"]);
     s.wait_for("Command Palette");
-    s.press_past_probe("Escape");
+    s.keys(&["Escape"]);
     s.wait_until("the palette to close", |screen| {
         !screen.contains("Command Palette")
     });
-    s.press_past_probe("C-q");
-    s.wait_exit("vix to exit after Ctrl+Q");
+    s.quit();
     let _ = std::fs::remove_dir_all(&dir);
 }

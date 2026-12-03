@@ -11519,7 +11519,7 @@ shared machine is not a gate).
   starting from the previous release's files; docs or refactors, the commands
   run and "no visible change". Acceptance: the maintainer agrees the table
   (it changes the landing rules), and the next ten landed tasks follow it.
-- [ ] **T907 — Language server install hints, alternatives and additions.**
+- [x] **T907 — Language server install hints, alternatives and additions.** (Done, branch `task/lsphints`: verified first that `BUILTINS` already had 10 languages and three Python alternatives, and only rust-analyzer's rustup proxy had an install hint. `defaults::install_hint` now names an install command for every built-in and addition program (`every_program_has_an_install_hint`); a language whose lookup finds none of its alternatives installed, or a project-configured addition that is not, gets one Messages warning per lookup (`msg.lsp_builtin_missing`, 15 locales), and LSP → Restart Server looks the language up again. The new `[lsp_preferred]` setting (language id → program) picks an installed alternative, falling back to the first installed one (`Builtin::choose`). `defaults::ADDITIONS`: `ruff server` beside Python for `ruff.toml`/`.ruff.toml`/`[tool.ruff]` in `pyproject.toml`, `biome lsp-proxy` beside TypeScript for `biome.json(c)`, named `python:ruff`/`typescript:biome` and sent the part before the colon as `languageId` (`document_language_id`). Tests with fake servers on a fake `PATH` probe, one per rule: `tui/tests/integration/lsp.rs` `a_missing_builtin_server_says_how_to_install_it`, `a_setting_picks_among_a_languages_alternatives`, `additions_run_only_in_projects_that_use_them`, plus `defaults` unit tests. Settings reference: `lsp_preferred` in `docs/reference/settings.md` (generated), `docs/configuration`, the example `config.toml` and the LSP guide. Not done: no server is installed by Vix itself (OpenIDEA's own-folder install); hints are commands to run.)
   Verify first what `vix_lsp::defaults::BUILTINS` already supports. Then:
   every built-in server has an install hint shown when it is missing (as the
   rust-analyzer proxy message does), a language may list alternatives (the
@@ -11819,6 +11819,39 @@ Tests that failed a full gate and passed alone; each is hunted to its cause
   runs failed (this test 32), slowest run 19.7 s; after 0 of 120, slowest
   1.4 s. [Test spec](spec/test/index.md#flaky-tests).)
 
+- [x] **T935 — The image probe leaves nothing reading the terminal.**
+  Found by T928: when an image is named on the command line (or opened
+  later), the image library's terminal query
+  (`ratatui_image::picker::Picker::from_query_stdio_with_options`) reads the
+  answer on a thread of its own; when the terminal never answers (tmux with
+  no outer terminal, some terminals and pipes) it gives up after its timeout
+  but leaves that thread blocked reading the terminal, and the thread takes
+  the next key, so a keypress is lost and Vix waits for input that is gone.
+  `Session::press_past_probe` in `tui/tests/e2e_tmux.rs` resent such keys.
+  Acceptance: the probe leaves no reader once it gives up (falling back to
+  half blocks or no images when the terminal does not answer), specced in the
+  owning spec; `press_past_probe` is removed so the image test waits on the
+  frame signal like every other end-to-end test; shown failing with the old
+  probe and passing under load. (Done, branch `task/imageprobe`: new
+  `tui/src/graphics_probe.rs` (Unix) writes the library's own query
+  (`cap_parser::Parser::query`) and reads the answer on the calling thread,
+  one byte per `read` after a `poll` with a timeout, from the input the
+  event loop reads (stdin when a terminal, else `/dev/tty`); it stops at the
+  answer to `ESC [ 5 n` (bytes after it stay for the event loop) and gives up
+  after 250 ms quiet or 2 s in all, leaving nothing reading; the picker is
+  built as the library builds it (half blocks without a cell size). Windows
+  keeps the library's probe (console input is no file descriptor to poll).
+  Six unit tests on a `std::io::pipe` (a key written after the probe gave
+  up is read by the next reader). `press_past_probe` and `STALLED` are gone;
+  the image test uses `Session::keys`/`quit`. Fail-first: with the old
+  library probe put back, `cargo test -p vix-tui --test main
+  e2e_tmux::an_image` failed after 30.48 s, timed out waiting for its first
+  `Escape` to be read; with the new probe it passes. Stress: the six
+  `e2e_tmux::` tests, 3 loops of 40 runs in parallel with 12 CPU burners,
+  load 25 to 40: 120 of 120 passed; again after merging T893 (an idle
+  `vix` draws no frames), load 56 to 67: 120 of 120. Specs: [editor](crates/vix-editor/spec/index.md#the-graphics-probe-t935),
+  [PDF](crates/vix-editor/spec/pdf/index.md), [test](spec/test/index.md#end-to-end-tests-wait-on-a-signal-t928).)
+
 ## Ideas backlog (unscoped)
 
 Bigger or more speculative than the tasks above — not yet sized, not yet
@@ -12117,7 +12150,7 @@ CI-discovered rounds to get genuinely right on Windows).
 29. **Run BENCH (findings from T900):** T932 and T933 are done; the hot-exit
     recovery offer's quit key waits for the maintainer.
 
-30. **Run FLAKE (gate flakes, 2026-12-03):** T934 is done.
+30. **Run FLAKE (gate flakes, 2026-12-03):** T934 and T935 are done.
 
 When a task is finished: check its box here, note the branch/merge commit,
 and record anything learned that changes later tasks.

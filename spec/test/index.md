@@ -76,14 +76,14 @@ reads, so a wait is a blocking receive bounded by a deadline:
   it and an idle Vix draws twice a second.
 - **The end of the pipe is the exit.** `Session::wait_exit` waits for Vix to
   close the pipe, which it does when it exits.
-- **One watchdog.** An image named on the command line leaves the graphics
-  query's reader thread blocked on the terminal (tmux with no outer terminal
-  never answers it), and it takes the next read of input. When it takes a key
-  Vix has been woken for, Vix waits for input that is gone and draws nothing.
-  `Session::press_past_probe`, used only by
-  `e2e_tmux::an_image_on_the_command_line_leaves_the_keyboard_working`,
-  sends such a key again after three frames without it or 5 s without any
-  frame. No test pauses for a fixed time.
+- **No watchdog.** No test pauses for a fixed time or sends a key twice.
+  Until T935 the image test needed one: the graphics query left a reader
+  thread blocked on the terminal when tmux (with no outer terminal) never
+  answered, and that thread took the next key. The probe now leaves nothing
+  reading the terminal ([editor spec](../../crates/vix-editor/spec/index.md#the-graphics-probe-t935)),
+  so `e2e_tmux::an_image_on_the_command_line_leaves_the_keyboard_working`
+  waits on the frame signal like every other test; with the old probe it
+  fails on its first key.
 
 **Make it fail first.** A new end-to-end test is first run with the action it
 tests removed (the key not sent, the arm not run) and seen to fail; only then
