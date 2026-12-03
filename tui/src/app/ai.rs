@@ -820,6 +820,7 @@ impl App {
     /// would replace `target` in tab `tab_idx`. No-ops (with a status note) when
     /// the assistant proposed no change.
     pub(super) fn open_ai_diff(&mut self, tab_idx: usize, target: AiTarget, new_text: &str) {
+        self.ai_diff_plan = None;
         let Some(tab) = self.editor.tabs.get(tab_idx) else {
             return;
         };
@@ -880,14 +881,69 @@ impl App {
 
     /// Apply the reviewed result (accepted hunks applied, rejected ones reverted)
     /// to its target as a single undoable edit, then close the review.
+    ///
+    /// A coding agent's write goes through its edit plan (T923): the
+    /// reviewed text replaces the buffer only while the buffer still holds
+    /// the text the agent's proposal was made against.
     pub(super) fn ai_diff_apply(&mut self) {
         let Some(state) = self.ai_diff.take() else {
             return;
         };
         let text = state.review.result();
-        self.apply_ai_replace(state.tab, state.target, &text);
+        if let Some(plan) = self.ai_diff_plan.take().and_then(|p| {
+            let tab_path = self.editor.tabs.get(state.tab)?.path.clone()?;
+            agent_plan_with_text(&p, &tab_path, &text)
+        }) {
+            let (outcome, _) = self.apply_plan(&plan, super::edit_plan::PlanMode::Agent);
+            if let Some((path, _)) = outcome.skipped().next() {
+                self.status = t!("msg.replace_target_changed", path = path.display()).to_string();
+                return;
+            }
+        } else {
+            self.apply_ai_replace(state.tab, state.target, &text);
+        }
         self.status = t!("status.ai_done", action = t!("menu.ai")).to_string();
     }
+
+    /// The edit plan of a coding agent's write to `path` (T923): the whole
+    /// `content`, bound to the text of `path`'s tab `tab_idx` now.
+    pub(super) fn agent_edit_plan(
+        &self,
+        tab_idx: usize,
+        path: &std::path::Path,
+        content: &str,
+    ) -> Option<vix_edit_plan::EditPlan> {
+        let tab = self.editor.tabs.get(tab_idx)?;
+        let mut plan = vix_edit_plan::EditPlan::new();
+        plan.push(vix_edit_plan::FileOp::edit(
+            path.to_path_buf(),
+            Some(vix_edit_plan::Fingerprint::of(&tab.editor.get_content())),
+            vix_edit_plan::Change::Whole(content.to_string()),
+        ));
+        Some(plan)
+    }
+}
+
+/// `plan` (a coding agent's one-file write) with its text replaced by the
+/// reviewed `text`, when it is the plan of `path`.
+fn agent_plan_with_text(
+    plan: &vix_edit_plan::EditPlan,
+    path: &std::path::Path,
+    text: &str,
+) -> Option<vix_edit_plan::EditPlan> {
+    let [op] = plan.ops() else {
+        return None;
+    };
+    if op.path() != path {
+        return None;
+    }
+    let mut out = vix_edit_plan::EditPlan::new();
+    out.push(vix_edit_plan::FileOp::edit(
+        path.to_path_buf(),
+        op.source(),
+        vix_edit_plan::Change::Whole(text.to_string()),
+    ));
+    Some(out)
 }
 
 /// Cap on an AI CLI's captured stdout, so a runaway command cannot exhaust RAM.

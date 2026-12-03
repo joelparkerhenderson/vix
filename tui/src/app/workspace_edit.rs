@@ -20,10 +20,50 @@
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 
+use vix_edit_plan::{
+    Change, EditPlan, FileOp, FileOutcome, Fingerprint, Position, RangeEdit, Skip,
+};
 use vix_input::{KeyCode, KeyEvent, KeyModifiers};
 use vix_undo_store::local_history;
 
+use super::edit_plan::PlanMode;
 use super::{App, Focus, apply_edits_to_text};
+
+/// The plan's name for a language server's position encoding.
+pub(crate) fn plan_encoding(enc: crate::lsp_core::Encoding) -> vix_edit_plan::Encoding {
+    match enc {
+        crate::lsp_core::Encoding::Utf8 => vix_edit_plan::Encoding::Utf8,
+        crate::lsp_core::Encoding::Utf16 => vix_edit_plan::Encoding::Utf16,
+        crate::lsp_core::Encoding::Utf32 => vix_edit_plan::Encoding::Utf32,
+    }
+}
+
+/// A language server's text edits as the plan's ranges.
+pub(crate) fn plan_ranges(edits: &[(crate::lsp_core::Range, String)]) -> Vec<RangeEdit> {
+    edits
+        .iter()
+        .map(|(r, text)| {
+            RangeEdit::new(
+                Position::new(r.start.line, r.start.character),
+                Position::new(r.end.line, r.end.character),
+                text.clone(),
+            )
+        })
+        .collect()
+}
+
+/// Why a workspace edit skipped a file, as the Messages panel and the
+/// server's `failureReason` say it.
+fn skip_reason(skip: &Skip) -> String {
+    match skip {
+        Skip::Unreadable(why) | Skip::Failed(why) => why.clone(),
+        Skip::Changed => "the file changed since the edit was planned".into(),
+        Skip::Missing => "the file does not exist".into(),
+        Skip::ReadOnly => "the file is read-only".into(),
+        Skip::Exists => "a file is already there".into(),
+        _ => "skipped".into(),
+    }
+}
 
 /// What one file looked like before a workspace edit changed it, so
 /// [`App::revert_workspace_edit`] can put it back.
@@ -46,11 +86,11 @@ pub(crate) enum Before {
 #[derive(Debug, Clone)]
 pub(crate) struct Changed {
     /// The file.
-    path: PathBuf,
+    pub(crate) path: PathBuf,
     /// Its state before the edit.
-    before: Before,
+    pub(crate) before: Before,
     /// The text the edit produced.
-    after: String,
+    pub(crate) after: String,
 }
 
 /// The real result of applying a multi-file edit.
@@ -76,10 +116,9 @@ impl EditOutcome {
 pub(crate) struct PendingPreview {
     /// The action's title.
     title: String,
-    /// The edit itself.
-    edits: Vec<crate::lsp::FileEdits>,
-    /// Each affected file's text as the preview read it (`None`: unreadable).
-    reviewed: Vec<(PathBuf, Option<String>)>,
+    /// The edit itself, bound to the text of each file the preview showed
+    /// (T923; no fingerprint: the file was unreadable).
+    plan: EditPlan,
     /// The read-only preview tab's (pseudo) path.
     tab: PathBuf,
 }
@@ -125,54 +164,43 @@ impl App {
     /// and which were skipped, the Messages panel lists each skip with its
     /// reason, and the edit is kept for [`Self::revert_workspace_edit`].
     pub(super) fn apply_workspace_edit(&mut self, edits: &[crate::lsp::FileEdits]) -> EditOutcome {
-        let mut out = EditOutcome::default();
-        let auth = crate::authority::current();
-        for (path, file_edits) in edits {
-            if file_edits.is_empty() {
-                continue;
-            }
-            let enc = self.lsp.encoding_for(path);
-            if let Some(tab) = self
-                .editor
-                .tabs
-                .iter_mut()
-                .find(|t| t.path.as_deref() == Some(path.as_path()))
-            {
-                let text = tab.editor.get_content();
-                let new = apply_edits_to_text(&text, enc, file_edits);
-                if new != text {
-                    let caret = tab.editor.get_cursor().min(new.chars().count());
-                    let dirty = tab.dirty;
-                    tab.editor.set_content(&new);
-                    tab.editor.set_cursor(caret);
-                    tab.dirty = true;
-                    tab.preview = false;
-                    out.changed.push(Changed {
-                        path: path.clone(),
-                        before: Before::Buffer { text, dirty },
-                        after: new,
-                    });
-                }
-                continue;
-            }
-            let text = match auth.read_to_string(path) {
-                Ok(text) => text,
-                Err(e) => {
-                    out.skipped.push((path.clone(), e.to_string()));
-                    continue;
-                }
-            };
-            let new = apply_edits_to_text(&text, enc, file_edits);
-            if new == text {
-                continue;
-            }
-            match auth.write(path, new.as_bytes()) {
-                Ok(()) => out.changed.push(Changed {
-                    path: path.clone(),
-                    before: Before::Disk(text),
-                    after: new,
-                }),
-                Err(e) => out.skipped.push((path.clone(), e.to_string())),
+        let plan = self.lsp_edit_plan(edits);
+        self.apply_lsp_plan(&plan)
+    }
+
+    /// The [`EditPlan`] of a language server's workspace edit (T923): one
+    /// ranged change per file with edits, in the server's position encoding,
+    /// bound to the text Vix has for that file now (the open buffer, or the
+    /// file); a file that cannot be read gets no fingerprint and is reported
+    /// when the plan is applied.
+    pub(super) fn lsp_edit_plan(&self, edits: &[crate::lsp::FileEdits]) -> EditPlan {
+        edits
+            .iter()
+            .filter(|(_, file_edits)| !file_edits.is_empty())
+            .map(|(path, file_edits)| {
+                FileOp::edit(
+                    path.clone(),
+                    self.current_text_of(path).ok().map(|t| Fingerprint::of(&t)),
+                    Change::Ranges {
+                        encoding: plan_encoding(self.lsp.encoding_for(path)),
+                        edits: plan_ranges(file_edits),
+                    },
+                )
+            })
+            .collect()
+    }
+
+    /// Apply a language server's [`EditPlan`] (see
+    /// [`Self::apply_workspace_edit`]) and report it.
+    fn apply_lsp_plan(&mut self, plan: &EditPlan) -> EditOutcome {
+        let (outcome, changed) = self.apply_plan(plan, PlanMode::Lsp);
+        let mut out = EditOutcome {
+            changed,
+            skipped: Vec::new(),
+        };
+        for (path, result) in outcome.files {
+            if let FileOutcome::Skipped(skip) = result {
+                out.skipped.push((path, skip_reason(&skip)));
             }
         }
         self.request_git_refresh();
@@ -305,23 +333,20 @@ impl App {
             return;
         }
         let mut body = String::new();
-        let mut reviewed = Vec::new();
         for (path, file_edits) in &edits {
             let enc = self.lsp.encoding_for(path);
-            let old = self.current_text_of(path).ok();
-            let text = old.clone().unwrap_or_default();
+            let text = self.current_text_of(path).unwrap_or_default();
             let new = apply_edits_to_text(&text, enc, file_edits);
             let _ = writeln!(body, "--- {0}\n+++ {0}", path.display());
             body.push_str(&local_history::unified_diff(&text, &new));
-            reviewed.push((path.clone(), old));
         }
+        let plan = self.lsp_edit_plan(&edits);
         let tab_title = t!("ui.refactor_preview_title", title = title).to_string();
         self.cancel_previewed_edit_quietly();
         self.open_readonly_text_tab(&tab_title, &body);
         self.pending_preview = Some(PendingPreview {
             title,
-            edits,
-            reviewed,
+            plan,
             tab: PathBuf::from(tab_title),
         });
         self.code_actions = None;
@@ -376,10 +401,16 @@ impl App {
         };
         self.close_preview_tab(&pending);
         let stale: Vec<&Path> = pending
-            .reviewed
+            .plan
+            .ops()
             .iter()
-            .filter(|(path, seen)| self.current_text_of(path).ok() != *seen)
-            .map(|(path, _)| path.as_path())
+            .filter(|op| {
+                self.current_text_of(op.path())
+                    .ok()
+                    .map(|t| Fingerprint::of(&t))
+                    != op.source()
+            })
+            .map(FileOp::path)
             .collect();
         if !stale.is_empty() {
             self.status = t!(
@@ -390,7 +421,7 @@ impl App {
             .to_string();
             return;
         }
-        self.apply_workspace_edit(&pending.edits);
+        self.apply_lsp_plan(&pending.plan);
     }
 
     /// Enter / Esc in the preview tab of a pending edit apply / cancel it.

@@ -2,7 +2,7 @@
 
 Vix is a **Cargo workspace** (`[workspace] members = ["crates/*", "tui"]`) on **edition
 2024**. The `vix-tui` package (`tui/`, building the `vix` command; library crate name `vix`) is the thin **App shell** — CLI, event
-loop, `App` state, rendering, and the explorer — and it depends on the 148
+loop, `App` state, rendering, and the explorer — and it depends on the 149
 `vix-*` **member crates** under `crates/` that hold every feature plus the custom
 editor widget (`vix-editor-core`). Shared reference for where things live.
 
@@ -151,7 +151,7 @@ crates the same way (`vix-workspace-search`, `vix-edit-outline`,
 | Generators  | `vix-qr-tool` (QR code via the `qrcode` crate, Unicode renderer), `vix-lorem` (deterministic lorem-ipsum text). |
 | Tool dialogs| `vix-calculator-tool`, `vix-color-converter-tool`, `vix-unit-converter-tool`, `vix-pomodoro-tool`. |
 | Info panels | `vix-text-information-panel`, `vix-file-information-panel`, `vix-system-information-panel`, `vix-status-bar-panel`, `vix-workspace-dashboard-panel`, `vix-outline-panel`, `vix-todo-tree`, `vix-choice-list`, `vix-welcome-panel`. |
-| Menu / find | `vix-menu` (3-level dropdown + command mode), `vix-palette` (command palette / fuzzy), `vix-find-panel` (find/replace state + engine), `vix-workspace-search` (T152: workspace-wide search/replace panel state, across every file under the workspace root — `App` drives the actual scan), `vix-structural-replace` (T201: `$X`/`$$X`-hole pattern matching, token/bracket-based rather than regex or tree-sitter). Interactive step-through query-replace (`Decision`, `QueryReplace`) lives directly in `tui/src/app.rs` (T151: folded in from a former single-purpose crate whose sole consumer was always the App shell — see `spec/find-and-replace/index.md`); its structural sibling `StructuralReplace` lives there too. |
+| Menu / find | `vix-menu` (3-level dropdown + command mode), `vix-palette` (command palette / fuzzy), `vix-find-panel` (find/replace state + engine), `vix-workspace-search` (T152: workspace-wide search/replace panel state, across every file under the workspace root — `App` drives the actual scan), `vix-structural-replace` (T201: `$X`/`$$X`-hole pattern matching, token/bracket-based rather than regex or tree-sitter), `vix-edit-plan` (T923: `EditPlan`, the one plan type every multi-file edit builds — Replace in Files, Structural Replace, editable results, language-server workspace edits, agent writes — with per-file fingerprints, creates, renames and deletes, and `apply` over a host `Target`; the App's `tui/src/app/edit_plan.rs` is the one apply path). Interactive step-through query-replace (`Decision`, `QueryReplace`) lives directly in `tui/src/app.rs` (T151: folded in from a former single-purpose crate whose sole consumer was always the App shell — see `spec/find-and-replace/index.md`); its structural sibling `StructuralReplace` lives there too. |
 | Pickers     | `vix-ascii-character-picker`, `vix-html-character-picker`, `vix-nerd-font-picker`, `vix-x11-color-picker`. |
 | Boxes       | `vix-calendar-panel`, `vix-clock-panel`.                                       |
 | Contacts    | `vix-vcard-parser` (RFC 6350), `vix-vcard-panel`, `vix-contact-panel`.         |
@@ -166,7 +166,7 @@ crates the same way (`vix-workspace-search`, `vix-edit-outline`,
 
 | Path            | Contents                                                            |
 | --------------- | ------------------------------------------------------------------- |
-| `crates/`       | The 148 `vix-*` workspace member crates (each with its own `spec/`).|
+| `crates/`       | The 149 `vix-*` workspace member crates (each with its own `spec/`).|
 | `crates/vix-editor-core/langs/` | Tree-sitter highlight queries (`<lang>/highlights.scm`), embedded. |
 | `crates/vix-i18n/locales/` | rust-i18n translations, one YAML file per key namespace (`action`, `menu`, `msg`, `ui`, …); English is the fallback. |
 | `/dictionaries/` | Hunspell dictionaries — fetched separately, gitignored, absent from a fresh clone; see `crates/vix-spellcheck/spec/dictionaries`. |

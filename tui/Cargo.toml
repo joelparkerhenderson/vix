@@ -287,6 +287,9 @@ vix-edit-bytes = { workspace = true }
 vix-large-file = { workspace = true }
 # The outline editor: hierarchical hide/show and restructuring for prose text.
 vix-edit-outline = { workspace = true }
+# One plan for every multi-file edit (T923): Replace in Files, Structural
+# Replace, editable results, language-server workspace edits, agent writes.
+vix-edit-plan = { workspace = true }
 # The SQL edit surface: a statement-oriented view of a `.sql` buffer.
 vix-edit-sql = { workspace = true, optional = true }
 # The table editor: a spreadsheet-like grid for viewing and editing

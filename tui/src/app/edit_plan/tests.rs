@@ -1,0 +1,146 @@
+//! T923: a plan built by each of the five sources, applied after its file
+//! changed, is skipped and the newer text is kept.
+
+use std::fs;
+
+use vix_edit_plan::{FileOutcome, Outcome, Skip};
+use vix_input::KeyCode;
+
+use super::PlanMode;
+use crate::app::App;
+use crate::app::cov4::{alt, app_at, code, key, temp};
+
+fn type_str(app: &mut App, s: &str) {
+    for c in s.chars() {
+        app.on_key(key(c));
+    }
+}
+
+/// Every operation of `out` was skipped because its file changed.
+fn all_changed(out: &Outcome) -> bool {
+    !out.files.is_empty()
+        && out
+            .files
+            .iter()
+            .all(|(_, o)| *o == FileOutcome::Skipped(Skip::Changed))
+}
+
+#[test]
+fn replace_in_files_plan_skips_a_changed_file() {
+    let dir = temp("t923-text");
+    let a = dir.join("a.txt");
+    fs::write(&a, "beta\n").unwrap();
+    let mut app = app_at(&dir);
+    app.run_action("search.workspace_replace");
+    type_str(&mut app, "beta");
+    app.on_key(code(KeyCode::Tab));
+    type_str(&mut app, "Z");
+    app.on_key(code(KeyCode::Enter));
+    let rc = app.replace_confirm.take().expect("preview");
+    let review = app.replace_review.take().expect("review");
+    let plan = review.edit_plan(&rc.plan);
+    fs::write(&a, "beta\nnewer\n").unwrap();
+    let (out, _) = app.apply_plan(&plan, PlanMode::Review);
+    assert!(all_changed(&out), "{out:?}");
+    assert_eq!(fs::read_to_string(&a).unwrap(), "beta\nnewer\n");
+    fs::remove_dir_all(&dir).ok();
+}
+
+#[test]
+fn structural_replace_plan_skips_a_changed_file() {
+    let dir = temp("t923-structural");
+    let a = dir.join("a.txt");
+    fs::write(&a, "add(1, 2);\n").unwrap();
+    let mut app = app_at(&dir);
+    app.run_action("edit.structural_replace_workspace");
+    type_str(&mut app, "add($X, $Y)");
+    app.on_key(code(KeyCode::Enter));
+    type_str(&mut app, "sum($X, $Y)");
+    app.on_key(code(KeyCode::Enter));
+    let rc = app.replace_confirm.take().expect("preview");
+    let review = app.replace_review.take().expect("review");
+    let plan = review.edit_plan(&rc.plan);
+    fs::write(&a, "add(1, 2);\nadd(3, 4);\n").unwrap();
+    let (out, _) = app.apply_plan(&plan, PlanMode::Review);
+    assert!(all_changed(&out), "{out:?}");
+    assert_eq!(fs::read_to_string(&a).unwrap(), "add(1, 2);\nadd(3, 4);\n");
+    fs::remove_dir_all(&dir).ok();
+}
+
+#[test]
+fn editable_results_plan_skips_a_changed_file() {
+    let dir = temp("t923-results");
+    let a = dir.join("a.txt");
+    fs::write(&a, "needle line\n").unwrap();
+    let mut app = app_at(&dir);
+    app.run_action("search.workspace");
+    type_str(&mut app, "needle");
+    app.wait_for_workspace_search();
+    app.on_key(alt('e'));
+    let content = app.editor.active_tab().unwrap().text();
+    let end = content.lines().next().unwrap().chars().count();
+    app.editor.active_tab_mut().unwrap().editor.set_cursor(end);
+    type_str(&mut app, " EDITED");
+    assert!(app.plan_wgrep_confirm(None), "{}", app.status);
+    let wc = app.wgrep_confirm.take().expect("confirm");
+    let review = app.wgrep_review.take().expect("review");
+    let plan = review.edit_plan(&wc.plan);
+    // The same line, other text elsewhere: the plan's whole-file text is stale.
+    fs::write(&a, "needle line\nadded\n").unwrap();
+    let (out, _) = app.apply_plan(&plan, PlanMode::Review);
+    assert!(all_changed(&out), "{out:?}");
+    assert_eq!(fs::read_to_string(&a).unwrap(), "needle line\nadded\n");
+    fs::remove_dir_all(&dir).ok();
+}
+
+#[test]
+fn language_server_plan_skips_a_changed_file() {
+    use crate::lsp_core::{Position, Range};
+    let dir = temp("t923-lsp");
+    let b = dir.join("b.rs");
+    fs::write(&b, "let x = 1;\n").unwrap();
+    let mut app = app_at(&dir);
+    let range = Range {
+        start: Position {
+            line: 0,
+            character: 4,
+        },
+        end: Position {
+            line: 0,
+            character: 5,
+        },
+    };
+    let plan = app.lsp_edit_plan(&[(b.clone(), vec![(range, "y".to_string())])]);
+    assert_eq!(plan.len(), 1);
+    fs::write(&b, "let x = 2;\n").unwrap();
+    let (out, changed) = app.apply_plan(&plan, PlanMode::Lsp);
+    assert!(all_changed(&out), "{out:?}");
+    assert!(changed.is_empty(), "nothing to revert");
+    assert_eq!(fs::read_to_string(&b).unwrap(), "let x = 2;\n");
+    fs::remove_dir_all(&dir).ok();
+}
+
+#[cfg(feature = "ai")]
+#[test]
+fn agent_plan_skips_a_changed_buffer() {
+    let dir = temp("t923-agent");
+    let a = dir.join("a.txt");
+    fs::write(&a, "old\n").unwrap();
+    let mut app = app_at(&dir);
+    assert_eq!(app.acp_write(&a.to_string_lossy(), "agent\n"), None);
+    let plan = app.ai_diff_plan.clone().expect("the write is a plan");
+    let idx = app.editor.active;
+    app.editor.tabs[idx].editor.set_content("user\n");
+    let (out, _) = app.apply_plan(&plan, PlanMode::Agent);
+    assert!(all_changed(&out), "{out:?}");
+    assert_eq!(app.editor.tabs[idx].text(), "user\n");
+    // Accepting the review goes through the same plan and is refused.
+    app.ai_diff_apply();
+    assert_eq!(app.editor.tabs[idx].text(), "user\n");
+    assert_eq!(
+        app.status,
+        t!("msg.replace_target_changed", path = a.display()).to_string()
+    );
+    assert_eq!(fs::read_to_string(&a).unwrap(), "old\n", "nothing on disk");
+    fs::remove_dir_all(&dir).ok();
+}

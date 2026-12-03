@@ -222,6 +222,7 @@ vix-diff-view = { path = "crates/vix-diff-view", version = "3.1.0" }
 vix-doctor = { path = "crates/vix-doctor", version = "3.1.0", default-features = false }
 vix-edit-bytes = { path = "crates/vix-edit-bytes", version = "3.1.0" }
 vix-edit-outline = { path = "crates/vix-edit-outline", version = "3.1.0" }
+vix-edit-plan = { path = "crates/vix-edit-plan", version = "3.1.0" }
 vix-edit-sql = { path = "crates/vix-edit-sql", version = "3.1.0" }
 vix-edit-table = { path = "crates/vix-edit-table", version = "3.1.0" }
 vix-edit-value = { path = "crates/vix-edit-value", version = "3.1.0" }

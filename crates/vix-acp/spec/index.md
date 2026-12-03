@@ -78,7 +78,11 @@ Agents can write files and run commands, so:
     allowed when its parent directory exists and the path passes the same
     containment checks: it opens an empty tab that carries the path, the diff
     adds the content, and the file exists on disk only when the user accepts
-    and saves. A directory, or a missing parent, is refused.
+    and saves. A directory, or a missing parent, is refused. The write is an
+    [`EditPlan`](../../vix-edit-plan/spec/index.md) (T923) bound to the
+    buffer's text when the agent asked; accepting the review applies it
+    through the App's one apply path, which refuses it if that buffer has
+    changed since.
   - Paths must be absolute and lexically inside the workspace root (no `..`),
     and on disk must also canonicalize inside it, so a symlink cannot lead out.
     A path not yet on disk is judged by its nearest existing ancestor, and a

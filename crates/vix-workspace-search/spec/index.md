@@ -268,7 +268,9 @@ The line rewrite is `rewrite_lines`, a pure function over one file's text:
 
 Applying a plan — here, in **Replace in Files** and in **Structural Replace
 in Workspace**, which share the step (`App::apply_reviewed`,
-`tui/src/app/replace_guard.rs`) — writes with `vix_fileops::write_atomic`,
+`tui/src/app/replace_guard.rs`, which turns the reviewed plan into an
+[`EditPlan`](../../vix-edit-plan/spec/index.md) for the App's one apply path,
+T923) — writes with `vix_fileops::write_atomic`,
 refuses a file open in a **read-only** tab (reported, not written), and
 changes a file open in a **dirty** tab in that buffer only, leaving it dirty:
 writing it to disk would also save that tab's unrelated unsaved edits. The

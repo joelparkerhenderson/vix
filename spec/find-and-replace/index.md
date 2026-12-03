@@ -264,7 +264,9 @@ computed from. On confirm, the text the rewrite would replace is read again —
 the dirty buffer for a file open with unsaved edits, otherwise the file
 through the authority — and the target is written only while it still holds
 that text (`App::apply_reviewed`, shared with Structural Replace in Workspace
-and the editable search results):
+and the editable search results; since T923 each review is an
+[`EditPlan`](../../crates/vix-edit-plan/spec/index.md), applied by the App's
+one apply path for every multi-file edit):
 
 - **Changed since the preview** (edited on disk, or a dirty buffer edited
   again): skipped with a warning naming it. After the other targets are

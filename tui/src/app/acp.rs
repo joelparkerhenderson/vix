@@ -1016,7 +1016,7 @@ impl App {
 
     /// Queue the agent's write as a pending diff on the target buffer. Nothing
     /// is written to disk. `None` is success; `Some(reason)` is a refusal.
-    fn acp_write(&mut self, path: &str, content: &str) -> Option<String> {
+    pub(super) fn acp_write(&mut self, path: &str, content: &str) -> Option<String> {
         let Ok(p) = policy::contain_on_disk(&self.root, path) else {
             self.status = t!("status.acp_refused", path = path).to_string();
             return Some("path is outside the workspace".into());
@@ -1061,6 +1061,9 @@ impl App {
         }
         self.open_ai_diff(idx, AiTarget::Whole, content);
         if self.ai_diff.is_some() {
+            // T923: the write is an edit plan bound to the buffer's text now.
+            let tab_path = self.editor.tabs.get(idx).and_then(|t| t.path.clone());
+            self.ai_diff_plan = tab_path.and_then(|tp| self.agent_edit_plan(idx, &tp, content));
             self.status = t!("status.acp_edit_pending", path = path).to_string();
         }
         None

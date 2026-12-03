@@ -26,21 +26,21 @@
     )
 )]
 
-use std::hash::{DefaultHasher, Hash, Hasher};
 use std::path::{Path, PathBuf};
 
 use crate::geo::Geo;
+use vix_edit_plan::{Change, EditPlan, FileOp, FileOutcome, Fingerprint, Skip};
 use vix_structural_replace::Pattern;
 
 use super::App;
+use super::edit_plan::PlanMode;
 
-/// A fingerprint of `text`: the version a target was previewed at. A
-/// content hash rather than a modification time, so a rewrite within the
-/// clock's resolution, or one that keeps the size, is still noticed.
+/// A fingerprint of `text`: the version a target was previewed at
+/// ([`Fingerprint`], the one every edit plan uses, T923). A content hash
+/// rather than a modification time, so a rewrite within the clock's
+/// resolution, or one that keeps the size, is still noticed.
 pub(crate) fn fingerprint(text: &str) -> u64 {
-    let mut hasher = DefaultHasher::new();
-    text.hash(&mut hasher);
-    hasher.finish()
+    Fingerprint::of(text).value()
 }
 
 /// Which flow made a review, so its changed targets can be planned again.
@@ -97,6 +97,22 @@ impl ReplaceReview {
             source: fingerprint(source_text),
         });
     }
+
+    /// The [`EditPlan`] of a per-file `plan` this review accompanies: each
+    /// row's whole new text, bound to the fingerprint of the text it was
+    /// planned from (T923).
+    pub(crate) fn edit_plan(&self, plan: &[(PathBuf, String)]) -> EditPlan {
+        plan.iter()
+            .zip(&self.targets)
+            .map(|((path, new), target)| {
+                FileOp::edit(
+                    path.clone(),
+                    Some(Fingerprint::from_value(target.source)),
+                    Change::Whole(new.clone()),
+                )
+            })
+            .collect()
+    }
 }
 
 /// What applying a review did.
@@ -123,7 +139,7 @@ impl Applied {
 impl App {
     /// The canonical form of `path` as tabs store it; for a path that no
     /// longer exists, its canonical directory joined with its name.
-    fn canonical_target(path: &Path) -> PathBuf {
+    pub(super) fn canonical_target(path: &Path) -> PathBuf {
         let auth = crate::authority::current();
         if let Ok(canon) = auth.canonicalize(path) {
             return canon;
@@ -158,61 +174,39 @@ impl App {
         plan: &[(PathBuf, String)],
         review: &ReplaceReview,
     ) -> Applied {
-        let auth = crate::authority::current();
+        let (outcome, _) = self.apply_plan(&review.edit_plan(plan), PlanMode::Review);
         let mut applied = Applied::default();
         let mut buffer_only = 0usize;
-        for ((path, new), target) in plan.iter().zip(&review.targets) {
-            let canon = Self::canonical_target(path);
-            let open = self
-                .editor
-                .tabs
-                .iter()
-                .position(|t| t.path.as_deref() == Some(canon.as_path()));
-            if let Some(tab) = open.and_then(|i| self.editor.tabs.get_mut(i)) {
-                if tab.read_only || tab.is_image() {
-                    self.messages.error(
-                        t!("msg.replace_read_only_skipped", path = path.display()).to_string(),
-                    );
-                    continue;
-                }
-                if tab.dirty {
-                    if fingerprint(&tab.text()) != target.source {
-                        self.messages.warn(
-                            t!("msg.replace_target_changed", path = path.display()).to_string(),
-                        );
-                        applied.conflicted.push(path.clone());
-                        continue;
-                    }
-                    tab.editor.set_content(new);
+        for ((path, target), (_, result)) in plan
+            .iter()
+            .map(|(p, _)| p)
+            .zip(&review.targets)
+            .zip(&outcome.files)
+        {
+            match result {
+                FileOutcome::Buffered => {
                     buffer_only = buffer_only.plus(1);
                     applied.files.push((path.clone(), target.count));
-                    continue;
                 }
-            }
-            match auth.read_to_string_guarded(path) {
-                Ok(disk) if fingerprint(&disk) == target.source => {}
-                Err(_) if !auth.exists(path) => {
-                    self.messages
-                        .warn(t!("msg.replace_target_deleted", path = path.display()).to_string());
-                    continue;
+                FileOutcome::Written | FileOutcome::Unchanged => {
+                    applied.files.push((path.clone(), target.count));
                 }
-                Ok(_) | Err(_) => {
+                FileOutcome::Skipped(Skip::ReadOnly) => self
+                    .messages
+                    .error(t!("msg.replace_read_only_skipped", path = path.display()).to_string()),
+                FileOutcome::Skipped(Skip::Missing) => self
+                    .messages
+                    .warn(t!("msg.replace_target_deleted", path = path.display()).to_string()),
+                FileOutcome::Skipped(Skip::Failed(e)) => self
+                    .messages
+                    .error(t!("msg.write_failed", path = path.display(), error = e).to_string()),
+                FileOutcome::Skipped(_) => {
                     self.messages
                         .warn(t!("msg.replace_target_changed", path = path.display()).to_string());
                     applied.conflicted.push(path.clone());
-                    continue;
                 }
+                _ => {}
             }
-            if let Err(e) = auth.write_text_in_file_encoding(path, new) {
-                self.messages
-                    .error(t!("msg.write_failed", path = path.display(), error = e).to_string());
-                continue;
-            }
-            if let Some(tab) = open.and_then(|i| self.editor.tabs.get_mut(i)) {
-                tab.editor.set_content(new);
-                tab.dirty = false;
-            }
-            applied.files.push((path.clone(), target.count));
         }
         if buffer_only > 0 {
             self.messages

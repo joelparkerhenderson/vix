@@ -37,6 +37,7 @@ mod db_off;
 mod diff_tool;
 mod dir_edit;
 mod doc_links;
+mod edit_plan;
 mod event_loop;
 mod ex_substitute;
 mod fhir;
@@ -2519,6 +2520,10 @@ pub struct App {
     pub(crate) terminals: crate::terminal::Tabs<crate::terminal::Terminal>,
     /// AI diff-review overlay (accept/reject an Annotate/Improve transform), when open.
     ai_diff: Option<AiDiffState>,
+    /// The edit plan of the coding agent's write the open `ai_diff` reviews
+    /// (T923): the file and the text the proposal was made against.
+    #[cfg(feature = "ai")]
+    ai_diff_plan: Option<vix_edit_plan::EditPlan>,
     /// The running ACP coding agent (T635), when started.
     acp: Option<AcpHost>,
     /// The AI chat panel, set aside while an ACP prompt is open (T635).
@@ -3498,6 +3503,8 @@ impl App {
             ai_panel: None,
             terminals: crate::terminal::Tabs::default(),
             ai_diff: None,
+            #[cfg(feature = "ai")]
+            ai_diff_plan: None,
             acp: None,
             acp_parked_panel: None,
             #[cfg(feature = "ai-agents")]
@@ -15563,38 +15570,12 @@ fn apply_edits_to_text(
     enc: crate::lsp_core::Encoding,
     edits: &[(crate::lsp_core::Range, String)],
 ) -> String {
-    // Char offset at the start of each line (line N → offset), plus the line
-    // texts, so a position resolves to `line_start[line] + col_to_char(..)`.
-    let lines: Vec<&str> = text.split_inclusive('\n').collect();
-    let mut line_start = Vec::with_capacity(lines.len().plus(1));
-    let mut acc = 0usize;
-    for l in &lines {
-        line_start.push(acc);
-        acc = acc.plus(l.chars().count());
+    // One resolver for every ranged edit: the edit plan's (T923).
+    vix_edit_plan::Change::Ranges {
+        encoding: workspace_edit::plan_encoding(enc),
+        edits: workspace_edit::plan_ranges(edits),
     }
-    line_start.push(acc); // total length, for a position past the last line
-    let resolve = |line: u32, character: u32| -> usize {
-        let li = usize::try_from(line).unwrap_or(usize::MAX);
-        let (Some(start), Some(text)) = (line_start.get(li), lines.get(li)) else {
-            return acc;
-        };
-        start.plus(crate::lsp_core::position::col_to_char(text, character, enc))
-    };
-    let mut resolved: Vec<(usize, usize, &str)> = edits
-        .iter()
-        .map(|(r, t)| {
-            let s = resolve(r.start.line, r.start.character);
-            let e = resolve(r.end.line, r.end.character);
-            (s.min(e), s.max(e), t.as_str())
-        })
-        .collect();
-    resolved.sort_by_key(|e| std::cmp::Reverse(e.0));
-    let mut chars: Vec<char> = text.chars().collect();
-    for (start, end, new_text) in resolved {
-        let (a, b) = (start.min(chars.len()), end.min(chars.len()));
-        chars.splice(a..b, new_text.chars());
-    }
-    chars.into_iter().collect()
+    .apply(text)
 }
 
 /// Whether `event` is a document-colors, document-links or color-presentation
