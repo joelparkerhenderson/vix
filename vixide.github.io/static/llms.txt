@@ -2,7 +2,7 @@
 
 > Vix is a keyboard-friendly terminal text editor (a "Simple Terminal Rust
 > IDE") built on ratatui: a thin App shell (package `vix-tui` in `tui/`,
-> building the `vix` command) over 148 focused `vix-*` member crates in a
+> building the `vix` command) over 149 focused `vix-*` member crates in a
 > Cargo workspace (edition 2024), with desktop GUIs in `gui/`.
 
 Development is specification-driven: each crate owns a spec at

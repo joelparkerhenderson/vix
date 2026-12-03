@@ -1,0 +1,16 @@
+[package]
+name = "vix-edit-plan"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "One plan for every multi-file edit: files, ranges, new text, fingerprints, creates, renames and deletes, applied through a host target."
+
+[dependencies]
+
+[dev-dependencies]
+proptest = { workspace = true }
+
+[lints]
+workspace = true
