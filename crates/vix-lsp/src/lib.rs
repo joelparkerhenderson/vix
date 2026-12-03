@@ -619,6 +619,17 @@ fn log_push(log: &LogBuf, line: String) {
     q.push_back(line);
 }
 
+/// The LSP `languageId` a server named `language_id` sends in `didOpen`:
+/// the part before the first colon, so a second server for one language
+/// can have its own name, such as `python:ruff` beside `python` (T907);
+/// the whole id when it has no colon.
+#[must_use]
+pub fn document_language_id(language_id: &str) -> &str {
+    language_id
+        .split_once(':')
+        .map_or(language_id, |(language, _)| language)
+}
+
 /// The rustup component `program` names, if `stderr` shows `program` is a
 /// rustup proxy whose toolchain lacks it. rustup says either
 /// `error: Unknown binary 'rust-analyzer' in official toolchain '…'` or
@@ -1215,7 +1226,7 @@ impl Lsp {
             server.semantic_results.remove(&uri);
             server.send(message::notification(
                 "textDocument/didOpen",
-                &message::did_open_params(&uri, &lang, 1, text),
+                &message::did_open_params(&uri, document_language_id(&lang), 1, text),
             ));
             // T619: a server still starting is pulled once `initialize`
             // says whether it offers pull diagnostics.
@@ -3792,6 +3803,13 @@ mod tests {
         );
         let _ = child.kill();
         let _ = child.wait();
+    }
+
+    #[test]
+    fn a_named_second_server_sends_its_language_id() {
+        assert_eq!(document_language_id("python:ruff"), "python");
+        assert_eq!(document_language_id("python"), "python");
+        assert_eq!(document_language_id("a:b:c"), "a");
     }
 
     #[test]

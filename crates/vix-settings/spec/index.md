@@ -95,6 +95,7 @@ field is absent.
 | `lsp_auto_complete` | boolean | `true` | Request LSP completion automatically while typing an identifier or a server trigger character (debounced), instead of only on `Ctrl+Space`. |
 | `format_on_type` | boolean | `false` | Ask the language server to format as you type (T624): after a character the server lists in `documentOnTypeFormattingProvider` (such as `;`, `}` or Enter), send `textDocument/onTypeFormatting` and apply the returned edits. Toggled by **View → Format on Type** (`view.format_on_type`). |
 | `lsp_servers` | array of tables | `[]` | Configured language servers, matched to files by extension (see below). |
+| `lsp_preferred` | table | `{}` | Which built-in alternative runs for a language, as language id → program (`python = "basedpyright-langserver"`); a preferred program that is not installed falls back to the first installed alternative, and a name that is no alternative is ignored (T907, see below). |
 | `debug_adapters` | array of tables | `[]` | Configured debug adapters (DAP), matched to files by extension: `adapter_id`, `extensions`, `command`, and optional `launch` and `attach` string tables (`attach` is what **Run → Attach** sends, T617). See [`crates/vix-dap/spec/index.md`](../../vix-dap/spec/index.md). |
 | `show_welcome_dialog` | boolean | `true` | Show the welcome dialog on launch. Vix sets it to `false` and saves as soon as the dialog has been shown once, so it appears on the first run only; set it back to `true` to see it again. |
 | `contacts_dir` | string | `""` | Directory of vCard (`.vcf`) files for the contact browser (**Tools → Contacts…**). Empty = use the workspace root. |
@@ -138,11 +139,13 @@ In a trusted workspace Vix starts well-known servers it finds on `PATH`
 others; see `crates/vix-lsp/spec`) without any entry. To use another server, or
 to replace a built-in one, keep `lsp_enabled = true` and add it to
 `lsp_servers`; an entry for an extension takes over from the built-in for it.
+When a language has several built-in alternatives (Python: pyright,
+basedpyright, pylsp), `[lsp_preferred]` picks which one runs.
 Each entry is a TOML table with three keys:
 
 | Field | Type | Meaning |
 | --- | --- | --- |
-| `language_id` | string | The LSP `languageId` sent in `didOpen` (e.g. `"rust"`, `"python"`). |
+| `language_id` | string | The server's name and the LSP `languageId` sent in `didOpen` (e.g. `"rust"`, `"python"`). A name with a colon, such as `"python:ruff"`, sends only the part before it, so two servers can serve one language (T907). |
 | `extensions` | array of strings | File extensions, without the leading dot, that this server handles (e.g. `["rs"]`). |
 | `command` | array of strings | Launch command: program first, then arguments (e.g. `["rust-analyzer"]`). |
 

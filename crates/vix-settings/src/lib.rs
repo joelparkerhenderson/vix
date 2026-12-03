@@ -249,6 +249,14 @@ pub struct Settings {
     /// extension replaces the built-in for it, e.g.
     /// `{ language_id = "rust", extensions = ["rs"], command = ["rust-analyzer"] }`.
     pub lsp_servers: Vec<LspServer>,
+    /// Which alternative runs for a built-in language server (T907): an
+    /// `[lsp_preferred]` table of language id → program, such as
+    /// `python = "basedpyright-langserver"`. The program must be one of that
+    /// language's built-in alternatives (Python: `pyright-langserver`,
+    /// `basedpyright-langserver`, `pylsp`); when it is not installed the
+    /// first installed alternative runs, and any other name is ignored.
+    /// Empty (the default) runs the first installed alternative.
+    pub lsp_preferred: std::collections::BTreeMap<String, String>,
     /// Directory of vCard (`.vcf`) files for the contact browser (Tools →
     /// Contacts…). Empty = use the workspace root.
     pub contacts_dir: String,
@@ -1127,6 +1135,7 @@ impl Default for Settings {
             command_recents: Vec::new(),
             dictionary_path: String::new(),
             lsp_servers: Vec::new(),
+            lsp_preferred: std::collections::BTreeMap::new(),
             contacts_dir: String::new(),
             org_capture_templates: default_capture_templates(),
             org_priority_highest: '0',

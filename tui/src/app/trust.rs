@@ -114,6 +114,12 @@ impl App {
     /// not), when this workspace gets built-ins at all. Only that language's
     /// candidates are looked up on `PATH`, each a `stat` per `PATH` entry
     /// (T830).
+    ///
+    /// Each language's alternatives are tried in order, the `lsp_preferred`
+    /// one first; its additions are added when this project configures them
+    /// (Ruff, Biome). A language with none of its alternatives installed, or
+    /// an addition the project configures but that is not installed, gets a
+    /// Messages warning saying how to install it (T907).
     pub(super) fn builtin_lsp_servers_for(&mut self, ext: &str) -> Vec<vix_settings::LspServer> {
         let Some(resolved) = self.builtin_lsp.as_mut() else {
             return Vec::new();
@@ -122,10 +128,45 @@ impl App {
             crate::lsp::defaults::for_extension(ext)
                 .filter(|b| resolved.insert(b.language_id))
                 .collect();
-        let mut servers: Vec<vix_settings::LspServer> = fresh
-            .iter()
-            .filter_map(|b| b.resolve(&self.settings.lsp_servers, |p| self.program_on_path(p)))
-            .collect();
+        let user = &self.settings.lsp_servers;
+        let mut servers: Vec<vix_settings::LspServer> = Vec::new();
+        // (language id, program) of each server that is not installed.
+        let mut missing: Vec<(&'static str, &'static str)> = Vec::new();
+        for b in fresh.iter().filter(|b| !b.covered_by(user)) {
+            let preferred = self
+                .settings
+                .lsp_preferred
+                .get(b.language_id)
+                .map(String::as_str);
+            match b.resolve_preferring(user, preferred, |p| self.program_on_path(p)) {
+                Some(server) => servers.push(server),
+                None => missing.push((b.language_id, b.suggested_program(preferred))),
+            }
+            for a in crate::lsp::defaults::additions_for(b.language_id) {
+                if !a.used_in(&self.root) {
+                    continue;
+                }
+                if self.program_on_path(a.program()) {
+                    servers.push(a.server());
+                } else {
+                    missing.push((a.language_id, a.program()));
+                }
+            }
+        }
+        for (language, program) in missing {
+            let Some(install) = crate::lsp::defaults::install_hint(program) else {
+                continue;
+            };
+            self.messages.warn(
+                t!(
+                    "msg.lsp_builtin_missing",
+                    language = language,
+                    program = program,
+                    install = install
+                )
+                .to_string(),
+            );
+        }
         // A CMake workspace points clangd at its build directory's
         // `compile_commands.json` (T799).
         if servers
@@ -181,6 +222,23 @@ impl App {
         }
     }
 
+    /// Look `path`'s built-in languages up again (LSP → Restart Server, after
+    /// installing a server the warning named): forget that they were looked
+    /// up and add what is installed now. A server already configured is not
+    /// added twice.
+    pub(crate) fn relook_builtin_lsp_servers_for(&mut self, path: &std::path::Path) {
+        let Some(ext) = path.extension().and_then(|e| e.to_str()) else {
+            return;
+        };
+        let Some(resolved) = self.builtin_lsp.as_mut() else {
+            return;
+        };
+        for b in crate::lsp::defaults::for_extension(ext) {
+            resolved.remove(b.language_id);
+        }
+        self.add_builtin_lsp_server_for(path);
+    }
+
     /// Before each language-server poll: add the built-in server for the
     /// active file's language if it was not looked up yet, whatever opened
     /// the file (a session restore, a jump, a script). Allocates nothing
@@ -219,11 +277,12 @@ impl App {
         let Some(ext) = path.extension().and_then(|e| e.to_str()) else {
             return;
         };
-        let Some(server) =
-            crate::lsp::defaults::program_for(&self.settings.lsp_servers, ext, |p| {
-                self.program_on_path(p)
-            })
-        else {
+        let Some(server) = crate::lsp::defaults::program_for_preferring(
+            &self.settings.lsp_servers,
+            &self.settings.lsp_preferred,
+            ext,
+            |p| self.program_on_path(p),
+        ) else {
             return;
         };
         self.script_trust = Some(ScriptTrustPrompt {
