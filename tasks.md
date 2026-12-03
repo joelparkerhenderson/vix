@@ -11721,8 +11721,7 @@ What the outside-in comparison (T900) found while measuring.
   usual unsaved-changes handling, in every keymap; spec'd in the owning spec;
   a unit test and an end-to-end test with a fresh scratch config proving
   `Ctrl+Q` exits; other modal overlays shown at startup checked for the same
-  trap, findings recorded, fixed only where clearly the same bug. (Done,
-  branch `task/welcomequit`: cause, the dialog's plain-`q` close arm in
+  trap, findings recorded, fixed only where clearly the same bug. (Done: cause, the dialog's plain-`q` close arm in
   `App::welcome_key` ignored modifiers, so `Ctrl+Q` only closed it. Now
   `App::welcome_passes_key` lets a command key through after closing the
   panel (its overlay row returns `false`): any `Ctrl`/`Alt` chord, a
