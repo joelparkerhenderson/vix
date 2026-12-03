@@ -5771,12 +5771,35 @@ impl App {
                 )
             }
         };
-        // Reconstruct minimal LSP diagnostic objects overlapping the range.
-        let diags: Vec<serde_json::Value> = self
-            .lsp
-            .diagnostics_for(&path)
+        // The servers' own diagnostic objects overlapping the range (a server
+        // matches them against its own, T902); rebuilt from the parsed ones
+        // only when none were kept as sent.
+        let mut diags = self.lsp.diagnostic_context(&path, start.0, end.0);
+        if diags.is_empty() {
+            diags = self.rebuilt_diagnostic_context(&path, start.0, end.0);
+        }
+        let only = self.code_action_intent.only();
+        self.lsp.request_code_action_only(
+            &path,
+            start,
+            end,
+            &serde_json::Value::Array(diags),
+            only,
+        );
+    }
+
+    /// Minimal diagnostic objects for the lines `first..=last` of `path`,
+    /// rebuilt from the parsed diagnostics (range, severity, message).
+    fn rebuilt_diagnostic_context(
+        &self,
+        path: &Path,
+        first: u32,
+        last: u32,
+    ) -> Vec<serde_json::Value> {
+        self.lsp
+            .diagnostics_for(path)
             .iter()
-            .filter(|d| d.range.start.line <= end.0 && d.range.end.line >= start.0)
+            .filter(|d| d.range.start.line <= last && d.range.end.line >= first)
             .map(|d| {
                 serde_json::json!({
                     "range": {
@@ -5787,15 +5810,7 @@ impl App {
                     "message": d.message,
                 })
             })
-            .collect();
-        let only = self.code_action_intent.only();
-        self.lsp.request_code_action_only(
-            &path,
-            start,
-            end,
-            &serde_json::Value::Array(diags),
-            only,
-        );
+            .collect()
     }
 
     /// Handle a key for the code-action chooser: Up/Down move, Enter applies,

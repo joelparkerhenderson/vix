@@ -105,7 +105,7 @@ a keybinding, or an automatic trigger), not just present unused in
 | Signature Help | `lsp.signature_help`, or automatically right after typing `(`/`,` inside a call | Popup with the active parameter highlighted. |
 | Find References | `lsp.references` (Tools → Language Server) | Every reference across the workspace, not just the current file. |
 | Rename | `lsp.rename` | Sends `textDocument/prepareRename` first (T134): a server-validated "not renameable here" shows a status message instead of opening a prompt that would only fail, and a server-supplied placeholder seeds the prompt when one is given. A server with no `prepareRename` support falls back to the pre-T134 behavior (host's own word-under-cursor guess) rather than erroring. Applies the resulting `workspace/applyEdit` across every affected file. |
-| Code Actions | `lsp.code_action` | Quick-fixes and refactors offered at the cursor/selection; a command-only action executes via `workspace/executeCommand`. `p` previews the edit as a diff with the edit pending behind it; see "Workspace edits (T819)". |
+| Code Actions | `lsp.code_action` | Quick-fixes and refactors offered at the cursor/selection; a command-only action executes via `workspace/executeCommand`. `p` previews the edit as a diff with the edit pending behind it; see "Workspace edits (T819)". The client declares `codeActionLiteralSupport` (every kind Vix lists) and `isPreferredSupport`, and the request's `context.diagnostics` are the overlapping diagnostics exactly as the server sent them (`Lsp::diagnostic_context`: `code`, `source`, `data`, `tags` kept), rebuilt from the parsed ones only when none were kept (T902: without the first, rust-analyzer offered no actions and clangd sent its fixes as commands only it can run; without the second, gopls matched no diagnostic and offered no fix). |
 | Code Lens | automatic; `lsp.code_lens_run` runs the cursor line's lens, `lsp.code_lens` lists them all | T726. Drawn by the host as a dimmed virtual row above the line. `Lsp::refresh_code_lens` re-requests a file's lenses in the background (only from servers that advertise `codeLensProvider`; an error is silent) and the reply comes back as `LspEvent::CodeLensUpdate` naming the file, dropped if the document changed meanwhile. A lens sent without a command is resolved on demand with `Lsp::resolve_code_lens` (`codeLens/resolve`, when `resolveProvider` is set) as `LspEvent::CodeLensResolved`. The client declares `workspace.codeLens.refreshSupport`; a server's `workspace/codeLens/refresh` request is acknowledged and surfaced as `LspEvent::CodeLensRefresh`. `Lsp::executes_command` says whether a server advertised a command in `executeCommandProvider.commands`, so the host sends only those back as `workspace/executeCommand` and maps or refuses client-side ones (e.g. rust-analyzer's `runSingle`, and `debugSingle`, which builds the runnable and debugs its artifact, T821). |
 | On-type formatting (T624) | typing a trigger character, with `format_on_type` on | `textDocument/onTypeFormatting` after a character the server lists in `documentOnTypeFormattingProvider` (`firstTriggerCharacter` plus `moreTriggerCharacter`; Enter counts as `\n`). See § On-type formatting. |
 | Formatting / Range Formatting | `lsp.format`, and format-on-save | Whole-document when there's no selection, `textDocument/rangeFormatting` when there is. Unrelated to `vix-format-tool` (that's data-format normalization — JSON/YAML/TOML — not source-code style). |
@@ -842,6 +842,53 @@ The [App acceptance tests](../../../spec/acceptance/index.md) that keep this spe
 features:
 
 - **AT-6**: a language server's multi-file edit opens as a diff tab, applies only what was previewed and reports the real outcome: `a_previewed_multi_file_edit_applies_what_was_reviewed_and_reports_the_outcome`.
+
+## Real-server smoke (T902)
+
+The mock servers above check the client's half of each exchange. The
+language smoke checks the whole path against real servers: it drives the real
+`App` (the same actions a user runs) against the demo workspace's apps
+(`tui/examples/demo-workspace/{rust,py,go,c,ts}-app`) and checks what the
+user would see, never just that a reply came.
+
+- **Pinned tools.** `tui/tests/fixtures/language-tools.toml` pins one server
+  per language (rust-analyzer, basedpyright or pyright, gopls, clangd,
+  typescript-language-server) with the text its version command must print,
+  the ways to start it (`~` and one `*` glob, so an editor extension's bundled
+  copy counts) and an install hint. A server that is missing, or answers with
+  another version, is skipped with a `SKIP` line saying why
+  (`VIX_SMOKE_ANY_VERSION=1` runs another version for a trial); an empty
+  version means not pinned yet.
+- **Cases**, each from the fixture's `smoke.toml`: completion at a member (the
+  expected labels in the list), hover (its text), go to definition in the
+  project (the file, line and column the cursor lands on) and in a dependency
+  (the end of the path: a standard-library file), references (the results
+  panel's rows), a diagnostic's quick fix (the diagnostic on its line, the
+  fix by title, the lines after it), rename across files (the prompt, then
+  every renamed line in buffers and on disk) and formatting (a line the smoke
+  garbles comes back as expected). The position cases sit after an emoji, and
+  a last case repeats them with the editor's character column sent as the
+  UTF-16 column: at least one must fail, or the fixture no longer checks the
+  mapping.
+- **Owned by people.** The expected results live beside each fixture and
+  change only with the fixture, never to make a run pass; a new pin comes
+  with the run that passed on it.
+- **Running.** `scripts/language-smoke [--lsp] [LANGUAGE…]` runs the ignored
+  tests `integration::lang_smoke::lsp::<language>` and prints one `PASS`,
+  `FAIL` or `SKIP` line per case or part; it never runs in `scripts/check` or
+  CI. `lang_smoke::the_pins_and_every_fixture_s_expectations_parse` (in the
+  default run) checks the pins and every `smoke.toml` parse.
+- **On the maintainer's machine (2026-12-03, macOS arm64):** Rust
+  (rust-analyzer 0.3.3138), Go (gopls v0.17.1) and C (Apple clangd 21.0.0)
+  pass every case. Python and TypeScript are skipped: no server is installed
+  there, so their pins are empty and their `smoke.toml` holds only the
+  server-independent cases (completion, definition, references, rename).
+  The smoke found the two code-action faults fixed above; the regression test
+  is `lsp::a_code_action_request_carries_the_servers_own_diagnostics`.
+
+Code: `tui/tests/integration/lang_smoke.rs`, `scripts/language-smoke`. The run
+and debug half is in [`crates/vix-dap/spec`](../../vix-dap/spec/index.md)
+"Real-adapter smoke (T903)".
 
 ## Checked arithmetic
 

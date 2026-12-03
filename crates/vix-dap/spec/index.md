@@ -254,6 +254,9 @@ Exception-filter choices are about one adapter and are not saved.
   type carries them).
 - A remembered expansion is matched by names, so two sibling variables with
   the same name share it.
+- An adapter that serves the protocol on a TCP port rather than stdio (Delve's
+  `dlv dap`, js-debug's `dapDebugServer`) cannot be used yet, so Go and
+  TypeScript programs cannot be debugged (found by the T903 smoke).
 
 ## Cargo features
 
@@ -266,6 +269,46 @@ Exception-filter choices are about one adapter and are not saved.
 runs a mock adapter over a fake `ssh` from **Run → Start**: it starts in the
 remote workspace, is launched with the remote program path, and its stop moves
 the editor there.
+
+The real adapters are exercised by the language smoke, below ("Real-adapter
+smoke (T903)").
+
+## Real-adapter smoke (T903)
+
+The mock adapters above check the protocol; the language smoke runs real
+programs under real adapters. Each app of the demo workspace
+(`tui/examples/demo-workspace/{rust,py,go,c,ts}-app`) has passing tests, an
+opt-in failing test (`VIX_FIXTURE_FAIL` set), a `TODO` and one intentional
+warning, a `tasks.toml` and, where an adapter can run it, a `.vix/run.toml`
+debug target. The ignored test `integration::lang_smoke::run_debug::<language>`
+drives the real `App` through them and checks what the user sees:
+
+1. **Run**: Tools → Tasks…, the `run` task exits 0 and its output reaches the
+   bottom dock.
+2. **Tests**: Tools → Run Tests fills the Test panel with every expected row,
+   all passing; with `VIX_FIXTURE_FAIL=1` exactly the opt-in row fails; Next
+   Failed Test opens its source line; Rerun Selected Test reruns only that
+   case (without the variable, so it now passes) in the same row. The runners
+   are libtest, pytest, `go test -v`, CTest and Node's test runner
+   ([`crates/vix-test-runner/spec`](../../vix-test-runner/spec/index.md)).
+3. **Debug**: a breakpoint on the entry point, Run → Debug Target… (its
+   `before` build runs first), the stop at that line, the frame in the call
+   stack, a local in Variables, an expression evaluated in the REPL (its
+   result in the bottom dock), Step Over to the next line, and Continue to the
+   program's end with its output shown.
+
+The adapters are pinned in `tui/tests/fixtures/language-tools.toml` beside the
+servers (lldb-dap for Rust and C, debugpy for Python); a missing adapter
+skips the debug part with its install hint. `scripts/language-smoke --debug
+[LANGUAGE…]` runs it; it never runs in `scripts/check` or CI.
+
+On the maintainer's machine (2026-12-03, macOS arm64) every step passes for
+Rust and C (Xcode's lldb-dap, LLVM 21.0.0) and Python (debugpy 1.8.20, the
+copy the VS Code Python Debugger extension bundles); Go and TypeScript run
+and test fully but skip debugging: their adapters (Delve's `dlv dap`,
+js-debug's `dapDebugServer`) serve the protocol on a TCP port only, and Vix
+starts adapters over stdio (Remote workspaces, above). Supporting a TCP
+adapter is the open part.
 
 ## Checked arithmetic
 

@@ -787,6 +787,9 @@ pub struct Lsp {
     /// first, so each server's own most recent report must be tracked
     /// separately rather than one clobbering the other's entry outright.
     diagnostics: HashMap<PathBuf, HashMap<String, Vec<Diagnostic>>>,
+    /// The same reports as the servers sent them, keyed the same way, for a
+    /// code-action request's context ([`Lsp::diagnostic_context`]).
+    raw_diagnostics: HashMap<PathBuf, HashMap<String, Vec<Value>>>,
     /// Consecutive crash-respawn attempts per language, since it last
     /// survived [`STABLE_UPTIME`] without crashing again (T134 audit —
     /// crash recovery). Capped at [`MAX_RESTART_ATTEMPTS`] so a server that
@@ -835,6 +838,7 @@ impl Lsp {
             servers: HashMap::new(),
             folders: folders.to_vec(),
             diagnostics: HashMap::new(),
+            raw_diagnostics: HashMap::new(),
             restart_attempts: HashMap::new(),
             logs: HashMap::new(),
             edit_replies: Vec::new(),
@@ -927,6 +931,10 @@ impl Lsp {
             }
             let log = self.log_for(&lang);
             log_push(&log, "--- restarted ---".to_string());
+            for per_lang in self.raw_diagnostics.values_mut() {
+                per_lang.remove(&config.language_id);
+            }
+            self.raw_diagnostics.retain(|_, m| !m.is_empty());
             for per_lang in self.diagnostics.values_mut() {
                 per_lang.remove(&lang);
             }
@@ -1104,7 +1112,14 @@ impl Lsp {
     /// Record `diags` as `lang`'s current diagnostics for `path` (T123b):
     /// an empty report clears just that server's entry, not the whole
     /// path, so a second server's diagnostics for the same file survive.
-    fn set_diagnostics(&mut self, lang: &str, path: &Path, diags: Vec<Diagnostic>) {
+    /// `raw` is the report's diagnostics as the server sent them.
+    fn set_diagnostics(
+        &mut self,
+        lang: &str,
+        path: &Path,
+        diags: Vec<Diagnostic>,
+        raw: Vec<Value>,
+    ) {
         let by_server = self.diagnostics.entry(path.to_path_buf()).or_default();
         if diags.is_empty() {
             by_server.remove(lang);
@@ -1114,6 +1129,44 @@ impl Lsp {
         if by_server.is_empty() {
             self.diagnostics.remove(path);
         }
+        let raw_by_server = self.raw_diagnostics.entry(path.to_path_buf()).or_default();
+        if raw.is_empty() {
+            raw_by_server.remove(lang);
+        } else {
+            raw_by_server.insert(lang.to_string(), raw);
+        }
+        if raw_by_server.is_empty() {
+            self.raw_diagnostics.remove(path);
+        }
+    }
+
+    /// The diagnostics the servers sent for `path` whose range touches the
+    /// 0-based lines `first..=last`, exactly as sent (`code`, `source`,
+    /// `data`, `tags` and all), for a `textDocument/codeAction` request's
+    /// context. A server matches the diagnostics it is asked about against
+    /// its own, so one rebuilt with fields missing finds no fix: gopls offered
+    /// none and rust-analyzer's rustc fixes need `data` (T902).
+    #[must_use]
+    pub fn diagnostic_context(&self, path: &Path, first: u32, last: u32) -> Vec<Value> {
+        let line = |d: &Value, end: &str| {
+            d.get("range")
+                .and_then(|r| r.get(end))
+                .and_then(|p| p.get("line"))
+                .and_then(Value::as_u64)
+        };
+        self.raw_diagnostics
+            .get(&canonical(path))
+            .map_or_default(|by_server| {
+                by_server
+                    .values()
+                    .flatten()
+                    .filter(|d| {
+                        line(d, "start").is_some_and(|s| s <= u64::from(last))
+                            && line(d, "end").is_some_and(|e| e >= u64::from(first))
+                    })
+                    .cloned()
+                    .collect()
+            })
     }
 
     /// Whether any server is still starting up or has a request in flight, so the
@@ -2464,7 +2517,8 @@ impl Lsp {
                 && let Some((uri, diags)) = message::parse_diagnostics(params)
             {
                 let path = canonical(&uri_to_path(&uri));
-                self.set_diagnostics(lang, &path, diags);
+                let raw = report_items(params, "diagnostics");
+                self.set_diagnostics(lang, &path, diags, raw);
                 events.push(LspEvent::Diagnostics(path));
             }
             if method == "$/progress"
@@ -2545,7 +2599,8 @@ impl Lsp {
         if matches!(kind, Pending::WorkspaceDiagnostics) {
             for (uri, diags) in message::parse_workspace_diagnostics(result) {
                 let path = canonical(&uri_to_path(&uri));
-                self.set_diagnostics(lang, &path, diags);
+                let raw = workspace_report_items(result, &uri);
+                self.set_diagnostics(lang, &path, diags, raw);
                 events.push(LspEvent::Diagnostics(path));
             }
             return;
@@ -3348,6 +3403,30 @@ fn client_process_id() -> Option<u32> {
 
 /// Canonicalize a path for diagnostic keying, falling back to the path as-is.
 ///
+/// The diagnostics array at `key` of a report (`diagnostics` of a
+/// `publishDiagnostics`, `items` of a pull report), as the server sent it.
+fn report_items(report: &Value, key: &str) -> Vec<Value> {
+    report
+        .get(key)
+        .and_then(Value::as_array)
+        .cloned()
+        .unwrap_or_default()
+}
+
+/// The diagnostics a `workspace/diagnostic` result reports for `uri`, as
+/// the server sent them.
+fn workspace_report_items(result: &Value, uri: &str) -> Vec<Value> {
+    result
+        .get("items")
+        .and_then(Value::as_array)
+        .and_then(|items| {
+            items
+                .iter()
+                .find(|i| i.get("uri").and_then(Value::as_str) == Some(uri))
+        })
+        .map_or_default(|item| report_items(item, "items"))
+}
+
 /// Only under a local authority (T716): this runs for every published
 /// diagnostic and every [`Lsp::diagnostics_for`] lookup (each frame), and
 /// over SSH each canonicalization would be a round trip on the UI thread.
@@ -3575,6 +3654,44 @@ mod tests {
         assert_eq!(lsp.folder_pairs().len(), 2);
     }
 
+    /// T902: a code action's context carries the diagnostics as the server
+    /// sent them (`code`, `source`, `data`), overlapping the asked lines
+    /// only, and forgets a server's when it clears its report.
+    #[test]
+    fn diagnostic_context_returns_the_servers_own_objects_for_the_lines() {
+        let mut lsp = Lsp::new(true, vec![], &[PathBuf::from("/proj")]);
+        let path = PathBuf::from("/proj/main.go");
+        let at = |line: u32| vix_lsp_core::Range {
+            start: vix_lsp_core::Position { line, character: 1 },
+            end: vix_lsp_core::Position { line, character: 4 },
+        };
+        let parsed = |line: u32| Diagnostic {
+            range: at(line),
+            severity: vix_lsp_core::Severity::Warning,
+            message: "self-assignment".into(),
+            source: Some("assign".into()),
+            related: Vec::new(),
+        };
+        let raw = |line: u32| {
+            json!({
+                "range": {"start": {"line": line, "character": 1}, "end": {"line": line, "character": 4}},
+                "severity": 2, "message": "self-assignment", "source": "assign",
+                "code": "default", "data": {"fix": line}, "tags": [1]
+            })
+        };
+        lsp.set_diagnostics(
+            "go",
+            &canonical(&path),
+            vec![parsed(3), parsed(8)],
+            vec![raw(3), raw(8)],
+        );
+        assert_eq!(lsp.diagnostic_context(&path, 8, 8), vec![raw(8)]);
+        assert_eq!(lsp.diagnostic_context(&path, 0, 10).len(), 2);
+        assert_eq!(lsp.diagnostic_context(&path, 4, 7), Vec::<Value>::new());
+        lsp.set_diagnostics("go", &canonical(&path), vec![], vec![]);
+        assert_eq!(lsp.diagnostic_context(&path, 0, 10), Vec::<Value>::new());
+    }
+
     #[test]
     fn diagnostics_from_two_servers_for_the_same_file_coexist() {
         // T123b's motivating scenario: a type-checker and a linter both
@@ -3615,8 +3732,8 @@ mod tests {
             source: None,
             related: Vec::new(),
         };
-        lsp.set_diagnostics("rust-analyzer", &canonical(&path), vec![err]);
-        lsp.set_diagnostics("rust-clippy", &canonical(&path), vec![warn]);
+        lsp.set_diagnostics("rust-analyzer", &canonical(&path), vec![err], vec![]);
+        lsp.set_diagnostics("rust-clippy", &canonical(&path), vec![warn], vec![]);
         let merged = lsp.diagnostics_for(&path);
         assert_eq!(merged.len(), 2);
         assert!(merged.iter().any(|d| d.message == "type error"));
@@ -3625,7 +3742,7 @@ mod tests {
 
         // The linter clearing its own report (e.g. the lint no longer
         // fires) must not touch the type-checker's still-current one.
-        lsp.set_diagnostics("rust-clippy", &canonical(&path), vec![]);
+        lsp.set_diagnostics("rust-clippy", &canonical(&path), vec![], vec![]);
         let after = lsp.diagnostics_for(&path);
         assert_eq!(after.len(), 1);
         assert_eq!(after[0].message, "type error");
@@ -3633,7 +3750,7 @@ mod tests {
 
         // The type-checker clearing its own report too empties the path
         // entirely, not just its own entry.
-        lsp.set_diagnostics("rust-analyzer", &canonical(&path), vec![]);
+        lsp.set_diagnostics("rust-analyzer", &canonical(&path), vec![], vec![]);
         assert!(lsp.diagnostics_for(&path).is_empty());
         assert_eq!(lsp.diagnostic_count(), 0);
         assert_eq!(lsp.all_diagnostics().count(), 0);

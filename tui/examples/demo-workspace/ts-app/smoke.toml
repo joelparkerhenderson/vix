@@ -1,0 +1,36 @@
+# What the language smoke expects from this fixture (T902, T903; see
+# tui/tests/fixtures/language-tools.toml for the pinned tools). People change
+# it when the fixture changes, never to make a run pass. A position is
+# file:line:column, 1-based, the column counted in characters as the status
+# line shows it; several sit after an emoji (two UTF-16 units, one character),
+# so a client that sends the wrong column fails them.
+#
+# The language-server cases below have not run yet: no TypeScript language
+# server is installed on the machine that pinned the tools. Hover, a quick
+# fix and formatting are left out until a run against the pinned server
+# shows what it offers.
+language = "typescript"
+language_id = "typescript"
+extensions = ["ts"]
+
+[lsp]
+open = ["src/stats.ts", "src/main.ts", "test/stats.test.ts"]
+# A diagnostic on this line (the unused variable) means the server has analyzed the file.
+ready = "src/stats.ts:17"
+completion = { at = "test/stats.test.ts:9:35", expect = ["words", "letters"] }
+definition = { at = "test/stats.test.ts:9:35", expect = "src/stats.ts:8:3" }
+references = { at = "src/stats.ts:14:18", expect = ["src/main.ts:1", "src/main.ts:4", "src/stats.ts:14", "test/stats.test.ts:14", "test/stats.test.ts:6", "test/stats.test.ts:9"] }
+rename = { at = "src/stats.ts:14:18", to = "summaryOf", expect = ["src/stats.ts:14:export function summaryOf(text: string): Summary {", "src/main.ts:4:const summary = summaryOf(text);", "test/stats.test.ts:9:  const words = summaryOf(\"😀 ok\").words;"] }
+
+[run]
+# Programs the run needs (each must answer --version or version), a tasks.toml task, and
+# a line of its output. Node 23.6 or later runs .ts files itself.
+requires = ["node"]
+task = "run"
+output = "4 words, 16 letters"
+test_command = "node --test --test-reporter=spec test/"
+tests = ["mean length", "opt-in failure", "summarize counts words"]
+failing = "opt-in failure"
+failing_at = "test/stats.test.ts:17"
+
+# No [debug] cases yet: the pinned adapter (js-debug) serves DAP over TCP only.

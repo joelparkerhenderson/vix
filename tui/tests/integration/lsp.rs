@@ -855,8 +855,8 @@ fn every_lsp_action_applies_a_mock_servers_reply() {
         at_x(&mut app);
         app.run_action(action);
         settle(&mut app);
-        let screen = draw_frame(&mut app, 120, 40);
         if let Some(text) = shows {
+            let screen = screen_showing(&mut app, text, timeout);
             assert!(screen.contains(text), "{action}: {screen}");
         }
         draw_frame(&mut app, 50, 16);
@@ -894,6 +894,21 @@ fn every_lsp_action_applies_a_mock_servers_reply() {
 
     app.lsp.shutdown();
     fs::remove_dir_all(&root).ok();
+}
+
+/// The screen once it shows `text`, or after `timeout`: a reply can take
+/// longer than a fixed settle on a loaded machine.
+#[cfg(feature = "lsp")]
+fn screen_showing(app: &mut App, text: &str, timeout: Duration) -> String {
+    let until = Instant::now() + timeout;
+    loop {
+        let screen = draw_frame(app, 120, 40);
+        if screen.contains(text) || Instant::now() >= until {
+            return screen;
+        }
+        app.poll_lsp();
+        std::thread::sleep(Duration::from_millis(10));
+    }
 }
 
 #[cfg(feature = "lsp")]
@@ -1142,6 +1157,129 @@ fn lsp_result_rows_convert_the_servers_position_encoding() {
         app.lsp.shutdown();
         fs::remove_dir_all(&root).ok();
     }
+}
+
+/// Answers `initialize`, publishes one diagnostic carrying `code`, `source`,
+/// `data` and `tags` for the opened file, and writes each
+/// `textDocument/codeAction` request's context to the file `argv[1]`.
+#[cfg(feature = "lsp")]
+const MOCK_CONTEXT_SERVER: &str = r"
+import json, os, sys
+
+log = sys.argv[1]
+
+def write(path, text):
+    with open(path + '.tmp', 'w') as f:
+        f.write(text)
+    os.replace(path + '.tmp', path)
+
+def read_msg():
+    length = None
+    while True:
+        line = sys.stdin.buffer.readline()
+        if not line:
+            return None
+        line = line.strip()
+        if not line:
+            break
+        if line.lower().startswith(b'content-length:'):
+            length = int(line.split(b':')[1])
+    return json.loads(sys.stdin.buffer.read(length))
+
+def send(obj):
+    data = json.dumps(obj).encode()
+    sys.stdout.buffer.write(b'Content-Length: %d\r\n\r\n' % len(data) + data)
+    sys.stdout.buffer.flush()
+
+while True:
+    msg = read_msg()
+    if msg is None:
+        break
+    method = msg.get('method')
+    mid = msg.get('id')
+    p = msg.get('params') or {}
+    if method == 'initialize':
+        write(log + '.init', json.dumps(p['capabilities']['textDocument']['codeAction']))
+        send({'jsonrpc': '2.0', 'id': mid, 'result': {'capabilities': {
+            'positionEncoding': 'utf-16', 'textDocumentSync': 1, 'codeActionProvider': True}}})
+    elif method == 'textDocument/didOpen':
+        send({'jsonrpc': '2.0', 'method': 'textDocument/publishDiagnostics', 'params': {
+            'uri': p['textDocument']['uri'], 'diagnostics': [
+                {'range': {'start': {'line': 1, 'character': 4}, 'end': {'line': 1, 'character': 9}},
+                 'severity': 2, 'message': 'self-assignment', 'source': 'assign',
+                 'code': 'default', 'data': {'fix': 7}, 'tags': [1]}]}})
+    elif method == 'textDocument/codeAction':
+        write(log, json.dumps(p['context']))
+        send({'jsonrpc': '2.0', 'id': mid, 'result': []})
+    elif method == 'shutdown':
+        send({'jsonrpc': '2.0', 'id': mid, 'result': None})
+    elif method == 'exit':
+        break
+    elif mid is not None:
+        send({'jsonrpc': '2.0', 'id': mid, 'result': None})
+";
+
+/// T902: a code-action request asks for literals and sends the diagnostics
+/// back as the server sent them, `code`, `source`, `data` and `tags`
+/// included; gopls matched nothing against a rebuilt one, and
+/// rust-analyzer answered nothing without literal support.
+#[test]
+#[cfg(feature = "lsp")]
+fn a_code_action_request_carries_the_servers_own_diagnostics() {
+    let has_python = std::process::Command::new("python3")
+        .arg("--version")
+        .output()
+        .is_ok_and(|o| o.status.success());
+    if !has_python {
+        eprintln!("python3 not available; skipping");
+        return;
+    }
+    let root = unique_dir("lsp-action-context");
+    let mock = root.join("mock_context.py");
+    fs::write(&mock, MOCK_CONTEXT_SERVER).unwrap();
+    let log = root.join("context.json");
+    let file = root.join("a.rs");
+    fs::write(&file, "fn main() {\n    x = x;\n}\n").unwrap();
+    let mut settings = Settings::default();
+    settings.lsp_servers.push(vix::settings::LspServer {
+        language_id: "rust".into(),
+        extensions: vec!["rs".into()],
+        command: vec![
+            "python3".into(),
+            mock.to_string_lossy().into_owned(),
+            log.to_string_lossy().into_owned(),
+        ],
+    });
+    let mut app = app_at_with(&root, settings);
+    app.open_initial(&file);
+    let timeout = Duration::from_secs(15);
+    wait_until(
+        &mut app,
+        App::poll_lsp,
+        |a| !a.lsp.diagnostics_for(&file).is_empty(),
+        timeout,
+    );
+    app.editor.active_tab_mut().unwrap().editor.set_cursor(16);
+    app.run_action("lsp.code_action");
+    wait_until(&mut app, App::poll_lsp, |_| log.is_file(), timeout);
+    let context: serde_json::Value =
+        serde_json::from_str(&fs::read_to_string(&log).unwrap()).unwrap();
+    let init: serde_json::Value =
+        serde_json::from_str(&fs::read_to_string(root.join("context.json.init")).unwrap()).unwrap();
+    app.lsp.shutdown();
+    fs::remove_dir_all(&root).ok();
+
+    let sent = &context["diagnostics"][0];
+    assert_eq!(sent["code"], "default", "{context}");
+    assert_eq!(sent["source"], "assign");
+    assert_eq!(sent["data"], serde_json::json!({"fix": 7}));
+    assert_eq!(sent["tags"], serde_json::json!([1]));
+    assert!(
+        init["codeActionLiteralSupport"]["codeActionKind"]["valueSet"]
+            .as_array()
+            .is_some_and(|kinds| kinds.contains(&serde_json::json!("quickfix"))),
+        "{init}"
+    );
 }
 
 /// T924: a mock language server that answers `initialize` only once the

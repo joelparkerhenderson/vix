@@ -1,0 +1,44 @@
+# What the language smoke expects from this fixture (T902, T903; see
+# tui/tests/fixtures/language-tools.toml for the pinned tools). People change
+# it when the fixture changes, never to make a run pass. A position is
+# file:line:column, 1-based, the column counted in characters as the status
+# line shows it; several sit after an emoji (two UTF-16 units, one character),
+# so a client that sends the wrong column fails them.
+#
+# The language-server cases below have not run yet: no Python language
+# server is installed on the machine that pinned the tools. Hover, a quick
+# fix and formatting are left out until a run against the pinned server
+# shows what it offers.
+language = "python"
+language_id = "python"
+extensions = ["py"]
+
+[lsp]
+open = ["stats.py", "main.py", "test_stats.py"]
+# A diagnostic on this line (the unused import) means the server has analyzed the file.
+ready = "stats.py:6"
+completion = { at = "test_stats.py:10:31", expect = ["words", "letters"] }
+definition = { at = "test_stats.py:10:31", expect = "stats.py:14:5" }
+references = { at = "stats.py:20:6", expect = ["main.py:3", "main.py:8", "stats.py:20", "test_stats.py:10", "test_stats.py:15", "test_stats.py:6"] }
+rename = { at = "stats.py:20:6", to = "summary_of", expect = ["stats.py:20:def summary_of(text: str) -> Summary:", "main.py:8:    summary = summary_of(text)", "test_stats.py:10:    words = summary_of(\"😀 ok\").words"] }
+
+[run]
+# Programs the run needs (each must answer --version or version), a tasks.toml task, and
+# a line of its output. The Test panel reruns a pytest case with `python`.
+requires = ["python3", "python"]
+task = "run"
+output = "4 words, 16 letters"
+test_command = "python3 -m pytest -v -p no:cacheprovider"
+tests = ["test_stats.py::test_mean_length", "test_stats.py::test_opt_in_failure", "test_stats.py::test_summarize_counts_words"]
+failing = "test_stats.py::test_opt_in_failure"
+failing_at = "test_stats.py:20"
+
+[debug]
+# A .vix/run.toml debug target, started with the pinned adapter.
+target = "main"
+breakpoint = "main.py:8"
+frame = "main"
+variable = "text"
+evaluate = { expression = "len(text)", expect = "19" }
+step_over = 9
+output = "4 words, 16 letters"

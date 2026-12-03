@@ -1,0 +1,8 @@
+# Run -> Debug Target...: debug main.py with the debug adapter whose
+# adapter_id is "debugpy" (a debug_adapters entry in your settings; see
+# crates/vix-dap/spec/index.md).
+
+[[debug]]
+name = "main"
+adapter = "debugpy"
+program = "main.py"

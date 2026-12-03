@@ -34,12 +34,16 @@ fuzz/coverage/
 mutants.out/
 mutants.out.old/
 
+# The demo workspace's C app builds here (tui/examples/demo-workspace/c-app/CMakeLists.txt)
+/tui/examples/demo-workspace/c-app/build/
+
 # Per-machine Criterion baselines (T929, scripts/bench-baseline). Ignored so a
 # local record never lands by accident; the maintainer may commit one with
 # `git add -f bench-baselines/<machine>.json`.
 /bench-baselines/
 
-# Python bytecode and macOS Finder metadata
+# Python bytecode, pytest's cache and macOS Finder metadata
 __pycache__/
+.pytest_cache/
 *.pyc
 .DS_Store

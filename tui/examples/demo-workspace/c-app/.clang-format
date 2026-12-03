@@ -1,0 +1,5 @@
+# The style clangd's formatting applies to this C app (LLVM, four-space
+# indents), so Format Document leaves these files as they are.
+BasedOnStyle: LLVM
+IndentWidth: 4
+ColumnLimit: 100

@@ -1,0 +1,14 @@
+# Named tasks for Tools -> Tasks... when this directory is the workspace
+# (the language smoke opens it so; crates/vix-tasks/spec/index.md).
+
+[[task]]
+name = "build"
+command = "go build -o demo ."
+
+[[task]]
+name = "run"
+command = "go run ."
+
+[[task]]
+name = "test"
+command = "go test -v ./..."
