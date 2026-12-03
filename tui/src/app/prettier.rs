@@ -76,18 +76,7 @@ impl App {
             .editor
             .active_tab()
             .map_or_default(crate::editor::Tab::text);
-        let result: Result<String, PrettierError> = self.prettier_binary(&path).and_then(|bin| {
-            #[cfg(feature = "tasks")]
-            {
-                prettier::format(&bin, &path, &text, prettier::TIMEOUT)
-            }
-            #[cfg(not(feature = "tasks"))]
-            {
-                let _ = (bin, &text);
-                Err(PrettierError::NotFound)
-            }
-        });
-        match result {
+        match self.prettier_format_text(&path, &text) {
             Ok(out) => {
                 self.apply_prettier_output(&out);
                 self.status = t!("status.formatted").to_string();
@@ -105,6 +94,27 @@ impl App {
                 PrettierOutcome::Failed
             }
         }
+    }
+
+    /// Run Prettier on `text`, the content of `path`; the caller has
+    /// checked that `save.prettier_languages` lists the file's language.
+    /// Also used by the cleanup before commit (T938) on files not open.
+    pub(super) fn prettier_format_text(
+        &self,
+        path: &Path,
+        text: &str,
+    ) -> Result<String, PrettierError> {
+        self.prettier_binary(path).and_then(|bin| {
+            #[cfg(feature = "tasks")]
+            {
+                prettier::format(&bin, path, text, prettier::TIMEOUT)
+            }
+            #[cfg(not(feature = "tasks"))]
+            {
+                let _ = (bin, text);
+                Err(PrettierError::NotFound)
+            }
+        })
     }
 
     /// Replace the active buffer with `out`, keeping the caret in range.

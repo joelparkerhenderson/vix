@@ -83,7 +83,8 @@ against a real crafted malicious bundle, not just reasoned about:
   plain-HTTP cookie opt-in), and
   `save.format_on_save` / `save.prettier_languages` (and the per-language
   `format_on_save` in each `[languages.<id>]` table, the same switch for one
-  language) can trigger code
+  language), and `commit.cleanup_on_commit` (T938: it rewrites staged files
+  and runs a formatter before each commit) can trigger code
   execution, redirect API keys, or weaken trust boundaries — exactly the class
   of risk this spec already reasoned through for `.rhai` scripts above. On
   import, if any of these differ from the *current* settings, they're reset

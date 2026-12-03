@@ -91,6 +91,10 @@ trim_trailing_whitespace = true
 ensure_final_newline = true
 # On save, run the language server's formatter (when the file has one).
 format_on_save = false
+# Before Git → Commit, clean up every fully staged file (whitespace,
+# Prettier or the language server's formatter, organize imports) and stage
+# the result; files with unstaged changes too are skipped. Off by default.
+cleanup_on_commit = false
 # Ask the language server to format as you type (after its trigger characters).
 format_on_type = false
 # Languages formatted with your own Prettier (Format Document and

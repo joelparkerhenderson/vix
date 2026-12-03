@@ -23,6 +23,8 @@ pub(crate) mod bookmarks;
 mod code_lens;
 mod code_owners;
 mod command_palette;
+#[cfg(feature = "git")]
+mod commit_cleanup;
 mod compare;
 mod completion;
 mod coverage;
@@ -2460,6 +2462,10 @@ pub struct App {
     pub(crate) choice_list: Option<ide_parity::ChoiceList>,
     /// Why the last code-action request was made (routes the reply).
     pub(crate) code_action_intent: ide_parity::CodeActionIntent,
+    /// The cleanup before commit (T938) waiting on a language server, with
+    /// the commit it runs before.
+    #[cfg(feature = "git")]
+    pub(crate) commit_cleanup: Option<commit_cleanup::CommitCleanup>,
     /// A Peek Definition request is in flight: show the reply as a peek.
     pub(crate) peek_pending: bool,
     /// The open palette is Search Everywhere (an unprefixed query searches
@@ -3320,6 +3326,8 @@ impl App {
             fhir_bundle: None,
             choice_list: None,
             code_action_intent: ide_parity::CodeActionIntent::default(),
+            #[cfg(feature = "git")]
+            commit_cleanup: None,
             peek_pending: false,
             palette_everywhere: false,
             lsp_symbols_from: None,

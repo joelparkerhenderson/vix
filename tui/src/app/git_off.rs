@@ -27,6 +27,22 @@ use vix_input::{KeyEvent, MouseEvent};
 use super::App;
 
 impl App {
+    /// No commit runs, so no cleanup before commit (T938) is ever pending.
+    pub(super) fn poll_commit_cleanup(&mut self) {
+        debug_assert!(self.git_branch.is_none());
+    }
+
+    /// No cleanup before commit is ever pending (T938).
+    pub(super) fn commit_cleanup_pending(&self) -> bool {
+        debug_assert!(self.git_branch.is_none());
+        false
+    }
+
+    /// No cleanup before commit waits on formatting edits (T938).
+    pub(super) fn commit_cleanup_formatted(&mut self, _path: &Path) {
+        debug_assert!(self.git_branch.is_none());
+    }
+
     /// No git state to refresh.
     pub fn refresh_git(&mut self) {
         debug_assert!(self.git_branch.is_none());

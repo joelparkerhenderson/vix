@@ -552,6 +552,7 @@ the same size.
 | `tui/src/app/im.rs` | `fs::write(` | 1 | Rewriting one IM history file | 0.24 ms for 1 MiB | Stays: small, after an edit the user made. |
 | `tui/src/app/jupyter/results.rs` | `fs::write(` | 2 | Writing a Jupyter image to show it or to save it beside an Org file | 0.24 ms per MiB | Stays: images are size-capped. |
 | `tui/src/app/notebook.rs` | `fs::write(` | 1 | Writing a notebook output image to show it | 0.24 ms per MiB | Stays: as above. |
+| `tui/src/app/commit_cleanup.rs` | `fs::write(` | 1 | Cleanup before commit (T938, off by default) writing each cleaned staged file, between a `git status`, a `git add` per changed file and Prettier when configured ([git panel](../../crates/vix-git/spec/git-panel/index.md#cleanup-before-commit-t938)) | 0.24 ms per MiB written (the `fs::write` figure above); the git and Prettier runs around it were not measured | Stays: opt-in, and the user started the commit and waits for it, as for the Git menu commands; the language-server steps already wait without blocking. |
 | `tui/src/app/picker_panels.rs` | `fs::write(` | 1 | **Save theme** writing the theme's JSON | 0.09 ms (4 KiB) | Stays: one small file. |
 | `tui/src/app/tutor.rs` | `fs::write(` | 2 | The tutorial writing its chapters to a temporary folder | 0.09 ms per chapter | Stays: small files, once. |
 | `tui/src/stall.rs` | `append(&path, &stall.line(` | 1 | The stall record's one line (T921) | 0.09 ms | Stays: only after an input already stalled. |
