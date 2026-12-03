@@ -34,6 +34,7 @@ mod acceptance_links;
 mod action_catalog;
 mod action_sweep;
 mod ai_provider_smoke;
+mod blocking_calls;
 mod code_lints;
 mod cookbook;
 mod crate_layering;

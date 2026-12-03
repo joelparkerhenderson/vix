@@ -14,7 +14,7 @@ no sleeps, no screen scraping.
 | **Integration** | `tui/tests/integration/main.rs` | A real `App`: keys in, state out. Menus, actions, keymaps, overlays, files | `cargo test` |
 | **Acceptance** | `tui/tests/integration/acceptance.rs`, and the tests [`spec/acceptance`](../acceptance/index.md) names | One named test per cross-feature promise (a tab one feature makes for another, one action reached by several routes, work kept across a restart), linked from both owning specs; `tui/tests/acceptance_links.rs` checks the table, the tests and the links agree (T813) | `cargo test` |
 | **Snapshot** | `tui/tests/snapshots.rs` | Golden text screens — the actual rendered frame, not just state, for scenarios where the layout itself is the thing being tested | `cargo test` |
-| **Repo invariants** | `tui/tests/i18n_keys.rs`, `tui/tests/code_lints.rs`, `tui/tests/spawn_sites.rs`, `tui/tests/secret_scan.rs` | Facts about the repository itself — every `t!` key exists, every call fills exactly the `%{name}` placeholders its string declares, every catalog entry has an `en` fallback | `cargo test` |
+| **Repo invariants** | `tui/tests/i18n_keys.rs`, `tui/tests/code_lints.rs`, `tui/tests/spawn_sites.rs`, `tui/tests/blocking_calls.rs`, `tui/tests/secret_scan.rs` | Facts about the repository itself — every `t!` key exists, every call fills exactly the `%{name}` placeholders its string declares, every catalog entry has an `en` fallback | `cargo test` |
 | **Action sweep** | `tui/tests/action_sweep.rs` | Every action id the dispatch scan finds (`vix_action_catalog::dispatch_scan`) runs once on a fresh `App`, its frame drawn wide and narrow, then any prompt it opened answered (`sweep`, Enter), then poked (hover, click and scroll over a grid of points, the navigation keys), then Enter on whatever is highlighted and Esc pressed twice — no panic, no hang. Runs in a sandbox like the chaos monkey (a `PATH` holding only a link to `git` and a fake `docker` that prints canned JSON listings with shell built-ins, a throwaway `HOME` and git config, no `SHELL`) over a workspace that is a throwaway repository with history, a branch, a stash and a change but no remote, re-executing its own test binary, killed after 10 minutes with the action it was on named. It is the cheapest way to draw every overlay under test and coverage | `cargo test` |
 | **Keymap sweep** | `tui/tests/action_sweep.rs` | Every keymap (`vix_keymap_model::KEYMAPS`) fed `C-x` and `C-c` with each letter (plain and Ctrl), the Space leader with each letter, plain letters in normal mode and a few Vim `:` commands, drawing after each; same sandbox, a fresh `App` after a quit | `cargo test` |
 | **End to end** | `tui/tests/e2e_tmux.rs` | The real `vix` binary in a real terminal: a detached tmux session on a private server socket (`tmux -L`, never a person's own sessions), a throwaway `HOME`, keys sent with `send-keys` and the screen read with `capture-pane`. Covers what in-process tests cannot: terminal setup, the event loop, input decoding, teardown and the command line. Skipped without tmux; Unix only | `cargo test` |
@@ -336,19 +336,58 @@ harnesses launch the real release binary instead, on demand only:
   beside it.
 
 Both share `scripts/benchlib.py`, which samples a process tree from its
-launch (T887, below). Their self-tests run in the gate and in hosted CI on
-fixture programs and judge no time: `scripts/test-bench-editors` (a child
-that allocates and frees 200 MiB before its first screen shows a peak of at
-least 200 MiB and a settled figure under it; a helper forked and gone
-between two timed scans is still counted) and `scripts/test-bench-compare`
+launch (T887, below). `scripts/bench-editors` also judges its runs against
+budgets (T886, [below](#whole-app-budgets)). Their self-tests run in the gate
+and in hosted CI on fixture programs and planted numbers and judge no time:
+`scripts/test-bench-editors` (a child that allocates and frees 200 MiB
+before its first screen shows a peak of at least 200 MiB and a settled
+figure under it; a helper forked and gone between two timed scans is still
+counted; the budget verdicts on planted runs) and `scripts/test-bench-compare`
 (a fake app measured on every round, quit by signal and by keys; a crash and
 a timeout that each fail every attempt with the reason; an app already
 running refused and left running; rotation, warm-ups and the report).
 
-**Planned, not built (T901).** Budgets for the user-facing Criterion bench ids
-with a relative tolerance and an absolute floor (`scripts/bench-budgets`),
-set by the maintainer. It will run on demand; it never becomes a timing
-threshold in `scripts/check` or CI.
+### Criterion budgets
+
+`scripts/bench-budgets.json` (T901, from the OpenIDEA lessons) names an
+upper bound, the mean in microseconds, for each user-facing bench id: a
+keystroke and its frame (`editor/keystroke`), opening a file
+(`editor/open`), workspace search's first result, palette filtering
+(`palette/fuzzy`), a whole redraw (`render/frame`), and the crate benches on
+the keystroke path (`core/render`, `palette/rank`, `greedy_wrap/words`). The
+file also holds a relative regression tolerance (20 %), an absolute floor
+(microseconds) and the name of a saved Criterion baseline. After a
+`cargo bench`, `scripts/bench-budgets` reads `target/criterion/` and reports
+each id as within budget, **over budget** (mean over its bound) or
+**regressed** (mean more than the tolerance over the same id in the saved
+baseline, and by more than the floor, so noise in a microsecond number does
+not count); an id with no estimate is reported as missing and fails only with
+`--strict`. It exits 1 on an over-budget or regressed id, and gives no verdict
+(exit 3) while the 1-minute load is over the file's limit. It times nothing.
+
+The budgets file is **changed by the maintainer only**, never by an agent to
+make a run pass, and each change comes with the measured run it was set from,
+recorded in [`docs/performance`](../../docs/performance/index.md) in the
+same commit. The run is saved as the comparison baseline with
+`cargo bench -- --save-baseline budget` (a plain `cargo bench` overwrites
+Criterion's own `base` with every run, so it cannot be the reference).
+
+### A baseline per machine
+
+Criterion compares a run only with the run before it. `scripts/bench-baseline
+record` (T929, from the IntelliJ lessons) keeps the mean and median of every
+bench in the last run under a machine name, in `bench-baselines/<name>.json`
+with the date, commit and `rustc` version; the directory is ignored by Git,
+and the maintainer commits one with `git add -f` when a decision rests on it.
+`scripts/bench-baseline compare` prints, per bench, the recorded mean, the
+current one and the change, flagging a change over `--threshold` (10 % by
+default) either way. It reports and never fails: exit 0 whatever the numbers,
+2 for a usage error or a machine with no baseline.
+
+The budget checkers and the baseline report have self-tests on planted
+numbers (`scripts/test-bench-editors`, `scripts/test-bench-budgets`) that
+run, with `scripts/test-bench-compare`, in the `push` tier of
+`scripts/check` and in CI's `scripts-tests` job; they time nothing. No timing check runs in the gate or in hosted CI.
 
 A benchmark shows how fast a path is; whether work stays off the input
 thread is a correctness property and gets a deterministic test instead. The
@@ -359,22 +398,35 @@ watchdog that releases it after 20 s so a regression fails instead of
 hanging. Such tests live in a test binary of their own, since the authority
 slot is process-wide.
 
-### Whole-app budgets (planned)
+### Whole-app budgets
 
-**Status: partly built.** Tasks T886, T887 and T892; the method is borrowed
-from [VSRustium](../lessons/vsrustium/index.md). T887 is built: memory is
-sampled from the launch (the rule below). T886 (budgets that fail) and T892
-(the desktop GUIs) are not: `scripts/bench-editors` measures the real binary
-from outside and [`docs/performance`](../../docs/performance/index.md) records
-the numbers, but no number fails anything. The rules:
+Built by T886 and T887; T892 (the desktop GUIs) is not. The method is
+borrowed from [VSRustium](../lessons/vsrustium/index.md).
+`scripts/bench-editors` measures the real binary from outside, and every run
+it writes with `--json` records the 1-minute load average at the start and
+end of each launch, the highest of them (`max_load_1m`) and the commit. The
+rules:
 
-- Each outside-in case and metric has a budget and a noise margin, taken from
-  the spread of the published samples, in one budgets file next to the
-  harness. A check exits 1 when a median is over its budget by more than its
-  margin.
-- A time measured on a loaded machine (1-minute load over the file's limit)
-  is no result: it neither passes nor fails, and the run is repeated. Memory
-  and idle CPU are judged at any load.
+- Each outside-in case and metric (time to first screen, the peak and the
+  settled memory of the whole process tree, idle CPU) has a budget and a
+  noise margin in one budgets file next to the harness, `scripts/bench-editors-budgets.json`: the budget is
+  the median of the published samples and the margin their spread (max − min),
+  with a floor (2 ms, 1 MiB, 1 % of a core). `scripts/bench-editors --check
+  RUN.json` reads a `--json` run (`--targets` or the comparison, whose Vix
+  rows it reads) and exits 1 when a median is over its budget by more than its
+  margin; `--propose-budgets RUN.json` prints a budgets file from a run by
+  the same rule. The memory metrics are `peak_rss_mib` and
+  `settled_rss_mib`, and where the system reports them
+  `peak_footprint_mib`/`settled_footprint_mib` (macOS) or
+  `peak_uss_mib`/`settled_uss_mib` (Linux); a run from before T887, which
+  has only `tree_rss_mib`, is judged on that figure as its peak and has no
+  settled figure. A metric the checker does not know is a file error.
+- A time measured on a loaded machine (1-minute load over the file's
+  `load_limit_1m`, or no load recorded) is **no result**: it neither passes
+  nor fails, and the run is repeated. Memory and idle CPU are judged at any
+  load. Exit codes: 0 all within budget, 1 one over, 3 none over but a verdict
+  withheld (no result, or a budgeted case the run did not measure), 2 a usage
+  or file error.
 - Memory is sampled from the launch, including on each child's start and
   exit, and the peak and the settled figure are reported apart (built, T887:
   `scripts/benchlib.py`'s `TreeSampler`). It scans every 0.25 s from the
@@ -391,9 +443,11 @@ the numbers, but no number fails anything. The rules:
   beside it.
 - Timing checks run on a quiet machine by hand, never in `scripts/check` or
   hosted CI, where a check that fails at random gets ignored. The checker's
-  own self-test, on planted runs, does run in the gate.
+  own self-test, `scripts/test-bench-editors` on planted runs (within budget,
+  over budget, over budget on a loaded machine) and on fixture children (the
+  memory sampling), does run in the gate.
 - A budget changes only with a new measurement in `docs/performance` in the
-  same commit; raising one says what the cost bought.
+  same commit, made by the maintainer; raising one says what the cost bought.
 
 ## Repository invariants
 
@@ -412,6 +466,51 @@ tested like anything else:
 The scanner reads `t!` calls with a paren-balanced walk of the argument list, so
 `path.display()` does not end it early; a call whose arguments continue on the
 next line is skipped rather than reported with half of them.
+
+### Blocking work on the input thread (T922)
+
+The thread that reads keys also runs every action, so any call below makes
+the editor wait until it returns. This is the one list of them; specs that
+mention work "on the UI thread" link here. `tui/tests/blocking_calls.rs`
+reads this table: it fails when a listed call is no longer in its file the
+listed number of times (outside test code and comments), and when the App
+(`tui/src/app.rs` and `tui/src/app/`) gains a call to
+`std::process::Command::output` (`.output()`), `std::fs::read` or
+`std::fs::write` that no row counts. A new one needs a row (what it waits
+on, its worst measured time, and a task or the reason it stays) or a move
+to a worker. The always-on stall record (T921,
+[`docs/performance`](../../docs/performance/index.md#the-stall-record-t921))
+shows which of these users actually feel.
+
+Times were measured on 2026-12-02 on an Apple M4 Max (macOS 27.2, APFS,
+warm cache) with a scratch release-build program doing the same calls,
+worst of 20 to 50 runs, unless the row cites another source. A synced
+atomic write (`write_atomic_private`) waits for macOS to flush the data to
+the disk itself, which is why it costs far more than a plain `fs::write` of
+the same size.
+
+| Site | Call | Count | Waits on | Worst measured | Task or reason it stays |
+| --- | --- | ---: | --- | --- | --- |
+| `tui/src/app/native_agents/worktree.rs` | `crate::git::run(` | 1 | Git for a worktree conversation ([ai-agents/worktrees](../ai-agents/worktrees.md)): creating the checkout and branch, and verifying them before each turn | 397–422 ms for `git worktree add` of this repository (2,600 files); more for a large one | Stays for now: once per conversation, and the user is waiting for the agent anyway. Open item in the worktrees spec. |
+| `tui/src/app/git_stash_worktree.rs` | `crate::git::worktree_add(` | 1 | **Git → Worktrees → Add**; stands for the Git menu commands, which run on this thread except the partial-clone ones (T800f, [git-monorepos](../git-monorepos/index.md)) | The same 397–422 ms | Stays: a menu command the user started and waits for; partial-clone fetches already moved (T800f). |
+| `crates/vix-git/src/lib.rs` | `"--is-inside-work-tree"` | 1 | The `git rev-parse` every Git action makes first | 7.2 ms; 107–158 ms under other load ([git-monorepos](../git-monorepos/index.md)) | Stays: short, and the action needs the answer before it can start. |
+| `crates/vix-git/src/lib.rs` | `"--get-regexp"` | 1 | Once per directory, the `git config` that tells a partial clone | 6.1 ms | Stays: once per directory. |
+| `tui/src/app/git.rs` | `crate::git::diff_marks(` | 1 | The change gutter's Myers diff | Bounded: a 40 ms deadline, none over 50,000 lines (T574, [vix-git](../../crates/vix-git/spec/index.md)) | Stays: bounded by design. |
+| `tui/src/app/native_agents.rs` | `self.conversation.save()` | 4 | An agent conversation save ([ai-agents/storage](../ai-agents/storage.md)): the transcript rewritten whole, synced, once per reply and per prompt | 15 ms for a 1 MiB transcript, twice when the chooser entry changes; grows with the conversation | Stays for now: the save is what makes a reply durable; open item in the storage spec. |
+| `tui/src/app/native_agents.rs` | `spawn(&turn.argv(), &cwd)` | 1 | Starting the provider process and its first write ([ai-agents/providers](../ai-agents/providers.md)) | 1.8 ms to spawn and reap a process | Stays: quick; the turn itself runs on reader threads. |
+| `tui/src/app/native_agents/handoff.rs` | `s.handoff(entry)` | 1 | Reading a handoff's source transcript whole ([ai-agents/handoffs](../ai-agents/handoffs.md)) | 0.13 ms per MiB read | Stays: one read when the user picks a source. |
+| `tui/src/app/http.rs` | `self.http_prepare_with(false)` | 2 | Filling a request's variables; `{{$aadToken}}` runs `az account get-access-token` ([vix-http-client](../../crates/vix-http-client/spec/index.md)) | About 1 s with `$aadToken` (the vix-http-client spec; not re-measured, as it signs in to Azure); otherwise under 1 ms | Stays until token caching: only a request that uses `$aadToken` pays it, after the user confirmed it (T848). |
+| `tui/src/app/hot_exit.rs` | `store.write(key.as_key(),` | 2 | A hot-exit backup of a buffer up to 4 MiB on the idle pass, or any size when the backup worker cannot run ([hot exit](../../crates/vix-undo-store/spec/hot-exit/index.md)) | 16.6 ms for a synced 4 MiB write | Stays: larger buffers already go to the worker (T859). |
+| `tui/src/app/hot_exit.rs` | `fs::read(` | 1 | The file on disk, to diff it with an interrupted save's copy | 0.13 ms per MiB read | Stays: the user asked for the diff. |
+| `tui/src/app/hl7.rs` | `fs::read(` | 1 | The HL7 TLS settings' PEM files, when a message is sent | 0.28 ms (4 KiB) | Stays: a few small files per send. |
+| `tui/src/app/im.rs` | `fs::write(` | 1 | Rewriting one IM history file | 0.24 ms for 1 MiB | Stays: small, after an edit the user made. |
+| `tui/src/app/jupyter/results.rs` | `fs::write(` | 2 | Writing a Jupyter image to show it or to save it beside an Org file | 0.24 ms per MiB | Stays: images are size-capped. |
+| `tui/src/app/notebook.rs` | `fs::write(` | 1 | Writing a notebook output image to show it | 0.24 ms per MiB | Stays: as above. |
+| `tui/src/app/picker_panels.rs` | `fs::write(` | 1 | **Save theme** writing the theme's JSON | 0.09 ms (4 KiB) | Stays: one small file. |
+| `tui/src/app/tutor.rs` | `fs::write(` | 2 | The tutorial writing its chapters to a temporary folder | 0.09 ms per chapter | Stays: small files, once. |
+| `tui/src/stall.rs` | `append(&path, &stall.line(` | 1 | The stall record's one line (T921) | 0.09 ms | Stays: only after an input already stalled. |
+| `tui/src/app/acp.rs` | `.output()` | 3 | Nothing: an ACP terminal's captured output, already in memory | — | Not a process call; listed because the scan matches the name. |
+| `tui/src/app/oc/workspace.rs` | `.output()` | 1 | `devcontainer up`, inside `start_remote_job` | — | Already on a worker thread, not this one. |
 
 ### Every test a spec names exists (T920)
 

@@ -1,0 +1,152 @@
+#!/usr/bin/env python3
+"""Budgets for the Criterion benches (T901, spec/test "Benchmarking").
+
+Reads the estimates Criterion left under target/criterion/ (the last run,
+"new") and judges each bench id the budgets file names:
+
+* over budget: its mean is over the id's upper bound (microseconds);
+* regressed: its mean is more than the file's relative tolerance (20 %) over
+  the same id's mean in a saved local baseline (default "budget", saved with
+  `cargo bench -- --save-baseline budget`), and by more than the absolute
+  floor (microseconds), so noise in a microsecond number does not count;
+* missing: no estimate for the id (the bench was not run); reported, and a
+  failure only with --strict.
+
+It times nothing and never runs in scripts/check or CI: run it by hand after
+`cargo bench` on a quiet machine. When the 1-minute load average is over the
+file's load_limit_1m at check time it gives no verdict at all (exit 3), since
+the run it reads was most likely taken under that load too.
+
+The budgets file (scripts/bench-budgets.json) is changed by the maintainer
+only, with the measured run it comes from recorded in docs/performance in the
+same commit.
+
+Usage:
+    scripts/bench-budgets [--criterion DIR] [--budgets FILE] [--baseline NAME]
+                          [--strict] [--load N]
+
+Exit 0: every id within budget and not regressed; 1: an id over budget or
+regressed (or missing, with --strict); 2: a usage or file error; 3: no
+verdict, the machine is loaded.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import sys
+from pathlib import Path
+
+REPO = Path(__file__).resolve().parent.parent
+BUDGETS = REPO / "scripts" / "bench-budgets.json"
+
+
+def criterion_dir() -> Path:
+    """target/criterion of this checkout (or of CARGO_TARGET_DIR)."""
+    target = os.environ.get("CARGO_TARGET_DIR")
+    return (Path(target) if target else REPO / "target") / "criterion"
+
+
+def estimates(root: Path, which: str) -> dict[str, float]:
+    """{full bench id: mean in microseconds} for one of Criterion's sets
+    under root ("new" is the last run; any other name is a saved baseline)."""
+    means: dict[str, float] = {}
+    if not root.is_dir():
+        return means
+    for bench in root.rglob("new/benchmark.json"):
+        try:
+            full_id = json.loads(bench.read_text())["full_id"]
+            est = json.loads((bench.parent.parent / which / "estimates.json").read_text())
+            means[full_id] = float(est["mean"]["point_estimate"]) / 1000.0
+        except (OSError, ValueError, KeyError, TypeError):
+            continue
+    return means
+
+
+def load_1m() -> float | None:
+    """The 1-minute load average, or None where the OS has none."""
+    try:
+        return os.getloadavg()[0]
+    except (AttributeError, OSError):
+        return None
+
+
+def fmt_us(us: float) -> str:
+    """A duration in the unit that reads best."""
+    if us >= 1_000_000:
+        return f"{us / 1_000_000:.2f} s"
+    if us >= 1000:
+        return f"{us / 1000:.2f} ms"
+    if us >= 1:
+        return f"{us:.2f} µs"
+    return f"{us * 1000:.1f} ns"
+
+
+def main() -> int:
+    """Judge the last Criterion run against the budgets."""
+    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    ap.add_argument("--criterion", type=Path, default=criterion_dir(),
+                    help="Criterion's output directory (default target/criterion)")
+    ap.add_argument("--budgets", type=Path, default=BUDGETS)
+    ap.add_argument("--baseline", default=None,
+                    help="the saved Criterion baseline to compare with "
+                         "(default: the budgets file's, else \"budget\")")
+    ap.add_argument("--strict", action="store_true",
+                    help="a budgeted id with no estimate fails")
+    ap.add_argument("--load", type=float, default=None,
+                    help="the 1-minute load to assume (default: the machine's)")
+    args = ap.parse_args()
+    try:
+        budgets = json.loads(args.budgets.read_text())
+        limit = float(budgets["load_limit_1m"])
+        tolerance = float(budgets["tolerance_pct"])
+        floor = float(budgets["floor_us"])
+        ids = budgets["benches"]
+        if not isinstance(ids, dict) or not ids:
+            raise ValueError("no benches in the budgets file")
+    except (OSError, ValueError, KeyError, TypeError) as e:
+        print(f"bench-budgets: {args.budgets}: {e}", file=sys.stderr)
+        return 2
+    baseline = args.baseline or budgets.get("baseline", "budget")
+    load = args.load if args.load is not None else load_1m()
+    print(f"Budgets: {args.budgets}; tolerance {tolerance:g} %, floor "
+          f"{fmt_us(floor)}, baseline {baseline!r}; criterion: {args.criterion}")
+    if load is not None and load > limit:
+        print(f"NO RESULT: the 1-minute load is {load:.1f}, over {limit:g}; "
+              "rerun cargo bench and this check on a quiet machine")
+        return 3
+    now = estimates(args.criterion, "new")
+    base = estimates(args.criterion, baseline)
+    over, regressed, missing, fine = [], [], [], 0
+    for bench_id, entry in ids.items():
+        bound = float(entry["budget_us"])
+        mean = now.get(bench_id)
+        if mean is None:
+            missing.append(bench_id)
+            print(f"  missing    {bench_id}: no estimate (not run?)")
+            continue
+        notes = []
+        if mean > bound:
+            over.append(bench_id)
+            notes.append(f"over budget {fmt_us(bound)}")
+        old = base.get(bench_id)
+        if old is not None and mean > old * (1 + tolerance / 100) and mean - old > floor:
+            regressed.append(bench_id)
+            notes.append(f"regressed {100 * (mean / old - 1):+.1f} % from "
+                         f"{fmt_us(old)} in {baseline!r}")
+        if notes:
+            print(f"  FAIL       {bench_id}: mean {fmt_us(mean)}, " + "; ".join(notes))
+        else:
+            fine += 1
+            vs = "" if old is None else f", {100 * (mean / old - 1):+.1f} % from {baseline!r}"
+            print(f"  ok         {bench_id}: mean {fmt_us(mean)} <= {fmt_us(bound)}{vs}")
+    print(f"{fine} within budget, {len(over)} over budget, {len(regressed)} "
+          f"regressed, {len(missing)} missing")
+    if over or regressed or (args.strict and missing):
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -2213,6 +2213,9 @@ pub struct App {
     pub(crate) explorer: Explorer,
     /// Message drawer.
     pub messages: Messages,
+    /// The always-on stall record's App side (T921): the action the current
+    /// input ran, the log's path, and whether this session announced it.
+    pub stall: crate::stall::StallState,
     /// Menu-bar state.
     pub menu: Menu,
     /// Command palette, when open.
@@ -3185,6 +3188,7 @@ impl App {
             vix_fileops::PathPatterns::new(&settings.editor_behavior.read_only_paths);
 
         let mut app = App {
+            stall: crate::stall::StallState::default(),
             explorer: Explorer::new(root.clone()),
             workspace_folders: vec![root.clone()],
             root,
@@ -3739,6 +3743,8 @@ impl App {
     /// Dispatch a named action (shared by the menu bar, command palette, and
     /// keyboard shortcuts).
     pub fn run_action(&mut self, action: &str) {
+        // The stall record names the action an input ran (T921).
+        self.stall.note_action(action);
         // An action owned by a capability this build leaves out (T586). Menus and
         // the palette already hide it; this catches the other routes in: a
         // keymap binding, a script's `bind_key`, a typed command.
@@ -16204,7 +16210,7 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(
             dir.join("contacts.org"),
-            "* Ada\n  :PROPERTIES:\n  :EMAIL: ada@x.io\n  :BIRTHDAY: 1815-12-10\n  :END:\n",
+            "* Ada\n  :PROPERTIES:\n  :EMAIL: ada@example.org\n  :BIRTHDAY: 1815-12-10\n  :END:\n",
         )
         .unwrap();
         let mut app = App::new(dir.clone(), Settings::default());

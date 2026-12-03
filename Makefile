@@ -168,10 +168,12 @@ check-pnpm:
 #     attestation (scripts/attest); an unattested branch push
 #     (VIX_ALLOW_UNATTESTED=1) runs scripts/check --tier fast first (T833);
 #     refuses any branch or tag whose new commits add what looks like a real
-#     secret (scripts/secret-scan-history, T832)
+#     secret (scripts/secret-scan-history, T832) or a private identifier
+#     (scripts/identifier-scan --history, T931)
 #   - pre-commit: checks what is staged, in seconds, changing nothing: rustfmt
 #     on staged Rust files, the secret scan (scripts/secret-patterns), a 1 MiB
-#     limit on new files and the code lints (T833)
+#     limit on new files, the code lints (T833) and the private-identifier
+#     scan (scripts/identifier-scan --staged, T931)
 # It only sets git config; `git config --unset core.hooksPath` removes it.
 # Skips: VIX_SKIP_PRECOMMIT_FMT=1, VIX_SKIP_PRECOMMIT_LINTS=1,
 # VIX_MAX_ADD_BYTES=<bytes>; `git commit --no-verify` skips the hook.

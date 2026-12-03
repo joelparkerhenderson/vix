@@ -1,0 +1,263 @@
+#!/bin/sh
+# Tests for scripts/identifier-scan and its use in scripts/hooks/pre-commit and
+# scripts/hooks/pre-push (T931, spec/private-identifiers).
+#
+#     scripts/test-identifier-scan
+#
+# Everything happens in one private temporary directory that is removed on
+# exit: a throwaway git repository with HOME, XDG_CONFIG_HOME and the global git
+# config pointed away. It never reads or writes the real repository, and never
+# reads a real private list. Every identifier here is synthetic and is built
+# at run time, so this file holds none (it needs no allow line).
+set -u
+
+src=$(cd "$(dirname "$0")" && pwd)
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+export HOME="$work/home"
+export XDG_CONFIG_HOME="$work/home/.config"
+export GIT_CONFIG_GLOBAL=/dev/null
+export GIT_CONFIG_SYSTEM=/dev/null
+export GIT_CONFIG_NOSYSTEM=1
+unset VIX_PRIVATE_IDENTIFIERS
+mkdir -p "$HOME"
+
+fails=0
+checks=0
+ok() {
+	checks=$((checks + 1))
+	echo "  ok   $1"
+}
+bad() {
+	checks=$((checks + 1))
+	fails=$((fails + 1))
+	echo "  FAIL $1"
+}
+# expect STATUS NAME CMD...: CMD exits with STATUS; its output is in $work/out.
+expect() {
+	want=$1
+	name=$2
+	shift 2
+	"$@" >"$work/out" 2>&1
+	got=$?
+	if [ "$got" = "$want" ]; then ok "$name"; else
+		bad "$name (exit $got, wanted $want)"
+		sed 's/^/       /' "$work/out"
+	fi
+}
+has() {
+	if grep -qF -e "$1" "$work/out"; then ok "output has '$1'"; else
+		bad "output has '$1'"
+		sed 's/^/       /' "$work/out"
+	fi
+}
+lacks() {
+	if grep -qiF -e "$1" "$work/out"; then
+		bad "output does not have $2"
+		sed 's/^/       /' "$work/out"
+	else ok "output does not have $2"; fi
+}
+commit() {
+	git add -A
+	git commit -q --no-verify -m "$1"
+	git rev-parse --short=12 HEAD
+}
+
+# Synthetic identifiers, split so no line of this file matches a rule.
+user="jdoe"
+mac_home="/Us""ers/$user/projects"
+linux_home="/ho""me/$user/src"
+win_home="C:\\Us""ers\\$user\\AppData"
+home_ok="/ho""me/you/src"
+email="$user@""corp.invalid"
+author="author@""corp.invalid"
+doc_email="someone@""example.com"
+host="$user""s-MacBook-Pro.local"
+desktop="DESK""TOP-AB12CD3"
+scratch="/private/tmp/cla""ude-501/session/x"
+lan="192.168.""1.20:8080"
+doc_ip="192.0.2.10:8080"
+secret_name="Zebulon Quux"
+
+repo="$work/repo"
+git init -q -b main "$repo" || exit 1
+cd "$repo" || exit 1
+git config user.email t@example.com
+git config user.name Tester
+git config commit.gpgsign false
+mkdir -p scripts/hooks notes
+cp "$src/identifier-scan" scripts/
+chmod +x scripts/identifier-scan
+tab=$(printf '\t')
+cat >scripts/identifier-patterns <<EOF
+# test allowlist
+allow-email-from${tab}Cargo.toml${tab}the authors field
+allow-email${tab}*@example.com${tab}documentation domain
+allow-home${tab}you${tab}placeholder
+EOF
+printf '[package]\nauthors = ["Author <%s>"]\n' "$author" >Cargo.toml
+scan() { python3 -I scripts/identifier-scan "$@"; }
+# scan_with LIST ARGS...: the scan with VIX_PRIVATE_IDENTIFIERS=LIST for this
+# one command (an assignment before a shell function call could outlive it).
+scan_with() {
+	list=$1
+	shift
+	VIX_PRIVATE_IDENTIFIERS=$list python3 -I scripts/identifier-scan "$@"
+}
+printf 'one\ntwo\n' >notes/a.md
+base=$(commit base)
+
+echo "a clean tree"
+expect 0 "a clean tree passes" scan
+has "no private identifier in"
+printf 'see %s and %s and %s\n' "$home_ok" "$doc_email" "$doc_ip" >notes/ok.md
+printf 'mail %s\n' "$author" >notes/author.md
+git add -A
+expect 0 "placeholders, documentation domains, published authors pass" scan
+
+echo "each rule"
+check_rule() {
+	rule=$1
+	text=$2
+	printf 'line one\n%s\n' "$text" >notes/hit.md
+	git add notes/hit.md
+	expect 1 "$rule is found" scan
+	has "notes/hit.md:2: $rule"
+	lacks "$text" "the matched text"
+}
+check_rule home-path "$mac_home"
+check_rule home-path "$linux_home"
+check_rule home-path "$win_home"
+check_rule email "$email"
+check_rule hostname "$host"
+check_rule hostname "$desktop"
+check_rule scratch-path "$scratch"
+check_rule private-ip "$lan"
+lacks "$user" "the user name"
+git rm -q --cached notes/hit.md
+rm notes/hit.md
+
+echo "the allowlist"
+printf '%s\n' "$email" >notes/fixture.md
+git add notes/fixture.md
+cp scripts/identifier-patterns "$work/patterns"
+printf 'allow\tnotes/fixture.md\temail\ta synthetic fixture\n' >>scripts/identifier-patterns
+expect 0 "an allow line excuses its rule in its path" scan
+printf 'allow\tnotes/gone.md\temail\tno longer there\n' >>scripts/identifier-patterns
+expect 1 "a stale allow line fails the tree scan" scan
+has "stale allow line"
+printf 'allow\tnotes/x.md\tno-such-rule\twhy\n' >>scripts/identifier-patterns
+expect 2 "an unknown rule is an error" scan
+cp "$work/patterns" scripts/identifier-patterns
+printf 'nonsense line\n' >>scripts/identifier-patterns
+expect 2 "a malformed line is an error" scan
+cp "$work/patterns" scripts/identifier-patterns
+git rm -q --cached notes/fixture.md
+rm notes/fixture.md
+
+echo "a binary file"
+printf 'GIF89a\000\000%s\000' "$mac_home" >notes/pic.gif
+git add notes/pic.gif
+expect 1 "a binary file's text is scanned" scan
+has "notes/pic.gif: home-path (binary)"
+git rm -q --cached notes/pic.gif
+rm notes/pic.gif
+
+echo "the private list"
+printf '# my list\n\n%s\n' "$secret_name" >"$work/private"
+printf 'met zebulon quux today\n' >notes/met.md
+git add notes/met.md
+expect 1 "an entry of the private list is found, in any case" scan_with "$work/private"
+has "notes/met.md:1: private-list #3"
+lacks "Zebulon" "the private value"
+expect 0 "without a list nothing private is known" scan
+mkdir -p "$XDG_CONFIG_HOME/vix-dev"
+cp "$work/private" "$XDG_CONFIG_HOME/vix-dev/private-identifiers"
+expect 1 "the XDG list is read by default" scan
+has "private-list #3"
+rm "$XDG_CONFIG_HOME/vix-dev/private-identifiers"
+expect 2 "a named list that does not exist is an error" scan_with "$work/missing"
+cp "$work/private" notes/private-list
+expect 2 "a list inside the repository is refused" scan_with "$repo/notes/private-list"
+has "inside the repository"
+rm notes/private-list
+printf 'zebulonquuxville\n' >notes/met.md
+git add notes/met.md
+expect 0 "an entry inside a longer word is not a match" scan_with "$work/private"
+git rm -q --cached notes/met.md
+rm notes/met.md
+
+echo "--staged"
+printf '%s\n' "$linux_home" >notes/staged.md
+git add notes/staged.md
+printf 'fixed\n' >notes/staged.md
+expect 1 "the staged text is scanned, not the working tree" scan --staged
+has "notes/staged.md:1: home-path"
+git add notes/staged.md
+expect 0 "a clean index passes" scan --staged
+git commit -q --no-verify -m clean-staged
+
+echo "--history"
+printf 'one\n%s\n' "$mac_home" >notes/h.md
+added=$(commit "add a path")
+git rm -q notes/h.md
+removed=$(commit "remove it")
+printf 'x\n' >notes/m.md
+git add -A
+git commit -q --no-verify -m "notes from $email"
+message=$(git rev-parse --short=12 HEAD)
+expect 1 "an identifier no longer in the tree is still found" scan --history
+has "$added notes/h.md:2: home-path"
+has "$message (message): email"
+lacks "$user" "the user name"
+expect 0 "a range without those commits passes" scan --history "$message..HEAD"
+expect 1 "a range is scanned" scan --history "$base..$removed"
+expect 2 "an unknown revision is an error" scan --history no-such-revision
+
+echo "the pre-commit hook"
+cp "$src/hooks/pre-commit" scripts/hooks/pre-commit
+chmod +x scripts/hooks/pre-commit
+git add scripts/hooks/pre-commit
+git commit -q --no-verify -m hook
+printf '%s\n' "$scratch" >notes/pc.md
+git add notes/pc.md
+expect 1 "a staged identifier refuses the commit" scripts/hooks/pre-commit
+has "notes/pc.md:1: scratch-path"
+lacks "claude-501" "the matched text"
+git rm -q --cached notes/pc.md
+rm notes/pc.md
+printf 'clean\n' >notes/pc.md
+git add notes/pc.md
+expect 0 "a clean staged file passes" scripts/hooks/pre-commit
+git commit -q --no-verify -m pc
+
+echo "the pre-push hook"
+cp "$src/hooks/pre-push" scripts/hooks/pre-push
+printf '#!/bin/sh\nexit 0\n' >scripts/attest
+chmod +x scripts/hooks/pre-push scripts/attest
+git add -A
+git commit -q --no-verify -m push-hook
+hook="$repo/scripts/hooks/pre-push"
+zero=0000000000000000000000000000000000000000
+push() { printf 'x %s %s %s\n' "$1" "$2" "$3" | "$hook" origin url; }
+git checkout -q -b clean
+printf 'more\n' >>notes/a.md
+tip=$(git rev-parse "$(commit "clean change")")
+git update-ref refs/remotes/origin/main "$(git rev-parse main)"
+expect 0 "a push of clean commits passes" push "$tip" refs/heads/clean "$zero"
+git checkout -q -b dirty
+printf '%s\n' "$host" >notes/d.md
+dirty=$(git rev-parse "$(commit "add a host")")
+expect 1 "a push that adds a private identifier is refused" push "$dirty" refs/heads/dirty "$zero"
+has "refusing to push refs/heads/dirty"
+has "notes/d.md:1: hostname"
+lacks "MacBook" "the matched text"
+expect 0 "the remote's own tip counts as already pushed" push "$dirty" refs/heads/dirty "$dirty"
+
+echo
+if [ "$fails" = 0 ]; then
+	echo "test-identifier-scan: all $checks checks passed"
+else
+	echo "test-identifier-scan: $fails of $checks checks FAILED"
+	exit 1
+fi

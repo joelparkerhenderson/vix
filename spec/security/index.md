@@ -92,6 +92,13 @@ it adds no step the release process does not already have.
   on a finding; the pre-push hook runs it over the commits a push adds
   ([`spec/local-ci`](../local-ci/index.md)). It is opt-in, not part of
   `cargo test`, and never rewrites history.
+- **No private identifiers (T931).** A public repository holds no home
+  paths, personal addresses, machine names, scratch paths or entries of the
+  maintainer's private list. `scripts/identifier-scan` checks the tree at
+  every tier of `scripts/check` and in CI, the staged files in the
+  pre-commit hook and the commits a push adds in the pre-push hook; agents
+  run it before each commit. It never prints what it matched. See
+  [`spec/private-identifiers`](../private-identifiers/index.md).
 - **Quarterly audit.** [`docs/threat-model.md`](../../docs/threat-model.md)
   ends with the checklist a quarterly security audit works through
   (advisories and licenses, dependency review, the history secret scan, the

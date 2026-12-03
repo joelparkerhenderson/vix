@@ -1,0 +1,66 @@
+# Private-identifier scan allowlist (T931; spec/private-identifiers). Read by
+# scripts/identifier-scan, which scripts/check, the pre-commit and pre-push
+# hooks and CI run. Blank lines and lines starting with # are ignored; fields
+# are separated by one TAB; every line carries its reason.
+#
+#   allow-email<TAB>glob<TAB>reason
+#       an address (fnmatch glob, any case) that is not private: a
+#       documentation domain, a forge or vendor no-reply address
+#   allow-email-from<TAB>path<TAB>reason
+#       every address in that tracked file is published on purpose
+#   allow-home<TAB>name<TAB>reason
+#       a user name in /Users/<name>/, /home/<name>/ or C:\Users\<name>\ that is a
+#       placeholder or a CI account, not a person
+#   allow<TAB>path glob<TAB>rule or *<TAB>reason
+#       one rule excused in matching paths; the default scan fails on an
+#       allow line that no longer excuses anything
+#
+# Never list a real private identifier here: the private list lives outside
+# the repository (scripts/identifier-scan --help).
+
+allow-email-from	Cargo.toml	the workspace authors field, published with every crate on crates.io
+allow-email	noreply@anthropic.com	the Co-Authored-By trailer of AI-assisted commits (AI_STATEMENT.md)
+allow-email	*@users.noreply.github.com	GitHub's per-account no-reply addresses
+allow-email	noreply@github.com	GitHub's no-reply address (web-flow commits)
+allow-email	vibe@mistral.ai	Mistral Vibe's Co-Authored-By trailer address
+allow-email	noreply@openai.com	the Co-Authored-By trailer address of OpenAI's Codex
+allow-email	support@github.com	GitHub's support address in GitHub-made commit messages
+allow-email	admin+bot@axo.dev	cargo-dist's release bot (an old release workflow)
+allow-email	git@github.com	the SSH user of a forge remote, not a person
+allow-email	git@gitlab.com	the SSH user of a forge remote, not a person
+allow-email	git@codeberg.org	the SSH user of a forge remote, not a person
+allow-email	aur@aur.archlinux.org	the SSH user of the AUR remote, not a person
+allow-email	*@example.com	RFC 2606 documentation domain
+allow-email	*@*.example.com	RFC 2606 documentation domain
+allow-email	*@example.org	RFC 2606 documentation domain
+allow-email	*@*.example.org	RFC 2606 documentation domain
+allow-email	*@example.net	RFC 2606 documentation domain
+allow-email	*@*.example.net	RFC 2606 documentation domain
+allow-email	*@*.example	RFC 2606 reserved top-level domain
+allow-email	*@*.invalid	RFC 2606 reserved top-level domain
+allow-email	*@*.test	RFC 2606 reserved top-level domain
+allow-email	*@*.localhost	RFC 2606 reserved top-level domain
+
+allow-home	you	placeholder
+allow-home	me	placeholder
+allow-home	user	placeholder
+allow-home	username	placeholder
+allow-home	name	placeholder
+allow-home	a	placeholder
+allow-home	u	placeholder
+allow-home	demo	the demo recordings' made-up home (scripts/render-demos.sh)
+allow-home	vix	the container image's account (docker/Dockerfile)
+allow-home	runner	the GitHub Actions runner account
+allow-home	runneradmin	the GitHub Actions Windows runner account
+allow-home	builder	the packaging container's build account
+allow-home	ci	a CI account in coverage-path fixtures
+allow-home	shared	macOS /Users/Shared, not a person
+allow-home	linuxbrew	Homebrew on Linux's own account (/home/linuxbrew/.linuxbrew)
+
+allow	crates/vix-db/src/tunnel.rs	home-path	a made-up key path in an ssh-argument test
+allow	crates/vix-hl7/src/tls.rs	private-ip	a test that a private address is not loopback
+allow	crates/vix-im/src/mention.rs	email	a made-up address the mention test must not read as a mention
+allow	crates/vix-org-contacts/src/lib.rs	email	a fictional contact's second address in a parser fixture
+allow	crates/vix-settings/src/model.rs	email	a database target (user@host), not an address
+allow	tui/src/crash.rs	home-path	the crash-report scrub test's made-up home and user
+allow	tui/src/ui/choosers.rs	home-path	made-up homes in the project-label tests

@@ -259,6 +259,7 @@ jobs:
           for t in \
             scripts/test-attest \
             scripts/test-secret-scan-history \
+            scripts/test-identifier-scan \
             scripts/test-ci \
             scripts/test-check-linux \
             scripts/test-check-alpine \
@@ -272,7 +273,8 @@ jobs:
             scripts/test-flaky-hunt \
             scripts/test-test-impact \
             scripts/test-bench-editors \
-            scripts/test-bench-compare; do
+            scripts/test-bench-compare \
+            scripts/test-bench-budgets; do
             echo "==> $t"
             sh "$t"
           done

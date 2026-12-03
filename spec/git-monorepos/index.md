@@ -191,7 +191,8 @@ copy each time):
 | **File History** of `renamed.rs` | 139 ms | 12.5–14.0 ms | 125–133 ms | 1 |
 | **Open File at Revision…** `HEAD~100` (the Enter) | 64 ms | 6.7 ms | 125 ms | 1 |
 
-What remains on the UI thread is two short `git` runs: the
+What remains on the UI thread is two short `git` runs (both in the
+[inventory of blocking work](../test/index.md#blocking-work-on-the-input-thread-t922)): the
 `rev-parse --is-inside-work-tree` every git action makes, and once per
 directory the `git config --get-regexp` that tells a partial clone
 (`remote.<name>.promisor`, `extensions.partialClone`). Single runs

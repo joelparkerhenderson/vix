@@ -195,8 +195,9 @@ symlink rather than following it into some other file:
   user's file. So when the target's link count is above 1, or its uid/gid
   differs from the new file's, `write_atomic` writes **in place** instead.
   Every in-place write (this, and the fallback below) first copies the
-  original to `recovery_dir()` (`$XDG_STATE_HOME/vix/recovery`, else
-  `~/.local/state/vix/recovery`; under the `isolated-user-dirs` feature the
+  original to `recovery_dir()` (`recovery` under `state_dir()`, which is
+  `$XDG_STATE_HOME/vix`, else `~/.local/state/vix`, and also holds the
+  stall log, T921; under the `isolated-user-dirs` feature the
   per-process stand-in home, so tests never write the real one) and deletes
   the copy once the new data is synced. See "When a save fails" and
   "Interrupted saves" below.

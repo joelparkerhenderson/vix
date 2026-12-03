@@ -946,6 +946,11 @@ What changed and what did not:
   those 3 s, with no input, as a percentage of one core. Since T887 it is
   read from `proc_pid_rusage` (macOS) or `/proc` (Linux); before, from
   `ps`, in 10 ms steps.
+- **No language server.** With a server for the file on `PATH` (rust-analyzer
+  for the `.rs` file), Vix asks whether to trust the workspace before
+  starting it, and the question covers the screen; the harness answers No
+  once in the throwaway `HOME` before measuring (T886), as no other editor
+  here starts a language server.
 - **Warm cache only.** The binaries and input files are in the OS page cache
   (two discarded warm-up runs; the warm-up also absorbs first-launch work
   such as Vix's welcome screen). Cold-cache numbers need `sudo purge` and
@@ -1085,6 +1090,51 @@ asking why — if it crosses **35 MB** (roughly 40% headroom) on any platform
 CI measures. Update this number (and re-set the budget) the next time it's
 deliberately grown for a good reason, so the budget keeps meaning something.
 
+## The stall record (T921)
+
+`VIX_PROFILE` (next section) times everything, but only when asked. The
+stall record runs in every terminal session: when an input (a key, click,
+paste or focus change) takes longer than the `stall_threshold_ms` setting
+(default 500 ms; `0` turns it off) to reach the screen, Vix appends one
+line to `stalls.log` in its state directory (`$XDG_STATE_HOME/vix/`, else
+`~/.local/state/vix/`):
+
+```text
+2026-12-02T22:40:01Z	input	git.worktree_add	812 ms
+2026-12-02T22:41:17Z	draw	Ctrl+F	530 ms
+```
+
+Tab-separated: the UTC time, the phase that took longest (`input` for
+handling the input, `tick` for the background work polled before the
+frame, `draw` for drawing it), the action id the input ran (else the key,
+or `mouse`, `paste`, `focus`), and the time from reading the input to the
+end of the frame that showed it. A burst of input read before one frame
+counts from its first event, as the profiler does. The file is owner-only
+(`0600` on Unix). Past 256 KiB it is renamed to `stalls.log.1` (replacing
+an older one) and started again, so the two files stay near 512 KiB in all.
+Nothing in it is ever sent anywhere. The first stall of a session also adds
+one entry to the Messages dock naming the log; later ones only add lines.
+When the log cannot be written (no home directory, a full disk) nothing is
+said. Only the terminal front end records stalls. The calls known to block
+the input thread are listed in the
+[inventory of blocking work](../../spec/test/index.md#blocking-work-on-the-input-thread-t922)
+(T922).
+
+**Cost when nothing stalls.** The event loop already read the clock around
+each phase. The record adds two clock reads per input (when it is read and
+when its frame ends) and a few additions and one comparison per frame, and
+it allocates nothing unless the input stalled.
+`render_ops`' `stall/quiet_frame` times exactly that (`bench` profile,
+Apple M4 Max, 2026-12-02):
+
+| Benchmark | Time |
+| --- | ---: |
+| `stall/quiet_frame` (the watch for one input and its frame) | 38.8 ns |
+| `render/frame/after_keystroke/500000` (the cheapest frame measured) | 236 µs |
+| `render/frame/after_keystroke/1000` | 624 µs |
+
+That is about 0.016% of the cheapest frame, far under the 1% budget.
+
 ## Profiling a session (`VIX_PROFILE`)
 
 Benchmarks measure one operation in isolation. To see how responsive Vix is
@@ -1129,8 +1179,9 @@ slowest inputs (ms, at s into the session):
   Information** (where the same figure is the *Vix resident memory* row);
   on a platform it does not support the line says so.
 
-Nothing is timed when `VIX_PROFILE` is unset. Only the terminal front end
-records a profile.
+Nothing is timed when `VIX_PROFILE` is unset (the always-on
+[stall record](#the-stall-record-t921) is separate). Only the terminal front
+end records a profile.
 
 ### Finding where the time goes (sampling profilers)
 
@@ -1688,6 +1739,192 @@ pretty-printed tab (about twice the reply's size) and the transient
 pretty-printed string. The "before" runs had no `TCP_NODELAY` on the
 benchmark's server, which added up to about 100 ms of delayed-acknowledgement
 wait on some runs; the after runs set it.
+
+## Budgets (T886, T901, T929)
+
+Two budgets files turn the numbers above into checks that fail, and a
+per-machine baseline keeps a run to compare later ones with. All three run by
+hand on a quiet machine; none runs in `scripts/check` or CI, where only their
+self-tests on planted numbers run (`scripts/test-bench-editors`, which also
+checks the memory sampling on fixture children, and
+`scripts/test-bench-budgets`). The rules are in
+[`spec/test`](../../spec/test/index.md#whole-app-budgets). Both budgets files
+belong to the maintainer: a budget changes only with the measurement it comes
+from recorded here, in the same commit.
+
+### Whole-app budgets (`scripts/bench-editors --check`, measured 2026-12-02)
+
+`scripts/bench-editors-budgets.json` holds a budget and a noise margin for each
+`--targets` case and metric: the budget is the median of the run below, the
+margin its spread (max − min), at least 2 ms, 1 MiB or 1 % of a core
+(`scripts/bench-editors --propose-budgets RUN.json` applies that rule). A time
+measured while the 1-minute load went over 10 (`load_limit_1m`) is "no
+result"; memory and idle CPU are judged at any load.
+
+```sh
+cargo build --release -p vix-tui    # after any cargo bench: see below
+scripts/bench-editors --targets --json run.json
+scripts/bench-editors --check run.json   # 0 within, 1 over, 3 no result
+```
+
+The run the budgets come from: `scripts/bench-editors --targets` on Apple M4
+Max (16 cores), 128 GiB, macOS 27.2.1, release build of `fd5562dd` (`vix
+3.1.0`), a `PATH` of 123 entries, and other agents' builds running: the
+highest 1-minute load during the runs was **39.5**. Median (min–max) of 10
+runs, 5 for the 100 MB file:
+
+| Case | Time to first screen, ms | Memory, MiB | Idle CPU, % |
+| ---- | ------------------------ | ----------- | ----------- |
+| empty workspace | 13.2 (12.3–26.7) | 19.0 (19.0–19.2) | 0.0 (0.0–0.5) |
+| 10k-line .rs | 60.1 (52.8–159.7) | 35.6 (35.4–36.2) | 0.0 (0.0–0.5) |
+| 100 MB .log, buffer | 80.1 (73.3–90.6) | 127.2 (127.2–127.5) | 0.0 (0.0–0.0) |
+| 100 MB .log, viewer | 14.6 (14.3–21.1) | 20.9 (20.7–21.0) | 0.0 (0.0–0.5) |
+
+The medians agree with the T830 run of 2026-12-01 above (13.2, 60.7, 82.2
+and 16.0 ms; 19.0, 35.4, 127.0 and 20.8 MiB). Checked against its own
+budgets, this run gives "ok" for every memory and idle-CPU verdict and "no
+result" for every time, since its load was over 10 (exit 3). **The time
+budgets and their margins come from that loaded run** (the 10k-line file's
+margin is 107 ms, from one 160 ms outlier): they are wide, and should be
+re-measured on a quiet machine before a time verdict is trusted. The memory
+budgets do not depend on the load.
+
+The memory column above is the whole-tree figure of the harness before T887
+(the largest sample while the screen was up). With memory now sampled from the
+launch, that budget is keyed `peak_rss_mib` in the budgets file (it was
+`tree_rss_mib`), with the same values: the
+[T887 re-measure](#startup-and-memory-targets-end-to-end-t830-measured-2026-12-01) found Vix's peak equal to
+its settled figure and within 0.5 MiB of these medians in every case
+(18.9, 35.9, 127.1 and 20.8 MiB), so it passes them. `--check` and
+`--propose-budgets` also know `settled_rss_mib` and the footprint (macOS) or
+USS (Linux) pair; no budget is set for them yet, which is the maintainer's
+call with the next measurement. A `--json` run from before T887 is judged on
+its `tree_rss_mib` as the peak.
+
+Two things the harness needed for this run:
+
+- **`cargo bench` replaces `target/release/vix`.** A bench build turns on the
+  dev-dependency feature `isolated-user-dirs`, and the `vix` binary it
+  leaves in `target/release/` keeps its configuration in a per-process
+  temporary directory instead of `HOME`: every launch is a first launch, with
+  the Welcome screen over the file. Build with `cargo build --release -p
+  vix-tui` after any `cargo bench` and before `scripts/bench-editors`.
+- **The workspace trust question.** With `rust-analyzer` on `PATH` (a rustup
+  proxy in `~/.cargo/bin` counts), opening the 10,000-line `.rs` file asks
+  whether to trust the workspace and start it, and the question covers the
+  file's twentieth line, so no run "rendered". No other editor here starts a
+  language server, so the harness now answers No once in the throwaway
+  `HOME` before measuring (Vix keeps the answer and does not ask again); with
+  no such server it waits 5 s for a question that never comes.
+
+### Criterion budgets (`scripts/bench-budgets`, measured 2026-12-02)
+
+`scripts/bench-budgets.json` names an upper bound (Criterion's mean, in
+microseconds) for each user-facing bench id, with a 20 % regression
+tolerance, a 5 µs absolute floor and the saved Criterion baseline `budget`
+that regressions are measured against. After a `cargo bench`,
+`scripts/bench-budgets` reports each id within budget, over budget,
+regressed (more than 20 % and more than 5 µs over the baseline), or missing
+(not run; a failure only with `--strict`). It gives no verdict while the
+1-minute load is over 10.
+
+```sh
+# the maintainer, setting or renewing the budgets: save the run as "budget"
+cargo bench -- --save-baseline budget
+# anyone, after a change
+cargo bench
+scripts/bench-budgets          # 0 within, 1 over or regressed, 3 machine loaded
+```
+
+(A plain `cargo bench` copies every run over Criterion's own `base`, so
+`base` is always the run just made; the reference has to be a named
+baseline.) The run the budgets come from: Apple M4 Max (16 cores), 128 GiB,
+macOS 27.2.1, `rustc 1.100.0`, `[profile.bench]`, commit `fd5562dd`, each
+group with `-- --save-baseline budget --warm-up-time 1 --measurement-time 3
+<filter>`, 1-minute load 12 to 19 during the run (other agents' builds),
+2026-12-02. Each budget is 1.5 × the measured mean, rounded up to two
+significant figures. Where the mean is well above the median (`palette/rank/one_letter/10000`,
+`workspace_search/first_result/10000`, `core/render/wrap_end/100000`), load
+spikes during the run are in it; a quiet re-measure would set those tighter.
+
+| Bench id | Mean | Median | Budget (mean) |
+| -------- | ---- | ------ | ------------- |
+| `core/render/nowrap_end/10000` | 120.5 µs | 119.8 µs | 190.0 µs |
+| `core/render/nowrap_end/100000` | 125.2 µs | 124.6 µs | 190.0 µs |
+| `core/render/nowrap_middle/10000` | 192.2 µs | 187.8 µs | 290.0 µs |
+| `core/render/nowrap_middle/100000` | 369.4 µs | 292.2 µs | 560.0 µs |
+| `core/render/nowrap_top/10000` | 187.8 µs | 186.9 µs | 290.0 µs |
+| `core/render/nowrap_top/100000` | 212.6 µs | 187.6 µs | 320.0 µs |
+| `core/render/wrap_end/10000` | 485.7 µs | 483.1 µs | 730.0 µs |
+| `core/render/wrap_end/100000` | 1.00 ms | 563.2 µs | 1.60 ms |
+| `core/render/wrap_middle/10000` | 490.2 µs | 482.0 µs | 740.0 µs |
+| `core/render/wrap_middle/100000` | 479.7 µs | 478.5 µs | 720.0 µs |
+| `core/render/wrap_top/10000` | 487.0 µs | 483.8 µs | 740.0 µs |
+| `core/render/wrap_top/100000` | 609.0 µs | 482.0 µs | 920.0 µs |
+| `editor/keystroke/type_and_backspace_with_frames/4KiB` | 346.0 µs | 345.6 µs | 520.0 µs |
+| `editor/keystroke/type_and_backspace_with_frames/512KiB` | 516.3 µs | 516.6 µs | 780.0 µs |
+| `editor/keystroke/type_and_backspace_with_frames/64MiB` | 411.9 µs | 402.8 µs | 620.0 µs |
+| `editor/keystroke/type_and_backspace_with_frames/8MiB` | 739.0 µs | 713.5 µs | 1.20 ms |
+| `editor/open/125000` | 706.5 µs | 707.1 µs | 1.10 ms |
+| `editor/open/200` | 320.5 µs | 319.9 µs | 490.0 µs |
+| `editor/open/20000` | 139.3 µs | 139.9 µs | 210.0 µs |
+| `editor/open/2500000` | 13.62 ms | 13.58 ms | 21.00 ms |
+| `editor/open/5000` | 70.2 µs | 68.0 µs | 110.0 µs |
+| `greedy_wrap/words/1000` | 3.29 µs | 3.27 µs | 5.00 µs |
+| `greedy_wrap/words/100000` | 315.8 µs | 315.0 µs | 480.0 µs |
+| `palette/fuzzy/filter/1000` | 25.0 µs | 25.0 µs | 38.0 µs |
+| `palette/fuzzy/filter/20000` | 581.2 µs | 510.7 µs | 880.0 µs |
+| `palette/fuzzy/rank/1000` | 43.1 µs | 42.8 µs | 65.0 µs |
+| `palette/fuzzy/rank/20000` | 848.2 µs | 844.8 µs | 1.30 ms |
+| `palette/rank/non_ascii/10000` | 1.43 ms | 1.43 ms | 2.20 ms |
+| `palette/rank/one_letter/10000` | 1.86 ms | 1.35 ms | 2.80 ms |
+| `palette/rank/one_letter/100000` | 15.56 ms | 15.51 ms | 24.00 ms |
+| `palette/rank/short/10000` | 589.4 µs | 588.1 µs | 890.0 µs |
+| `palette/rank/short/100000` | 6.72 ms | 6.71 ms | 11.00 ms |
+| `palette/rank/terms/10000` | 467.9 µs | 467.7 µs | 710.0 µs |
+| `palette/rank/terms/100000` | 4.74 ms | 4.72 ms | 7.20 ms |
+| `render/frame/after_keystroke/1000` | 639.2 µs | 636.2 µs | 960.0 µs |
+| `render/frame/after_keystroke/20000` | 364.8 µs | 336.9 µs | 550.0 µs |
+| `render/frame/after_keystroke/500000` | 240.9 µs | 239.0 µs | 370.0 µs |
+| `render/frame/steady/1000` | 463.5 µs | 285.5 µs | 700.0 µs |
+| `render/frame/steady/20000` | 338.8 µs | 281.5 µs | 510.0 µs |
+| `render/frame/steady/500000` | 237.7 µs | 237.3 µs | 360.0 µs |
+| `workspace_search/first_result/1000` | 2.02 ms | 1.95 ms | 3.10 ms |
+| `workspace_search/first_result/10000` | 18.44 ms | 11.58 ms | 28.00 ms |
+
+Checked against itself (`scripts/bench-budgets --load 0`, since the load was
+over 10 when it ran): 42 within budget, none regressed. A second
+`cargo bench -p vix-greedy-wrap -- greedy_wrap/words` a minute later, load
+about 16, showed why loaded verdicts are withheld: `greedy_wrap/words/100000`
+read 952 µs against 316 µs, "over budget" and "regressed +201.5 %" when forced
+with `--load 0`, while `scripts/bench-budgets` itself said "NO RESULT: the
+1-minute load is 15.9, over 10" and exited 3.
+
+### A baseline per machine (`scripts/bench-baseline`)
+
+Criterion compares a run only with the previous one. To keep a reference for
+later, record a run under the machine's name, then compare any later run
+with it:
+
+```sh
+cargo bench                                    # or a subset
+scripts/bench-baseline record --machine m4max  # writes bench-baselines/m4max.json
+# ... later, after a change ...
+cargo bench
+scripts/bench-baseline compare --machine m4max --threshold 10
+scripts/bench-baseline list                    # the recorded machines
+```
+
+`record` keeps the mean and median of every bench in the last run
+(`--from NAME` reads a saved Criterion baseline instead), with the date, the
+commit and the `rustc` version. `compare` prints a Markdown table of the
+recorded mean, the current one and the change per bench, and flags a change
+over the threshold either way (SLOWER or faster); benches only on one side
+are listed as such. It never fails (exit 0; 2 for a usage error or a
+machine with no baseline). `bench-baselines/` is ignored by Git; when a
+decision rests on a baseline, the maintainer commits it with `git add -f
+bench-baselines/<machine>.json` so it can be reviewed later. The machine
+name defaults to `VIX_BENCH_MACHINE`, then the host name.
 
 ## Reading the numbers
 

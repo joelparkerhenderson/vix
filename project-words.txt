@@ -958,6 +958,8 @@ appimages
 appimagetool
 APPIMAGE
 linuxdeploy
+linuxbrew
+jdoe
 RUNPATH
 livecheck
 codesign

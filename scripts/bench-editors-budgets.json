@@ -1,0 +1,75 @@
+{
+  "about": "Owned by the maintainer: a budget changes only with a new measurement in docs/performance in the same commit (spec/test, Whole-app budgets).",
+  "load_limit_1m": 10,
+  "measured": {
+    "date": "2026-12-02",
+    "commit": "fd5562dd",
+    "version": "vix 3.1.0",
+    "machine": {
+      "os": "macOS 27.2.1 (Darwin 27.2.0)",
+      "arch": "arm64",
+      "PATH entries": "123",
+      "cpu": "Apple M4 Max (16 cores)",
+      "ram": "128 GiB"
+    },
+    "max_load_1m": 39.482421875
+  },
+  "cases": {
+    "empty workspace": {
+      "first_screen_ms": {
+        "budget": 13.2,
+        "margin": 14.3
+      },
+      "peak_rss_mib": {
+        "budget": 19.0,
+        "margin": 1.0
+      },
+      "idle_cpu_pct": {
+        "budget": 0.0,
+        "margin": 1.0
+      }
+    },
+    "10k-line .rs": {
+      "first_screen_ms": {
+        "budget": 60.1,
+        "margin": 106.9
+      },
+      "peak_rss_mib": {
+        "budget": 35.6,
+        "margin": 1.0
+      },
+      "idle_cpu_pct": {
+        "budget": 0.0,
+        "margin": 1.0
+      }
+    },
+    "100 MB .log, buffer": {
+      "first_screen_ms": {
+        "budget": 80.1,
+        "margin": 17.3
+      },
+      "peak_rss_mib": {
+        "budget": 127.2,
+        "margin": 1.0
+      },
+      "idle_cpu_pct": {
+        "budget": 0.0,
+        "margin": 1.0
+      }
+    },
+    "100 MB .log, viewer": {
+      "first_screen_ms": {
+        "budget": 14.6,
+        "margin": 6.8
+      },
+      "peak_rss_mib": {
+        "budget": 20.9,
+        "margin": 1.0
+      },
+      "idle_cpu_pct": {
+        "budget": 0.0,
+        "margin": 1.0
+      }
+    }
+  }
+}

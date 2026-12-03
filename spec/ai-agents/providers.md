@@ -142,4 +142,5 @@ at once.
   imitates; a provider release that renames a message is caught only by the
   hand-made recording (`docs/demos/ai-agents.tape`) or by users.
 - Spawning a provider and its first write happen on the UI thread (both are
-  quick); the turn itself never blocks it.
+  quick, [inventory](../test/index.md#blocking-work-on-the-input-thread-t922));
+  the turn itself never blocks it.

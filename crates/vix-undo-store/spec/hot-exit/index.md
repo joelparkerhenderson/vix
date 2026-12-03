@@ -64,7 +64,9 @@ under 0.5 ms instead of about 120 ms, with no transient 67 MiB copy
   them on its next tick, reports a failed write once per session as before,
   and leaves that buffer due for another backup. A superseded write is not a
   failure. If the worker thread cannot be started, or has died, the backup is
-  written on the UI thread as before.
+  written on the UI thread as before. Backups that stay on the UI thread
+  are listed in the
+  [inventory of blocking work](../../../../spec/test/index.md#blocking-work-on-the-input-thread-t922).
 
 ## How a backup is keyed
 
