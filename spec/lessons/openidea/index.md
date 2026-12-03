@@ -97,7 +97,7 @@ who find IDEA heavy and developers who run CLI coding agents inside the IDE
 
 | Rank | Lesson | Value | Effort | Task |
 | --- | --- | --- | --- | --- |
-| 1 | An outside-in comparison: launch `vix` and other editors on the same project and measure what a user sees (first frame, ready, memory of the whole process tree including language servers, quit), with stated conditions and every attempt kept | High: Vix's benchmarks are all in-process Criterion runs and it publishes no cross-editor number | M | T900 |
+| 1 | An outside-in comparison: launch `vix` and other editors on the same project and measure what a user sees (first frame, ready, memory of the whole process tree including language servers, quit), with stated conditions and every attempt kept | High: Vix's benchmarks are all in-process Criterion runs and it publishes no cross-editor number | M | T900 (done) |
 | 2 | Budgets for the Criterion benches, with a relative tolerance and an absolute floor, checked by a script on demand (not in the gate, which has no timing threshold by design) | High: a regression becomes a failed check rather than a number nobody reread | S–M | T901 |
 | 3 | Real-server language smoke with pinned server versions in one file; human-owned goldens | High: `lsp_smoke` uses mock servers; only rust-analyzer is tried for real, and only when asked | M | T902 |
 | 4 | Fixture projects per language (passing test, opt-in failing test, one intentional warning) and a run/test/debug smoke with the real adapter | Medium-high: DAP is tested with mock adapters | M | T903 |

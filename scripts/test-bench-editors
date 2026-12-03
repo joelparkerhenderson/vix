@@ -1,0 +1,117 @@
+#!/bin/sh
+# Tests for scripts/bench-editors' memory sampling (T887, spec/test
+# "Whole-app budgets").
+#
+#     scripts/test-bench-editors
+#
+# No editor, no build, no network. A fixture program stands in for an editor
+# in the harness's pseudo-terminal, and the test proves that the process tree
+# is sampled from the fork, not from the first screen:
+#
+# * a child that allocates and frees 200 MiB before its first screen shows a
+#   peak of at least 200 MiB and a settled figure under it (RSS, and on macOS
+#   the footprint too);
+# * a child that forks a helper which exits again between two timed scans
+#   (the timer is set to 60 s, so no timed scan falls in the helper's life)
+#   is still counted: a scan taken on the fork shows two processes.
+#
+# Nothing is timed and no time is judged: the fixture's pauses only give the
+# sampler something to see. Nothing outside a temp directory is touched.
+set -u
+
+src=$(cd "$(dirname "$0")" && pwd)
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+
+cat >"$work/fixture.py" <<'E'
+import mmap, os, sys, time
+mode = sys.argv[1]
+if mode == "alloc":
+    # An anonymous mapping, so closing it gives the memory back at once
+    # (a freed bytearray can stay with the allocator).
+    block = mmap.mmap(-1, 200 * 1024 * 1024)
+    for i in range(0, len(block), 4096):
+        block[i] = 1
+    time.sleep(1.0)
+    block.close()
+    time.sleep(0.3)
+    print("FIXTURETOP")
+    print("FIXTUREMID", flush=True)
+    time.sleep(60)
+elif mode == "helper":
+    print("FIXTURETOP")
+    print("FIXTUREMID", flush=True)
+    time.sleep(0.3)
+    child = os.fork()
+    if child == 0:
+        time.sleep(0.4)
+        os._exit(0)
+    os.waitpid(child, 0)
+    time.sleep(60)
+E
+
+VIX_BENCH_SRC="$src" VIX_BENCH_WORK="$work" python3 - <<'E'
+import importlib.machinery
+import importlib.util
+import os
+import sys
+from pathlib import Path
+
+sys.dont_write_bytecode = True
+src = Path(os.environ["VIX_BENCH_SRC"])
+work = Path(os.environ["VIX_BENCH_WORK"])
+loader = importlib.machinery.SourceFileLoader("bench_editors", str(src / "bench-editors"))
+spec = importlib.util.spec_from_loader("bench_editors", loader)
+bench = importlib.util.module_from_spec(spec)
+loader.exec_module(bench)
+
+fails = 0
+
+
+def check(name, ok, detail=""):
+    global fails
+    if ok:
+        print(f"  ok   {name}")
+    else:
+        fails += 1
+        print(f"  FAIL {name} {detail}")
+
+
+env = {"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "HOME": str(work)}
+markers = (b"FIXTURETOP", b"FIXTUREMID")
+argv = [sys.executable, str(work / "fixture.py")]
+bench.SETTLE = 1.0
+
+r = bench.run_once(argv + ["alloc"], env, work, markers)
+check("the fixture drew its first screen", r["first_screen_ms"] is not None, r)
+check("the peak counts the 200 MiB freed before the first screen",
+      r["peak_rss_mib"] >= 200, f"(peak {r['peak_rss_mib']:.1f} MiB)")
+check("the settled figure is under the peak",
+      r["settled_rss_mib"] < 200, f"(settled {r['settled_rss_mib']:.1f} MiB)")
+check("the first scan is at the launch", r["scans"][0]["reason"] == "start"
+      and r["scans"][0]["t"] < 0.5, r["scans"][:1])
+if sys.platform == "darwin":
+    check("the footprint peak counts it too", r["peak_footprint_mib"] >= 200,
+          f"(peak footprint {r.get('peak_footprint_mib')})")
+    check("the footprint settles under it", r["settled_footprint_mib"] < 200,
+          f"(settled footprint {r.get('settled_footprint_mib')})")
+if sys.platform.startswith("linux"):
+    check("Linux reports USS", r.get("peak_uss_mib", 0) >= 200, r.get("peak_uss_mib"))
+
+bench.SAMPLE_INTERVAL = 60.0
+bench.SETTLE = 1.5
+r = bench.run_once(argv + ["helper"], env, work, markers)
+timed = [s for s in r["scans"] if s["reason"] == "timer"]
+seen = [s for s in r["scans"] if s["processes"] >= 2]
+check("no timed scan fell in the helper's life", not timed, timed)
+check("a scan taken on the fork counted the helper",
+      any(s["reason"] in ("fork", "exec") for s in seen), r["scans"])
+check("the most processes seen at once is 2", r["processes"] == 2, r["processes"])
+check("a scan was taken on the helper's exit",
+      any(s["reason"] == "exit" for s in r["scans"]), r["scans"])
+
+if fails:
+    print(f"scripts/test-bench-editors: {fails} check(s) FAILED")
+    sys.exit(1)
+print("scripts/test-bench-editors: all checks passed")
+E

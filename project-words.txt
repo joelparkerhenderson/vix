@@ -1026,3 +1026,8 @@ NOASSERTION
 frontmatter
 modcommand
 backticked
+# Outside-in benchmarks (T887, T900)
+benchlib
+maxrss
+smaps
+outsidein

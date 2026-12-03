@@ -311,16 +311,44 @@ benchmark what runs once at startup or what is dominated by I/O. See
 [`docs/performance/index.md`](../../docs/performance/index.md) for one
 machine's baseline numbers.
 
-**Planned, not built (T900, T901).** Everything above is measured from inside
-the process. Two additions are agreed as tasks, from
-[the OpenIDEA lessons](../lessons/openidea/index.md): an outside-in comparison
-(`scripts/bench-compare`, T900) that launches the release `vix` and other
-editors on the same project and records first frame, ready, memory of the
-whole process tree, CPU and quit time, keeping every attempt and stating the
-machine, versions and cache state beside every published number; and budgets
-for the user-facing Criterion bench ids with a relative tolerance and an
-absolute floor (`scripts/bench-budgets`, T901), set by the maintainer. Both run
-on demand; neither becomes a timing threshold in `scripts/check` or CI.
+Everything above is measured from inside the process. Two outside-in
+harnesses launch the real release binary instead, on demand only:
+
+- `scripts/bench-editors` (T744, T830) opens a fixed file in Vix and the other
+  terminal editors installed, in a 120 × 40 pseudo-terminal, and reports time
+  to first screen, memory and idle CPU.
+- `scripts/bench-compare` (T900, from [the OpenIDEA lessons](../lessons/openidea/index.md))
+  launches the apps listed in `scripts/bench-compare.toml` (each with its
+  command, readiness marker and quit command: `vix`, Helix, Neovim and, on
+  macOS, Zed) on one project, the same way for each, and records time to the
+  first frame that shows the project (screen text for a terminal app, the
+  first on-screen window for a GUI app), ready (the start of the first 2 s
+  in which the whole process tree used under 10% of one core), CPU until
+  ready, idle CPU, peak and final memory of every process the launch started
+  (language servers included) and time to quit. Apps run interleaved, the
+  order rotating each round, after warm-up rounds; every attempt, failed
+  ones included, is kept with its reason in `runs.json`, and `report.md`
+  gives median (min–max) and valid/attempted per metric with the machine,
+  load, versions, project, cache state and run count. An app whose instance
+  is already running (the data file's `single_instance` patterns, for an
+  app that would hand the launch to that instance) is refused, never
+  killed. No comparison number is published without those conditions
+  beside it.
+
+Both share `scripts/benchlib.py`, which samples a process tree from its
+launch (T887, below). Their self-tests run in the gate and in hosted CI on
+fixture programs and judge no time: `scripts/test-bench-editors` (a child
+that allocates and frees 200 MiB before its first screen shows a peak of at
+least 200 MiB and a settled figure under it; a helper forked and gone
+between two timed scans is still counted) and `scripts/test-bench-compare`
+(a fake app measured on every round, quit by signal and by keys; a crash and
+a timeout that each fail every attempt with the reason; an app already
+running refused and left running; rotation, warm-ups and the report).
+
+**Planned, not built (T901).** Budgets for the user-facing Criterion bench ids
+with a relative tolerance and an absolute floor (`scripts/bench-budgets`),
+set by the maintainer. It will run on demand; it never becomes a timing
+threshold in `scripts/check` or CI.
 
 A benchmark shows how fast a path is; whether work stays off the input
 thread is a correctness property and gets a deterministic test instead. The
@@ -333,11 +361,12 @@ slot is process-wide.
 
 ### Whole-app budgets (planned)
 
-**Status: not built.** Tasks T886, T887 and T892; the method is borrowed from
-[VSRustium](../lessons/vsrustium/index.md). Today `scripts/bench-editors`
-measures the real binary from outside and
-[`docs/performance`](../../docs/performance/index.md) records the numbers, but
-no number fails anything. The rules once built:
+**Status: partly built.** Tasks T886, T887 and T892; the method is borrowed
+from [VSRustium](../lessons/vsrustium/index.md). T887 is built: memory is
+sampled from the launch (the rule below). T886 (budgets that fail) and T892
+(the desktop GUIs) are not: `scripts/bench-editors` measures the real binary
+from outside and [`docs/performance`](../../docs/performance/index.md) records
+the numbers, but no number fails anything. The rules:
 
 - Each outside-in case and metric has a budget and a noise margin, taken from
   the spread of the published samples, in one budgets file next to the
@@ -346,8 +375,20 @@ no number fails anything. The rules once built:
 - A time measured on a loaded machine (1-minute load over the file's limit)
   is no result: it neither passes nor fails, and the run is repeated. Memory
   and idle CPU are judged at any load.
-- Memory is sampled from the fork, including on each child's start and exit,
-  and the peak and the settled figure are reported apart.
+- Memory is sampled from the launch, including on each child's start and
+  exit, and the peak and the settled figure are reported apart (built, T887:
+  `scripts/benchlib.py`'s `TreeSampler`). It scans every 0.25 s from the
+  child's exec (before it, the child is a copy of the harness) and again on
+  every fork, exec and exit of a process of the tree (kqueue on macOS; on
+  Linux the tree's child lists are re-read every 10 ms). A scan reads every
+  live process once: resident size, CPU time and, on macOS, the footprint
+  (`proc_pid_rusage`'s `phys_footprint`, what Activity Monitor calls Memory),
+  on Linux the USS (`smaps_rollup`'s private lines). The peak is the largest
+  sum of one scan, the settled figure the last scan. A process once seen
+  counts while it lives even if it is re-parented, and its CPU after it
+  exits. A peak that lasts less than the gap between two scans can still
+  be missed; the editor process's own `ru_maxrss` from `wait4` is kept
+  beside it.
 - Timing checks run on a quiet machine by hand, never in `scripts/check` or
   hosted CI, where a check that fails at random gets ignored. The checker's
   own self-test, on planted runs, does run in the gate.

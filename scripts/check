@@ -660,6 +660,16 @@ if in_tier push; then
 	step_begin "scripts/test-test-impact (T831)" test-test-impact
 	sh "$(dirname "$0")/test-test-impact"
 	step_end
+
+	# T887, T900: the outside-in harnesses on fixture programs; no time is
+	# judged (spec/test "Benchmarking").
+	step_begin "scripts/test-bench-editors (T887)" test-bench-editors
+	sh "$(dirname "$0")/test-bench-editors"
+	step_end
+
+	step_begin "scripts/test-bench-compare (T900)" test-bench-compare
+	sh "$(dirname "$0")/test-bench-compare"
+	step_end
 fi
 
 if in_tier full; then

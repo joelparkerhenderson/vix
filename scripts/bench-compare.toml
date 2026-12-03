@@ -1,0 +1,58 @@
+# The apps scripts/bench-compare launches (T900), one [[app]] table each.
+#
+#   name             how the app is named in the report
+#   kind             "terminal" (run in a 120 x 40 pseudo-terminal) or "gui"
+#   command          the launch, with placeholders: {vix} (VIX_BIN or
+#                    target/release/vix), {project}, {file} (the opened file,
+#                    absolute), {home} (the app's throwaway HOME, which holds
+#                    an empty file empty.toml), {project_name}, {marker}
+#   version          the command whose first output line is the version
+#   marker           terminal: text whose drawing means the project is on
+#                    screen; gui: text the window title must contain when the
+#                    title can be read ({marker} is --marker or a word from
+#                    the opened file's first lines)
+#   quit             keys = "..." typed into the terminal (a list is typed
+#                    part by part, 0.1 s apart, so an Escape is not read as
+#                    Alt with the next key), or signal = "TERM"
+#   single_instance  command-line patterns of an instance that, if already
+#                    running, makes the run refuse this app (never kill it):
+#                    an app that hands a second launch to its first instance
+#   platforms        sys.platform prefixes the app runs on (default: all)
+#   timeout, ready_timeout, quit_timeout   per-app overrides, seconds
+#
+# Every app runs with its user configuration disabled where it allows it, the
+# same file opened, in the project directory.
+
+[[app]]
+name = "vix"
+kind = "terminal"
+command = ["{vix}", "{file}"]
+version = ["{vix}", "--version"]
+marker = "{marker}"
+quit = { keys = "\u0011" }  # Ctrl+Q (not on the first launch's Welcome dialog)
+
+[[app]]
+name = "helix"
+kind = "terminal"
+command = ["hx", "-c", "{home}/empty.toml", "{file}"]
+version = ["hx", "--version"]
+marker = "{marker}"
+quit = { keys = ["\u001b", ":q!\r"] }
+
+[[app]]
+name = "neovim"
+kind = "terminal"
+command = ["nvim", "--clean", "-n", "{file}"]
+version = ["nvim", "--version"]
+marker = "{marker}"
+quit = { keys = ["\u001b", ":qa!\r"] }
+
+[[app]]
+name = "zed"
+kind = "gui"
+platforms = ["darwin"]
+command = ["/Applications/Zed.app/Contents/MacOS/zed", "{project}"]
+version = ["/Applications/Zed.app/Contents/MacOS/cli", "--version"]
+marker = "{project_name}"
+quit = { signal = "TERM" }
+single_instance = ["/Applications/Zed.app/Contents/MacOS/zed"]

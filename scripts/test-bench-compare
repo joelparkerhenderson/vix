@@ -1,0 +1,211 @@
+#!/bin/sh
+# Tests for scripts/bench-compare (T900, spec/test "Benchmarking").
+#
+#     scripts/test-bench-compare
+#
+# No editor, no build, no network. Fake apps (one Python program in a temp
+# directory) stand in for editors, and the test proves that bench-compare
+# keeps every attempt with its reason and judges no time:
+#
+# * an app that prints its marker, idles and exits on SIGTERM is measured on
+#   every round (first frame, ready, idle CPU, peak and final memory, quit),
+#   and one quit by typed keys is too;
+# * an app that crashes before its first frame and one that never draws it
+#   fail every attempt with the reason (exit status; no frame within the
+#   app's timeout), and the run exits 1;
+# * an app with an instance already running is refused, and that instance is
+#   left running;
+# * warm-up rounds are kept but not summarized, the order rotates by round,
+#   and report.md gives median (min–max) and valid/attempted;
+# * an apps file whose quit has both keys and a signal is rejected.
+#
+# The fake's pauses only give the harness something to see. Nothing outside
+# a temp directory is touched.
+set -u
+
+src=$(cd "$(dirname "$0")" && pwd)
+work=$(mktemp -d)
+sleeper=
+cleanup() {
+	[ -n "$sleeper" ] && kill "$sleeper" 2>/dev/null
+	rm -rf "$work"
+}
+trap cleanup EXIT
+
+mkdir -p "$work/project"
+printf 'Fixture project FIXTUREMARK\n\nmore text\n' >"$work/project/README.md"
+
+cat >"$work/fake.py" <<'E'
+import os, signal, sys, time
+mode = sys.argv[1]
+signal.signal(signal.SIGTERM, lambda *_: os._exit(0))
+if mode == "crash":
+    sys.exit(3)
+if mode == "hang":
+    time.sleep(120)
+if mode == "idle":
+    time.sleep(120)
+    sys.exit(0)
+sys.stdout.write("\x1b[2J\x1b[HFIXTUREMARK on screen\r\n")
+sys.stdout.flush()
+if mode == "keys":
+    import termios, tty
+    tty.setraw(0)
+    while os.read(0, 1) != b"q":
+        pass
+    os._exit(0)
+time.sleep(120)
+E
+
+py=$(command -v python3)
+cat >"$work/apps.toml" <<E
+[[app]]
+name = "fake-ok"
+kind = "terminal"
+command = ["$py", "$work/fake.py", "ok"]
+version = ["$py", "--version"]
+marker = "{marker}"
+quit = { signal = "TERM" }
+
+[[app]]
+name = "fake-keys"
+kind = "terminal"
+command = ["$py", "$work/fake.py", "keys"]
+marker = "{marker}"
+quit = { keys = "q" }
+
+[[app]]
+name = "fake-crash"
+kind = "terminal"
+command = ["$py", "$work/fake.py", "crash"]
+marker = "{marker}"
+quit = { signal = "TERM" }
+
+[[app]]
+name = "fake-hang"
+kind = "terminal"
+command = ["$py", "$work/fake.py", "hang"]
+marker = "{marker}"
+quit = { signal = "TERM" }
+timeout = 2
+
+[[app]]
+name = "fake-single"
+kind = "terminal"
+command = ["$py", "$work/fake.py", "ok"]
+marker = "{marker}"
+quit = { signal = "TERM" }
+single_instance = ["fake.py idle already-running-$$"]
+E
+
+"$py" "$work/fake.py" idle "already-running-$$" &
+sleeper=$!
+
+"$py" "$src/bench-compare" --project "$work/project" --apps "$work/apps.toml" \
+	--marker FIXTUREMARK --runs 2 --warmups 1 --timeout 20 --ready-timeout 30 --quiet 0.5 \
+	--idle 0.5 --out "$work/out" >"$work/stdout" 2>&1
+status=$?
+
+cat >"$work/bad.toml" <<E
+[[app]]
+name = "both"
+kind = "terminal"
+command = ["$py"]
+marker = "x"
+quit = { keys = "q", signal = "TERM" }
+E
+"$py" "$src/bench-compare" --project "$work/project" --apps "$work/bad.toml" \
+	--out "$work/out-bad" >"$work/stdout-bad" 2>&1
+bad_status=$?
+
+alive=no
+kill -0 "$sleeper" 2>/dev/null && alive=yes
+
+VIX_T_WORK="$work" VIX_T_STATUS="$status" VIX_T_BAD="$bad_status" \
+VIX_T_ALIVE="$alive" "$py" - <<'E'
+import json, os, sys
+from pathlib import Path
+
+work = Path(os.environ["VIX_T_WORK"])
+fails = 0
+
+
+def check(name, ok, detail=""):
+    global fails
+    if ok:
+        print(f"  ok   {name}")
+    else:
+        fails += 1
+        print(f"  FAIL {name} {detail}")
+
+
+check("a run with failed attempts exits 1", os.environ["VIX_T_STATUS"] == "1",
+      os.environ["VIX_T_STATUS"] + "\n" + (work / "stdout").read_text()[-3000:])
+try:
+    res = json.loads((work / "out" / "runs.json").read_text())
+except (OSError, ValueError) as e:
+    print(f"  FAIL runs.json: {e}")
+    print((work / "stdout").read_text()[-3000:])
+    sys.exit(1)
+report = (work / "out" / "report.md").read_text()
+att = res["attempts"]
+
+
+def of(app, warmup=False):
+    return [a for a in att if a["app"] == app and a["warmup"] == warmup]
+
+
+for app in ("fake-ok", "fake-keys"):
+    runs = of(app)
+    check(f"{app}: two measured attempts, both valid",
+          len(runs) == 2 and all(a["status"] == "valid" for a in runs),
+          [(a["status"], a["reason"]) for a in runs])
+    keys = ("first_frame_ms", "ready_ms", "cpu_until_ready_s", "idle_cpu_pct",
+            "peak_rss_mib", "final_rss_mib", "quit_ms", "processes")
+    check(f"{app}: every metric recorded",
+          all(a.get(k) is not None for a in runs for k in keys),
+          [{k: a.get(k) for k in keys} for a in runs])
+    check(f"{app}: the warm-up is kept", len(of(app, True)) == 1)
+    check(f"{app}: memory is sampled from the launch",
+          all(a["scans"][0]["reason"] == "start" for a in runs))
+    check(f"{app}: ready comes after the first frame",
+          all((a.get("ready_ms") or -1) >= (a.get("first_frame_ms") or 0) for a in runs))
+crash = of("fake-crash") + of("fake-crash", True)
+check("a crash fails every attempt with its exit status",
+      len(crash) == 3 and all(a["status"] == "failed" and a["reason"] ==
+                              "exited with status 3 before the first frame"
+                              for a in crash), [a["reason"] for a in crash])
+hang = of("fake-hang") + of("fake-hang", True)
+check("a timeout fails every attempt with the reason",
+      len(hang) == 3 and all(a["status"] == "failed" and a["reason"] ==
+                             "no first frame within 2 s" for a in hang),
+      [a["reason"] for a in hang])
+single = [a for a in att if a["app"] == "fake-single"]
+check("an app already running is refused once, with the reason",
+      len(single) == 1 and single[0]["status"] == "refused"
+      and "already running" in single[0]["reason"], single)
+check("the running instance was not killed", os.environ["VIX_T_ALIVE"] == "yes")
+firsts = []
+for r in (0, 1, 2):
+    rnd = [a for a in att if a["round"] == r and a["app"] != "fake-single"]
+    firsts.append(rnd[0]["app"] if rnd else None)
+check("the order rotates by round", len(set(firsts)) == 3, firsts)
+check("conditions are recorded",
+      all(k in res for k in ("machine", "versions", "project", "cache",
+                             "load_before", "load_after", "runs", "warmups")))
+check("report: median (min–max) and valid/attempted per metric",
+      "| fake-ok |" in report and ", 2/2 |" in report, report)
+check("report: a failed app shows 0/2", "| fake-crash |" in report
+      and "0/2" in report.split("| fake-crash |")[1].splitlines()[0], report)
+check("report: each failed attempt is listed with its reason",
+      "fake-hang, round 1: failed: no first frame within 2 s" in report, report)
+check("report: the refusal is stated", "Refused: fake-single" in report, report)
+check("an apps file with keys and a signal is rejected",
+      os.environ["VIX_T_BAD"] not in ("0", "1")
+      and "quit has keys or a signal" in (work / "stdout-bad").read_text())
+
+if fails:
+    print(f"scripts/test-bench-compare: {fails} check(s) FAILED")
+    sys.exit(1)
+print("scripts/test-bench-compare: all checks passed")
+E
