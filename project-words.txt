@@ -1034,3 +1034,5 @@ benchlib
 maxrss
 smaps
 outsidein
+gitindex
+hardlinks

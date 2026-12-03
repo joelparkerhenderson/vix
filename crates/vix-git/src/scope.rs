@@ -116,6 +116,7 @@ pub fn status_in(dir: &Path, scope: &PathScope) -> Vec<FileStatus> {
     let Some(spec) = scope.pathspec() else {
         return crate::status(dir);
     };
+    crate::index_refresh::refresh_index_once(dir);
     let mut rows = crate::git_stdout(dir, &["status", "--porcelain", "--", &spec])
         .map_or_default(|s| crate::parse_status(&s));
     if let Some(loc) = crate::locate(dir).filter(|l| !l.prefix.is_empty()) {
