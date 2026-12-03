@@ -2,8 +2,8 @@
 //! declares, read from its manifests, with the version each lock file
 //! pins.
 //!
-//! Pure parsing, like the rest of this crate: [`scan`] takes the
-//! project's file listing and a reader, and returns one [`Dependency`] per
+//! Pure parsing, like the rest of this crate: [`scan`](crate::deps::scan) takes the
+//! project's file listing and a reader, and returns one [`Dependency`](crate::deps::Dependency) per
 //! declaration with the manifest line that declares it. Nothing here touches
 //! the network: versions come only from lock files already on disk, never
 //! from a registry.
