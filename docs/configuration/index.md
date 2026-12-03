@@ -26,6 +26,7 @@ their defaults, so it is safe to delete or hand-edit.
 | `review_view` | string | `"inline"` | The view a branch review opens in: `"inline"` or `"side_by_side"` (old text left, new text right; inline is used on a narrow terminal). `v` in the review switches it. Any other value behaves as `"inline"`. See [Branch review](../branch-review/index.md). |
 | `remote_agent` | string | `"installed"` | Remote (SSH) workspaces: `"installed"` uses a `vix` of this exact version already on the remote machine as a faster file helper; `"upload"` also copies this `vix` there when it has none and the platform matches, or a Linux machine's static musl build from the local agent store (SHA-256 checked on the remote side first); `"off"` uses shell commands only. Any other value behaves as `"installed"`. See [Remote editing](../remote-editing/index.md#the-remote-agent). |
 | `git_gutter_base` | string | `"head"` | What the editor's change gutter compares against: `"head"` (the last commit), `"index"` (the staged version, so staged hunks stop being marked), `"disk"` (the saved file, so only unsaved edits show) or `"branch:<name>"`. Any other value falls back to `"head"`. Git → Change Gutter Base… sets it. |
+| `cleanup_on_commit` | bool | `false` | Before Git → Commit, clean up every fully staged file and stage the result: trailing whitespace, blank lines at the end and the final newline; Prettier when `prettier_languages` lists the language; and for a file open in a tab, the language server's organize imports and formatting. A file that also has unstaged changes, or unsaved edits, is skipped, and Messages says what changed and what was skipped. |
 | `smart_commit` | string | `"ask"` | What Git → Commit does when nothing is staged but files changed: `"ask"` (confirm, then stage everything with `git add -A`), `"always"` (stage everything without asking) or `"never"` (refuse). Any other value behaves as `"ask"`. |
 | `oc_engine` | string | `"auto"` | Which container engine the OC menu drives: `"auto"` (the first of `docker`, `podman`, `nerdctl` found on `PATH`) or one of those names. A named engine that is not installed falls back to the auto order. |
 | `oc_mode` | string | `"full"` | `"full"`, or `"read-only"` to let the OC menu list, inspect and show logs only. Any other value behaves as `"read-only"`. |
@@ -135,6 +136,7 @@ review_view = "inline"
 remote_agent = "installed"
 git_gutter_base = "head"
 smart_commit = "ask"
+cleanup_on_commit = false
 oc_engine = "auto"
 oc_mode = "full"
 clipboard_provider = "auto"

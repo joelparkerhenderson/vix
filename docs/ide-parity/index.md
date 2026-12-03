@@ -132,14 +132,14 @@ action ids: run them from the command palette or look up their keys in the
 
 <!-- ide-parity:start -->
 
-Of 30 features, 18 are covered, 7 partly covered and 5 will not be built (generated from [the ledger](../../spec/ide-parity/index.md)).
+Of 30 features, 19 are covered, 6 partly covered and 5 will not be built (generated from [the ledger](../../spec/ide-parity/index.md)).
 
 | Feature | Status | Commands | Notes |
 |---|---|---|---|
 | **Local History** (JetBrains: automatic per-file snapshots independent of Git, label, revert a range) | covered | `file.local_history` `file.local_history_label` | T720. Snapshots are taken on save only; the diff is a unified one, and renamed files start a new history. |
 | **Search Everywhere** (files, symbols, actions in one box) | covered | `nav.search_everywhere` | T721. No double-Shift key and no settings section; the kinds keep a fixed order instead of one ranking. |
 | **Refactor: rename, extract, inline, move, change signature** | covered | `lsp.refactor` `lsp.rename` | T722. The refactorings are the language server's own; an action that is only a command cannot be applied and says so. |
-| **Optimize imports, code cleanup, reformat on commit** | partial | `lsp.organize_imports` `edit.cleanup_code` | T723. Missing: the cleanup does not run on commit and does not chain the formatter. |
+| **Optimize imports, code cleanup, reformat on commit** | covered | `lsp.organize_imports` `edit.cleanup_code` `git.changes` | T723, T938. With `cleanup_on_commit` on, a commit from Git → Changes… (`c`) cleans up the fully staged files, formats them (Prettier, or the language server for a file open in a tab), organizes their imports and stages the result; partly staged files are skipped. Edit → Code Cleanup itself does not chain the formatter, and a file not open in a tab gets no language-server step. |
 | **Run configurations** (named, shareable, compound, before-launch steps) | covered | `project.run_config` `project.run_config_edit` | T724. A compound's members share one output stream; there is no debug-launch kind of configuration. |
 | **Debugger depth** (conditional and log breakpoints, watches, evaluate, data breakpoints) | covered | `run.edit_breakpoint` `run.watch` `run.data_breakpoint` `run.function_breakpoint` | T617. Data and instruction breakpoints need an adapter that supports them. |
 | **TODO tool window** | covered | `tools.todo_tree` | T682. |
