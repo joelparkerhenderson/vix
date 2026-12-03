@@ -1007,6 +1007,8 @@ fn wave_k_app_and_ui_edge_branches() {
 /// Wave L1: keybinding rebind/reset errors, macro save errors, zoom fallback, theme fallback, `on_exit` settings error.
 #[test]
 fn wave_l_app_keybindings_macros_zoom_and_exit() {
+    // It applies a custom theme and previews Dark in the live theme.
+    let _theme = crate::test_scratch::live_theme_lock();
     let dir = temp("wave-l-kb");
     let mut app = app_at(&dir);
 

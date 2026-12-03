@@ -222,6 +222,8 @@ fn the_palette_lists_the_accessibility_settings_by_their_menu_path() {
 
 #[test]
 fn accessibility_menu_changes_take_effect_at_once_and_persist() {
+    // It switches the live theme to High Contrast.
+    let _theme = live_theme_lock();
     let dir = unique_dir("a11y-persist");
     let config = dir.join("config.toml");
     let mut app = app_at(&dir).with_settings_path(&config);
