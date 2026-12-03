@@ -503,6 +503,54 @@ local workspace whose trust was declined shows the preview but refuses to save
 (`msg.vscode_import_untrusted`): importing makes the repository's commands one
 key away.
 
+## Dependency view (T939)
+
+**Project → Dependencies…** (`project.dependencies`, palette **Project:
+Dependencies**) lists the dependencies the workspace declares, read-only, in
+the shared pick-one overlay: one row per declaration with its name, the
+requirement as written, where it comes from when not a registry (`path …`,
+`git …`, `workspace`, `package <real name>` for a renamed crate), the
+Cargo features or Python extras asked for, *optional* when declared so, the
+version the lock file pins (or *not locked*), then the section and the
+manifest's `path:line`. Enter (or a click) opens the manifest at the line
+that declares it; Esc closes. A project with no manifest at its root says
+so (`status.dependencies_none`) and opens nothing.
+
+| Ecosystem | Manifests read | Sections | Lock file |
+| --- | --- | --- | --- |
+| Cargo | the root `Cargo.toml` and each `[workspace] members` entry (`*`, `?` and `**` globs, less `exclude`) | `dependencies`, `dev-dependencies`, `build-dependencies`, each also under `target.<cfg>`; `workspace.dependencies` | `Cargo.lock` (several versions of one crate are all shown) |
+| npm | the root `package.json` and its `workspaces` packages (or `pnpm-workspace.yaml`'s `packages`, `!` excluding) | `dependencies`, `devDependencies`, `peerDependencies`, `optionalDependencies` | `package-lock.json` (v1 to v3, a package's nested install first), else `pnpm-lock.yaml` (format 5 to 9, the peer suffix dropped) |
+| Python | the root `pyproject.toml` | PEP 621 `project.dependencies` and `project.optional-dependencies`, PEP 735 `dependency-groups`, Poetry `tool.poetry.dependencies`, `dev-dependencies` and `group.<name>.dependencies` (not `python`, the interpreter) | `uv.lock`, else `poetry.lock`, names compared as PEP 503 normalizes them |
+| Go | the root `go.mod` | `require`, single-line and block, `// indirect` ones as `require (indirect)` | `go.sum`: the required version when listed, else the last one listed |
+
+A member with `workspace = true` shows the workspace's requirement. A
+manifest or lock file that does not parse contributes nothing rather than an
+error. Rows are in manifest order (Cargo, npm, Python, Go; root first, then
+members by path) and by line within a manifest.
+
+**No network.** Versions come only from lock files already on disk; the view
+never asks a registry what is newer and never runs a package manager, so it
+adds no site to `tui/tests/network_sites.rs` (T891) or
+`tui/tests/spawn_sites.rs`. Adding or updating a dependency is an edit of the
+manifest the view opens. Because it runs nothing, the action is core in every
+build, not part of the `tasks` capability (`Capability::for_action` in
+`tui/src/capability.rs`).
+Files are read through the workspace authority, so it works in a remote
+workspace too; member globs are matched against the file index, which honors
+`.gitignore`.
+
+Code: `crates/vix-tasks/src/deps.rs::scan` (with `parse_cargo_manifest`,
+`parse_package_json`, `parse_pyproject`, `parse_go_mod`, `expand_members`),
+`tui/src/app/dependencies.rs::open_dependency_view` and the
+`ChoicePurpose::Dependencies` arm of the overlay in `tui/src/app/ide_parity.rs`.
+Tests: `crates/vix-tasks/src/deps.rs::cargo_sections_members_and_lock_versions`,
+`crates/vix-tasks/src/deps.rs::package_json_sections_workspaces_and_package_lock`,
+`crates/vix-tasks/src/deps.rs::pnpm_lock_and_workspace_yaml`,
+`crates/vix-tasks/src/deps.rs::pyproject_pep621_pep735_poetry_and_locks`,
+`crates/vix-tasks/src/deps.rs::go_mod_requires_and_go_sum`,
+`crates/vix-tasks/src/deps.rs::member_globs`, and in the App
+`ide_parity::the_dependency_view_lists_manifests_with_locked_versions_and_opens_the_declaring_line`.
+
 ## CMake projects (T799)
 
 A workspace whose root holds `CMakeLists.txt` is a CMake project. **Project →

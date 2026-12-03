@@ -88,6 +88,12 @@ pub(crate) enum ChoicePurpose {
         /// 1-based line of the definition.
         line: usize,
     },
+    /// The dependency view (T939): Enter opens the manifest at the
+    /// declaring line.
+    Dependencies {
+        /// The manifest and its 1-based declaring line, per row.
+        places: Vec<(PathBuf, usize)>,
+    },
     /// Code lenses (T726), one per row: Enter runs it.
     CodeLens {
         /// The lens per row.
@@ -189,6 +195,7 @@ impl App {
             "project.run_config" => self.open_run_configs(),
             "project.run_config_edit" => self.edit_run_configs(),
             "project.import_vscode" => self.open_vscode_import(),
+            "project.dependencies" => self.open_dependency_view(),
             _ => return false,
         }
         true
@@ -318,15 +325,28 @@ impl App {
             }
             ChoicePurpose::Peek { path, line } => {
                 if matches!(action, ChoiceAction::Primary) {
-                    self.with_jump(|s| {
-                        s.open_path(&path, false);
-                        let area = s.editor_view();
-                        s.editor.goto(line, Some(1), area);
-                        s.focus = Focus::Editor;
-                    });
+                    self.open_at_line(&path, line);
+                }
+            }
+            ChoicePurpose::Dependencies { places } => {
+                if matches!(action, ChoiceAction::Primary)
+                    && let Some((path, line)) = places.get(row)
+                {
+                    self.open_at_line(path, *line);
                 }
             }
         }
+    }
+
+    /// Open `path` at 1-based `line` as a jump (Peek Definition, the
+    /// dependency view).
+    fn open_at_line(&mut self, path: &Path, line: usize) {
+        self.with_jump(|s| {
+            s.open_path(path, false);
+            let area = s.editor_view();
+            s.editor.goto(line, Some(1), area);
+            s.focus = Focus::Editor;
+        });
     }
 
     // ----- T720 Local History ---------------------------------------------

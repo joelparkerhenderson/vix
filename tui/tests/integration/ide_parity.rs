@@ -497,3 +497,100 @@ fn local_history_reports_no_file_no_snapshots_nothing_to_restore_and_read_only()
     assert_eq!(app.status, t!("status.read_only_blocked"));
     let _ = fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn the_dependency_view_lists_manifests_with_locked_versions_and_opens_the_declaring_line() {
+    // T939 (IDE-25): scratch manifests of all four ecosystems; nothing is
+    // fetched, every version comes from a lock file beside them.
+    let (mut app, dir) = app_with_store("deps-view");
+    fs::create_dir_all(dir.join("crates/core")).unwrap();
+    fs::write(
+        dir.join("Cargo.toml"),
+        "[workspace]\nmembers = [\"crates/*\"]\n\n[workspace.dependencies]\nserde = \"1.0\"\n",
+    )
+    .unwrap();
+    fs::write(
+        dir.join("crates/core/Cargo.toml"),
+        "[package]\nname = \"core\"\n\n[dependencies]\nserde = { workspace = true, features = [\"derive\"] }\n\n[dev-dependencies]\nproptest = \"1\"\n",
+    )
+    .unwrap();
+    fs::write(
+        dir.join("Cargo.lock"),
+        "version = 4\n\n[[package]]\nname = \"serde\"\nversion = \"1.0.210\"\n",
+    )
+    .unwrap();
+    fs::write(
+        dir.join("package.json"),
+        "{\n  \"devDependencies\": {\n    \"typescript\": \"~5.4.0\"\n  }\n}\n",
+    )
+    .unwrap();
+    fs::write(
+        dir.join("package-lock.json"),
+        "{\"packages\": {\"node_modules/typescript\": {\"version\": \"5.4.5\"}}}",
+    )
+    .unwrap();
+    fs::write(
+        dir.join("pyproject.toml"),
+        "[project]\nname = \"svc\"\ndependencies = [\"requests>=2\"]\n",
+    )
+    .unwrap();
+    fs::write(
+        dir.join("go.mod"),
+        "module example.com/m\n\nrequire golang.org/x/text v0.14.0\n",
+    )
+    .unwrap();
+    fs::write(dir.join("go.sum"), "golang.org/x/text v0.14.0 h1:x=\n").unwrap();
+
+    app.run_action("project.dependencies");
+    let open = app.choice_list.as_ref().expect("the dependency view opens");
+    let rows = open.panel.rows.clone();
+    let has = |needle: &str| rows.iter().position(|r| r.contains(needle));
+    let member = has("crates/core/Cargo.toml:5").expect("a workspace member's dependency");
+    assert!(
+        rows[member].starts_with("serde  1.0  (workspace)  +derive"),
+        "{rows:#?}"
+    );
+    assert!(rows[member].contains(&t!("ui.dependency_locked", version = "1.0.210").to_string()));
+    assert!(
+        has("[dev-dependencies]  crates/core/Cargo.toml:8").is_some(),
+        "{rows:#?}"
+    );
+    assert!(
+        has("[workspace.dependencies]  Cargo.toml:5").is_some(),
+        "{rows:#?}"
+    );
+    let ts = has("typescript").unwrap();
+    assert!(rows[ts].contains("5.4.5") && rows[ts].contains("[devDependencies]  package.json:3"));
+    let py = has("requests").unwrap();
+    assert!(
+        rows[py].contains(&t!("ui.dependency_unlocked").to_string()),
+        "no uv.lock"
+    );
+    assert!(has("golang.org/x/text  v0.14.0").is_some());
+    assert_eq!(
+        app.status,
+        t!("status.dependencies_n", n = rows.len()).to_string()
+    );
+
+    // Enter opens the member's manifest at the declaring line.
+    for _ in 0..member {
+        app.on_key(keycode(KeyCode::Down));
+    }
+    app.on_key(enter());
+    assert!(app.choice_list.is_none());
+    assert!(
+        app.editor
+            .active_tab()
+            .and_then(|t| t.path.clone())
+            .is_some_and(|p| p.ends_with("crates/core/Cargo.toml"))
+    );
+    assert_eq!(app.editor.cursor_line(), 4);
+    let _ = fs::remove_dir_all(&dir);
+
+    // A project with no manifest says so and opens nothing.
+    let (mut app, dir) = app_with_store("deps-none");
+    app.run_action("project.dependencies");
+    assert!(app.choice_list.is_none());
+    assert_eq!(app.status, t!("status.dependencies_none").to_string());
+    let _ = fs::remove_dir_all(&dir);
+}

@@ -147,7 +147,12 @@ impl Capability {
         // Ids that look like a capability's but are core: the pre-T811 ids of
         // local FHIR Bundle inspection, kept for saved keybindings. Reading a
         // Bundle needs no network, so they run in every build.
-        const CORE_IDS: &[&str] = &["tools.http_fhir_bundle", "tools.http_fhir_clear"];
+        const CORE_IDS: &[&str] = &[
+            "tools.http_fhir_bundle",
+            "tools.http_fhir_clear",
+            // Reads manifests and lock files; runs nothing (T939).
+            "project.dependencies",
+        ];
         // Action-id prefixes that belong to an optional capability. The first
         // `starts_with` match wins, so order matters if prefixes ever overlap
         // (the conversation picker precedes the general AI prefix). Entries without a trailing `.` are deliberately
@@ -290,6 +295,8 @@ mod tests {
             Capability::for_action("project.compile"),
             Some(Capability::Tasks)
         );
+        // The dependency view only reads files (T939): every build has it.
+        assert_eq!(Capability::for_action("project.dependencies"), None);
         assert_eq!(
             Capability::for_action("tools.run_command"),
             Some(Capability::Tasks)

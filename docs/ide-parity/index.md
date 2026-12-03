@@ -132,7 +132,7 @@ action ids: run them from the command palette or look up their keys in the
 
 <!-- ide-parity:start -->
 
-Of 30 features, 18 are covered, 7 partly covered and 5 will not be built (generated from [the ledger](../../spec/ide-parity/index.md)).
+Of 30 features, 19 are covered, 6 partly covered and 5 will not be built (generated from [the ledger](../../spec/ide-parity/index.md)).
 
 | Feature | Status | Commands | Notes |
 |---|---|---|---|
@@ -160,7 +160,7 @@ Of 30 features, 18 are covered, 7 partly covered and 5 will not be built (genera
 | **Scratch files** | covered | `file.scratch` |  |
 | **Presentation mode** | partial | `view.zen` | Zen mode hides the chrome. Missing: a larger font, which in a terminal belongs to the terminal. |
 | **IntelliCode, AI-assisted completion** | partial | `inline_completion.trigger` `inline_completion.accept` | T618: ghost-text completion from a language server or the AI provider. Missing: AI ranking of the completion list. |
-| **NuGet or package-manager UI, solution explorer** | partial | `view.explorer` `project.test` | The file explorer and the project types of `vix-tasks`. Missing: a dependency view reading `Cargo.toml` or `package.json`. |
+| **NuGet or package-manager UI, solution explorer** | covered | `view.explorer` `project.dependencies` | T939. The file explorer and the project types of `vix-tasks` stand in for the solution explorer; **Project → Dependencies…** lists what `Cargo.toml` (workspace members included), `package.json`, `pyproject.toml` and `go.mod` declare, with the lock file's version, and opens the declaring line. It is read-only: it never asks a registry for newer versions or installs anything ([no network](../../spec/security/index.md#no-network-without-the-user-t891)); a dependency is added or updated by editing the manifest. |
 | **Profiler, memory and performance tools, snapshot debugging** | won't | — | A profiler is a product of its own and its views (flame graphs, allocation timelines) need pixels. Run the platform's profiler (`perf`, Instruments, `samply`) as a task or run configuration (IDE-5). |
 | **GUI designers (WinForms, XAML), UML diagrams** | won't | — | A designer is a mouse-driven canvas, which a terminal cannot draw. Diagrams as text (Mermaid in Markdown and Org) stay. |
 | **Decompiler** | won't | — | Language servers that can show library code (rust-analyzer's sources, jdtls's decompiled classes) do it through Go to Definition; Vix adds no bytecode tooling of its own. |

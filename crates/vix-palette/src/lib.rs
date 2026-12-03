@@ -574,6 +574,7 @@ pub const COMMANDS: &[(&str, &str)] = &[
     ("cmd.run_debug_target", "run.debug_target"),
     ("cmd.run_start_or_continue", "run.start_or_continue"),
     ("cmd.project_import_vscode", "project.import_vscode"),
+    ("cmd.project_dependencies", "project.dependencies"),
     ("cmd.run_edit_breakpoint", "run.edit_breakpoint"),
     ("cmd.run_exception_filters", "run.exception_filters"),
     ("cmd.run_function_breakpoint", "run.function_breakpoint"),

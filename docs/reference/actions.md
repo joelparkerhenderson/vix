@@ -660,6 +660,7 @@ A handful of ids are dynamically suffixed (`view.theme:Dark`, `script:my_script`
 | `project.cmake.test_at_point` | Test at Point | Menu |
 | `project.compile` | Compile | Menu |
 | `project.configure` | Configure | Menu |
+| `project.dependencies` | Dependencies… | Menu |
 | `project.discard_command_cache` | Discard Command Cache | Menu |
 | `project.import_vscode` | Import VS Code Tasks and Launch… | Menu |
 | `project.install` | Install | Menu |
@@ -1048,4 +1049,4 @@ A handful of ids are dynamically suffixed (`view.theme:Dark`, `script:my_script`
 | `workspace.open` | Open Workspace from File… | Menu |
 | `workspace.save` | Save Workspace into File… | Menu |
 
-**1041 actions.**
+**1042 actions.**
