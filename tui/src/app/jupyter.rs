@@ -280,6 +280,9 @@ impl App {
             }
         }
         let mut dead = Vec::new();
+        if !events.is_empty() {
+            self.request_frame();
+        }
         for (i, event) in events {
             if self.jupyter_event(i, event) {
                 dead.push(i);

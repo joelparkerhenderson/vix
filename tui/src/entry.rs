@@ -27,6 +27,7 @@ use crossterm::{execute, queue};
 
 use crate::app::{App, AppFlags};
 use crate::cli::Cli;
+use crate::frame_gate::{FrameGate, draw_if_due};
 use crate::frame_signal::{self, FrameSignal};
 use crate::profile::{Phase, Profiler};
 use crate::settings::{Settings, TerminalCursor};
@@ -466,7 +467,8 @@ fn dispatch_profiled_event(
     handle_event(app, event);
 }
 
-/// The event loop: tick background work, draw, then wait (bounded by
+/// The event loop: tick background work, draw when something shown may have
+/// changed (`crate::frame_gate`, T893), then wait (bounded by
 /// `App::poll_interval`) for one terminal event and forward it to the app.
 /// Returns when `AppFlags::SHOULD_QUIT` is set; a pending
 /// `AppFlags::SUSPEND_REQUESTED` is serviced last, after the event, so the
@@ -486,6 +488,10 @@ fn event_loop(
     let mut cursor_mode = app.settings.accessibility.terminal_cursor;
     // Always on, unlike the profiler (T921): a few additions per frame.
     let mut watch = StallWatch::new();
+    // Draw only when something shown may have changed (T893).
+    let mut gate = FrameGate::new();
+    // Whether input was handled since the last pass.
+    let mut input = false;
     loop {
         // Background work shared with the GUI front end (`App::tick`).
         let start = Instant::now();
@@ -493,21 +499,29 @@ fn event_loop(
         let took = start.elapsed();
         record_phase(&mut profiler, Phase::Tick, took);
         watch.ticked(took);
-        let start = Instant::now();
-        draw(terminal, app)?;
-        let took = start.elapsed();
-        record_phase(&mut profiler, Phase::Draw, took);
-        watch.drawn(took);
-        record_frame_drawn(&mut profiler);
-        frame_signal::frame_drawn(signal);
-        record_stall(app, &mut watch);
+        let drawn = draw_if_due(app, &mut gate, Instant::now(), input, |app| {
+            let start = Instant::now();
+            draw(terminal, app)?;
+            let took = start.elapsed();
+            record_phase(&mut profiler, Phase::Draw, took);
+            watch.drawn(took);
+            Ok(())
+        })?;
+        input = false;
+        if drawn {
+            record_frame_drawn(&mut profiler);
+            frame_signal::frame_drawn(signal);
+            record_stall(app, &mut watch);
+        }
         if app.flags.contains(AppFlags::SHOULD_QUIT) {
             return Ok(());
         }
-        // Poll with a timeout so the calendar clock refreshes while idle, and
-        // faster while something is streaming or in flight.
+        // Wait for input, waking to tick: every 500 ms while idle (files
+        // changed on disk, auto-save, the clock box), faster while something
+        // is streaming or in flight.
         let timeout = app.poll_interval();
         if event::poll(timeout)? {
+            input = true;
             let start = Instant::now();
             let mut next = Some(event::read()?);
             // Handle every event already waiting before drawing again: a
@@ -542,6 +556,8 @@ fn event_loop(
         if app.flags.contains(AppFlags::SUSPEND_REQUESTED) {
             app.flags.remove(AppFlags::SUSPEND_REQUESTED);
             suspend(terminal, app.settings.accessibility.terminal_cursor);
+            // The terminal was cleared on resume: draw it again.
+            gate.force();
         }
     }
 }

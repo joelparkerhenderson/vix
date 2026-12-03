@@ -359,6 +359,7 @@ impl App {
         let reconnect = pending.reconnect;
         let label = pending.label.clone();
         self.remote.pending = None;
+        self.request_frame();
         match result {
             Ok(connected) if reconnect => self.finish_reconnect(connected),
             Ok(connected) => self.enter_remote(connected),
