@@ -49,6 +49,7 @@ mod lsp_file_ops;
 mod lsp_smoke;
 mod mcp_stdio;
 mod menu_bar_locale;
+mod network_sites;
 mod oc_sandbox;
 mod prettier;
 mod quality_metrics;

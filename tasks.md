@@ -11370,7 +11370,7 @@ Ranked there by value over effort; the order below follows the ranking.
   VS Code's source without its MIT notice. Acceptance: the table covers every
   row of Run Z's VS Code migration audit (T817, T818); a planted citation of a
   missing test fails. Lesson 5.
-- [ ] **T891 — No network without the user, checked.** Vix sends no telemetry,
+- [x] **T891 — No network without the user, checked.** (Done, branch `task/nonetwork`: (1) `tui/tests/network_sites.rs` scans `tui/src` and every member's `src` in `crates`, `gui` and `matrix` (comments and `#[cfg(test)]` modules, inline or declared, `#[path]` included, skipped) for socket, name-lookup and network-client markers and fails on a file missing from its `ALLOWED` table of 11 sites, each with what it connects to and the user action that starts it (AI provider, HTTP/FHIR client, DB driver and tunnel port, HL7, IRC, Cowork host and join, Jupyter's loopback ports and ZeroMQ, the Matrix helper); a listed file that no longer connects fails too; `THROUGH_A_PROCESS` names the 12 spawn sites that reach the network (`ssh`, `git`, ACP agents, `kubectl`, container engines, `az`, the browser) with their trigger and fails if one is not in `spawn_sites.rs`; a self-test runs the scanner on files in memory. (2) `scripts/network-capture` (opt-in): `vix` in a 120 × 40 PTY on a throwaway HOME and git workspace, no input for `--seconds` (default 600), the whole tree watched by `nettop` (macOS) or `strace -f` (Linux, `ss` polling as fallback), exit 1 on any non-loopback connect, send or listener, 2 for no verdict; `scripts/test-network-capture` checks its parsers on canned output in the `push` tier and CI's `scripts-tests`. Planted: the test-only `network-canary` feature (`tui/src/network_canary.rs`, a connect to `192.0.2.1:9` two seconds after start-up) makes `cargo test -p vix-tui --test main --features network-canary network_sites` fail (`only_listed_files_open_the_network`: unlisted `tui/src/network_canary.rs`) and `scripts/network-capture --canary` exit 1, on macOS (one `SynSent` flow) and on Linux (`connect … EINPROGRESS`); without it, 600 idle seconds passed on both. Method and result in spec/security "No network without the user (T891)", `SECURITY.md` says it is checked.) Vix sends no telemetry,
   but nothing proves it makes no unprompted request. (1) A repository
   invariant, like `tui/tests/spawn_sites.rs`, lists every network call site
   (the HTTP client, AI providers, database drivers, SSH and remote authority,
@@ -11819,6 +11819,39 @@ Tests that failed a full gate and passed alone; each is hunted to its cause
   runs failed (this test 32), slowest run 19.7 s; after 0 of 120, slowest
   1.4 s. [Test spec](spec/test/index.md#flaky-tests).)
 
+- [x] **T935 — The image probe leaves nothing reading the terminal.**
+  Found by T928: when an image is named on the command line (or opened
+  later), the image library's terminal query
+  (`ratatui_image::picker::Picker::from_query_stdio_with_options`) reads the
+  answer on a thread of its own; when the terminal never answers (tmux with
+  no outer terminal, some terminals and pipes) it gives up after its timeout
+  but leaves that thread blocked reading the terminal, and the thread takes
+  the next key, so a keypress is lost and Vix waits for input that is gone.
+  `Session::press_past_probe` in `tui/tests/e2e_tmux.rs` resent such keys.
+  Acceptance: the probe leaves no reader once it gives up (falling back to
+  half blocks or no images when the terminal does not answer), specced in the
+  owning spec; `press_past_probe` is removed so the image test waits on the
+  frame signal like every other end-to-end test; shown failing with the old
+  probe and passing under load. (Done, branch `task/imageprobe`: new
+  `tui/src/graphics_probe.rs` (Unix) writes the library's own query
+  (`cap_parser::Parser::query`) and reads the answer on the calling thread,
+  one byte per `read` after a `poll` with a timeout, from the input the
+  event loop reads (stdin when a terminal, else `/dev/tty`); it stops at the
+  answer to `ESC [ 5 n` (bytes after it stay for the event loop) and gives up
+  after 250 ms quiet or 2 s in all, leaving nothing reading; the picker is
+  built as the library builds it (half blocks without a cell size). Windows
+  keeps the library's probe (console input is no file descriptor to poll).
+  Six unit tests on a `std::io::pipe` (a key written after the probe gave
+  up is read by the next reader). `press_past_probe` and `STALLED` are gone;
+  the image test uses `Session::keys`/`quit`. Fail-first: with the old
+  library probe put back, `cargo test -p vix-tui --test main
+  e2e_tmux::an_image` failed after 30.48 s, timed out waiting for its first
+  `Escape` to be read; with the new probe it passes. Stress: the six
+  `e2e_tmux::` tests, 3 loops of 40 runs in parallel with 12 CPU burners,
+  load 25 to 40: 120 of 120 passed; again after merging T893 (an idle
+  `vix` draws no frames), load 56 to 67: 120 of 120. Specs: [editor](crates/vix-editor/spec/index.md#the-graphics-probe-t935),
+  [PDF](crates/vix-editor/spec/pdf/index.md), [test](spec/test/index.md#end-to-end-tests-wait-on-a-signal-t928).)
+
 ## Ideas backlog (unscoped)
 
 Bigger or more speculative than the tasks above — not yet sized, not yet
@@ -12117,7 +12150,7 @@ CI-discovered rounds to get genuinely right on Windows).
 29. **Run BENCH (findings from T900):** T932 and T933 are done; the hot-exit
     recovery offer's quit key waits for the maintainer.
 
-30. **Run FLAKE (gate flakes, 2026-12-03):** T934 is done.
+30. **Run FLAKE (gate flakes, 2026-12-03):** T934 and T935 are done.
 
 When a task is finished: check its box here, note the branch/merge commit,
 and record anything learned that changes later tasks.

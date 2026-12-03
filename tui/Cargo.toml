@@ -127,6 +127,11 @@ jupyter = ["dep:vix-jupyter", "vix-jupyter/process"]
 # its JSON lines. Adds no crates to `vix`. Opt-in and NOT part of `full`,
 # `net` or `default` until the helper ships through the release channels.
 matrix = ["im", "dep:vix-matrix-protocol", "vix-matrix-protocol/net"]
+# Test-only (T891, spec/security "No network without the user"): plants an
+# unprompted connection to a never-routed address (192.0.2.1) two seconds
+# after start-up, so tui/tests/network_sites.rs and scripts/network-capture
+# can be shown to fail. Never in a release or an umbrella feature.
+network-canary = []
 
 lang-bash = ["vix-editor-core/lang-bash"]
 lang-c = ["vix-editor-core/lang-c"]

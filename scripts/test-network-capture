@@ -1,0 +1,41 @@
+#!/bin/sh
+# Tests for scripts/network-capture (T891, spec/security "No network
+# without the user").
+#
+#     scripts/test-network-capture
+#
+# No launch, no build, no network, no timing: the observers' parsers and the
+# loopback rule on canned nettop, strace and ss output (the planted SYN to
+# 192.0.2.1 is a finding on each; loopback sockets and other processes are
+# not), and the usage errors that give no verdict. The capture itself is
+# opt-in and runs only by hand.
+set -u
+
+here=$(cd "$(dirname "$0")" && pwd)
+fails=0
+
+if ! python3 "$here/network-capture" --self-test; then
+	fails=$((fails + 1))
+fi
+
+expect_exit() {
+	want=$1
+	shift
+	python3 "$here/network-capture" "$@" >/dev/null 2>&1
+	got=$?
+	if [ "$got" -eq "$want" ]; then
+		echo "ok    network-capture $* exits $want"
+	else
+		echo "FAIL  network-capture $* exited $got, want $want"
+		fails=$((fails + 1))
+	fi
+}
+
+expect_exit 2 --seconds 0 --vix /nonexistent
+expect_exit 2 --canary --vix /nonexistent
+
+if [ "$fails" -ne 0 ]; then
+	echo "scripts/test-network-capture: $fails check(s) FAILED"
+	exit 1
+fi
+echo "scripts/test-network-capture: all checks passed"

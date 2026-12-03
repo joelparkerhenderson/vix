@@ -107,7 +107,7 @@ crc32fast = "1"
 uuid = { version = "1", features = ["v1", "v3", "v4", "v5", "v6", "v7", "v8"] }
 include_dir = "0.7.4"
 serde_norway = "0.9"
-nix = { version = "0.32", features = ["signal"] }
+nix = { version = "0.32", features = ["signal", "poll"] }
 qrcode = { version = "0.15", default-features = false }
 # 0.9 is the floor: 0.8 pulled the unmaintained `serial` crate
 # (RUSTSEC-2017-0008); 0.9 uses `serial2` instead.

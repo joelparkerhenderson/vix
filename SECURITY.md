@@ -221,6 +221,13 @@ does:
 - **IRC** uses TLS by default and warns before a plaintext connection.
   **PostgreSQL** and **MySQL** connections use rustls.
 
+This is checked. A repository test lists every place in the code that can
+open a network connection, with the action of yours that starts it, and
+fails on a new one; `scripts/network-capture` runs Vix for ten minutes with
+no input on a fresh home folder and watches every process it starts for any
+connection beyond your own machine. See
+[No network without the user](https://github.com/vixide/vix/blob/main/spec/security/index.md#no-network-without-the-user-t891).
+
 ### Secrets
 
 - AI keys and database passwords come from a command you configure, then the
