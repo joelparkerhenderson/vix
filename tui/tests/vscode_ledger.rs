@@ -21,7 +21,7 @@ const AUDIT_TASKS: &[&str] = &["T817", "T818", "T819", "T820", "T821", "T822"];
 
 /// Every action id Vix has: what `App::run_action` dispatches, plus the
 /// editor commands the keymap tables bind (`cut_line`, `delete_line`, …).
-fn known_commands(root: &Path) -> BTreeSet<String> {
+pub(crate) fn known_commands(root: &Path) -> BTreeSet<String> {
     let mut out = every_dispatchable_action_id(root).expect("scan the dispatchers");
     for table in vix_keybindings::TABLES {
         for context in table.contexts {

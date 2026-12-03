@@ -106,6 +106,7 @@ human and AI contributors — read it first. The workspace version is 2.0.2
 
 - [agents/conventions.md](agents/conventions.md): coding style and patterns
 - [agents/workflow.md](agents/workflow.md): the spec-driven workflow in detail
+- [agents/skills.md](agents/skills.md): the agent skills index and its size budget
 - [agents/share/glossary.md](agents/share/glossary.md): shared terminology
 - [AI_STATEMENT.md](AI_STATEMENT.md): how AI agents contribute to Vix
 - [CHANGELOG.md](CHANGELOG.md): notable changes, newest release first

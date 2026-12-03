@@ -88,11 +88,15 @@ The two keymaps differ in the "go to" family: `Ctrl+O` / `Ctrl+L` on macOS,
 `Ctrl+N` / `Ctrl+G` on Windows.[^intellij-go-to]
 
 These keys are checked against IntelliJ's own keymap files, as of
-intellij-community commit `dbf3592016dc` (December 2026): a table lists each
-IntelliJ action, its default key there, the key Vix uses, and why where they
-differ (for example, macOS Debug is `Ctrl+D`, which a terminal cannot tell
-apart from `Cmd+D` Duplicate Line, so Vix debugs with `Shift+F9`). See
-[Keymaps: parity with IntelliJ upstream](../../crates/vix-keymap-model/spec/upstream/index.md).[^upstream]
+intellij-community commit `dbf3592016dc` (December 2026): a table lists the
+60 most-used IntelliJ actions, each with its default key there, the key Vix
+uses, and why where they differ (for example, macOS Debug is `Ctrl+D`, which
+a terminal cannot tell apart from `Cmd+D` Duplicate Line, so Vix debugs with
+`Shift+F9`). See
+[Keymaps: parity with IntelliJ upstream](../../crates/vix-keymap-model/spec/upstream/index.md);
+the end of the [Windows](../reference/keybindings-intellij-windows.md) and
+[macOS](../reference/keybindings-intellij-macos.md) keybinding references
+says how many of the 60 run from IntelliJ's own key.[^upstream]
 
 ## What is different
 

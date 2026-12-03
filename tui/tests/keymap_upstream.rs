@@ -1,5 +1,7 @@
 //! Vix's `IntelliJ` and VS Code keymaps against the editors' own default
 //! keybindings (T904, `crates/vix-keymap-model/spec/upstream/index.md`).
+//! T926 widened the `IntelliJ` table to the 60 most-used actions in both
+//! `IntelliJ` keymaps; the generated keybinding reference shows its coverage.
 //!
 //! The `IntelliJ` table (that page) records, per keymap, the `IntelliJ` action id
 //! and its default key at the cited intellij-community commit; the VS Code
@@ -10,12 +12,12 @@
 //! a refreshed VS Code list that moved a key, fails here until its row is
 //! updated with a reason.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 
 use vix_keybindings::{TABLES, lookup, lookup_shared};
 
-use crate::ledger::{Row, ledger_rows, tables};
+use crate::ledger::{INTELLIJ_TABLE, Row, intellij_coverage, ledger_rows, tables};
 use crate::spec_refs::repo;
 
 /// Bindings in Vix's tables that need no row, each with its reason.
@@ -76,6 +78,7 @@ fn key_name(key: &str) -> String {
     let named = match key.to_ascii_uppercase().as_str() {
         "SLASH" => "/",
         "COMMA" => ",",
+        "EQUALS" => "=",
         "PERIOD" => ".",
         "MINUS" => "-",
         "OPEN_BRACKET" => "[",
@@ -331,13 +334,56 @@ fn uncovered(prefix: &str, named: &BTreeSet<(String, String, String)>) -> Vec<St
     out
 }
 
+fn intellij_text() -> String {
+    fs::read_to_string(repo().join(INTELLIJ_TABLE)).expect("the IntelliJ upstream page")
+}
+
 fn intellij_rows() -> Vec<Row> {
-    let page = repo().join("crates/vix-keymap-model/spec/upstream/index.md");
-    let text = fs::read_to_string(&page).expect("the IntelliJ upstream page");
-    tables(&text)
-        .into_iter()
-        .filter(|r| r.get("Keymap").starts_with('`'))
-        .collect()
+    crate::ledger::intellij_rows(&intellij_text())
+}
+
+/// The `IntelliJ` keymaps the table covers.
+const INTELLIJ_KEYMAPS: [&str; 2] = ["intellij-windows", "intellij-macos"];
+
+/// How many `IntelliJ` actions the table covers (T926).
+const MOST_USED: usize = 60;
+
+/// What is wrong with the table's coverage: fewer than `MOST_USED` actions,
+/// an action listed in one `IntelliJ` keymap but not the other, an action
+/// listed twice for one keymap, or a Vix action id Vix does not have.
+fn coverage_problems(rows: &[Row], commands: &BTreeSet<String>) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut by_keymap: BTreeMap<&str, BTreeSet<&str>> = BTreeMap::new();
+    for row in rows {
+        let keymap = row.code("Keymap").unwrap_or_default();
+        let action = row.code("IntelliJ action").unwrap_or_default();
+        let at = format!("line {} ({keymap} {action})", row.line);
+        if !INTELLIJ_KEYMAPS.contains(&keymap) {
+            out.push(format!("{at}: not an IntelliJ keymap"));
+        }
+        if !by_keymap.entry(keymap).or_default().insert(action) {
+            out.push(format!("{at}: listed twice"));
+        }
+        if let Some(vix) = row.code("Vix action")
+            && !commands.contains(vix)
+        {
+            out.push(format!("{at}: Vix has no command {vix}"));
+        }
+    }
+    let empty = BTreeSet::new();
+    let [windows, macos] = INTELLIJ_KEYMAPS.map(|k| by_keymap.get(k).unwrap_or(&empty));
+    for action in windows.symmetric_difference(macos) {
+        out.push(format!("{action}: listed for one IntelliJ keymap only"));
+    }
+    for keymap in INTELLIJ_KEYMAPS {
+        let n = by_keymap.get(keymap).map_or(0, BTreeSet::len);
+        if n < MOST_USED {
+            out.push(format!(
+                "{keymap}: {n} IntelliJ actions, fewer than the {MOST_USED} most-used"
+            ));
+        }
+    }
+    out
 }
 
 fn vscode_key_rows() -> Vec<Row> {
@@ -369,6 +415,62 @@ fn intellij_keys_match_upstream_and_vix() {
         .collect();
     problems.extend(uncovered("intellij", &named));
     assert!(problems.is_empty(), "{}", problems.join("\n"));
+}
+
+#[test]
+fn intellij_table_covers_the_most_used_actions_in_both_keymaps() {
+    let root = repo();
+    let problems = coverage_problems(
+        &intellij_rows(),
+        &crate::vscode_ledger::known_commands(&root),
+    );
+    assert!(problems.is_empty(), "{}", problems.join("\n"));
+}
+
+#[test]
+fn the_keybinding_reference_shows_intellij_coverage() {
+    let text = intellij_text();
+    for keymap in INTELLIJ_KEYMAPS {
+        let page = repo().join(format!("docs/reference/keybindings-{keymap}.md"));
+        let doc = fs::read_to_string(&page).expect("the generated keybinding reference");
+        let figure = intellij_coverage(&text, keymap);
+        assert!(
+            doc.contains(&figure),
+            "{} lacks the current coverage figure {figure:?}: run \
+             cargo run --example list_commands -p vix-tui -- --write",
+            page.display()
+        );
+    }
+}
+
+#[test]
+fn a_missing_or_one_sided_action_fails_the_coverage() {
+    let page = "| Keymap | IntelliJ action | Upstream key | Vix key | Vix action | Status | Reason |\n\
+                |---|---|---|---|---|---|---|\n\
+                | `intellij-windows` | `Find` | `control F` | `C-f` | `edit.find` | same | |\n\
+                | `intellij-macos` | `Find` | `meta F` | `C-f` | `edit.find` | same | |\n\
+                | `intellij-macos` | `Find` | `meta F` | `C-f` | `edit.find` | same | |\n\
+                | `intellij-windows` | `Replace` | `control R` | `C-r` | `edit.teleport` | same | |\n";
+    let commands: BTreeSet<String> = ["edit.find".to_string()].into();
+    let problems = coverage_problems(&tables(page), &commands);
+    assert_eq!(problems.len(), 5, "{problems:#?}");
+    assert!(problems[0].contains("listed twice"), "{problems:#?}");
+    assert!(
+        problems[1].contains("no command edit.teleport"),
+        "{problems:#?}"
+    );
+    assert!(
+        problems[2].contains("Replace: listed for one"),
+        "{problems:#?}"
+    );
+    assert!(
+        problems[3].contains("intellij-windows: 2 IntelliJ"),
+        "{problems:#?}"
+    );
+    assert!(
+        problems[4].contains("intellij-macos: 1 IntelliJ"),
+        "{problems:#?}"
+    );
 }
 
 #[test]
@@ -408,6 +510,7 @@ fn upstream_keys_read_in_vix_notation() {
     assert_eq!(intellij_token("control SLASH"), "C-/");
     assert_eq!(intellij_token("shift F9"), "S-F9");
     assert_eq!(intellij_token("meta BACK_SPACE"), "C-Backspace");
+    assert_eq!(intellij_token("control shift EQUALS"), "C-S-=");
 }
 
 #[test]

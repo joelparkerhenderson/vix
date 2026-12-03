@@ -11646,7 +11646,7 @@ and T925, then T924, T926, T927 and T928; T923 and T929 last.
   does something else (for example, leaving a mode) are listed with a
   reason; [`spec/accessibility`](spec/accessibility/index.md) section 5
   states the rule.
-- [ ] **T926 — A parity ledger for the IntelliJ keymaps.** Vix's
+- [x] **T926 — A parity ledger for the IntelliJ keymaps.** (Done: the T904 table in `crates/vix-keymap-model/spec/upstream/index.md` now holds the 60 most-used IntelliJ actions in each IntelliJ keymap (120 rows; 24 actions added: Run, GotoImplementation, GotoTypeDeclaration, QuickJavaDoc, ParameterInfo, EditorSelectWord/UnSelectWord, MoveLineUp/Down, OptimizeImports, GotoNext/PreviousError, FileStructurePopup, CallHierarchy, ShowUsages, Next/PreviousTab, EditorJoinLines, Collapse/ExpandRegion, SelectAllOccurrences, ActivateProjectToolWindow, ToggleBookmark, ShowBookmarks), each key read from `$default.xml` and `Mac OS X 10.5+.xml` at intellij-community `dbf3592016dc` and written by hand. `tui/tests/keymap_upstream.rs` adds `intellij_table_covers_the_most_used_actions_in_both_keymaps` (fewer than 60 actions, one-sided or duplicated actions, unknown Vix action ids fail), `the_keybinding_reference_shows_intellij_coverage` and the planted `a_missing_or_one_sided_action_fails_the_coverage`; `list_commands --write` ends `docs/reference/keybindings-intellij-{windows,macos}.md` with the coverage figure (same key: 20 of 60 on Windows, 22 on macOS); the keymap spec cites the upstream files. No binding changed; the 33/32 "not bound" rows are candidates for new bindings, a separate decision.) Vix's
   `intellij-macos` and `intellij-windows` keymaps were written by hand.
   IntelliJ keeps keymaps as data (`$default.xml`, 421 actions; `Mac OS X
   10.5+.xml` inherits from it). Acceptance: a table, written by hand from the
@@ -11658,7 +11658,7 @@ and T925, then T924, T926, T927 and T928; T923 and T929 last.
   generated keybinding reference shows the coverage figure;
   [`crates/vix-keymap-model/spec`](crates/vix-keymap-model/spec/index.md)
   links the table and cites the upstream files.
-- [ ] **T927 — Agent guide budgets and an owner check.** IntelliJ renders its
+- [x] **T927 — Agent guide budgets and an owner check.** (Done: `scripts/check-docs` check 8 reads each `.claude/skills/<name>/SKILL.md` front matter and fails on a missing `description`, one over 320 bytes, all over 4096 bytes, a `name` that is not the directory, a skill with no link in the new index `agents/skills.md`, or an index entry for a skill that is gone; `self_test_skills` runs first on planted skills (an oversize description, none, unlisted, a gone entry, fourteen that only overflow together, a folded description) and a mutant that skips the per-description test fails it. Budgets are Vix's own: the two skills' descriptions are 298 and 301 bytes. `agents/workflow.md` "The loop" step 2 is the owner check (search the crate map, specs and code; `Existing owner: …` or `Existing owner: none found (searched …)` in the commit body), also named in `AGENTS.md`'s checklist; `spec/test` "Agent skill budgets (T927)".) IntelliJ renders its
   agent guides from one source, limits each skill description to 160 bytes
   and all of them to 6 KiB, and asks for an owner check before a plan adds a
   responsibility. Acceptance: `scripts/check-docs` fails when a
