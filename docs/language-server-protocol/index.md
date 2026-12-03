@@ -12,6 +12,16 @@ trust prompt names the server first, because a server may run the project's
 own code or tools. Add an `lsp_servers` entry to use a different server, or one Vix
 does not know.
 
+When a language has several known servers (Python: `pyright`,
+`basedpyright`, `pylsp`), the first one installed runs; the
+`[lsp_preferred]` setting picks another, such as
+`python = "basedpyright-langserver"`. Ruff runs beside the Python server in a
+project with a `ruff.toml` or a `[tool.ruff]` table in `pyproject.toml`, and
+Biome beside the TypeScript server in a project with a `biome.json`. When
+none of a language's servers is installed, or the project uses Ruff or Biome
+and it is not installed, Messages says which command installs it; after
+installing, **LSP → Restart Server** starts it.
+
 The protocol core lives in the `vix-lsp-core` crate (JSON-RPC framing, request
 builders, response parsers, and char↔UTF-16/UTF-8 position maths); the process IO
 and editor wiring live in the `vix-lsp` crate. The authoritative method list is
@@ -19,9 +29,10 @@ and editor wiring live in the `vix-lsp` crate. The authoritative method list is
 
 ## Configuration
 
-Two settings (see [configuration](../configuration/index.md)):
+These settings (see [configuration](../configuration/index.md)):
 
 - `lsp_enabled` — master on/off switch (on by default).
+- `lsp_preferred` — which known server runs for a language that has several.
 - `lsp_servers` — a list mapping language ids / file extensions to a server
   command. Each entry names the command to spawn and the extensions it handles.
 

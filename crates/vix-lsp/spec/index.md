@@ -33,6 +33,48 @@ local workspace, the **built-in servers** below for languages your
 one per language whose extensions no `lsp_servers` entry handles, using its
 first candidate on `PATH`, so your own entries always win.
 
+**Alternatives, additions and install hints (T907).** A language's
+candidates are its *alternatives*: the first one installed runs. The
+`lsp_preferred` setting (a table of language id → program, such as
+`python = "basedpyright-langserver"`) picks one instead: it runs when it is
+installed, otherwise the first installed alternative does; a program that is
+not one of that language's alternatives is ignored (`Builtin::choose`,
+`Builtin::resolve_preferring`, `defaults::program_for_preferring`, which the
+trust prompt uses to name the server).
+
+`defaults::ADDITIONS` are servers that run *beside* a language's main server,
+only in a project that uses them: `ruff server` beside the Python server when
+the workspace root has `ruff.toml`, `.ruff.toml` or a `[tool.ruff]` (or
+`[tool.ruff.…]`) table in `pyproject.toml`, and `biome lsp-proxy` beside the
+TypeScript server when it has `biome.json` or `biome.jsonc`
+(`Addition::used_in`). An addition is looked up with its language, does not
+need the main server to be installed, and is dropped with the built-in when
+one of your `lsp_servers` entries covers the language. Its name is the
+language id, a colon and the tool (`python:ruff`, `typescript:biome`), so it
+gets its own server, LSP Status row and log; a server whose name has a colon
+is sent the part before it as its `languageId` (`document_language_id`),
+which also lets your own `lsp_servers` run a second server for one language.
+
+Every program the built-ins and additions name has an install command
+(`defaults::install_hint`: `rustup component add rust-analyzer`,
+`go install golang.org/x/tools/gopls@latest`, `npm install -g pyright`,
+`pip install ruff`, …; `clangd`, `zls` and `lua-language-server` use
+Homebrew, or `winget`/`scoop` on Windows). When a language's lookup finds
+none of its alternatives installed (the preferred one, else the first, is
+suggested), or the project uses an addition that is not installed, Messages
+gets one warning per lookup with that command (`msg.lsp_builtin_missing`),
+as the rustup-proxy message below does for a proxy without its component.
+**LSP → Restart Server** looks the active file's languages up again
+(`App::refresh_builtin_lsp_servers_for`), so a server installed after the
+warning starts without reopening the workspace. Tests:
+`defaults::tests::every_program_has_an_install_hint`,
+`defaults::tests::a_preferred_alternative_runs_when_installed`,
+`defaults::tests::additions_need_the_projects_own_configuration`, and, with
+fake servers on a fake `PATH` probe (none is started),
+`tui/tests/integration/lsp.rs::a_missing_builtin_server_says_how_to_install_it`,
+`tui/tests/integration/lsp.rs::a_setting_picks_among_a_languages_alternatives`
+and `tui/tests/integration/lsp.rs::additions_run_only_in_projects_that_use_them`.
+
 A language server may run the project's own code or tools to analyze it
 (rust-analyzer runs build scripts and proc macros, gopls runs `go list` and
 the Go toolchain), so built-ins wait for **workspace trust**: they start only in a local workspace
@@ -61,9 +103,11 @@ none.
 
 ## Configuration
 
-LSP is controlled by two settings (see `docs/configuration/index.md`):
+LSP is controlled by these settings (see `docs/configuration/index.md`):
 
 - `lsp_enabled` (bool, default `true`) — master switch.
+- `lsp_preferred` (table, default empty) — which built-in alternative runs
+  for a language (T907, above).
 - `lsp_servers` (list) — one entry per server, matched to files by extension:
 
 ```toml

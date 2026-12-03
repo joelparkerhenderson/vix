@@ -621,6 +621,239 @@ fn a_trusted_workspace_looks_up_each_language_server_when_its_first_file_opens()
     fs::remove_dir_all(&dir).ok();
 }
 
+// T907: install hints, alternatives and additions. The probe stands in for
+// `PATH`: a fake server is "on PATH" when it is in `INSTALLED`, and nothing
+// here polls, so no server process is ever started.
+thread_local! {
+    static INSTALLED: std::cell::RefCell<Vec<&'static str>> =
+        const { std::cell::RefCell::new(Vec::new()) };
+}
+
+fn fake_on_path(program: &str) -> bool {
+    INSTALLED.with(|i| i.borrow().contains(&program))
+}
+
+fn install_fakes(programs: &[&'static str]) {
+    INSTALLED.with(|i| *i.borrow_mut() = programs.to_vec());
+}
+
+/// A workspace trusted the way a user trusts one (its `.vix/settings.toml`
+/// asks), with the fake `PATH` probe.
+fn trusted_workspace(tag: &str, files: &[(&str, &str)]) -> (App, PathBuf) {
+    let dir = unique_dir(tag);
+    fs::remove_dir_all(&dir).ok();
+    fs::create_dir_all(dir.join(".vix")).unwrap();
+    fs::write(dir.join(".vix/settings.toml"), "tab_width = 4\n").unwrap();
+    for (name, text) in files {
+        fs::write(dir.join(name), text).unwrap();
+    }
+    let mut app = app_at(&dir).with_session_path(dir.join("session.toml"));
+    app.settings.subsystems.lsp_enabled = true;
+    app.lsp_probe = Some(fake_on_path);
+    app.maybe_prompt_script_trust();
+    app.script_trust_opened_at =
+        std::time::Instant::now().checked_sub(std::time::Duration::from_secs(2));
+    app.on_key(key('y'));
+    assert!(app.script_trust.is_none(), "trusted");
+    (app, dir)
+}
+
+/// Each configured server as (name, command line).
+fn configured(app: &App) -> Vec<(String, String)> {
+    app.lsp
+        .statuses()
+        .into_iter()
+        .map(|s| (s.language_id, s.command))
+        .collect()
+}
+
+fn message_texts(app: &App) -> Vec<String> {
+    app.messages.items.iter().map(|m| m.text.clone()).collect()
+}
+
+/// A built-in language with none of its servers installed says how to
+/// install one, once per lookup; after installing it, LSP → Restart Server
+/// looks the language up again and adds it.
+#[test]
+fn a_missing_builtin_server_says_how_to_install_it() {
+    install_fakes(&[]);
+    let (mut app, dir) = trusted_workspace(
+        "lsp-hint-missing",
+        &[("main.rs", "fn main() {}\n"), ("lib.rs", "pub fn f() {}\n")],
+    );
+    let before = app.messages.items.len();
+    app.open_initial(&dir.join("main.rs"));
+    let new: Vec<String> = message_texts(&app).split_off(before);
+    assert_eq!(new.len(), 1, "{new:?}");
+    assert!(
+        new[0].contains("`rustup component add rust-analyzer`"),
+        "{}",
+        new[0]
+    );
+    assert!(!app.lsp.handles(&dir.join("main.rs")));
+    app.open_initial(&dir.join("lib.rs"));
+    assert_eq!(
+        app.messages.items.len(),
+        before + 1,
+        "rust was looked up already"
+    );
+
+    install_fakes(&["rust-analyzer"]);
+    app.refresh_builtin_lsp_servers_for(&dir.join("main.rs"));
+    assert_eq!(configured(&app), [("rust".into(), "rust-analyzer".into())]);
+    assert_eq!(
+        app.messages.items.len(),
+        before + 1,
+        "installed: no warning"
+    );
+    app.lsp.shutdown();
+    fs::remove_dir_all(&dir).ok();
+}
+
+/// A language's alternatives: the first installed one runs, unless
+/// `lsp_preferred` picks another that is installed.
+#[test]
+fn a_setting_picks_among_a_languages_alternatives() {
+    install_fakes(&["pyright-langserver", "basedpyright-langserver", "pylsp"]);
+    let (mut app, dir) = trusted_workspace("lsp-hint-prefer", &[("app.py", "print(1)\n")]);
+    app.open_initial(&dir.join("app.py"));
+    assert_eq!(
+        configured(&app),
+        [("python".into(), "pyright-langserver --stdio".into())]
+    );
+    app.lsp.shutdown();
+
+    let (mut app, dir) = trusted_workspace("lsp-hint-prefer2", &[("app.py", "print(1)\n")]);
+    app.settings
+        .lsp_preferred
+        .insert("python".into(), "pylsp".into());
+    app.open_initial(&dir.join("app.py"));
+    assert_eq!(configured(&app), [("python".into(), "pylsp".into())]);
+    app.lsp.shutdown();
+
+    // Preferred but not installed: the first installed alternative, quietly.
+    install_fakes(&["basedpyright-langserver"]);
+    let (mut app, dir2) = trusted_workspace("lsp-hint-prefer3", &[("app.py", "print(1)\n")]);
+    app.settings
+        .lsp_preferred
+        .insert("python".into(), "pylsp".into());
+    let before = app.messages.items.len();
+    app.open_initial(&dir2.join("app.py"));
+    assert_eq!(
+        configured(&app),
+        [("python".into(), "basedpyright-langserver --stdio".into())]
+    );
+    assert_eq!(app.messages.items.len(), before);
+    app.lsp.shutdown();
+    for d in [dir, dir2, unique_dir("lsp-hint-prefer")] {
+        fs::remove_dir_all(d).ok();
+    }
+}
+
+/// Additions run beside the main server only in a project that configures
+/// them: Ruff for a `ruff.toml` or a `[tool.ruff]` table, Biome for a
+/// `biome.json`. One the project configures but that is not installed gets
+/// an install hint; your own `lsp_servers` entry for the language drops the
+/// built-in and its additions.
+#[test]
+fn additions_run_only_in_projects_that_use_them() {
+    install_fakes(&[
+        "basedpyright-langserver",
+        "ruff",
+        "typescript-language-server",
+        "biome",
+    ]);
+    let files = [("app.py", "print(1)\n"), ("index.ts", "let x = 1;\n")];
+    let open_both = |app: &mut App, dir: &Path| {
+        app.open_initial(&dir.join("app.py"));
+        app.open_initial(&dir.join("index.ts"));
+    };
+
+    let (mut app, plain) = trusted_workspace("lsp-add-none", &files);
+    open_both(&mut app, &plain);
+    assert_eq!(
+        configured(&app),
+        [
+            ("python".into(), "basedpyright-langserver --stdio".into()),
+            (
+                "typescript".into(),
+                "typescript-language-server --stdio".into()
+            ),
+        ]
+    );
+    app.lsp.shutdown();
+
+    let (mut app, used) = trusted_workspace(
+        "lsp-add-used",
+        &[
+            files[0],
+            files[1],
+            (
+                "pyproject.toml",
+                "[project]\nname = \"x\"\n\n[tool.ruff.lint]\nselect = [\"E\"]\n",
+            ),
+            ("biome.json", "{}\n"),
+        ],
+    );
+    open_both(&mut app, &used);
+    assert_eq!(
+        configured(&app),
+        [
+            ("python".into(), "basedpyright-langserver --stdio".into()),
+            ("python:ruff".into(), "ruff server".into()),
+            (
+                "typescript".into(),
+                "typescript-language-server --stdio".into()
+            ),
+            ("typescript:biome".into(), "biome lsp-proxy".into()),
+        ]
+    );
+    assert!(app.lsp.handles(&used.join("app.py")));
+    app.lsp.shutdown();
+
+    // Configured by the project but not installed: a hint, and the main
+    // server still runs.
+    install_fakes(&["basedpyright-langserver"]);
+    let (mut app, missing) = trusted_workspace(
+        "lsp-add-missing",
+        &[files[0], ("ruff.toml", "line-length = 88\n")],
+    );
+    let before = app.messages.items.len();
+    app.open_initial(&missing.join("app.py"));
+    let new: Vec<String> = message_texts(&app).split_off(before);
+    assert_eq!(new.len(), 1, "{new:?}");
+    assert!(new[0].contains("`pip install ruff`"), "{}", new[0]);
+    assert_eq!(
+        configured(&app),
+        [("python".into(), "basedpyright-langserver --stdio".into())]
+    );
+    app.lsp.shutdown();
+
+    // Your own server for .py: no built-in, no addition, no hint.
+    install_fakes(&["basedpyright-langserver", "ruff"]);
+    let (mut app, mine) = trusted_workspace(
+        "lsp-add-mine",
+        &[files[0], ("ruff.toml", "line-length = 88\n")],
+    );
+    app.settings.lsp_servers.push(vix_settings::LspServer {
+        language_id: "python".into(),
+        extensions: vec!["py".into()],
+        command: vec!["my-python-server".into()],
+    });
+    app.open_initial(&mine.join("app.py"));
+    assert!(
+        configured(&app)
+            .iter()
+            .all(|(name, _)| name != "python:ruff"),
+        "{:?}",
+        configured(&app)
+    );
+    app.lsp.shutdown();
+    for d in [plain, used, missing, mine] {
+        fs::remove_dir_all(d).ok();
+    }
+}
+
 /// The completion, hover and code-action popups draw wide and narrow, with
 /// what they hold on screen; keys move the selection and Esc closes them.
 #[test]
