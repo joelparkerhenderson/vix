@@ -194,7 +194,7 @@ feedback. GitHub therefore reports the licence as `NOASSERTION`.
 | 6 | Keymap claims checked against upstream data | The two IntelliJ keymaps were written by hand | A parity ledger for the most-used IntelliJ actions, with a test and a list of deliberate differences | Medium | Medium | T926 |
 | 7 | One edit-plan type for every multi-file edit | `App::apply_reviewed` covers three sources; LSP workspace edits and agent edits have their own paths | One plan type with fingerprints, preview, apply through the authority and an outcome report | Medium | Medium–high | T923 |
 | 8 | Agent guide budgets and an owner check | `AGENTS.md` plus two skills; the seven GUI front ends hold about 34% copied code (the T834 \`vix-gui-core\` spike, branch \`spike/vix-gui-core\`, not yet on \`main\`) | A skill index with a size budget in `scripts/check-docs`, and an owner check step in `agents/workflow.md` | Medium | Low | T927 |
-| 9 | End-to-end tests wait on a signal, not on time | `tui/tests/e2e_tmux.rs` polls the screen | A test-only "frame drawn" signal the tmux tests wait on, and the "make it fail first" rule | Medium | Low–medium | T928 |
+| 9 | End-to-end tests wait on a signal, not on time | `tui/tests/e2e_tmux.rs` polls the screen | A test-only "frame drawn" signal the tmux tests wait on, and the "make it fail first" rule | Medium | Low–medium | T928 (done 2026-12-03) |
 | 10 | Benchmarks keep a history | Criterion compares only with the last local run | A report that compares the current run with a recorded baseline per machine, never a gate | Low–medium | Low | T929 (done 2026-12-02) |
 
 ## What Vix should not copy, and why
