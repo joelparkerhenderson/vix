@@ -14,7 +14,9 @@
 //! direct workspace dependencies and dependent count, from `cargo metadata`),
 //! and `docs/reference/quality-metrics.md` (T833: lines, tests, property
 //! tests, fuzz targets, ignored tests, translation completeness and allowlist
-//! sizes, read from the source tree as text).
+//! sizes, read from the source tree as text). It also rewrites the VS Code
+//! migration ledger's summary in `docs/vix-for-visual-studio-code-users/`
+//! (T890), between its marker comments.
 //!
 //! Run with: `cargo run --example list_commands`            (print, as before)
 //!       or: `cargo run --example list_commands -- --write` (regenerate docs/reference/)
@@ -36,6 +38,8 @@ vix_i18n::surface!();
 mod crate_graph;
 #[path = "../tests/support/quality_metrics.rs"]
 mod quality_metrics;
+#[path = "../tests/support/vscode_ledger.rs"]
+mod vscode_ledger;
 
 use std::fmt::Write as _;
 use std::fs;
@@ -105,10 +109,31 @@ fn write_reference_docs(root: &Path) {
             &render_keymap_keybindings(keymap),
         );
     }
+    write_vscode_ledger_summary(root);
     println!(
         "Wrote docs/reference/{{actions,settings,keybindings-shared,crate-layers,quality-metrics}}.md and {} keybindings-<keymap>.md files",
         KEYMAPS.len()
     );
+}
+
+/// Rewrite the VS Code migration ledger's summary (T890) between its markers
+/// in the VS Code guide.
+fn write_vscode_ledger_summary(root: &Path) {
+    let ledger = fs::read_to_string(root.join("spec/vscode-migration/index.md"))
+        .unwrap_or_else(|e| panic!("reading spec/vscode-migration/index.md: {e}"));
+    let guide_path = root.join("docs/vix-for-visual-studio-code-users/index.md");
+    let guide = fs::read_to_string(&guide_path)
+        .unwrap_or_else(|e| panic!("reading {}: {e}", guide_path.display()));
+    let summary = vscode_ledger::summary(&vscode_ledger::ledger_rows(&ledger));
+    let updated = vscode_ledger::with_summary(&guide, &summary).unwrap_or_else(|| {
+        panic!(
+            "{} has no {} … {} block",
+            guide_path.display(),
+            vscode_ledger::SUMMARY_START,
+            vscode_ledger::SUMMARY_END
+        )
+    });
+    write(&guide_path, &updated);
 }
 
 fn write(path: &Path, content: &str) {

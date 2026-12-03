@@ -299,11 +299,26 @@ fn an_image_on_the_command_line_leaves_the_keyboard_working() {
             s.screen()
         );
     }
-    s.keys(&["Escape"]);
-    // Let the Escape land on its own before Ctrl+Q (see `quit`): read
-    // together they are Alt+Ctrl+Q, the palette stays open and Ctrl+Q does
-    // not quit through it.
-    std::thread::sleep(Duration::from_millis(300));
+    // Close the palette and wait until it is gone from the screen before
+    // quitting: an Escape read together with the next key decodes as one
+    // Alt-modified key (see `quit`), and on a busy machine a fixed pause is
+    // not enough. Escape is sent again until the palette has closed.
+    let deadline = Instant::now() + Duration::from_secs(20);
+    loop {
+        s.keys(&["Escape"]);
+        let resend = Instant::now() + Duration::from_secs(1);
+        while Instant::now() < resend && s.screen().contains("Command Palette") {
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        if !s.screen().contains("Command Palette") {
+            break;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "the palette did not close; screen:\n{}",
+            s.screen()
+        );
+    }
     s.quit();
     let _ = std::fs::remove_dir_all(&dir);
 }

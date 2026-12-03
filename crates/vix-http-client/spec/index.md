@@ -21,7 +21,7 @@ Several requests per buffer, separated by `###` lines; the action sends the one 
 - `{{$aadToken [resource] [tenantid:ID]}}`: runs `az account get-access-token --resource R [--tenant T] --query accessToken --output tsv` as an argv array (never a shell; arguments are limited to `[A-Za-z0-9-._:/@]` and may not start with `-`). The token stays in memory: no cache, no log, no disk, and errors carry nothing the CLI printed. A missing `az` is `VarError::AzureCliMissing`, shown as a translated install hint.
 - XML chaining: `{{name.response.body.//xpath}}` (any body path starting with `/`) evaluates an XPath subset with `roxmltree` (MIT OR Apache-2.0; DTDs are refused, so no entity expansion): absolute `/` and `//` steps, name tests on the local name, `*`, `.`, `text()`, `@attr`, and the predicates `[n]`, `[@a]`, `[@a='v']`. The result is the first match's text.
 
-Not yet: `$aadToken` blocks the UI thread for the CLI call (about a second); there is no `$aadV2Token`, token caching, or full XPath (functions, axes, unions).
+Not yet: `$aadToken` blocks the UI thread for the CLI call (about a second; see the [inventory of blocking work](../../../spec/test/index.md#blocking-work-on-the-input-thread-t922)); there is no `$aadV2Token`, token caching, or full XPath (functions, axes, unions).
 
 ## Redirects and credential headers
 
@@ -33,6 +33,56 @@ with redirects turned off (`max_redirects(0)`), so the header can never be
 forwarded to a redirect target; the 3xx response itself is returned and shown.
 An `< file` body is canonicalized (symbolic links resolved) and must still lie
 inside the `.http` file's folder (`BodyFileError::Outside` otherwise).
+
+## Cookies over plain HTTP (T930)
+
+Rule (maintainer, 2026-12-02): the local-HTTP cookie is an explicit opt-in,
+allowed only when the target is explicitly local. A `Cookie` header is
+usually a session credential, and plain `http://` shows it to everything on
+the path, so:
+
+| Request | `[http] allow_local_cookie = false` (default) | `allow_local_cookie = true` |
+| --- | --- | --- |
+| `https://`, with or without `Cookie` | sent | sent |
+| `http://`, no `Cookie` header | sent | sent |
+| `http://` + `Cookie`, loopback host | **refused** | sent |
+| `http://` + `Cookie`, any other host | **refused** | **refused** |
+
+"Loopback" (`is_loopback_host`) is exactly `localhost` (any case), an IPv4
+address in `127.0.0.0/8`, or `::1` (bracketed or not). Decision: nothing
+else counts, not `*.localhost` or `.local` names, private (RFC 1918) or
+link-local addresses, `0.0.0.0` or an IPv4-mapped `::ffff:127.0.0.1`: each
+can reach another machine or depends on a resolver. The header name matches
+`Cookie` in any case (not `Set-Cookie` or a header that merely contains the
+word); the scheme matches `http://` in any case.
+
+`plain_cookie_refusal(req, policy)` decides; `PlainCookiePolicy` is
+`Refuse` (the default) or `AllowLoopback`; a refusal is
+`PlainCookieRefusal::NotOptedIn` or `NotLoopback(host)`. Every send path
+checks it before any connection: `send_response_with`, `send_response`,
+`send` and `send_response_capped` (the FHIR client) use `Refuse`;
+`send_response_with_policy(req, timeouts, policy)` takes the caller's
+policy. A refused request is `HttpError::PlainHttpCookie`, and `not_sent()`
+is `true`.
+
+The opt-in is one setting, `[http] allow_local_cookie` (off by default;
+`vix_settings::HttpSettings`); a per-request marker was not added, so the
+choice is the user's, never a `.http` file's. `tools.http_send` checks the
+masked preview (before the secret-variable question, so a refused request
+reads no secret) and again the expanded request (a variable may fill in the
+URL or the header), and shows `msg.http_cookie_not_opted_in` (how to opt in)
+or `msg.http_cookie_not_local` (the host, and to use `https://`), all 15
+locales, with `status.http_cookie_refused` on the status line. A settings
+bundle cannot turn the opt-in on: `[http]` is held back like `[hl7]`
+([settings bundle](../../vix-settings-bundle/spec/index.md)). **Copy as curl**
+still copies, since it sends nothing.
+
+Tests: `plain_cookie_tests` in `crates/vix-http-client/src/lib.rs` (hosts,
+policies, cases), `crates/vix-http-client/tests/plain_cookie.rs` against a loopback socket (refused with no
+connection made, sent with the opt-in, another host refused before
+connecting), `tui/src/app/tests_r3_http.rs` (the App's messages, the order
+before the secret question, a variable-filled URL), `vix-settings`
+`http_settings_tests` and `vix-settings-bundle`'s held-back test.
 
 ## Timeouts (T848)
 

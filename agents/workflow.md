@@ -48,6 +48,17 @@ the full pass line. Run all of it right before
    the reference-docs diff and `check-docs` catch things clippy and the tests
    never see.
 7. **Record** user-visible changes in `CHANGELOG.md`.
+8. **Scan for private identifiers before each commit** (T931): run
+   `scripts/identifier-scan` (the tracked tree) and, when only part of the
+   work is staged, `scripts/identifier-scan --staged`. A public repository
+   holds no home paths (`/Users/<name>/`, `/home/<name>/`), personal
+   addresses, machine names, scratch paths (an agent's `/private/tmp/claude-…`
+   directory) or entries of the maintainer's private list. Write `~/`, a
+   relative path or an address at `example.com` instead; a legitimate
+   occurrence goes on an `allow` line in `scripts/identifier-patterns` with
+   its reason. The gate, the hooks and CI run it too, but an agent runs it
+   itself, hooks or not. See
+   [`spec/private-identifiers`](../spec/private-identifiers/index.md).
 
 ## Landing a change
 
@@ -160,7 +171,10 @@ today. Keep them in this shape:
 - **Say why, where it is surprising.** A spec that records the reason for a
   decision survives the next refactor; one that restates the code does not.
 - **Name the code that implements it** (module, function, host method) at the
-  end, so drift is visible from either side.
+  end, so drift is visible from either side. Cite it as `<path>::<symbol>`
+  (`tui/src/app/keymap.rs::on_key`), never by line number; `scripts/check-docs`
+  checks the symbol (T894). Name the test that keeps each requirement
+  (`module::test_name`, T920), or say `Untested:` and what is missing.
 - **Point at neighbors** with relative links, and keep them resolvable —
   `scripts/check-docs` fails on a broken one.
 
@@ -223,6 +237,7 @@ the repo-root `spec/`. Notable ones:
 | `spec/mcp-server`, `spec/jupyter`       | `vix --mcp`; the Jupyter design (spike only)  |
 | `spec/ide-parity`, `spec/open-container` | IDE-parity features; the OC container menu   |
 | `spec/worldwide`                        | No feature may favor one country or region    |
+| `spec/security`, `spec/private-identifiers` | The security policy; no private identifiers in the repository |
 | `spec/accessibility`                    | Cursor follows focus, no color-only state, contrast, keyboard |
 | `spec/llms-json-and-llms-txt`, `spec/monorepo-github-pages` | AI maps; the website subproject |
 | `crates/vix-menu/spec`                  | Menu bar structure and every item             |

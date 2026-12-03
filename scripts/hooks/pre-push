@@ -21,6 +21,12 @@
 # refuses the push of that ref, on any branch and whatever the attestation; a
 # scan that cannot run (exit 2) only warns.
 #
+# Then the same commits go through scripts/identifier-scan --history (T931,
+# spec/private-identifiers): a home path, a personal address, a machine name,
+# a scratch path or an entry of the private list in an added line or a commit
+# message refuses the push of that ref the same way; a scan that cannot run
+# (exit 2, or no python3) only warns.
+#
 # Deleting a ref, and pushing other refs (such as refs/notes/vix-gate), is not
 # gated. `git push --no-verify` skips every hook; the forge's verify job is what
 # catches that.
@@ -29,6 +35,7 @@ status=0
 fast=""
 head=$(git rev-parse --verify -q HEAD) || head=""
 scan="$top/scripts/secret-scan-history"
+idscan="$top/scripts/identifier-scan"
 while read -r _ local_sha remote_ref remote_sha; do
 	case "$local_sha" in *[!0]*) ;; *) continue ;; esac
 	case "$remote_ref" in
@@ -53,6 +60,25 @@ while read -r _ local_sha remote_ref remote_sha; do
 			;;
 		*) echo "pre-push: the history secret scan could not run for $remote_ref (above); not checked." >&2 ;;
 		esac
+	fi
+	if [ -f "$idscan" ] && command -v python3 >/dev/null 2>&1; then
+		known=""
+		case "$remote_sha" in *[!0]*)
+			if git cat-file -e "$remote_sha^{commit}" 2>/dev/null; then known=$remote_sha; fi
+			;;
+		esac
+		python3 -I "$idscan" --history "$local_sha" --not --remotes ${known:+"$known"} </dev/null >/dev/null
+		case $? in
+		0) ;;
+		1)
+			echo "pre-push: refusing to push $remote_ref: a commit it adds holds a private identifier (above)." >&2
+			status=1
+			continue
+			;;
+		*) echo "pre-push: the private-identifier scan could not run for $remote_ref (above); not checked." >&2 ;;
+		esac
+	elif [ -f "$idscan" ]; then
+		echo "pre-push: python3 not found, private identifiers not checked for $remote_ref." >&2
 	fi
 	if "$top/scripts/attest" --verify "$local_sha" >/dev/null 2>&1; then
 		continue

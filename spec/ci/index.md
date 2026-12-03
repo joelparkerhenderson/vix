@@ -87,7 +87,8 @@ deliberately copied into each file, which is a standing risk of drift.
 | --- | --- |
 | `fmt`, `clippy`, `build`, `test` | `cargo fmt --check`; pedantic clippy `-D warnings`; build all targets; the tests (nextest plus doc tests when `cargo-nextest` is installed, else `cargo test`) |
 | `examples`, `doc`, `reference-docs`, `man-page`, `licenses` | the headless examples (T505); rustdoc with warnings denied; the generated references and man page are current (T305, T307); the per-binary license check (T648) |
-| `check` | all of the above in order: the one Linux job on every push (T762) |
+| `identifiers` | `scripts/identifier-scan`: no tracked file holds a private identifier (T931, [`spec/private-identifiers`](../private-identifiers/index.md)) |
+| `check` | all of the above in order, `identifiers` first: the one Linux job on every push (T762) |
 | `feature-combos` | every feature combination (T587), run on the schedule and on tags |
 | `docs-check`, `docs-links`, `docs-links-external`, `docs` | `scripts/check-docs`; lychee offline (blocking); lychee http(s) (advisory, marked so by the workflow); the first two together |
 | `verify` | the signed gate attestation for the pushed tip (below) |
@@ -237,7 +238,7 @@ does and exists on GitHub only; GitLab and Codeberg can call the same job.
   the documentation checks, on every push and pull request.
 - **scripts-tests** — the self-tests of the gate and release scripts, the same
   `scripts/test-*` suites `scripts/check` runs (`test-attest`,
-  `test-secret-scan-history`, `test-ci`, `test-check-linux`,
+  `test-secret-scan-history`, `test-identifier-scan`, `test-ci`, `test-check-linux`,
   `test-check-alpine`, `test-build-linux-packages`,
   `test-build-package-repos`, `test-release-local`, `test-verify-release`,
   `test-desktop-apps`, `test-clean-room`, `test-check-groups`,

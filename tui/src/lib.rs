@@ -66,6 +66,7 @@ pub(crate) mod geo;
 pub mod mcp;
 pub mod profile;
 pub mod remote;
+pub mod stall;
 pub mod term_caps;
 #[cfg(test)]
 pub(crate) mod test_scratch;

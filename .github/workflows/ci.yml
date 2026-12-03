@@ -259,6 +259,7 @@ jobs:
           for t in \
             scripts/test-attest \
             scripts/test-secret-scan-history \
+            scripts/test-identifier-scan \
             scripts/test-ci \
             scripts/test-check-linux \
             scripts/test-check-alpine \

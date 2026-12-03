@@ -255,6 +255,11 @@ impl App {
         let Some(preview) = self.http_prepare_with(true) else {
             return;
         };
+        // A cookie over plain HTTP (T930) is refused before any question is
+        // asked or any secret is read.
+        if self.http_cookie_refused(&preview.request) {
+            return;
+        }
         if !preview.secrets.is_empty() {
             let key = HttpConsentKey {
                 file: self.active_path(),
@@ -277,15 +282,51 @@ impl App {
             timeouts,
             ..
         } = prepared;
+        // Checked again on the request as it will be sent: a variable may
+        // have filled in the header or the URL.
+        if self.http_cookie_refused(&req) {
+            return;
+        }
+        let policy = self.http_cookie_policy();
         self.status = t!("status.http_sending", url = req.url).to_string();
         self.http_pending_name = name;
         let (tx, rx) = std::sync::mpsc::channel();
         std::thread::spawn(move || {
             let _ = tx.send(
-                crate::http_client::send_response_with(&req, timeouts).map_err(|e| e.to_string()),
+                crate::http_client::send_response_with_policy(&req, timeouts, policy)
+                    .map_err(|e| e.to_string()),
             );
         });
         self.http_rx = Some(rx);
+    }
+
+    /// The plain-HTTP cookie policy the `[http] allow_local_cookie` setting
+    /// chooses (T930): refuse, unless the user opted in.
+    fn http_cookie_policy(&self) -> crate::http_client::PlainCookiePolicy {
+        if self.settings.http.allow_local_cookie {
+            crate::http_client::PlainCookiePolicy::AllowLoopback
+        } else {
+            crate::http_client::PlainCookiePolicy::Refuse
+        }
+    }
+
+    /// Whether `req` carries a `Cookie` header over plain `http://` that the
+    /// policy refuses (T930); if so the reason and how to opt in are in the
+    /// message log and nothing is sent.
+    fn http_cookie_refused(&mut self, req: &crate::http_client::Request) -> bool {
+        use crate::http_client::PlainCookieRefusal;
+        let Some(why) = crate::http_client::plain_cookie_refusal(req, self.http_cookie_policy())
+        else {
+            return false;
+        };
+        let message = if let PlainCookieRefusal::NotLoopback(host) = why {
+            t!("msg.http_cookie_not_local", host = host)
+        } else {
+            t!("msg.http_cookie_not_opted_in")
+        };
+        self.messages.error(message.to_string());
+        self.status = t!("status.http_cookie_refused").to_string();
+        true
     }
 
     /// Ask before sending a request that uses secret variables (T848),

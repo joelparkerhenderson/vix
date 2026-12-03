@@ -58,7 +58,13 @@ specs and implementation in sync.
 Specs are living documentation, so they are checked like code:
 `scripts/check-docs` fails on a broken link or path, on a crate with no spec, on
 a crate missing from the crate map, and on a `README.md` that has drifted from
-its `index.md` twin. Some documentation directories carry both names — `index.md`
+its `index.md` twin.
+Cite code by file and symbol (`tui/src/app/keymap.rs::on_key`), never by
+line number: a line number drifts with every edit, so `scripts/check-docs`
+fails on a line citation and on a symbol the file no longer defines (T894). A
+spec that names a test names a real one (`module::test_name`, checked by
+`tui/tests/spec_test_names.rs`, T920); a requirement with no test says so on a
+line starting `Untested:`. Some documentation directories carry both names — `index.md`
 is what the doc map links, `README.md` is what a forge renders when you browse
 to the directory — and where both exist they must stay identical. Make
 `README.md` a symlink to `index.md` (`ln -s index.md README.md`), so they
@@ -77,6 +83,7 @@ cargo bench                 # Criterion benchmarks over the hot paths
 cargo +nightly fuzz run <target>   # fuzz a pure core (see fuzz/README.md)
 cargo run --manifest-path gui/Cargo.toml -p vix-gpui   # desktop GUI on GPUI (or -p vix-egui, vix-iced, vix-gtk4, vix-slint, vix-bui, vix-zgui; gui/spec/index.md)
 scripts/check-docs          # documentation integrity (links, twins, crate specs)
+scripts/identifier-scan     # no private identifiers (run before each commit)
 ```
 
 Edition 2024. The toolchain floor is `rust-version` in `Cargo.toml`; the policy
@@ -242,6 +249,10 @@ guideline's sense.
    commit you intend to land — not a hand-picked subset: `cargo doc`, the generated-reference diff and
    `scripts/check-docs` catch what clippy and the tests don't.
 7. Note user-visible changes in [`CHANGELOG.md`](CHANGELOG.md).
+   Before **each** commit, run `scripts/identifier-scan` (and
+   `scripts/identifier-scan --staged`): a public repository holds no private
+   identifiers, so no home paths, personal addresses, machine names or agent
+   scratch paths ([`spec/private-identifiers`](spec/private-identifiers/index.md)).
 8. Spelling: prose/docs are checked with CSpell (`cspell.json`); add project terms
    to the external dictionary `project-words.txt`.
 9. Land it on its own branch, merged `--no-ff`, from your own git worktree

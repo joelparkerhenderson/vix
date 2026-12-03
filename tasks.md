@@ -11353,7 +11353,7 @@ Ranked there by value over effort; the order below follows the ranking.
   stays open, then the branch and commits.) Vix runs many worktree agents and
   each brief was improvised; a fixed contract makes every report checkable.
   Lesson 4.
-- [ ] **T890 — A VS Code migration ledger.** One table, in the style of
+- [x] **T890 — A VS Code migration ledger.** (Done, branch `task/claims`: `spec/vscode-migration/index.md` has 97 rows: 53 VS Code default keys by command (macOS and Windows key, Vix key and action), 17 `tasks.json`/`launch.json` import fields and variables, 19 first-day settings and 8 rows for Run Z's VS Code audit (T817–T822); statuses same 68, different key 6, left out by decision 8, missing 15. `tui/tests/vscode_ledger.rs` fails on an unknown status, a cited test that does not exist (`module::name` or `<path>.rs::name`), a "same" row with no test, a "left out by decision" row with no link, a non-"same" row with no note, an unknown Vix action or setting, a missing audit task, or a stale summary; `a_planted_citation_of_a_missing_test_fails`. The summary sits between `vscode-ledger` markers in `docs/vix-for-visual-studio-code-users/index.md`, written by `list_commands --write`. Keys every keymap shares in the editor (undo, clipboard, select all) are not rows.)) One table, in the style of
   [`spec/acceptance`](spec/acceptance/index.md), of what a VS Code user relies
   on: each default keybinding of the `vscode-macos` and `vscode-windows`
   keymaps by command, `project.import_vscode`'s `tasks.json` and
@@ -11403,7 +11403,7 @@ Ranked there by value over effort; the order below follows the ranking.
   sleep) and fails above what the rule allows. Acceptance: the test fails on a
   planted unconditional redraw; `scripts/bench-editors` idle CPU stays 0.
   Lesson 8.
-- [ ] **T894 — Docs cite code as path plus symbol, checked.** Extend
+- [x] **T894 — Docs cite code as path plus symbol, checked.** (Done, branch `task/claims`: `scripts/check-docs` check 7: a `<path>.rs::<symbol>` code span fails when the file is gone or no longer declares each `::` name (`fn`, `struct`, `enum`, `trait`, `const`, `static`, `type`, `mod`, `union`, `macro_rules!` or an `impl` of it), and a code span citing Vix code by line (`tui/src/app.rs:2519`, `…:32-37`) fails; `path:line:col` examples pass. A self-test on files in memory (a renamed symbol, a missing file, a line citation) runs first on every run and fails the gate if the checker regresses. Converted: the 15 line citations in `crates/vix-keybindings/spec/index.md`'s audit and the 2 in `plan.md`; `AGENTS.md` ("Source of truth") and `agents/workflow.md` ("Writing a spec") say to cite symbols, not line numbers.)) Extend
   `scripts/check-docs` so a code span of the form `<path>::<symbol>` (for
   example a Rust file and a function in it) fails when the file is gone or no
   longer defines the symbol (`fn`, `struct`, `enum`, `trait`, `const`,
@@ -11492,7 +11492,7 @@ shared machine is not a gate).
   install hint; the fixtures reuse or extend the demo workspace rather than
   duplicating it where one fits. Spec: [`crates/vix-dap/spec`](crates/vix-dap/spec/index.md),
   [`crates/vix-tasks/spec`](crates/vix-tasks/spec/index.md).
-- [ ] **T904 — Keymap parity against upstream definitions.** A test table of
+- [x] **T904 — Keymap parity against upstream definitions.** (Done, branch `task/claims`: `crates/vix-keymap-model/spec/upstream/index.md` holds 72 rows (36 IntelliJ actions in each IntelliJ keymap) read from intellij-community `dbf3592016dc` (`$default.xml`, `Mac OS X 10.5+.xml`, with `MacOSDefaultKeymap.kt`'s control/meta swap for inherited keys), each with the Vix key, the Vix action, a status (same, different key, not bound) and a reason for every deviation; the VS Code half is the key rows of the T890 ledger, checked against the vendored VS Code 1.144.0 lists in `keymaps/`. `tui/tests/keymap_upstream.rs` fails when a Vix key does not run its action, a "same" row's upstream key does not, a deviation's upstream key does, a reason is missing, a VS Code key is not in VS Code's own list, or a Vix IntelliJ/VS Code binding has no row (aliases listed with reasons); `a_changed_binding_fails_its_row` plants a changed binding. `docs/vix-for-intellij-users` names the commit; `spec/comparisons` now allows naming the upstream version a key table was checked against. Left: the IntelliJ upstream columns are facts copied by hand, not re-read at test time (the Apache-2.0 XML is not vendored); refresh from a newer commit by hand. T926 (an IntelliJ keymap ledger for the most-used actions) overlaps; this table may cover it.)) A test table of
   IntelliJ macOS and Windows bindings checked against the action ids and
   shortcuts in IntelliJ's own keymap files (Apache-2.0; cite the
   intellij-community commit), and the VS Code keymaps against VS Code's
@@ -11538,7 +11538,7 @@ copy no IntelliJ code, XML or text (Apache-2.0 cannot join Vix's
 `GPL-2.0-only` option). Order: T920 and T922 first (cheap guards), then T921
 and T925, then T924, T926, T927 and T928; T923 and T929 last.
 
-- [ ] **T920 — Every test a spec names exists.** IntelliJ's plugin specs put
+- [x] **T920 — Every test a spec names exists.** (Done, branch `task/claims`: `tui/tests/spec_test_names.rs` reads every `spec/**`, `crates/*/spec/**` and `gui/**/spec/**` page (README twins skipped) and checks each `module::name` span (a file stem under a `tests/` directory, a lower-case name of three or more words) and each `<path>/tests/….rs::name` span against the `#[test]`/`#[tokio::test]` functions; `NOT_TESTS` lists the 4 spans of that shape that are functions, with reasons, and an entry no spec uses fails; an `Untested:` line must say what has no test and is counted in `docs/reference/quality-metrics.md` (0 today); `a_planted_broken_test_name_fails` plants a renamed test, a missing file and a bare marker; the link and test readers moved to `tui/tests/support/spec_refs.rs`, shared with `acceptance_links.rs`; `spec/test` "Every test a spec names exists (T920)" documents it. The first run found no broken test name in the specs.)) IntelliJ's plugin specs put
   `[@test]` links next to each requirement and a test fails when a link
   breaks; a requirement with no test says `Untested:`. Vix checks this only
   for [`spec/acceptance`](spec/acceptance/index.md). Acceptance: a repository
@@ -11551,7 +11551,7 @@ and T925, then T924, T926, T927 and T928; T923 and T929 last.
   with no test and is counted in `docs/reference/quality-metrics.md`; the
   check fails on at least one planted broken name in its own unit test;
   [`spec/test`](spec/test/index.md) "Repository invariants" documents it.
-- [ ] **T921 — An always-on stall record.** IntelliJ's freeze watchdog runs in
+- [x] **T921 — An always-on stall record.** IntelliJ's freeze watchdog runs in
   every session and keeps a dump of each freeze. Vix times frames only with
   `VIX_PROFILE`. Acceptance: with no environment variable, an input that
   takes longer than a threshold (a setting, default 500 ms) to reach the
@@ -11562,8 +11562,16 @@ and T925, then T924, T926, T927 and T928; T923 and T929 last.
   `render_ops` and stays under 1% of a frame; a test with a deliberately
   slow action proves the record and the message, and one without proves
   nothing is written; [`docs/performance`](docs/performance/index.md) and the
-  owning spec describe it.
-- [ ] **T922 — One inventory of blocking work on the input thread.** Specs
+  owning spec describe it. (Done: `tui/src/stall.rs` `StallWatch` in the
+  event loop of every terminal session; `stall_threshold_ms` (default 500,
+  `0` off); `stalls.log` in the new `vix_fileops::state_dir()`, `0600`,
+  rotated to `stalls.log.1` past 256 KiB; `msg.stall_recorded` once per
+  session in 15 locales and a privacy-statement sentence; `stall/quiet_frame`
+  38.8 ns against a 236 µs cheapest `after_keystroke` frame (0.016%); tests
+  `stall::tests::a_slow_action_is_recorded_and_announced_once` and
+  `a_quick_input_writes_nothing`; `docs/performance` § The stall record and
+  `tui/spec` § Stall record. The GUI front ends do not record stalls yet.)
+- [x] **T922 — One inventory of blocking work on the input thread.** Specs
   name work that still runs on the UI thread in several places (Git for
   agent worktrees, agent conversation saves, `$aadToken`, `diff_marks`).
   Acceptance: a single table in [`spec/test`](spec/test/index.md) or a new
@@ -11572,7 +11580,14 @@ and T925, then T924, T926, T927 and T928; T923 and T929 last.
   in `tui/tests/` (in the style of `spawn_sites.rs`) fails when a listed
   call site disappears or a new call to `std::process::Command::output`,
   `std::fs::read` or `std::fs::write` appears under `tui/src/app/` without an
-  entry; the existing "UI thread" notes in specs link the table.
+  entry; the existing "UI thread" notes in specs link the table. (Done: the
+  table is `spec/test` § Blocking work on the input thread, 20 rows with
+  times measured 2026-12-02; `tui/tests/blocking_calls.rs` parses it, scans
+  the App's non-test code and checks rows outside it, with unit tests for a
+  planted new call, a vanished one, test-code skipping and the parser; the
+  ai-agents worktrees/storage/handoffs/providers, vix-git, vix-http-client,
+  hot-exit and git-monorepos notes link it. No row got a new task: each says
+  why it stays.)
 - [ ] **T923 — One edit-plan type for every multi-file edit.** IntelliJ's
   `ModCommand` describes an edit as data, so it can be previewed, tested and
   sent to another process. Vix's `App::apply_reviewed` covers Replace in
@@ -11643,6 +11658,57 @@ and T925, then T924, T926, T927 and T928; T923 and T929 last.
   the change from that baseline per benchmark, flagging changes over a
   stated percentage; it never fails the gate; `docs/performance` explains
   how to record and compare, and a self-test runs it on fixture estimates.
+
+## Run SEC — maintainer security rules (2026-12-02)
+
+Two rules the maintainer stated directly, each specified and enforced.
+
+- [x] **T930 — The local-HTTP cookie is an explicit opt-in, for an explicitly
+  local host.** Maintainer: "The local-HTTP cookie should be an explicit
+  opt-in; allow it only when the environment is explicitly local."
+  Acceptance: every place Vix sends a `Cookie` header over plain `http://`
+  is found; such a request is sent only when the user opted in (a setting,
+  off by default) and the host is loopback (`localhost`, `127.0.0.0/8`,
+  `::1`; decided: nothing else); otherwise it is refused before anything is
+  sent, with a translated message saying why and how to opt in (15
+  locales); HTTPS is unaffected; a settings bundle cannot turn the opt-in
+  on; tests for each path; the HTTP client spec and guide and the threat
+  model say so. (Done: the one site is `vix-http-client`'s `run_request`,
+  under every send function, which the `.http` client and the FHIR client
+  use; FHIR, the AI providers, Jupyter (ZeroMQ), MCP (stdio), ACP and
+  Cowork never send a cookie. New `plain_cookie_refusal`,
+  `is_loopback_host`, `PlainCookiePolicy`, `PlainCookieRefusal`,
+  `HttpError::PlainHttpCookie` and `send_response_with_policy`; the old send
+  functions refuse; `[http] allow_local_cookie` (`HttpSettings`) is held
+  back on bundle import; `tools.http_send` checks the masked preview and
+  the expanded request, with `msg.http_cookie_not_opted_in`,
+  `msg.http_cookie_not_local` and `status.http_cookie_refused`. Tests:
+  `plain_cookie_tests`, `crates/vix-http-client/tests/plain_cookie.rs`,
+  `tui/src/app/tests_r3_http.rs`, `http_settings_tests`, the bundle's
+  held-back test. [HTTP client spec](crates/vix-http-client/spec/index.md#cookies-over-plain-http-t930).)
+- [x] **T931 — No private identifiers in the public repository.**
+  Maintainer: "A public repository should hold no private identifiers. Run
+  a search before each commit. Add a scan for identifiers." Acceptance: a
+  spec; agents must scan before each commit (`AGENTS.md`,
+  `agents/workflow.md`); `scripts/identifier-scan` with generic rules only
+  (home paths, email addresses outside an allowlist, default machine
+  names, scratch paths, private addresses with ports) plus a private list
+  read from outside the repository, never printing a matched value; an
+  allowlist with reasons; run by `scripts/check` at every tier, the
+  pre-commit and pre-push hooks and CI; the tree and history scanned, the
+  tree fixed and history reported, not rewritten; self-tests with synthetic
+  fixtures in the push tier. (Done: [`spec/private-identifiers`](spec/private-identifiers/index.md);
+  `scripts/identifier-scan` (tree, `--staged`, `--history`, `--paths`;
+  about a second over 2,600 files), `scripts/identifier-patterns`,
+  `scripts/test-identifier-scan` (65 checks, also in GitHub's
+  scripts-tests job); `scripts/check` step `identifiers`, pre-commit step
+  5, pre-push after the secret scan, `scripts/ci identifiers` in `check`.
+  Tree: no real home path, host name or scratch path was tracked; a
+  sample address at a real mail domain in `spec/debian` and an `x.io`
+  fixture address became `example` addresses, and synthetic test fixtures
+  got path allow lines. History (3,076 commits): only synthetic fixtures
+  and published project or vendor addresses, reported to the maintainer by
+  commit, path and rule.)
 
 ## Ideas backlog (unscoped)
 
@@ -11935,6 +12001,9 @@ CI-discovered rounds to get genuinely right on Windows).
     T891 and T893 in any order, T892 after T887, T894 when convenient. T895
     waits for the maintainer's decision. See
     [`spec/lessons/vsrustium`](spec/lessons/vsrustium/index.md).
+
+28. **Run SEC (maintainer security rules, 2026-12-02):** T930 and T931 are
+    done.
 
 When a task is finished: check its box here, note the branch/merge commit,
 and record anything learned that changes later tasks.

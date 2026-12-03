@@ -24,10 +24,17 @@ mod script;
 #[path = "support/crate_graph.rs"]
 mod crate_graph;
 
+#[path = "support/spec_refs.rs"]
+mod spec_refs;
+
+#[path = "support/vscode_ledger.rs"]
+mod ledger;
+
 mod acceptance_links;
 mod action_catalog;
 mod action_sweep;
 mod ai_provider_smoke;
+mod blocking_calls;
 mod code_lints;
 mod cookbook;
 mod crate_layering;
@@ -36,6 +43,7 @@ mod docs_crate_graph;
 mod e2e_tmux;
 mod example_scripts;
 mod i18n_keys;
+mod keymap_upstream;
 mod keymaps_reference;
 mod lsp_file_ops;
 mod lsp_smoke;
@@ -48,6 +56,8 @@ mod rebind_sandbox;
 mod secret_scan;
 mod snapshots;
 mod spawn_sites;
+mod spec_test_names;
+mod vscode_ledger;
 
 /// The libtest name of the test `name` in the module at `module` (pass
 /// `module_path!()`): the path without the crate, so `--exact` finds it when a

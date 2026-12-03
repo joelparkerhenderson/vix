@@ -335,7 +335,7 @@ later. `org` stays unconditional.
    fields were gated, a no-`sql` build would silently delete the user's
    `db_connections` on the next save.
 4. **Fix shared plumbing first.**
-   - `menu_index_for_alt` (`tui/src/app.rs:13787`) hard-codes Alt-mnemonic
+   - `menu_index_for_alt` (`tui/src/app.rs::menu_index_for_alt`) hard-codes Alt-mnemonic
      indices (`g`→9, …). Dropping Run, AI, DB, or JJ would send every
      later mnemonic to the wrong menu, so it must look menus up by name.
    - The root re-declares sqlx/tokio/futures-util/ureq/portable-pty but
@@ -391,7 +391,7 @@ settings, and no crash recovery for unsaved buffers.
 
 1. **Code quality and correctness (T595–T611).**
    - *Crash bug.* One real crash: an Org table sort by time slices a string
-     by bytes (`vix-org-table/src/lib.rs:871`), the same bug class as T559,
+     by bytes (in `crates/vix-org-table/src/lib.rs`), the same bug class as T559,
      and 154 `string_slice` sites remain workspace-wide.
    - *Correctness.* A process-global in-memory clipboard that still makes a
      known test flaky. Spellcheck recomputed on every frame. Discarded
