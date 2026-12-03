@@ -43,7 +43,13 @@ development — so they are checked like code. This script fails on:
    example of the open-at-line syntax is not a citation and passes. The
    check runs a self-test first, so a checker that stopped catching a
    renamed symbol fails the gate.
-8. **Spelling.** CSpell (`cspell.json`, words in `project-words.txt`) finds no
+8. **Agent skills over budget or not indexed (T927).** Every
+   `.claude/skills/<name>/SKILL.md` has a `description` in its front
+   matter of at most 320 bytes (UTF-8), all of them together at most
+   4096 bytes, a `name` equal to its directory, and an entry (a link to its
+   `SKILL.md`) in the skills index `agents/skills.md`; the index lists no
+   skill that is gone. A self-test with an oversize description runs first.
+9. **Spelling.** CSpell (`cspell.json`, words in `project-words.txt`) finds no
    unknown word in any markdown file. A genuine term goes in
    `project-words.txt`; don't reword around it. When CSpell isn't installed the
    check is skipped with a notice, unless `VIX_REQUIRE_CSPELL=1` (set in CI)
@@ -212,6 +218,132 @@ def self_test_symbol_refs():
         "crates/planted/src/lib.rs:12: cite a symbol (<path>::<symbol>), not a line",
     ]
     return [] if got == want else [f"expected {want}, got {got}"]
+
+
+# Agent skills (T927): every `.claude/skills/<name>/SKILL.md` description is
+# read into every agent session, so each has a byte budget and all of them
+# together a total budget, and each skill is listed in the skills index.
+SKILLS_DIR = os.path.join(".claude", "skills")
+SKILLS_INDEX = os.path.join("agents", "skills.md")
+SKILL_DESCRIPTION_MAX_BYTES = 320
+SKILL_DESCRIPTIONS_MAX_BYTES = 4096
+SKILL_INDEX_LINK = re.compile(r"\]\((?:\.\./)?\.claude/skills/([^/)]+)/SKILL\.md\)")
+
+
+def skill_frontmatter(text):
+    """The `name` and `description` fields of a SKILL.md front matter.
+
+    Reads the block between the leading `---` lines; a value may be quoted,
+    or folded (`>`/`|`) onto indented lines that follow. Missing fields
+    are None.
+    """
+    lines = text.splitlines()
+    if not lines or lines[0].strip() != "---":
+        return {}
+    fields = {}
+    key = None
+    for line in lines[1:]:
+        if line.strip() == "---":
+            break
+        field = re.match(r"^([A-Za-z_-]+):\s*(.*)$", line)
+        if field:
+            key, value = field.group(1), field.group(2).strip()
+            if value in (">", "|", ">-", "|-"):
+                value = ""
+            elif len(value) >= 2 and value[0] == value[-1] and value[0] in "'\"":
+                value = value[1:-1]
+            fields[key] = value
+        elif key and line.startswith((" ", "\t")):
+            fields[key] = (fields[key] + " " + line.strip()).strip()
+    return fields
+
+
+def skill_problems(skills, index_text):
+    """What breaks the skill budgets or the index (T927).
+
+    `skills` maps a skill directory name to its SKILL.md text; `index_text`
+    is the text of `agents/skills.md`. Returns a list of findings.
+    """
+    bad = []
+    total = 0
+    for name in sorted(skills):
+        fields = skill_frontmatter(skills[name])
+        description = fields.get("description")
+        if not description:
+            bad.append(f"{name}: SKILL.md has no description in its front matter")
+            continue
+        if fields.get("name") != name:
+            bad.append(f"{name}: front matter name {fields.get('name')!r} is not the directory name")
+        size = len(description.encode("utf-8"))
+        total += size
+        if size > SKILL_DESCRIPTION_MAX_BYTES:
+            bad.append(
+                f"{name}: description is {size} bytes, over the"
+                f" {SKILL_DESCRIPTION_MAX_BYTES}-byte budget"
+            )
+    if total > SKILL_DESCRIPTIONS_MAX_BYTES:
+        bad.append(
+            f"all descriptions together are {total} bytes, over the"
+            f" {SKILL_DESCRIPTIONS_MAX_BYTES}-byte budget"
+        )
+    listed = set(SKILL_INDEX_LINK.findall(index_text))
+    for name in sorted(set(skills) - listed):
+        bad.append(f"{name}: not listed in {SKILLS_INDEX}")
+    for name in sorted(listed - set(skills)):
+        bad.append(f"{SKILLS_INDEX} lists {name}, which is not a skill")
+    return bad
+
+
+def check_skills():
+    """The skill budgets and index for this repository."""
+    skills = {}
+    base = os.path.join(ROOT, SKILLS_DIR)
+    if os.path.isdir(base):
+        for name in os.listdir(base):
+            text = read_file(os.path.join(base, name, "SKILL.md"))
+            if text is not None:
+                skills[name] = text
+    index_text = read_file(os.path.join(ROOT, SKILLS_INDEX))
+    if index_text is None:
+        return [f"{SKILLS_INDEX} is missing"] if skills else []
+    return skill_problems(skills, index_text)
+
+
+def self_test_skills():
+    """The skill check on planted skills: an oversize description must fail.
+
+    Returns a list of what the checker got wrong (empty when it works).
+    """
+    fits = "Short and to the point."
+    folded = "---\nname: folded\ndescription: >\n  " + fits + "\n  Still short.\n---\n"
+    skills = {
+        "fits": f"---\nname: fits\ndescription: \"{fits}\"\n---\n# body\n",
+        "folded": folded,
+        "oversize": "---\nname: oversize\ndescription: " + "x" * (SKILL_DESCRIPTION_MAX_BYTES + 1) + "\n---\n",
+        "bare": "---\nname: bare\n---\nNo description.\n",
+        "unlisted": f"---\nname: unlisted\ndescription: {fits}\n---\n",
+    }
+    index = "".join(
+        f"- [{n}](../.claude/skills/{n}/SKILL.md)\n"
+        for n in ("fits", "folded", "oversize", "bare", "gone")
+    )
+    got = skill_problems(skills, index)
+    want = [
+        "bare: SKILL.md has no description in its front matter",
+        f"oversize: description is {SKILL_DESCRIPTION_MAX_BYTES + 1} bytes, over the"
+        f" {SKILL_DESCRIPTION_MAX_BYTES}-byte budget",
+        f"unlisted: not listed in {SKILLS_INDEX}",
+        f"{SKILLS_INDEX} lists gone, which is not a skill",
+    ]
+    problems = [] if got == want else [f"expected {want}, got {got}"]
+    many = {f"s{i}": f"---\nname: s{i}\ndescription: {'y' * 300}\n---\n" for i in range(14)}
+    many_index = "".join(f"- [s{i}](../.claude/skills/s{i}/SKILL.md)\n" for i in range(14))
+    total = skill_problems(many, many_index)
+    if total != [f"all descriptions together are {14 * 300} bytes, over the {SKILL_DESCRIPTIONS_MAX_BYTES}-byte budget"]:
+        problems.append(f"expected only the total budget to fail, got {total}")
+    if skill_frontmatter(folded).get("description") != fits + " Still short.":
+        problems.append("a folded description was not read whole")
+    return problems
 
 
 INCLUDE = re.compile(r"\{\{#include\s+([^}\s:]+)")
@@ -597,6 +729,24 @@ def main():
             print(f"  {path}: {msg}")
     else:
         print("OK: every <path>.rs::<symbol> citation names a defined symbol, none cites a line")
+
+    skill_self_test = self_test_skills()
+    bad_skills = check_skills()
+    if skill_self_test:
+        failures += 1
+        print("FAIL: the agent-skill check failed its self-test")
+        for msg in skill_self_test:
+            print(f"  {msg}")
+    elif bad_skills:
+        failures += 1
+        print(f"FAIL: {len(bad_skills)} agent skill problem(s)")
+        for msg in bad_skills:
+            print(f"  {msg}")
+    else:
+        print(
+            "OK: every agent skill is in agents/skills.md, its description within"
+            f" {SKILL_DESCRIPTION_MAX_BYTES} bytes and all within {SKILL_DESCRIPTIONS_MAX_BYTES}"
+        )
 
     bad_includes = check_included_links()
     if bad_includes:

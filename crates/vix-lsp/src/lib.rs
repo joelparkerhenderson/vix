@@ -2057,6 +2057,20 @@ impl Lsp {
             .any(|w| w.covers(path, &self.folders))
     }
 
+    /// Every running server's registered watchers and the workspace folders,
+    /// as one owned value a watcher scan on a worker thread can match paths
+    /// with (T830); it covers exactly what [`Lsp::watch_covers`] covers.
+    #[must_use]
+    pub fn watch_matcher(&self) -> file_ops::WatchMatcher {
+        let watchers = self
+            .servers
+            .values()
+            .flat_map(|s| s.watchers.values().flatten())
+            .cloned()
+            .collect();
+        file_ops::WatchMatcher::new(watchers, self.folders.clone())
+    }
+
     /// The workspace folders a recursive watcher scan walks (T623).
     #[must_use]
     pub fn watch_roots(&self) -> Vec<PathBuf> {

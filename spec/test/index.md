@@ -23,7 +23,7 @@ no sleeps, no screen scraping.
 | **Fuzz** | `fuzz/fuzz_targets/` | Parsers and text transforms against input nobody thought of | `cargo +nightly fuzz run <target>` |
 | **Mutation** | `.github/workflows/mutants.yml`, `.cargo/mutants.toml` | Whether the tests notice a change: `cargo mutants` rewrites an operator or a return value and expects some test to fail. Weekly in CI, advisory | `cargo mutants -p <crate>` |
 | **Benchmark** | `tui/benches/`, `crates/<crate>/benches/` | The per-keystroke and per-frame paths, so latency regressions are visible | `cargo bench` |
-| **Documentation** | `scripts/check-docs` | Links resolve, every crate owns a spec, the crate map is complete, `README.md` twins match, no tracked file keeps a merge-conflict marker (outside markdown code fences and the `conflict` fuzz target's seeds in `fuzz/corpus/conflict/`), CSpell finds no unknown word in the markdown | `scripts/check` |
+| **Documentation** | `scripts/check-docs` | Links resolve, every crate owns a spec, the crate map is complete, `README.md` twins match, no tracked file keeps a merge-conflict marker (outside markdown code fences and the `conflict` fuzz target's seeds in `fuzz/corpus/conflict/`), every agent skill is indexed in `agents/skills.md` with its description within budget (T927), CSpell finds no unknown word in the markdown | `scripts/check` |
 
 `scripts/check` runs the gate the way CI does: fmt, build, clippy at pedantic
 with `-D warnings`, the test suite, `cargo doc` with `-D warnings`, and the
@@ -592,6 +592,23 @@ upstream keymap tables (`keymap_upstream.rs`, T904).
 Code a document cites by `<path>.rs::<symbol>` that is not a test is checked
 by `scripts/check-docs` (T894): the file must still define the symbol, and a
 citation by line number fails.
+
+### Agent skill budgets (T927)
+
+Every agent session reads the `description` of every skill in
+`.claude/skills/`, so `scripts/check-docs` keeps them small and findable. It
+fails when a `.claude/skills/<name>/SKILL.md` has no `description` in its
+front matter, when one description is over 320 bytes (UTF-8) or all of them
+together are over 4096 bytes, when the front matter's `name` is not the
+directory name, when a skill has no entry (a link to its `SKILL.md`) in the
+[skills index](../../agents/skills.md), or when the index lists a skill that is
+gone. A self-test runs first on planted skills (one with an oversize
+description, one with none, one unlisted, an index entry for a missing
+skill, and fourteen that fit alone but not together), so a checker that
+stopped catching any of them fails the gate. The owner check before a new
+crate, module or responsibility is a step of the
+[workflow](../../agents/workflow.md) rather than a check: a search proves
+nothing a script can read.
 
 ### Project-specific lints (T833)
 

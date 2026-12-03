@@ -724,6 +724,17 @@ fn dynamic_watchers_filter_which_changes_the_server_hears_about() {
     assert!(rig.lsp.watch_covers(&PathBuf::from("/proj/Cargo.toml")));
     assert!(!rig.lsp.watch_covers(&PathBuf::from("/proj/a.rs")));
     assert_eq!(rig.lsp.watch_roots(), vec![PathBuf::from("/proj")]);
+    let matcher = rig.lsp.watch_matcher();
+    assert_eq!(matcher.roots(), [PathBuf::from("/proj")].as_slice());
+    for path in ["/proj/Cargo.toml", "/proj/a.rs", "/proj/sub/x.toml"] {
+        let path = PathBuf::from(path);
+        assert_eq!(
+            matcher.covers(&path),
+            rig.lsp.watch_covers(&path),
+            "{}",
+            path.display()
+        );
+    }
 
     rig.lsp.did_change_watched_files(&[
         (PathBuf::from("/proj/Cargo.toml"), FileChangeType::Changed),
