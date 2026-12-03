@@ -1,0 +1,76 @@
+#!/bin/sh
+# The language smoke (T902, T903): real language servers and debug adapters
+# drive the real App against the demo workspace's apps
+# (tui/examples/demo-workspace/{rust,py,go,c,ts}-app), each checked against
+# the results its own smoke.toml expects.
+#
+#     scripts/language-smoke [--lsp | --debug] [LANGUAGE ...]
+#
+#   --lsp       only the language-server part (T902): completion at a member,
+#               hover, definition in the project and in a dependency,
+#               references, a diagnostic's quick fix, rename across files and
+#               format, plus a check that a broken UTF-16 column fails a case
+#   --debug     only the run and debug part (T903): the run task, the tests in
+#               the Test panel, the opt-in failure, Next Failed Test, Rerun
+#               Selected Test, then a breakpoint, frames, a variable, an
+#               evaluated expression, a step over and the program's end
+#   LANGUAGE    rust, python, go, c or typescript (default: all of them)
+#   -h, --help  print this and exit
+#
+# The servers and adapters are pinned in tui/tests/fixtures/language-tools.toml.
+# A language whose pinned tool, or whose toolchain, is not installed is
+# skipped with a SKIP line saying why and what to install; nothing is
+# installed for you. Each case prints PASS or FAIL; the script exits non-zero
+# when a case failed. It takes minutes and starts real compilers, so it never
+# runs in scripts/check or CI (spec/test, "Smoke").
+set -eu
+
+usage() {
+	sed -n '2,/^$/s/^# \{0,1\}//p' "$0"
+}
+
+parts="lsp run_debug"
+langs=""
+while [ $# -gt 0 ]; do
+	case "$1" in
+	--lsp) parts="lsp" ;;
+	--debug) parts="run_debug" ;;
+	-h | --help)
+		usage
+		exit 0
+		;;
+	rust | python | go | c | typescript) langs="$langs $1" ;;
+	*)
+		echo "language-smoke: unknown argument: $1 (see --help)" >&2
+		exit 2
+		;;
+	esac
+	shift
+done
+[ -n "$langs" ] || langs="rust python go c typescript"
+
+cd "$(dirname "$0")/.."
+# shellcheck source=scripts/clean-room.sh
+. scripts/clean-room.sh
+vix_clean_room
+
+filters=""
+for part in $parts; do
+	for lang in $langs; do
+		filters="$filters integration::lang_smoke::$part::$lang"
+	done
+done
+
+log=$(mktemp "${TMPDIR:-/tmp}/vix-language-smoke.XXXXXX")
+trap 'rm -f "$log"' EXIT
+status=0
+# shellcheck disable=SC2086 # $filters is a word list of test names
+cargo test -p vix-tui --lib -- --ignored --exact --nocapture --test-threads=1 $filters \
+	>"$log" 2>&1 || status=$?
+grep -E '(RUN|PASS|FAIL|SKIP) ' "$log" | sed 's/^test [^ ]* \.\.\. //' || true
+if [ "$status" -ne 0 ]; then
+	echo "language-smoke: failed (exit $status); the end of cargo's output:" >&2
+	tail -n 40 "$log" >&2
+	exit "$status"
+fi
+echo "language-smoke: OK ($(grep -c '^PASS ' "$log" || true) cases passed, $(grep -c 'SKIP ' "$log" || true) parts skipped)"

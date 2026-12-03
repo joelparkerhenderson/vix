@@ -32,7 +32,7 @@ use std::process::Command;
 use std::time::{Duration, Instant};
 
 use ratatui::{Terminal, backend::TestBackend, layout::Rect};
-use vix::app::{App, AppFlags};
+use vix::app::{App, AppFlags, Focus};
 use vix::settings::Settings;
 use vix_action_catalog::dispatch_scan::every_dispatchable_action_id;
 use vix_input::{KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
@@ -376,9 +376,220 @@ fn keymap_sweep(progress: &Path) {
     let _ = std::fs::remove_dir_all(&base);
 }
 
+/// The panes an overlay is opened from in [`escape_sweep`] (T925).
+const ESCAPE_FROM: [Focus; 3] = [Focus::Editor, Focus::Explorer, Focus::BottomDock];
+
+/// Where one Esc deliberately does something other than close the overlay
+/// and give focus back, each with the reason (T925, `spec/accessibility`
+/// section 5): an overlay name (any action that opens it) or an action id
+/// (that action only). [`escape_sweep`] accepts these and only these.
+const ESCAPE_EXCEPTIONS: &[(&str, &str)] = &[
+    (
+        "Terminal",
+        "keys go to the shell, and full-screen programs need Esc; Ctrl+] hides the terminal",
+    ),
+    (
+        "CoworkTerminal",
+        "keys go to the host's shared shell, as in the terminal; Ctrl+] closes the view",
+    ),
+    (
+        "oc.build",
+        "opens the containers panel with its build form; Esc closes the form, a second Esc the panel",
+    ),
+    (
+        "oc.prune",
+        "opens the containers panel with its prune question; Esc dismisses it, a second Esc closes the panel",
+    ),
+    (
+        "oc.pull",
+        "opens the containers panel with its pull form; Esc closes the form, a second Esc the panel",
+    ),
+    (
+        "oc.run",
+        "opens the containers panel with its run form; Esc closes the form, a second Esc the panel",
+    ),
+];
+
+/// Overlays no action opens on the sweep's fresh App (they need a state
+/// only a person's earlier steps make: a dirty buffer at quit, a paste
+/// conflict, a server's reply). `tui/src/app/overlays/escape_tests.rs` opens
+/// each by hand from the same three panes and checks the same rule; a unit
+/// test there keeps this list equal to its table.
+const OPENED_BY_HAND: &[&str] = &[
+    "GitRebase",
+    "Notebook",
+    "QueryReplace",
+    "Confirm",
+    "ReplaceConfirm",
+    "Unsaved",
+    "SpellSuggest",
+    "ContextMenu",
+    "ScriptChooser",
+    "PluginChooser",
+    "LocationChooser",
+    "RefileChooser",
+    "ColumnView",
+    "LargeFile",
+    "CoworkConfirm",
+    "AiDiff",
+    "UndoTree",
+    "WhichKey",
+    "WgrepConfirm",
+    "DirEditConfirm",
+    "FhirBundle",
+    "Hl7Panel",
+    "HttpEnvChooser",
+    "ChoiceList",
+    "StructuralReplace",
+    "ClipboardChooser",
+    "WorkspaceChooser",
+    "MarkdownToc",
+    "Vcard",
+    "ConflictList",
+    "Completion",
+    "Hover",
+    "Paste",
+    "CodeActions",
+    "ScriptTrust",
+];
+
+/// Give `focus` to its pane, as a person would before opening an overlay:
+/// the explorer through its focus toggle, the bottom dock shown first.
+fn focus_pane(app: &mut App, focus: Focus) {
+    match focus {
+        Focus::Explorer => app.run_action("view.toggle_explorer_focus"),
+        Focus::BottomDock => {
+            if app.focus != Focus::BottomDock {
+                app.run_action("view.bottom_dock");
+                if app.focus != Focus::BottomDock {
+                    app.focus = Focus::BottomDock;
+                }
+            }
+        }
+        _ => app.focus = focus,
+    }
+}
+
+/// One Esc closes every overlay and gives focus back (T925): every action
+/// runs on a fresh App from the editor, the explorer and the bottom dock;
+/// when it opened an overlay, one Esc must leave exactly the overlays that
+/// were open before and the same pane focused. Overlays listed in
+/// [`ESCAPE_EXCEPTIONS`] are allowed to do something else.
+fn escape_sweep(progress: &Path) {
+    let base =
+        vix_fileops::user_dirs::temp_dir().join(format!("vix-escape-sweep-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&base);
+    let root = base.join("ws");
+    make_workspace(&root);
+    make_git_history(&root);
+    let session = base.join("session.toml");
+    let ids = every_dispatchable_action_id(&workspace_root()).unwrap();
+    seed_saved_macro();
+    let esc = KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE);
+    let mut reached: std::collections::BTreeMap<String, std::collections::BTreeSet<String>> =
+        std::collections::BTreeMap::new();
+    let mut failures = Vec::new();
+    for id in ids.iter().filter(|id| !SKIP.contains(&id.as_str())) {
+        for from in ESCAPE_FROM {
+            std::fs::write(progress, format!("{id} from {from:?}")).unwrap();
+            let mut app = new_app(&root, &session);
+            focus_pane(&mut app, from);
+            assert_eq!(app.focus, from, "{id}: could not focus {from:?}");
+            let before = app.open_overlay_names();
+            app.run_action(id);
+            app.poll_command();
+            if app.flags.contains(AppFlags::SHOULD_QUIT) {
+                continue;
+            }
+            let after = app.open_overlay_names();
+            let opened: Vec<String> = after
+                .iter()
+                .filter(|o| !before.contains(o))
+                .cloned()
+                .collect();
+            let Some(top) = opened.last().cloned() else {
+                continue;
+            };
+            // An action may move the focus as well as open an overlay (one
+            // that shows a pane): Esc returns to where the action left it.
+            let focus_after_action = app.focus;
+            reached
+                .entry(top.clone())
+                .or_default()
+                .insert(format!("{from:?}"));
+            app.on_key(esc);
+            app.poll_command();
+            let left = app.open_overlay_names();
+            let mut problems = Vec::new();
+            if left != before {
+                problems.push(format!("still open {left:?} (before {before:?})"));
+            }
+            if app.focus != focus_after_action {
+                problems.push(format!("focus {:?}, was {focus_after_action:?}", app.focus));
+            }
+            let by_action = ESCAPE_EXCEPTIONS.iter().any(|(key, _)| key == id);
+            let excepted = by_action || ESCAPE_EXCEPTIONS.iter().any(|(key, _)| *key == top);
+            if by_action && !problems.is_empty() {
+                // These step back one level first: a second Esc must close.
+                app.on_key(esc);
+                if app.open_overlay_names() != before {
+                    failures.push(format!(
+                        "{top} via {id} from {from:?}: two Esc left it open"
+                    ));
+                }
+            }
+            if !problems.is_empty() && !excepted {
+                failures.push(format!(
+                    "{top} via {id} from {from:?}: {}",
+                    problems.join("; ")
+                ));
+            }
+        }
+    }
+    let _ = std::fs::remove_dir_all(&base);
+    assert!(failures.is_empty(), "one Esc did not close: {failures:#?}");
+    // Between the actions, the hand-opened list and the exceptions, every
+    // overlay of the full build is checked from every pane.
+    if cfg!(feature = "full") {
+        let panes: std::collections::BTreeSet<String> =
+            ESCAPE_FROM.iter().map(|f| format!("{f:?}")).collect();
+        let unchecked: Vec<String> = App::overlay_names()
+            .into_iter()
+            .filter(|name| {
+                reached.get(name) != Some(&panes)
+                    && !OPENED_BY_HAND.contains(&name.as_str())
+                    && !ESCAPE_EXCEPTIONS.iter().any(|(key, _)| key == name)
+            })
+            .collect();
+        let seen: Vec<(&String, Option<&std::collections::BTreeSet<String>>)> =
+            unchecked.iter().map(|n| (n, reached.get(n))).collect();
+        assert!(
+            unchecked.is_empty(),
+            "overlays not checked from every pane: {seen:?}"
+        );
+        let both: Vec<&str> = OPENED_BY_HAND
+            .iter()
+            .copied()
+            .filter(|name| reached.contains_key(*name))
+            .collect();
+        assert!(
+            both.is_empty(),
+            "an action opens these now; drop them from OPENED_BY_HAND: {both:?}"
+        );
+    }
+}
+
 #[test]
 fn every_action_opens_and_draws_without_panicking() {
     in_sandbox("every_action_opens_and_draws_without_panicking", sweep);
+}
+
+#[test]
+fn one_escape_closes_every_overlay_and_gives_focus_back() {
+    in_sandbox(
+        "one_escape_closes_every_overlay_and_gives_focus_back",
+        escape_sweep,
+    );
 }
 
 #[test]

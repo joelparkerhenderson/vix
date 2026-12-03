@@ -220,15 +220,14 @@ pub(super) fn draw_workspace_search(app: &mut App, frame: &mut Frame, area: Rect
         draw_preview(frame, pane, preview.as_ref());
     }
 
-    let hint = if replacing {
-        t!("ui.ps_hint_replace")
-    } else {
-        t!("ui.ps_hint")
+    // Data still loading says so in place of the key hint (T924), as the
+    // palette does, so a short list is not taken for a complete one.
+    let hint = match app.workspace_search_notice() {
+        Some(note) => Span::styled(note, theme::title(true)),
+        None if replacing => Span::styled(t!("ui.ps_hint_replace"), theme::dim()),
+        None => Span::styled(t!("ui.ps_hint"), theme::dim()),
     };
-    frame.render_widget(
-        Paragraph::new(Line::from(Span::styled(hint, theme::dim()))),
-        chunk(&rows, 2),
-    );
+    frame.render_widget(Paragraph::new(Line::from(hint)), chunk(&rows, 2));
 }
 
 /// Render a left-to-right row of labeled buttons (each ` label `, one-cell gap),

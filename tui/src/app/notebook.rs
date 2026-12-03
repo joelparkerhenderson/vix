@@ -561,7 +561,8 @@ impl App {
             view.shown = false;
             view.split = None;
         }
-        self.focus = Focus::Editor;
+        // The focus stays on the pane that had it (T925, spec/accessibility
+        // § 5): closing the view is not a reason to move it.
     }
 
     /// Write the view into its buffer and save the buffer.

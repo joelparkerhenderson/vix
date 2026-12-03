@@ -1,7 +1,8 @@
 //! Parse test-runner output into a pass/fail list with jump-to-failure
 //! locations, a stable identity per case, and an outcome for the whole suite.
-//! Supports `cargo test`'s libtest format and the common
-//! `name PASSED/FAILED/SKIPPED` shape (pytest `-v`, many others).
+//! Supports `cargo test`'s libtest format, `go test -v`, CTest, Node's test
+//! runner (`spec` reporter) and the common `name PASSED/FAILED/SKIPPED`
+//! shape (pytest `-v`, many others).
 //!
 //! Pure text → data, so it is unit-testable; the host runs the command (via the
 //! async pipeline) and renders the [`Suite`]. Spec:
@@ -50,6 +51,15 @@ pub enum Runner {
     Cargo,
     /// pytest, recognised by a `FILE.py::CASE STATUS` line.
     Pytest,
+    /// `go test -v`, recognised by its `--- PASS|FAIL|SKIP: NAME (…)` lines;
+    /// the target is the package its `ok`/`FAIL` line names.
+    GoTest,
+    /// CTest, recognised by its `N/M Test #K: NAME ...   Passed` lines; the
+    /// target is the build directory its `Test project DIR` header names.
+    Ctest,
+    /// Node's test runner with the `spec` reporter, recognised by its
+    /// `✔ NAME (…ms)` / `✖ NAME (…ms)` lines.
+    NodeTest,
     /// Any other runner printing `NAME PASSED|FAILED|SKIPPED`; cannot be rerun
     /// on its own.
     Other,
@@ -66,13 +76,15 @@ pub struct TestId {
     pub runner: Runner,
     /// Cargo: the target named by the `Running …`/`Doc-tests …` header in
     /// force (`unittests src/lib.rs`, `tests/it.rs`, `doc-tests my_crate`);
-    /// pytest: the file of the node id. Empty when unknown.
+    /// pytest: the file of the node id; go test: the package; CTest: the
+    /// build directory. Empty when unknown.
     pub target: String,
     /// Cargo: the package the target belongs to, when the output names it
     /// (see the spec); empty otherwise.
     pub package: String,
-    /// The case inside the target: the libtest path (`tests::round_trip`) or
-    /// the pytest node id after the file (`TestX::test_y[1]`).
+    /// The case inside the target: the libtest path (`tests::round_trip`),
+    /// the pytest node id after the file (`TestX::test_y[1]`), the Go test
+    /// (`TestX/sub`), the CTest test or the Node test's name.
     pub case: String,
 }
 
@@ -124,7 +136,36 @@ impl TestId {
                 "python -m pytest -v {}",
                 shell_quote(&format!("{}::{}", self.target, self.case))
             )),
-            Runner::Pytest | Runner::Other => None,
+            Runner::GoTest => {
+                let pattern: Vec<String> = self
+                    .case
+                    .split('/')
+                    .map(|part| format!("^{}$", regex_escape(part)))
+                    .collect();
+                let package = if self.target.is_empty() {
+                    "./..."
+                } else {
+                    self.target.as_str()
+                };
+                Some(format!(
+                    "go test -v -run {} {}",
+                    shell_quote(&pattern.join("/")),
+                    shell_quote(package)
+                ))
+            }
+            Runner::Ctest if !self.target.is_empty() => Some(format!(
+                "ctest --test-dir {} -R {} --output-on-failure",
+                shell_quote(&self.target),
+                shell_quote(&format!("^{}$", regex_escape(&self.case)))
+            )),
+            Runner::NodeTest => Some(format!(
+                "node --test --test-reporter=spec {}",
+                shell_quote(&format!(
+                    "--test-name-pattern=^{}$",
+                    regex_escape(&self.case)
+                ))
+            )),
+            Runner::Pytest | Runner::Ctest | Runner::Other => None,
         }
     }
 }
@@ -374,6 +415,7 @@ fn scan(output: &str) -> Scan {
     let mut target = Target::default();
     // The failure block being read: (runner, target label, case name).
     let mut failure: Option<(Runner, String, String)> = None;
+    let mut other = OtherRunners::default();
 
     for (n, line) in output.lines().enumerate() {
         let trimmed = line.trim();
@@ -381,6 +423,14 @@ fn scan(output: &str) -> Scan {
             target = t;
             failure = None;
             continue;
+        }
+        match other.line(line, n, &mut cases) {
+            Some(Seen::Result(fail)) => {
+                failure = fail;
+                continue;
+            }
+            Some(Seen::Other) => continue,
+            None => {}
         }
         if is_zero_tests_line(trimmed) {
             saw_zero_tests = true;
@@ -468,6 +518,235 @@ fn scan(output: &str) -> Scan {
     }
 }
 
+/// What [`OtherRunners::line`] made of a line.
+enum Seen {
+    /// A case's result; for a failure, the block its location lines follow.
+    Result(Option<(Runner, String, String)>),
+    /// Another line of one of these runners (a header, a location).
+    Other,
+}
+
+/// The state the Go, CTest and Node runners need across lines.
+#[derive(Default)]
+struct OtherRunners {
+    /// The Go test whose `=== RUN` line came last.
+    go_running: String,
+    /// The first `file.go:LINE:` location printed under each Go test.
+    go_locations: Vec<(String, (String, usize))>,
+    /// The CTest build directory from the `Test project DIR` header.
+    ctest_dir: String,
+    /// A Node `test at FILE:LINE:COL` line waiting for the `✖ NAME` after it.
+    node_at: Option<(String, usize)>,
+    /// Node suites (`▶ NAME`), whose closing `✔`/`✖` line is no case.
+    node_suites: Vec<String>,
+}
+
+impl OtherRunners {
+    /// Read one line of go test, CTest or Node output into `cases`, or
+    /// `None` when it is none of theirs.
+    fn line(&mut self, line: &str, n: usize, cases: &mut Vec<TestCase>) -> Option<Seen> {
+        let trimmed = line.trim();
+        if let Some(name) = trimmed
+            .strip_prefix("=== RUN ")
+            .or_else(|| trimmed.strip_prefix("=== CONT "))
+        {
+            self.go_running = name.trim().to_string();
+            return Some(Seen::Other);
+        }
+        if let Some(result) = self.go_result(trimmed, n, cases) {
+            return Some(result);
+        }
+        if let Some(package) = go_package_line(trimmed) {
+            for case in cases
+                .iter_mut()
+                .filter(|c| c.id.runner == Runner::GoTest && c.id.target.is_empty())
+            {
+                case.id.target = package.to_string();
+            }
+            return Some(Seen::Other);
+        }
+        if line.starts_with([' ', '\t'])
+            && !self.go_running.is_empty()
+            && let Some(loc) = go_location(trimmed)
+        {
+            if !self.go_locations.iter().any(|(t, _)| *t == self.go_running) {
+                self.go_locations.push((self.go_running.clone(), loc));
+            }
+            return Some(Seen::Other);
+        }
+        if let Some(dir) = trimmed.strip_prefix("Test project ") {
+            self.ctest_dir = dir.trim().to_string();
+            return Some(Seen::Other);
+        }
+        if let Some((name, status)) = ctest_result(trimmed) {
+            let id = TestId::new(Runner::Ctest, &self.ctest_dir, "", name);
+            upsert(cases, id, status, n);
+            let fail = (status == Status::Fail)
+                .then(|| (Runner::Ctest, self.ctest_dir.clone(), name.to_string()));
+            return Some(Seen::Result(fail));
+        }
+        self.node_line(trimmed, n, cases)
+    }
+
+    /// A `--- PASS|FAIL|SKIP: NAME (…)` line, with the location its test printed.
+    fn go_result(&mut self, line: &str, n: usize, cases: &mut Vec<TestCase>) -> Option<Seen> {
+        let rest = line.strip_prefix("--- ")?;
+        let (verdict, rest) = rest.split_once(": ")?;
+        let status = match verdict {
+            "PASS" => Status::Pass,
+            "FAIL" => Status::Fail,
+            "SKIP" => Status::Ignore,
+            _ => return None,
+        };
+        let name = rest.rsplit_once(" (").map_or(rest, |(name, _)| name).trim();
+        if name.is_empty() {
+            return None;
+        }
+        upsert(cases, TestId::new(Runner::GoTest, "", "", name), status, n);
+        if status == Status::Fail
+            && let Some((_, loc)) = self.go_locations.iter().find(|(t, _)| t == name)
+            && let Some(case) = cases
+                .iter_mut()
+                .find(|c| c.id.runner == Runner::GoTest && c.id.case == name)
+            && case.location.is_none()
+        {
+            case.location = Some(loc.clone());
+        }
+        Some(Seen::Result(None))
+    }
+
+    /// A Node spec-reporter line: a suite, a result, or a failure's location.
+    fn node_line(&mut self, line: &str, n: usize, cases: &mut Vec<TestCase>) -> Option<Seen> {
+        if let Some(name) = line.strip_prefix("▶ ") {
+            self.node_suites.push(name.trim().to_string());
+            return Some(Seen::Other);
+        }
+        if let Some(at) = line.strip_prefix("test at ") {
+            self.node_at = node_location(at.trim());
+            return Some(Seen::Other);
+        }
+        let (status, rest) = if let Some(rest) = line.strip_prefix("✔ ") {
+            (Status::Pass, rest)
+        } else if let Some(rest) = line.strip_prefix("✖ ") {
+            (Status::Fail, rest)
+        } else {
+            (Status::Ignore, line.strip_prefix("﹣ ")?)
+        };
+        let (name, tail) = rest.rsplit_once(" (")?;
+        let name = name.trim();
+        if !tail.contains("ms)") || name.is_empty() {
+            return None;
+        }
+        if let Some(i) = self.node_suites.iter().position(|s| s == name) {
+            self.node_suites.remove(i);
+            return Some(Seen::Other);
+        }
+        let status = if tail.contains("# SKIP") || tail.contains("# TODO") {
+            Status::Ignore
+        } else {
+            status
+        };
+        let id = TestId::new(Runner::NodeTest, "", "", name);
+        let known = cases.iter().any(|c| c.id == id);
+        upsert(cases, id, status, n);
+        if let Some(loc) = self.node_at.take()
+            && let Some(case) = cases
+                .iter_mut()
+                .find(|c| c.id.runner == Runner::NodeTest && c.id.case == name)
+        {
+            // The failure summary repeats the case under its location.
+            if known {
+                case.output_line = n;
+            }
+            case.location = Some(loc);
+        }
+        Some(Seen::Result(None))
+    }
+}
+
+/// The package of a `go test` summary line: `ok  \tPKG\t0.1s` or
+/// `FAIL\tPKG\t0.1s`.
+fn go_package_line(line: &str) -> Option<&str> {
+    let rest = line
+        .strip_prefix("ok ")
+        .or_else(|| line.strip_prefix("ok\t"))
+        .or_else(|| line.strip_prefix("FAIL\t"))?;
+    let package = rest.trim_start().split(['\t', ' ']).next()?;
+    (!package.is_empty()).then_some(package)
+}
+
+/// `(file, line)` from a Go test's `file_test.go:12: message`.
+fn go_location(line: &str) -> Option<(String, usize)> {
+    let mut parts = line.splitn(3, ':');
+    let file = parts.next()?.trim();
+    let line_no: usize = parts.next()?.trim().parse().ok()?;
+    parts.next()?;
+    std::path::Path::new(file)
+        .extension()
+        .is_some_and(|ext| ext == "go")
+        .then(|| (file.to_string(), line_no))
+}
+
+/// The name and status of a CTest result line,
+/// `1/3 Test #1: name .......   Passed    0.01 sec` (or `***Failed`,
+/// `***Not Run`, `***Skipped`, `***Timeout`, `***Exception: …`).
+fn ctest_result(line: &str) -> Option<(&str, Status)> {
+    let (count, rest) = line.split_once(' ')?;
+    let (done, total) = count.split_once('/')?;
+    if done.is_empty()
+        || total.is_empty()
+        || !done
+            .chars()
+            .chain(total.chars())
+            .all(|c| c.is_ascii_digit())
+    {
+        return None;
+    }
+    let rest = rest.trim_start().strip_prefix("Test")?.trim_start();
+    let rest = rest.strip_prefix('#')?;
+    let (_, rest) = rest.split_once(": ")?;
+    let (left, verdict) = if let Some((left, verdict)) = rest.split_once("***") {
+        (left, verdict)
+    } else {
+        let (left, _) = rest.rsplit_once(" Passed")?;
+        (left, "Passed")
+    };
+    let status = if verdict.starts_with("Passed") {
+        Status::Pass
+    } else if verdict.starts_with("Not Run")
+        || verdict.starts_with("Skipped")
+        || verdict.starts_with("Disabled")
+    {
+        Status::Ignore
+    } else {
+        Status::Fail
+    };
+    let name = left.trim_end().trim_end_matches('.').trim_end();
+    (!name.is_empty()).then_some((name, status))
+}
+
+/// `(file, line)` from Node's `test at FILE:LINE:COL`.
+fn node_location(at: &str) -> Option<(String, usize)> {
+    let at = at.strip_prefix("file://").unwrap_or(at);
+    let (rest, _col) = at.rsplit_once(':')?;
+    let (file, line_no) = rest.rsplit_once(':')?;
+    let line_no: usize = line_no.parse().ok()?;
+    (!file.is_empty()).then(|| (file.to_string(), line_no))
+}
+
+/// `s` with every regular-expression metacharacter escaped, for Go's
+/// `-run`, CTest's `-R` and Node's `--test-name-pattern`.
+fn regex_escape(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    for c in s.chars() {
+        if "\\.+*?()|[]{}^$".contains(c) {
+            out.push('\\');
+        }
+        out.push(c);
+    }
+    out
+}
+
 /// The identity of a generic `NAME VERDICT` line: a pytest node id
 /// (`file.py::case`) or another runner's bare name.
 fn generic_id(name: &str) -> TestId {
@@ -487,7 +766,9 @@ fn upsert(cases: &mut Vec<TestCase>, id: TestId, status: Status, line: usize) {
     } else {
         let label = match id.runner {
             Runner::Pytest => format!("{}::{}", id.target, id.case),
-            Runner::Cargo | Runner::Other => id.case.clone(),
+            Runner::Cargo | Runner::GoTest | Runner::Ctest | Runner::NodeTest | Runner::Other => {
+                id.case.clone()
+            }
         };
         cases.push(TestCase {
             id,
@@ -613,6 +894,9 @@ fn is_zero_tests_line(line: &str) -> bool {
     line == "running 0 tests"
         || line.starts_with("collected 0 items")
         || line.contains("no tests ran")
+        || line.contains("no tests to run")
+        || line.starts_with("No tests were found")
+        || line == "ℹ tests 0"
 }
 
 /// Whether a line starts a compile or collection error: rustc's
@@ -623,6 +907,8 @@ fn is_error_line(line: &str) -> bool {
         || line.starts_with("error[")
         || line.starts_with("ERROR ")
         || line.contains("= ERRORS =")
+        || line.ends_with("[build failed]")
+        || line.ends_with("[setup failed]")
 }
 
 /// The test named by a pytest failure-section header `____ NAME ____`.

@@ -19,6 +19,7 @@ no sleeps, no screen scraping.
 | **Keymap sweep** | `tui/tests/action_sweep.rs` | Every keymap (`vix_keymap_model::KEYMAPS`) fed `C-x` and `C-c` with each letter (plain and Ctrl), the Space leader with each letter, plain letters in normal mode and a few Vim `:` commands, drawing after each; same sandbox, a fresh `App` after a quit | `cargo test` |
 | **End to end** | `tui/tests/e2e_tmux.rs` | The real `vix` binary in a real terminal: a detached tmux session on a private server socket (`tmux -L`, never a person's own sessions), a throwaway `HOME`, keys sent with `send-keys` and the screen read with `capture-pane`. Covers what in-process tests cannot: terminal setup, the event loop, input decoding, teardown and the command line. Skipped without tmux; Unix only | `cargo test` |
 | **Smoke** | `tui/tests/db_smoke.rs`, `tui/tests/lsp_smoke.rs` | Subsystems with an external dependency, skipped when it is absent | `cargo test` |
+| **Language smoke** | `tui/tests/integration/lang_smoke.rs`, `tui/tests/fixtures/language-tools.toml` | Real language servers and debug adapters, pinned, against the demo workspace's apps: completion, hover, definition, references, a quick fix, rename, format, run, tests, rerun failed, breakpoints, frames, variables, evaluate, step, resume (T902, T903; [`crates/vix-lsp/spec`](../../crates/vix-lsp/spec/index.md), [`crates/vix-dap/spec`](../../crates/vix-dap/spec/index.md)). Ignored; a missing or differently versioned tool is a `SKIP` line | `scripts/language-smoke` |
 | **Fuzz** | `fuzz/fuzz_targets/` | Parsers and text transforms against input nobody thought of | `cargo +nightly fuzz run <target>` |
 | **Mutation** | `.github/workflows/mutants.yml`, `.cargo/mutants.toml` | Whether the tests notice a change: `cargo mutants` rewrites an operator or a return value and expects some test to fail. Weekly in CI, advisory | `cargo mutants -p <crate>` |
 | **Benchmark** | `tui/benches/`, `crates/<crate>/benches/` | The per-keystroke and per-frame paths, so latency regressions are visible | `cargo bench` |
@@ -105,7 +106,7 @@ assert_eq!(app.editor.active_tab().unwrap().text(), "ello");
   from signing, failing or hanging a test (T792).
 - **`#[ignore]` is for what CI cannot provide**, with the reason in the
   attribute: the untracked `./dictionaries` set, a real `rust-analyzer` or
-  Vim, a test that only runs as another test's child process, and a known-flaky
+  Vim, the language smoke's real servers, toolchains and adapters, a test that only runs as another test's child process, and a known-flaky
   test in quarantine (`#[ignore = "flaky: T<n>, <reason>"]`, see "Flaky
   tests"). `tui/tests/code_lints.rs` fails on a bare `#[ignore]`. Run them by hand with
   `cargo test -p vix-tui --lib -- --ignored` (and `--test main lsp_smoke::`,

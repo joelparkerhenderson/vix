@@ -99,8 +99,8 @@ who find IDEA heavy and developers who run CLI coding agents inside the IDE
 | --- | --- | --- | --- | --- |
 | 1 | An outside-in comparison: launch `vix` and other editors on the same project and measure what a user sees (first frame, ready, memory of the whole process tree including language servers, quit), with stated conditions and every attempt kept | High: Vix's benchmarks are all in-process Criterion runs and it publishes no cross-editor number | M | T900 (done 2026-12-02) |
 | 2 | Budgets for the Criterion benches, with a relative tolerance and an absolute floor, checked by a script on demand (not in the gate, which has no timing threshold by design) | High: a regression becomes a failed check rather than a number nobody reread | S–M | T901 (done 2026-12-02) |
-| 3 | Real-server language smoke with pinned server versions in one file; human-owned goldens | High: `lsp_smoke` uses mock servers; only rust-analyzer is tried for real, and only when asked | M | T902 |
-| 4 | Fixture projects per language (passing test, opt-in failing test, one intentional warning) and a run/test/debug smoke with the real adapter | Medium-high: DAP is tested with mock adapters | M | T903 |
+| 3 | Real-server language smoke with pinned server versions in one file; human-owned goldens | High: `lsp_smoke` uses mock servers; only rust-analyzer is tried for real, and only when asked | M | T902 (done: `scripts/language-smoke`; it found two code-action faults, now fixed) |
+| 4 | Fixture projects per language (passing test, opt-in failing test, one intentional warning) and a run/test/debug smoke with the real adapter | Medium-high: DAP is tested with mock adapters | M | T903 (done for Rust, C and Python; Go and TypeScript wait for TCP adapters) |
 | 5 | Keymap parity checked against the upstream keymap definitions (IntelliJ XML, VS Code's default keybindings), deliberate deviations listed with a reason | Medium: the IntelliJ and VS Code keymaps are checked against Vix's own references only | S | T904 (done) |
 | 6 | The IDE parity table becomes a ledger: each row has a status, the test or action id that proves it, and a reason for every "won't" | Medium: [ide-parity](../../ide-parity/index.md) says its own "Vix today" column "is a signal, not an audit" | S | T905 |
 | 7 | An evidence table by kind of change for task "Done" notes and merge messages | Medium: Vix's notes already carry evidence, but unevenly | S | T906 |
@@ -171,7 +171,7 @@ who find IDEA heavy and developers who run CLI coding agents inside the IDE
 | Language tooling install | One-click install of servers and debuggers into a private folder | The user installs servers; Vix explains a missing one |
 | Database | Eight engine families, native drivers, cross-source joins | DB workbench over CLI clients ([db](../../../docs/db/index.md)) |
 | HTTP | IntelliJ `.http` format | `.http` requests, FHIR client |
-| Debugger | 15 adapters, one-click install | DAP with mock-adapter tests |
+| Debugger | 15 adapters, one-click install | DAP with mock-adapter tests and a real-adapter smoke (lldb-dap, debugpy; T903) |
 | Agents | ACP tasks per worktree, diff review, built-in MCP server | ACP agents, agent panel, `vix --mcp` server |
 | Plugins | WebAssembly components with capabilities, signing, marketplace plans | Rhai scripts and plugins, closed sandbox |
 | i18n | English and Chinese complete, eight partial | 15 complete locales and more partial |

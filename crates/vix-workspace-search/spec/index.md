@@ -189,6 +189,36 @@ files, a remote tool is killed, and a cancelled scan stores no memo. The
 memo is shared (`Arc<Mutex<ScanMemo>>`): a scan copies it when it starts
 and stores its own when it ends, never holding the lock while it reads.
 
+## Readiness (T924)
+
+The panel's bottom line, normally the key hint, says when the data behind it
+is not complete yet (`App::workspace_search_notice`, drawn by
+`draw_workspace_search`):
+
+- **A search** ran over the T845 file index; while that index is still
+  being walked in the background, or was cut short at its cap, the line reads
+  "Indexing files… N so far" or "File index cut short at N files…" (the
+  palette's own `ui.palette_indexing` / `ui.palette_index_cut_short`).
+  When the walk lands the search runs again over every file and the line
+  returns to the hint.
+- **Workspace symbols from a language server** (`lsp.workspace_symbols`)
+  are shown in the same panel; while the server that answered is not ready
+  the line reads "Language server NAME is starting…", "…is busy (TASK)…"
+  (a `$/progress` task in flight, such as indexing) or "…is not running…",
+  each ending "results may be incomplete" (`ui.lsp_not_ready_starting`,
+  `ui.lsp_not_ready_busy`, `ui.lsp_not_ready_failed`, every locale), from
+  `vix_lsp::Lsp::readiness`. The prompt says the same on the status line
+  when it opens, and an empty answer from a server that is not ready says so
+  next to "no symbols". The line is read each frame, so it goes away once the
+  server is ready.
+- Other static result lists (references, definitions, hierarchies) show the
+  hint.
+
+Tests: `tui/tests/authority_search.rs::every_index_surface_says_when_the_index_is_still_loading`
+(the index held incomplete, then complete) and
+`tui/tests/integration/lsp.rs::workspace_symbols_say_when_the_language_server_is_not_ready`
+(a mock server held starting, then indexing, then ready).
+
 ## Editable search results ("wgrep"-style, T211)
 
 **Alt+E** (or the `search.edit_results` command) turns the current hit list

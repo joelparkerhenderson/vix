@@ -2451,6 +2451,10 @@ pub struct App {
     /// The open palette is Search Everywhere (an unprefixed query searches
     /// files, commands and symbols together).
     pub(crate) palette_everywhere: bool,
+    /// The file whose language server answered the open workspace-symbol
+    /// results panel (T924): while that server is not ready the panel says
+    /// so. Set by `show_workspace_symbols`, cleared by any other LSP list.
+    pub(crate) lsp_symbols_from: Option<PathBuf>,
     /// Where Local History keeps snapshots; `None` uses the user's config
     /// directory (tests point it at a temporary directory).
     pub local_history_root: Option<PathBuf>,
@@ -3283,6 +3287,7 @@ impl App {
             code_action_intent: ide_parity::CodeActionIntent::default(),
             peek_pending: false,
             palette_everywhere: false,
+            lsp_symbols_from: None,
             local_history_root: None,
             hot_exit: hot_exit::HotExitState::default(),
             fhir_last: None,
@@ -4389,11 +4394,16 @@ impl App {
             "lsp.document_symbols" => self.request_document_symbols(),
             "lsp.signature_help" => self.lsp_signature_help(),
             "lsp.workspace_symbols" => {
-                if self.active_path().is_some_and(|p| self.lsp.handles(&p)) {
+                if let Some(path) = self.active_path().filter(|p| self.lsp.handles(p)) {
                     self.prompt = Some(Prompt::new(
                         PromptKind::WorkspaceSymbol,
                         t!("prompt.workspace_symbol").to_string(),
                     ));
+                    // A server still starting or indexing answers late or
+                    // short: say so before the query is typed (T924).
+                    if let Some(note) = self.lsp_readiness_notice(&path) {
+                        self.status = note;
+                    }
                 } else {
                     self.status = t!("status.lsp_inactive").to_string();
                 }
@@ -5761,12 +5771,35 @@ impl App {
                 )
             }
         };
-        // Reconstruct minimal LSP diagnostic objects overlapping the range.
-        let diags: Vec<serde_json::Value> = self
-            .lsp
-            .diagnostics_for(&path)
+        // The servers' own diagnostic objects overlapping the range (a server
+        // matches them against its own, T902); rebuilt from the parsed ones
+        // only when none were kept as sent.
+        let mut diags = self.lsp.diagnostic_context(&path, start.0, end.0);
+        if diags.is_empty() {
+            diags = self.rebuilt_diagnostic_context(&path, start.0, end.0);
+        }
+        let only = self.code_action_intent.only();
+        self.lsp.request_code_action_only(
+            &path,
+            start,
+            end,
+            &serde_json::Value::Array(diags),
+            only,
+        );
+    }
+
+    /// Minimal diagnostic objects for the lines `first..=last` of `path`,
+    /// rebuilt from the parsed diagnostics (range, severity, message).
+    fn rebuilt_diagnostic_context(
+        &self,
+        path: &Path,
+        first: u32,
+        last: u32,
+    ) -> Vec<serde_json::Value> {
+        self.lsp
+            .diagnostics_for(path)
             .iter()
-            .filter(|d| d.range.start.line <= end.0 && d.range.end.line >= start.0)
+            .filter(|d| d.range.start.line <= last && d.range.end.line >= first)
             .map(|d| {
                 serde_json::json!({
                     "range": {
@@ -5777,15 +5810,7 @@ impl App {
                     "message": d.message,
                 })
             })
-            .collect();
-        let only = self.code_action_intent.only();
-        self.lsp.request_code_action_only(
-            &path,
-            start,
-            end,
-            &serde_json::Value::Array(diags),
-            only,
-        );
+            .collect()
     }
 
     /// Handle a key for the code-action chooser: Up/Down move, Enter applies,
@@ -10556,7 +10581,8 @@ impl App {
             labels,
             typed: String::new(),
         });
-        self.focus = Focus::Editor;
+        // The focus moves to the editor only when a label is typed: Esc
+        // leaves it on the pane that had it (T925, spec/accessibility § 5).
     }
 
     /// Handle a key while jump-to-line mode is active. Returns `true` if consumed.
@@ -13340,8 +13366,14 @@ impl App {
                 (hit, Some(origin))
             })
             .collect();
+        let from = self.active_path();
+        let note = from.as_ref().and_then(|p| self.lsp_readiness_notice(p));
         if rows.is_empty() {
-            self.status = t!("status.no_symbols").to_string();
+            // An empty answer from a server that is not ready is not "none".
+            self.status = match note {
+                Some(note) => format!("{} {note}", t!("status.no_symbols")),
+                None => t!("status.no_symbols").to_string(),
+            };
             return;
         }
         rows.sort_by(|a, b| a.0.display.cmp(&b.0.display));
@@ -13350,6 +13382,7 @@ impl App {
         ps.title = Some(t!("ui.results_workspace_symbols").to_string());
         ps.status = t!("status.symbols_n", n = rows.len()).to_string();
         self.show_lsp_rows(ps, rows);
+        self.lsp_symbols_from = from;
     }
 
     /// Show LSP reference locations in the static-results panel (Enter jumps).

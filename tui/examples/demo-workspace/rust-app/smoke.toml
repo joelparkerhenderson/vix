@@ -1,0 +1,43 @@
+# What the language smoke expects from this fixture (T902, T903; see
+# tui/tests/fixtures/language-tools.toml for the pinned tools). People change
+# it when the fixture changes, never to make a run pass. A position is
+# file:line:column, 1-based, the column counted in characters as the status
+# line shows it; several sit after an emoji (two UTF-16 units, one character),
+# so a client that sends the wrong column fails them.
+language = "rust"
+language_id = "rust"
+extensions = ["rs"]
+
+[lsp]
+open = ["src/lib.rs", "tests/stats.rs"]
+# A diagnostic on this line means the server has analyzed the project.
+ready = "src/lib.rs:18"
+completion = { at = "tests/stats.rs:8:35", expect = ["words", "letters"] }
+hover = { at = "tests/stats.rs:8:35", expect = "The number of words." }
+definition = { at = "tests/stats.rs:8:35", expect = "src/lib.rs:9:9" }
+dependency_definition = { at = "src/lib.rs:16:38", expect = "core/src/str/mod.rs" }
+references = { at = "src/lib.rs:15:9", expect = ["src/lib.rs:15", "tests/stats.rs:4", "tests/stats.rs:8", "tests/stats.rs:10", "tests/stats.rs:15", "tests/stats.rs:16"] }
+quick_fix = { at = "src/lib.rs:18:9", diagnostic = "Letters", fix = "Rename to letters", expect = ["src/lib.rs:18:    let letters = lengths.iter().sum();", "src/lib.rs:21:        letters,"] }
+rename = { at = "src/lib.rs:15:9", to = "summary_of", expect = ["src/lib.rs:15:pub fn summary_of(text: &str) -> Summary {", "tests/stats.rs:4:use demo_app::{mean_length, summary_of};", "tests/stats.rs:8:    let words = summary_of(\"😀 ok\").words;"] }
+format = { line = "src/lib.rs:28", garbled = "    let words=u32::try_from( summary.words ).ok( )?;", expect = "    let words = u32::try_from(summary.words).ok()?;" }
+
+[run]
+# Programs the run needs (each must answer --version or version), a tasks.toml task, and
+# a line of its output.
+requires = ["cargo"]
+task = "run"
+output = "the: 3"
+test_command = "cargo test"
+tests = ["tests::counts_repeated_words", "counts_words_and_letters", "mean_length_of_no_words_is_none", "opt_in_failure"]
+failing = "opt_in_failure"
+failing_at = "tests/stats.rs:22"
+
+[debug]
+# A .vix/run.toml debug target, started with the pinned adapter.
+target = "demo-app"
+breakpoint = "src/main.rs:9"
+frame = "main"
+variable = "text"
+evaluate = { expression = "text", expect = "quick" }
+step_over = 11
+output = "the: 3"

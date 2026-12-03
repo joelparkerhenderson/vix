@@ -230,6 +230,10 @@ impl Browser {
                 // index.
                 self.list_sel = self.list_sel.min(sub_or(len, 2, 0));
             }
+            // Back to the workbench the list was opened from; opened with no
+            // connection (straight from the editor), there is no workbench
+            // to go back to, so leaving closes the browser (T925: one Esc).
+            KeyCode::Esc | KeyCode::Char('q') if self.conn.is_none() => return Outcome::Close,
             KeyCode::Esc | KeyCode::Char('q') => self.view = View::Workbench,
             _ => {}
         }
@@ -746,6 +750,20 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         dir
+    }
+
+    /// T925: a list opened with no connection has no workbench behind it,
+    /// so one Esc (or q) closes the browser.
+    #[test]
+    fn leaving_a_list_opened_without_a_connection_closes_the_browser() {
+        for leave in [KeyCode::Esc, KeyCode::Char('q')] {
+            for open in [Browser::open_history, Browser::open_saved] {
+                let mut b = Browser::new(Vec::new());
+                open(&mut b);
+                let out = b.handle_key(crate::test_support::key(leave), Pages::default());
+                assert_eq!(out, Outcome::Close);
+            }
+        }
     }
 
     #[test]

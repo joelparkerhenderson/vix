@@ -172,6 +172,10 @@ TUI), fitted to Vix's persistent sqlx session (`db::session`):
   `Enter` re-inserts an entry into the editor, `d` deletes it.
 - **Saved queries** (`Ctrl+B` to browse, `Ctrl+S` to save the statement at the
   cursor under a name) — persisted in `db_queries.toml`.
+- Both lists go back to the workbench on `Esc`/`q`; opened with no
+  connection (DB → Query History or Saved Queries straight from the editor),
+  there is no workbench behind them and `Esc` closes the browser (T925, one
+  Esc per overlay, [`spec/accessibility`](../../../spec/accessibility/index.md)).
 - **Write/DDL confirmation** — `is_write_statement` scans keywords outside
   strings/comments (so a CTE like `WITH … DELETE` is caught) and gates
   execution behind an `Enter/y` / `Esc/n` confirmation view, which shows every

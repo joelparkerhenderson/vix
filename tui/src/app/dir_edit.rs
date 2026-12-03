@@ -51,6 +51,19 @@ pub(crate) struct DirEditConfirm {
 }
 
 impl DirEditConfirm {
+    /// A confirmation with nothing to run, for tests that only open and
+    /// close the step (T925).
+    #[cfg(test)]
+    pub(crate) fn empty(dir_label: String) -> Self {
+        Self {
+            dir_label,
+            count: 0,
+            lines: Vec::new(),
+            scroll: 0,
+            steps: Vec::new(),
+        }
+    }
+
     /// The file operation each step amounts to (T623), one per step in order,
     /// with folder-ness read now (before a delete or rename changes it).
     pub(super) fn step_ops(&self, dir: &Path) -> Vec<(FileOp, FileOpItem)> {

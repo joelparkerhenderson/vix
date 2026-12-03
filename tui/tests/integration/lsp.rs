@@ -855,8 +855,8 @@ fn every_lsp_action_applies_a_mock_servers_reply() {
         at_x(&mut app);
         app.run_action(action);
         settle(&mut app);
-        let screen = draw_frame(&mut app, 120, 40);
         if let Some(text) = shows {
+            let screen = screen_showing(&mut app, text, timeout);
             assert!(screen.contains(text), "{action}: {screen}");
         }
         draw_frame(&mut app, 50, 16);
@@ -894,6 +894,21 @@ fn every_lsp_action_applies_a_mock_servers_reply() {
 
     app.lsp.shutdown();
     fs::remove_dir_all(&root).ok();
+}
+
+/// The screen once it shows `text`, or after `timeout`: a reply can take
+/// longer than a fixed settle on a loaded machine.
+#[cfg(feature = "lsp")]
+fn screen_showing(app: &mut App, text: &str, timeout: Duration) -> String {
+    let until = Instant::now() + timeout;
+    loop {
+        let screen = draw_frame(app, 120, 40);
+        if screen.contains(text) || Instant::now() >= until {
+            return screen;
+        }
+        app.poll_lsp();
+        std::thread::sleep(Duration::from_millis(10));
+    }
 }
 
 #[cfg(feature = "lsp")]
@@ -1142,4 +1157,276 @@ fn lsp_result_rows_convert_the_servers_position_encoding() {
         app.lsp.shutdown();
         fs::remove_dir_all(&root).ok();
     }
+}
+
+/// Answers `initialize`, publishes one diagnostic carrying `code`, `source`,
+/// `data` and `tags` for the opened file, and writes each
+/// `textDocument/codeAction` request's context to the file `argv[1]`.
+#[cfg(feature = "lsp")]
+const MOCK_CONTEXT_SERVER: &str = r"
+import json, os, sys
+
+log = sys.argv[1]
+
+def write(path, text):
+    with open(path + '.tmp', 'w') as f:
+        f.write(text)
+    os.replace(path + '.tmp', path)
+
+def read_msg():
+    length = None
+    while True:
+        line = sys.stdin.buffer.readline()
+        if not line:
+            return None
+        line = line.strip()
+        if not line:
+            break
+        if line.lower().startswith(b'content-length:'):
+            length = int(line.split(b':')[1])
+    return json.loads(sys.stdin.buffer.read(length))
+
+def send(obj):
+    data = json.dumps(obj).encode()
+    sys.stdout.buffer.write(b'Content-Length: %d\r\n\r\n' % len(data) + data)
+    sys.stdout.buffer.flush()
+
+while True:
+    msg = read_msg()
+    if msg is None:
+        break
+    method = msg.get('method')
+    mid = msg.get('id')
+    p = msg.get('params') or {}
+    if method == 'initialize':
+        write(log + '.init', json.dumps(p['capabilities']['textDocument']['codeAction']))
+        send({'jsonrpc': '2.0', 'id': mid, 'result': {'capabilities': {
+            'positionEncoding': 'utf-16', 'textDocumentSync': 1, 'codeActionProvider': True}}})
+    elif method == 'textDocument/didOpen':
+        send({'jsonrpc': '2.0', 'method': 'textDocument/publishDiagnostics', 'params': {
+            'uri': p['textDocument']['uri'], 'diagnostics': [
+                {'range': {'start': {'line': 1, 'character': 4}, 'end': {'line': 1, 'character': 9}},
+                 'severity': 2, 'message': 'self-assignment', 'source': 'assign',
+                 'code': 'default', 'data': {'fix': 7}, 'tags': [1]}]}})
+    elif method == 'textDocument/codeAction':
+        write(log, json.dumps(p['context']))
+        send({'jsonrpc': '2.0', 'id': mid, 'result': []})
+    elif method == 'shutdown':
+        send({'jsonrpc': '2.0', 'id': mid, 'result': None})
+    elif method == 'exit':
+        break
+    elif mid is not None:
+        send({'jsonrpc': '2.0', 'id': mid, 'result': None})
+";
+
+/// T902: a code-action request asks for literals and sends the diagnostics
+/// back as the server sent them, `code`, `source`, `data` and `tags`
+/// included; gopls matched nothing against a rebuilt one, and
+/// rust-analyzer answered nothing without literal support.
+#[test]
+#[cfg(feature = "lsp")]
+fn a_code_action_request_carries_the_servers_own_diagnostics() {
+    let has_python = std::process::Command::new("python3")
+        .arg("--version")
+        .output()
+        .is_ok_and(|o| o.status.success());
+    if !has_python {
+        eprintln!("python3 not available; skipping");
+        return;
+    }
+    let root = unique_dir("lsp-action-context");
+    let mock = root.join("mock_context.py");
+    fs::write(&mock, MOCK_CONTEXT_SERVER).unwrap();
+    let log = root.join("context.json");
+    let file = root.join("a.rs");
+    fs::write(&file, "fn main() {\n    x = x;\n}\n").unwrap();
+    let mut settings = Settings::default();
+    settings.lsp_servers.push(vix::settings::LspServer {
+        language_id: "rust".into(),
+        extensions: vec!["rs".into()],
+        command: vec![
+            "python3".into(),
+            mock.to_string_lossy().into_owned(),
+            log.to_string_lossy().into_owned(),
+        ],
+    });
+    let mut app = app_at_with(&root, settings);
+    app.open_initial(&file);
+    let timeout = Duration::from_secs(15);
+    wait_until(
+        &mut app,
+        App::poll_lsp,
+        |a| !a.lsp.diagnostics_for(&file).is_empty(),
+        timeout,
+    );
+    app.editor.active_tab_mut().unwrap().editor.set_cursor(16);
+    app.run_action("lsp.code_action");
+    wait_until(&mut app, App::poll_lsp, |_| log.is_file(), timeout);
+    let context: serde_json::Value =
+        serde_json::from_str(&fs::read_to_string(&log).unwrap()).unwrap();
+    let init: serde_json::Value =
+        serde_json::from_str(&fs::read_to_string(root.join("context.json.init")).unwrap()).unwrap();
+    app.lsp.shutdown();
+    fs::remove_dir_all(&root).ok();
+
+    let sent = &context["diagnostics"][0];
+    assert_eq!(sent["code"], "default", "{context}");
+    assert_eq!(sent["source"], "assign");
+    assert_eq!(sent["data"], serde_json::json!({"fix": 7}));
+    assert_eq!(sent["tags"], serde_json::json!([1]));
+    assert!(
+        init["codeActionLiteralSupport"]["codeActionKind"]["valueSet"]
+            .as_array()
+            .is_some_and(|kinds| kinds.contains(&serde_json::json!("quickfix"))),
+        "{init}"
+    );
+}
+
+/// T924: a mock language server that answers `initialize` only once the
+/// file `go` exists in its directory (argv[1]), so a test holds it
+/// starting; the first `workspace/symbol` reply comes with a `$/progress`
+/// task begun (it is still indexing), the second ends that task first.
+#[cfg(feature = "lsp")]
+const MOCK_SLOW_SERVER: &str = r"
+import sys, json, os, time
+
+GO = os.path.join(sys.argv[1], 'go')
+
+def read_msg():
+    headers = {}
+    while True:
+        line = sys.stdin.buffer.readline()
+        if not line:
+            return None
+        line = line.decode('ascii').strip()
+        if line == '':
+            break
+        k, _, v = line.partition(':')
+        headers[k.strip().lower()] = v.strip()
+    n = int(headers.get('content-length', '0'))
+    return json.loads(sys.stdin.buffer.read(n))
+
+def send(obj):
+    data = json.dumps(obj).encode('utf-8')
+    sys.stdout.buffer.write(b'Content-Length: %d\r\n\r\n' % len(data))
+    sys.stdout.buffer.write(data)
+    sys.stdout.buffer.flush()
+
+def progress(value):
+    send({'jsonrpc': '2.0', 'method': '$/progress',
+          'params': {'token': 'idx', 'value': value}})
+
+asked = 0
+while True:
+    msg = read_msg()
+    if msg is None:
+        break
+    method = msg.get('method')
+    mid = msg.get('id')
+    if method == 'initialize':
+        while not os.path.exists(GO):
+            time.sleep(0.02)
+        send({'jsonrpc': '2.0', 'id': mid, 'result': {'capabilities': {
+            'positionEncoding': 'utf-16', 'workspaceSymbolProvider': True}}})
+    elif method == 'workspace/symbol':
+        asked += 1
+        if asked == 1:
+            progress({'kind': 'begin', 'title': 'Indexing'})
+        else:
+            progress({'kind': 'end'})
+        uri = 'file://' + os.path.join(sys.argv[1], 'a.rs')
+        rng = {'start': {'line': 0, 'character': 3}, 'end': {'line': 0, 'character': 4}}
+        send({'jsonrpc': '2.0', 'id': mid, 'result': [
+            {'name': 'f', 'kind': 12, 'location': {'uri': uri, 'range': rng}}]})
+    elif method == 'shutdown':
+        send({'jsonrpc': '2.0', 'id': mid, 'result': None})
+    elif method == 'exit':
+        break
+";
+
+/// T924: workspace symbol search over a language server says on screen while
+/// that server is starting, then while it is still indexing (a `$/progress`
+/// task in flight), and stops saying so once the server is ready.
+#[test]
+#[cfg(feature = "lsp")]
+fn workspace_symbols_say_when_the_language_server_is_not_ready() {
+    let has_python = std::process::Command::new("python3")
+        .arg("--version")
+        .output()
+        .is_ok_and(|o| o.status.success());
+    if !has_python {
+        eprintln!("python3 not available; skipping");
+        return;
+    }
+    let root = unique_dir("lsp-readiness");
+    let go = root.join("go");
+    let _ = fs::remove_file(&go);
+    let mock = root.join("mock_slow.py");
+    fs::write(&mock, MOCK_SLOW_SERVER).unwrap();
+    let file = root.join("a.rs");
+    fs::write(&file, "fn f() {}\n").unwrap();
+    let mut settings = Settings::default();
+    settings.lsp_servers.push(crate::settings::LspServer {
+        language_id: "rust".into(),
+        extensions: vec!["rs".into()],
+        command: vec![
+            "python3".into(),
+            mock.to_string_lossy().into_owned(),
+            root.to_string_lossy().into_owned(),
+        ],
+    });
+    let mut app = app_at_with(&root, settings);
+    app.open_initial(&file);
+    app.poll_lsp(); // spawns the server; it waits for `go` to initialize
+    // The panel's own notice, not the status line's last message.
+    let screen = |app: &mut App| {
+        app.status.clear();
+        let mut term = ratatui::Terminal::new(ratatui::backend::TestBackend::new(120, 30)).unwrap();
+        term.draw(|f| crate::ui::draw(app, f)).unwrap();
+        term.backend()
+            .buffer()
+            .content()
+            .iter()
+            .map(ratatui::buffer::Cell::symbol)
+            .collect::<String>()
+    };
+    let ask = |app: &mut App| {
+        app.run_action("lsp.workspace_symbols");
+        let status = app.status.clone();
+        app.on_key(KeyEvent::new(KeyCode::Char('f'), KeyModifiers::NONE));
+        app.on_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE));
+        status
+    };
+
+    // Starting: the prompt says so before the query is typed.
+    let status = ask(&mut app);
+    assert!(status.contains("is starting"), "{status}");
+
+    // Ready to answer, but still indexing: the result list says so.
+    fs::write(&go, "").unwrap();
+    let timeout = Duration::from_secs(15);
+    wait_until(
+        &mut app,
+        App::poll_lsp,
+        |a| a.workspace_search.is_some(),
+        timeout,
+    );
+    let shown = screen(&mut app);
+    assert!(shown.contains("is busy (Indexing)"), "{shown}");
+
+    // The second answer comes after the task ended: no notice.
+    app.on_key(KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE));
+    assert!(app.workspace_search.is_none());
+    let status = ask(&mut app);
+    assert!(!status.contains("is starting"), "{status}");
+    wait_until(
+        &mut app,
+        App::poll_lsp,
+        |a| a.workspace_search.is_some() && a.lsp.readiness(&file) == crate::lsp::Readiness::Ready,
+        timeout,
+    );
+    let shown = screen(&mut app);
+    assert!(!shown.contains("is busy"), "{shown}");
+    assert!(!shown.contains("is starting"), "{shown}");
+    let _ = fs::remove_dir_all(&root);
 }

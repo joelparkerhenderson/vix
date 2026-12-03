@@ -1,0 +1,10 @@
+# Named tasks for Tools -> Tasks... when this directory is the workspace
+# (the language smoke opens it so; crates/vix-tasks/spec/index.md).
+
+[[task]]
+name = "run"
+command = "node src/main.ts"
+
+[[task]]
+name = "test"
+command = "node --test --test-reporter=spec test/"
