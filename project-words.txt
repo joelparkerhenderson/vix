@@ -1037,3 +1037,4 @@ outsidein
 gitindex
 hardlinks
 termflake
+imageprobe
