@@ -56,13 +56,18 @@ impl App {
     /// overlay. What runs comes from the workspace authority (T716).
     pub(super) fn open_new_terminal(&mut self) {
         let (rows, cols) = self.terminal_start_size();
-        let shell = std::env::var("SHELL").unwrap_or_else(|_| {
-            if cfg!(windows) {
-                "cmd.exe".to_string()
-            } else {
-                "/bin/sh".to_string()
-            }
-        });
+        // `terminal_shell` is set only by the integration tests (T934).
+        let shell = self
+            .terminal_shell
+            .clone()
+            .or_else(|| std::env::var("SHELL").ok())
+            .unwrap_or_else(|| {
+                if cfg!(windows) {
+                    "cmd.exe".to_string()
+                } else {
+                    "/bin/sh".to_string()
+                }
+            });
         // T716: the authority says what runs on the local PTY — the shell
         // itself here, `ssh -t` into the remote workspace for SSH. An
         // untrusted remote workspace (T714) gets a shell in the remote home

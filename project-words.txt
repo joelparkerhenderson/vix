@@ -1036,3 +1036,4 @@ smaps
 outsidein
 gitindex
 hardlinks
+termflake

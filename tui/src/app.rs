@@ -2720,6 +2720,15 @@ pub struct App {
     /// [`App::with_session_path`] to keep a run's session out of it (tests,
     /// embedders) — same shape as [`App::settings_path`].
     pub(crate) session_path: Option<PathBuf>,
+    /// The program a new integrated terminal runs in place of `$SHELL`
+    /// (T934). `None`, as always outside tests, runs the user's shell; the
+    /// integration tests set `/bin/sh`, so no terminal test runs the
+    /// developer's own shell and its start-up files.
+    #[cfg_attr(
+        all(not(feature = "terminal"), not(test)),
+        expect(dead_code, reason = "only the integrated terminal reads it")
+    )]
+    pub(crate) terminal_shell: Option<String>,
     /// Which pane has focus.
     pub focus: Focus,
     /// Which UI surfaces are currently shown (T149 — see [`Visible`]).
@@ -3443,6 +3452,7 @@ impl App {
             settings,
             settings_path: None,
             session_path: None,
+            terminal_shell: None,
             file_index: Vec::new(),
             file_index_state: file_index::FileIndexState::Complete,
             file_index_folders: Vec::new(),

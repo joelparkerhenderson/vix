@@ -11781,6 +11781,44 @@ What the outside-in comparison (T900) found while measuring.
   passes (0 of 150). Not measured on the 7,450-file repository of T900,
   which is not in this repository. [Git spec](crates/vix-git/spec/index.md#the-racily-clean-index-of-a-fresh-clone-t933).)
 
+## Run FLAKE — gate flakes (2026-12-03)
+
+Tests that failed a full gate and passed alone; each is hunted to its cause
+(spec/test "Flaky tests"), never retried.
+
+- [x] **T934 — Terminal restart test times out under load.**
+  `integration::terminals::an_exited_terminal_restarts_in_place_keeping_its_transcript`
+  failed in a full gate at load ~28 with "timed out after 10s waiting for the
+  condition" (`wait_until` in `tui/tests/integration/common.rs`); run alone
+  8 times it passed in 1.4–4.97 s and once 10.75 s. Acceptance: find what
+  the condition waits for and why it is slow or racy (a PTY read, a fixed
+  sleep, the real user's shell start-up, a lost exit notification), fix the
+  cause rather than raise the timeout (or show the time is honest work under
+  load and document it), and prove it with a stress loop under load, with
+  counts before and after. (Done, branch `task/termflake`: timing each step
+  under load put all of it in the first wait, for the answer to the first
+  command typed into a fresh terminal (and the second, after the restart,
+  started the same shell again); each wait for the exit took 0.05–0.2 s. The tests' terminals ran the developer's `$SHELL`, an
+  interactive `zsh` that reads every start-up file (here a framework,
+  language-manager hooks, completion setup) and writes the developer's
+  history on exit; that start-up took 0.9–3.5 s at load 50 and over 10 s at
+  load 60–180, in all six terminal tests, and the tests' commands were in
+  the maintainer's `~/.zsh_history`. Not Vix's work, so not honest time
+  for the test. Fix: `App::terminal_shell` (`pub(crate)`, `None` outside
+  tests) wins over `$SHELL` in `open_new_terminal`, and `common.rs`'s
+  `app_at`/`app_with`/`app_at_with` set it to `/bin/sh` on Unix
+  (`test_shell`); new test `a_test_terminal_runs_bin_sh_not_the_developers_shell`.
+  Vix's own restart path (spawn first, then kill and reap under the
+  watcher's lock, T884) showed no slow or racy step. Counts, whole
+  `integration::terminals::` module per run, a `--release` build of
+  `vix-tui` looping beside it: 8 copies at a time, 80 runs, load 43–178:
+  29 failed before (this test in 4, the other five tests too, every one at
+  the first command's wait); 80 of 80 passed after (load 55–66) and 160 of
+  160 with 16 copies at a time (load 38–42). Old and new binaries side by side, 12 copies
+  of each at a time plus 24 busy loops (load 160–307): before 63 of 120
+  runs failed (this test 32), slowest run 19.7 s; after 0 of 120, slowest
+  1.4 s. [Test spec](spec/test/index.md#flaky-tests).)
+
 ## Ideas backlog (unscoped)
 
 Bigger or more speculative than the tasks above — not yet sized, not yet
@@ -12078,6 +12116,8 @@ CI-discovered rounds to get genuinely right on Windows).
 
 29. **Run BENCH (findings from T900):** T932 and T933 are done; the hot-exit
     recovery offer's quit key waits for the maintainer.
+
+30. **Run FLAKE (gate flakes, 2026-12-03):** T934 is done.
 
 When a task is finished: check its box here, note the branch/merge commit,
 and record anything learned that changes later tasks.

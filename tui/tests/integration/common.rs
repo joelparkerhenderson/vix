@@ -95,7 +95,20 @@ pub(crate) fn app_at(root: &Path) -> App {
     let mut app = App::new(root.to_path_buf(), Settings::default())
         .with_session_path(isolated_session_path());
     app.layout.editor = Rect::new(0, 0, 80, 24);
+    app.terminal_shell = test_shell();
     app
+}
+
+/// The shell a test's integrated terminal runs (T934): `/bin/sh` on Unix,
+/// never the developer's `$SHELL`. An interactive `zsh` or `bash` reads the
+/// developer's start-up files (a framework, language-manager hooks,
+/// each a process of its own) and writes their history file when it exits, so under load a terminal test waited seconds for work that was
+/// neither Vix's nor the test's, and failed on its 10 s bound in a gate; it
+/// also left the tests' commands in the developer's history. An
+/// interactive `/bin/sh` reads no start-up file unless `ENV` names one.
+/// `None` on Windows, where the terminal runs `cmd.exe`.
+pub(crate) fn test_shell() -> Option<String> {
+    cfg!(unix).then(|| "/bin/sh".to_string())
 }
 
 pub(crate) fn unique_dir(tag: &str) -> PathBuf {
@@ -179,6 +192,7 @@ pub(crate) fn app_with(settings: Settings) -> App {
     let mut app =
         App::new(Path::new(".").to_path_buf(), settings).with_session_path(isolated_session_path());
     app.layout.editor = Rect::new(0, 0, 80, 24);
+    app.terminal_shell = test_shell();
     app
 }
 
@@ -192,6 +206,7 @@ pub(crate) fn app_with(settings: Settings) -> App {
 pub(crate) fn app_at_with(root: &Path, settings: Settings) -> App {
     let mut app = App::new(root.to_path_buf(), settings).with_session_path(isolated_session_path());
     app.layout.editor = Rect::new(0, 0, 80, 24);
+    app.terminal_shell = test_shell();
     app
 }
 
