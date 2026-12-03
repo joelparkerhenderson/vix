@@ -2680,6 +2680,9 @@ pub struct App {
     format_save_pending: Option<PathBuf>,
     /// Throttle anchor for interval auto-save; `None` until the first tick.
     last_auto_save: Option<std::time::Instant>,
+    /// Bumped by background answers the frame stamp cannot see otherwise
+    /// ([`App::request_frame`], T893).
+    frame_requests: u64,
     /// `(tab, revision, cursor, top line, rows)` the word-occurrence
     /// highlight was last built for: the marks depend on the viewport too
     /// (T852), so scrolling rebuilds them.
@@ -3391,6 +3394,7 @@ impl App {
             last_disk_poll: None,
             format_save_pending: None,
             last_auto_save: None,
+            frame_requests: 0,
             word_highlight_key: None,
             backlinks_follow_key: None,
             spell_key: None,
@@ -6489,6 +6493,7 @@ impl App {
         }
         for event in self.dap.poll() {
             self.apply_dap_event(event);
+            self.request_frame();
         }
     }
 
@@ -8470,9 +8475,11 @@ impl App {
         self.poll_semantic_tokens();
         for event in self.lsp.poll() {
             self.handle_lsp_event(event);
+            self.request_frame();
         }
         for reply in self.lsp.take_edit_replies() {
             self.apply_edit_reply(reply);
+            self.request_frame();
         }
         // Rebuild the active editor's diagnostic underlines every tick so they
         // stay correct across new publishes and tab switches alike (cheap — it

@@ -825,7 +825,9 @@ stacks of a release build with debug symbols) and `sample`:
   three seconds.
 - **Every frame** copied the whole buffer to find the longest line (for the
   horizontal scrollbar): ~1.8 GB of allocations in three seconds, and the
-  whole of the 7.5% idle CPU (draws happen every 500 ms with no input). Now
+  whole of the 7.5% idle CPU (draws happened every 500 ms with no input; since T893 an idle
+  wake draws only when something shown changed, App spec "Drawing only when
+  something changed"). Now
   cached on the buffer's revision and scanned in place.
 - **Opening** read the file into a doubling `Vec` (~264 MB allocated), then
   built the rope from it; now plain UTF-8 streams into the rope in 64 KiB
