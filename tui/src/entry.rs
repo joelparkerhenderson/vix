@@ -27,6 +27,7 @@ use crossterm::{execute, queue};
 
 use crate::app::{App, AppFlags};
 use crate::cli::Cli;
+use crate::frame_signal::{self, FrameSignal};
 use crate::profile::{Phase, Profiler};
 use crate::settings::{Settings, TerminalCursor};
 use crate::stall::StallWatch;
@@ -318,9 +319,13 @@ pub fn run() -> io::Result<()> {
     // however long that refresh takes (T122). `App::start` began that
     // refresh on a worker thread; `App::tick` installs it, so the branch
     // and change gutter appear a frame or two later (T830).
+    // The end-to-end tests' frame signal (T928), opened before the first
+    // frame so that frame is signalled too.
+    let mut signal = FrameSignal::from_env();
     let _ = draw(&mut terminal, &mut app);
+    frame_signal::frame_drawn(&mut signal);
     let mut profiler = Profiler::from_env();
-    let result = event_loop(&mut terminal, &mut app, profiler.as_mut());
+    let result = event_loop(&mut terminal, &mut app, profiler.as_mut(), &mut signal);
     disable_extra_terminal_modes();
     ratatui::restore();
     finish_profiler(profiler.as_ref());
@@ -474,6 +479,7 @@ fn event_loop(
     terminal: &mut ratatui::DefaultTerminal,
     app: &mut App,
     mut profiler: Option<&mut Profiler>,
+    signal: &mut Option<FrameSignal>,
 ) -> io::Result<()> {
     // The cursor mode the terminal was last set up for, so a change made
     // from View → Accessibility (or a reloaded config) applies at once.
@@ -493,6 +499,7 @@ fn event_loop(
         record_phase(&mut profiler, Phase::Draw, took);
         watch.drawn(took);
         record_frame_drawn(&mut profiler);
+        frame_signal::frame_drawn(signal);
         record_stall(app, &mut watch);
         if app.flags.contains(AppFlags::SHOULD_QUIT) {
             return Ok(());
@@ -510,6 +517,9 @@ fn event_loop(
             // the wheel. Bounded, so a flood of input still lets frames out.
             let mut handled = 0_usize;
             while let Some(event) = next.take() {
+                if let Some(s) = signal.as_mut() {
+                    s.event_read(&event);
+                }
                 dispatch_profiled_event(app, event, &mut profiler, &mut watch);
                 handled = handled.saturating_add(1);
                 if handled < MAX_EVENTS_PER_FRAME

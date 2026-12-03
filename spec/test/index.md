@@ -17,7 +17,7 @@ no sleeps, no screen scraping.
 | **Repo invariants** | `tui/tests/i18n_keys.rs`, `tui/tests/code_lints.rs`, `tui/tests/spawn_sites.rs`, `tui/tests/blocking_calls.rs`, `tui/tests/secret_scan.rs` | Facts about the repository itself — every `t!` key exists, every call fills exactly the `%{name}` placeholders its string declares, every catalog entry has an `en` fallback | `cargo test` |
 | **Action sweep** | `tui/tests/action_sweep.rs` | Every action id the dispatch scan finds (`vix_action_catalog::dispatch_scan`) runs once on a fresh `App`, its frame drawn wide and narrow, then any prompt it opened answered (`sweep`, Enter), then poked (hover, click and scroll over a grid of points, the navigation keys), then Enter on whatever is highlighted and Esc pressed twice — no panic, no hang. Runs in a sandbox like the chaos monkey (a `PATH` holding only a link to `git` and a fake `docker` that prints canned JSON listings with shell built-ins, a throwaway `HOME` and git config, no `SHELL`) over a workspace that is a throwaway repository with history, a branch, a stash and a change but no remote, re-executing its own test binary, killed after 10 minutes with the action it was on named. It is the cheapest way to draw every overlay under test and coverage | `cargo test` |
 | **Keymap sweep** | `tui/tests/action_sweep.rs` | Every keymap (`vix_keymap_model::KEYMAPS`) fed `C-x` and `C-c` with each letter (plain and Ctrl), the Space leader with each letter, plain letters in normal mode and a few Vim `:` commands, drawing after each; same sandbox, a fresh `App` after a quit | `cargo test` |
-| **End to end** | `tui/tests/e2e_tmux.rs` | The real `vix` binary in a real terminal: a detached tmux session on a private server socket (`tmux -L`, never a person's own sessions), a throwaway `HOME`, keys sent with `send-keys` and the screen read with `capture-pane`. Covers what in-process tests cannot: terminal setup, the event loop, input decoding, teardown and the command line. Skipped without tmux; Unix only | `cargo test` |
+| **End to end** | `tui/tests/e2e_tmux.rs` | The real `vix` binary in a real terminal: a detached tmux session on a private server socket (`tmux -L`, never a person's own sessions), a throwaway `HOME`, keys sent with `send-keys` and the screen read with `capture-pane`. Every wait is on Vix's frame signal, never on time (see [End-to-end tests wait on a signal](#end-to-end-tests-wait-on-a-signal-t928)). Covers what in-process tests cannot: terminal setup, the event loop, input decoding, teardown and the command line. Skipped without tmux; Unix only | `cargo test` |
 | **Smoke** | `tui/tests/db_smoke.rs`, `tui/tests/lsp_smoke.rs` | Subsystems with an external dependency, skipped when it is absent | `cargo test` |
 | **Language smoke** | `tui/tests/integration/lang_smoke.rs`, `tui/tests/fixtures/language-tools.toml` | Real language servers and debug adapters, pinned, against the demo workspace's apps: completion, hover, definition, references, a quick fix, rename, format, run, tests, rerun failed, breakpoints, frames, variables, evaluate, step, resume (T902, T903; [`crates/vix-lsp/spec`](../../crates/vix-lsp/spec/index.md), [`crates/vix-dap/spec`](../../crates/vix-dap/spec/index.md)). Ignored; a missing or differently versioned tool is a `SKIP` line | `scripts/language-smoke` |
 | **Fuzz** | `fuzz/fuzz_targets/` | Parsers and text transforms against input nobody thought of | `cargo +nightly fuzz run <target>` |
@@ -54,6 +54,42 @@ each area gets its own file — `catalog.rs`, `db.rs`, `editing.rs`, `find.rs`,
 small diff and `cargo test -p vix-tui --lib integration::<area>::` targets
 just that slice. The split is by rough topic, not a strict taxonomy; a test that doesn't
 obviously belong anywhere lands in `editing.rs`, the catch-all.
+
+### End-to-end tests wait on a signal (T928)
+
+An end-to-end test never sleeps and never polls the screen on a timer. With
+`VIX_TEST_FRAME_FILE` set to a path, `vix` opens it for appending before its
+first frame and writes `frame <frames drawn> keys <key presses read>` after
+every frame (`vix::frame_signal`; nothing happens when the variable is unset).
+`tui/tests/e2e_tmux.rs` points it at a named pipe that a thread of the test
+reads, so a wait is a blocking receive bounded by a deadline:
+
+- **A key is read before the next is sent.** `Session::keys` and
+  `Session::type_text` count the key presses they send and wait for a frame
+  line whose `keys` has reached that count: that frame was drawn with every
+  key handled (a save on `Ctrl+S` is on disk by then). So an `Escape` is
+  never read together with the key after it, which decodes as one
+  Alt-modified key, and one `Ctrl+Q` quits.
+- **The screen is looked at after each frame.** `Session::wait_until` and
+  `Session::wait_for` read the screen, and if it is not yet right wait for
+  the next frame line, since tmux may show a frame a moment after Vix signals
+  it and an idle Vix draws twice a second.
+- **The end of the pipe is the exit.** `Session::wait_exit` waits for Vix to
+  close the pipe, which it does when it exits.
+- **One watchdog.** An image named on the command line leaves the graphics
+  query's reader thread blocked on the terminal (tmux with no outer terminal
+  never answers it), and it takes the next read of input. When it takes a key
+  Vix has been woken for, Vix waits for input that is gone and draws nothing.
+  `Session::press_past_probe`, used only by
+  `e2e_tmux::an_image_on_the_command_line_leaves_the_keyboard_working`,
+  sends such a key again after three frames without it or 5 s without any
+  frame. No test pauses for a fixed time.
+
+**Make it fail first.** A new end-to-end test is first run with the action it
+tests removed (the key not sent, the arm not run) and seen to fail; only then
+is it kept. A test that passes without its action proves nothing. For T928
+itself, `e2e_tmux::screen_reader_mode_from_the_palette_is_confirmed` without
+its `Enter` fails on its wait for "Screen-reader mode on".
 
 ## Writing an integration test
 
@@ -744,6 +780,9 @@ process before the test bound it again (`vix-db`). Each was fixed in the test,
 by handling what it had assumed could not happen (resending `C-q` until Vix
 exits, dropping `cat`'s copy before comparing, changing the file until the
 change is seen, accepting one rebind in five tries), not by rerunning it.
+Since T928 the end-to-end tests go further: they send no key until Vix has
+read the last one, so the Esc-and-`C-q` race cannot happen and `C-q` is sent
+once ([End-to-end tests wait on a signal](#end-to-end-tests-wait-on-a-signal-t928)).
 Two more, from the gate at load 23 to 40 on 2026-12-01, had the same shapes.
 The fake ACP agent killed or released a command a fixed 0.5 s after starting
 it, before a loaded Python had printed its first line, so the "killed terminal
