@@ -1038,4 +1038,10 @@ gitindex
 hardlinks
 termflake
 imageprobe
+addrs
+sendto
+sendmsg
+tunap
+nonetwork
+EINPROGRESS
 drawchanged

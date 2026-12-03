@@ -68,6 +68,8 @@ pub(crate) mod geo;
 #[cfg(all(unix, feature = "image"))]
 pub(crate) mod graphics_probe;
 pub mod mcp;
+#[cfg(feature = "network-canary")]
+mod network_canary;
 pub mod profile;
 pub mod remote;
 pub mod stall;

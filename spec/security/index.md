@@ -107,6 +107,69 @@ it adds no step the release process does not already have.
   audit is a maintainer task, run by hand; its result is a dated line in the
   checklist's log.
 
+## No network without the user (T891)
+
+Vix opens no network connection, resolves no host name and listens on no
+socket until the user starts a feature that does; it has no telemetry and no
+update check (`SECURITY.md`, "Network"). Two checks keep that true, from
+the [VSRustium lessons](../lessons/vsrustium/index.md) (lesson 6):
+
+- **Every network site is listed.** `tui/tests/network_sites.rs` reads
+  every Rust file of `tui/src` and each member's `src` in the `crates`,
+  `gui` and `matrix` workspaces and fails on a file that can open a
+  socket, resolve a name or use a network client (`TcpStream::connect`,
+  `TcpListener::bind`, `UdpSocket::bind`, `ureq`, an `sqlx`
+  `connect`, `zeromq`, `matrix_sdk`, `reqwest`, `tokio::net`,
+  `to_socket_addrs`) and is not in its `ALLOWED` table, which gives each
+  site what it connects to and the user action that starts it: the AI
+  provider (an `ai.*` command), the HTTP and FHIR client
+  (`tools.http_send`, `tools.http_fhir_request`), the database drivers and
+  their SSH tunnel's loopback port (connecting a configured connection),
+  HL7 (`tools.hl7_send`), IRC (`im.connect`), Cowork (`cowork.host`,
+  `cowork.join`), Jupyter's loopback ports (`jupyter.start`) and the
+  Matrix helper (connecting a Matrix account). Comments and `#[cfg(test)]`
+  modules (inline, or a file declared as one, `#[path]` included) are
+  skipped. A listed file that no longer opens anything fails too, so the
+  list stays honest. Sites that reach the network through a child process
+  (`ssh` for remote folders and tunnels, `git` and `jj` remotes, ACP
+  agents, `kubectl`, container engines, `az`, the browser for a link) are
+  spawn sites, guarded by `tui/tests/spawn_sites.rs`; its
+  `THROUGH_A_PROCESS` table names each with its trigger and fails when one
+  is missing from the spawn-site list. `vix --mcp` speaks MCP over stdio
+  and opens no socket. A self-test runs the scanner on files in memory (a
+  planted connection is found; a comment and a test module are not).
+- **An idle session makes no request, measured from the outside.**
+  `scripts/network-capture` (opt-in, run by hand) builds `vix` (or takes
+  `--vix`), starts it in a 120 × 40 pseudo-terminal on a throwaway `HOME`
+  and XDG directories, in a small git workspace, types nothing for
+  `--seconds` (default 600), then quits it, and watches every process of
+  the launched tree (the T887 sampler follows each fork): on macOS with
+  `nettop` (every flow of every process once a second, kept for the tree's
+  process ids), on Linux with `strace -f -e trace=connect,sendto,sendmsg,bind`
+  (every attempt, failed ones included), or `ss -tunap` polled every 0.5 s
+  when `strace` is missing or not allowed. It passes (exit 0) when no
+  process of the tree connected to, sent to or listened on a non-loopback
+  address, fails (exit 1) listing each attempt with its process, protocol,
+  addresses and state, and gives no verdict (exit 2) when it cannot observe
+  or `vix` exits early. Its limits: `nettop` and `ss` sample, so a
+  connection opened and closed between two samples can be missed, and on
+  macOS a host name lookup goes through `mDNSResponder`, outside the tree;
+  `strace` sees every system call. `scripts/test-network-capture` runs its
+  parsers and the loopback rule on canned `nettop`, `strace` and `ss`
+  output in the `push` tier of `scripts/check` and in CI's
+  `scripts-tests` job; the capture itself times nothing and never runs in
+  the gate.
+
+**Shown to fail.** The test-only `network-canary` feature
+(`tui/src/network_canary.rs`, in no umbrella or release build) makes
+`vix` try to connect to `192.0.2.1:9` (TEST-NET-1, never routed) two
+seconds after start-up. With it, `network_sites.rs` counts the canary's
+file as unlisted and fails
+(`cargo test -p vix-tui --test main --features network-canary network_sites`),
+and `scripts/network-capture --canary` reports the attempt and exits 1.
+
+**Result**: measured 2026-12-03 on macOS 27.2.1, Apple M4 Max, 1-minute load 23–31, a debug build of this change: `scripts/network-capture` with the default 600 s saw 8 processes in the tree (`vix` and the `git` processes it started) and no socket of any kind: pass, exit 0. `scripts/network-capture --canary --seconds 30` saw one `SynSent` flow from `vix` to `192.0.2.1:9`: fail, exit 1. On Linux (Debian 12 in the `vix-check-linux` container under Podman, `strace` observer), the same 600 s saw 9 processes and no connect, send or bind beyond loopback: pass, exit 0; `--canary --seconds 30` saw `connect` to `192.0.2.1:9` (`EINPROGRESS`): fail, exit 1. The `ss` fallback has run only on canned output.
+
 ## See also
 
 - [`spec/ci`](../ci/index.md): `cargo deny`, the mutation-testing run.
