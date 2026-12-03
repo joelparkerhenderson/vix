@@ -36,6 +36,8 @@
 // The `process`-gated runners are re-exported only when that feature is on,
 // leaving the pure parsers usable without spawning `git`.
 mod codeowners;
+#[cfg(feature = "process")]
+mod index_refresh;
 mod rebase;
 mod scope;
 mod stash;
@@ -46,6 +48,11 @@ pub use codeowners::repo_toplevel;
 pub use codeowners::{
     CODEOWNERS_LOCATIONS, CodeOwners, MAX_CODEOWNERS_BYTES, OwnerMatch, OwnerRule, OwnerSection,
     codeowners_location,
+};
+#[cfg(feature = "process")]
+pub use index_refresh::{
+    IndexRefresh, REFRESH_MIN_RACY_BYTES, REFRESH_MIN_RACY_ENTRIES, RacyEntries, racy_entries,
+    refresh_racy_index,
 };
 pub use rebase::{
     RebaseAction, RebasePlan, RebaseTodo, TodoCommit, TodoItem, TodoProblem, check_todo,
@@ -1009,6 +1016,7 @@ pub fn branch(dir: &Path) -> Option<String> {
 /// Whether the working tree has any staged or unstaged changes (incl. untracked).
 #[must_use]
 pub fn is_dirty(dir: &Path) -> bool {
+    index_refresh::refresh_index_once(dir);
     git_stdout(dir, &["status", "--porcelain"]).is_some_and(|s| !s.is_empty())
 }
 
@@ -1016,6 +1024,9 @@ pub fn is_dirty(dir: &Path) -> bool {
 /// The changed files reported by `git status --porcelain`.
 #[must_use]
 pub fn status(dir: &Path) -> Vec<FileStatus> {
+    // T933: a racily clean index (a fresh clone) is refreshed once, so this
+    // and every later status stop re-hashing it.
+    index_refresh::refresh_index_once(dir);
     let mut rows = git_stdout(dir, &["status", "--porcelain"]).map_or_default(|s| parse_status(&s));
     // Porcelain paths are always repository-root-relative; callers work
     // relative to `dir` (T650).
