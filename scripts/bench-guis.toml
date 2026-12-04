@@ -11,8 +11,8 @@
 #
 #     (cd gui && cargo build --release -p vix-egui -p vix-gpui)
 #
-# Neither front end prints a version without opening a window, so their
-# version is this checkout's commit. VS Code runs with a throwaway
+# Each front end prints its version and exits without opening a window
+# (T942), so its version is asked like any other app's. VS Code runs with a throwaway
 # --user-data-dir and --extensions-dir under its fresh HOME, which makes it an
 # instance of its own beside any VS Code already open (VS Code's single
 # instance lock lives in the user data directory), with its AI features off
@@ -26,7 +26,7 @@
 name = "vix-egui"
 kind = "gui"
 command = ["{vix_egui}", "{file}"]
-version = ["git", "-C", "{repo}", "log", "-1", "--format=vix-egui, release build of %h (%cs)"]
+version = ["{vix_egui}", "--version"]
 marker = "{project_name}"
 quit = { signal = "TERM" }
 
@@ -34,7 +34,7 @@ quit = { signal = "TERM" }
 name = "vix-gpui"
 kind = "gui"
 command = ["{vix_gpui}", "{file}"]
-version = ["git", "-C", "{repo}", "log", "-1", "--format=vix-gpui, release build of %h (%cs)"]
+version = ["{vix_gpui}", "--version"]
 marker = "{project_name}"
 quit = { signal = "TERM" }
 

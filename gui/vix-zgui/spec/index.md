@@ -243,7 +243,7 @@ in place of the screenshot, and a crash hook, which it does not install.
   a hand-written `Formula/vix-zgui.rb` that compiled the crates.io crate;
   the release removes it, because a formula of the same name would shadow
   the cask. `vix-zgui --version` still answers before loading settings or
-  opening a window.
+  opening a window, as every front end's does (T942, [GUI spec](../../spec/index.md#behavior-every-front-end-implements)).
 - **Linux packages** (T882): the release's `.deb`, `.rpm` and Arch
   packages of `vix-zgui`, x86_64 and aarch64, built by the Linux-packages
   workflow on `ubuntu-22.04`/`ubuntu-22.04-arm` (glibc 2.35). They depend

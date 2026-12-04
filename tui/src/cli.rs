@@ -65,7 +65,7 @@ pub struct Cli {
 
     /// Print the version and exit. Combine with `--json` for a
     /// machine-readable form.
-    #[arg(long)]
+    #[arg(short = 'V', long)]
     pub version: bool,
 
     /// With `--version`, print `{"name", "version"}` as JSON instead of
@@ -184,6 +184,32 @@ pub fn parse() -> (Cli, Option<std::path::PathBuf>) {
 }
 
 impl Cli {
+    /// What `--version` (`-V`) prints for the program `name` at `version`,
+    /// or `None` when it was not asked for: `<name> <version>`, or with
+    /// `--json` `{"name":…,"version":…,"capabilities":[…]}`, the optional
+    /// areas compiled into this build's App
+    /// ([`crate::capability::enabled_names`]).
+    ///
+    /// The terminal binary (`vix`) and every desktop GUI (`vix-egui`, …)
+    /// print this one text with their own name and exit with status 0 before
+    /// loading settings or opening a terminal or a window (T942).
+    #[must_use]
+    pub fn version_text(&self, name: &str, version: &str) -> Option<String> {
+        if !self.version {
+            return None;
+        }
+        Some(if self.json {
+            let capabilities = crate::capability::enabled_names()
+                .iter()
+                .map(|c| format!("\"{c}\""))
+                .collect::<Vec<_>>()
+                .join(",");
+            format!(r#"{{"name":"{name}","version":"{version}","capabilities":[{capabilities}]}}"#)
+        } else {
+            format!("{name} {version}")
+        })
+    }
+
     /// When the only path given is an existing folder, take it out of
     /// [`Cli::files`] and return it, canonicalized, to be the workspace root:
     /// `vix ~/src/app` opens that project, as other editors do, rather than
@@ -221,6 +247,40 @@ impl Cli {
         let mut cli = self.clone();
         cli.take_workspace_dir();
         cli
+    }
+}
+
+#[cfg(test)]
+mod version_text_tests {
+    use super::Cli;
+    use clap::Parser as _;
+
+    #[test]
+    fn version_text_names_the_program_and_answers_only_when_asked() {
+        let cli =
+            |args: &[&str]| Cli::parse_from(std::iter::once("vix").chain(args.iter().copied()));
+        assert_eq!(cli(&[]).version_text("vix", "1.2.3"), None);
+        assert_eq!(
+            cli(&["--version"]).version_text("vix", "1.2.3").as_deref(),
+            Some("vix 1.2.3")
+        );
+        assert_eq!(
+            cli(&["-V"]).version_text("vix-egui", "1.2.3").as_deref(),
+            Some("vix-egui 1.2.3"),
+            "-V is --version"
+        );
+        let json = cli(&["-V", "--json"])
+            .version_text("vix-gpui", "1.2.3")
+            .unwrap();
+        assert!(
+            json.starts_with(r#"{"name":"vix-gpui","version":"1.2.3","capabilities":["#)
+                && json.ends_with("]}"),
+            "{json}"
+        );
+        assert!(
+            Cli::try_parse_from(["vix", "--json"]).is_err(),
+            "--json needs --version"
+        );
     }
 }
 

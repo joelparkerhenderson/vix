@@ -53,11 +53,19 @@ type Started = Rc<RefCell<Option<(Rc<RefCell<State>>, Rc<slint::Timer>)>>>;
 /// it. Call it once per process, from `main`.
 #[must_use = "the exit status: return it from `main`"]
 pub fn run() -> ExitCode {
+    // First, as in the terminal binary (T942): `--help`, `-h` and a bad
+    // argument print and exit inside `Cli::parse`, and `--version` (`-V`)
+    // prints and exits here, before the login shell, settings, the display or
+    // a window.
+    let cli = Cli::parse();
+    if let Some(text) = cli.version_text("vix-slint", env!("CARGO_PKG_VERSION")) {
+        println!("{text}");
+        return ExitCode::SUCCESS;
+    }
     // Started from the Dock or a launcher: take the login shell's PATH.
     vix::reexec_with_login_shell_path();
     // A panic from here on leaves a local, scrubbed crash report.
     startup::install_crash_reporting();
-    let cli = Cli::parse();
     // Settings and the locale first: the menu bar is translated as it is built.
     let loaded = startup::load(&cli);
     let root = cli.root_dir();
