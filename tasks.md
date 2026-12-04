@@ -11812,6 +11812,37 @@ What the outside-in comparison (T900) found while measuring.
   passes (0 of 150). Not measured on the 7,450-file repository of T900,
   which is not in this repository. [Git spec](crates/vix-git/spec/index.md#the-racily-clean-index-of-a-fresh-clone-t933).)
 
+- [x] **T942 — The desktop GUIs answer `--version` and `--help`.** Found by
+  T892: `vix-egui --version` and `vix-gpui --version` open a window instead
+  of printing the version and exiting. Acceptance: every desktop GUI in
+  `gui/` (`vix-gpui`, `vix-egui`, `vix-iced`, `vix-gtk4`, `vix-slint`,
+  `vix-bui`, `vix-zgui`) handles `--version`/`-V` and `--help`/`-h` like
+  the terminal `vix` (same wording and exit code), without creating a window
+  or touching the display; spec'd; tests in the `gui` workspace that run the
+  built binary with `--version` with no display; the `gui` workspace built,
+  linted and tested with the commands of CI's `gui` job; then
+  `scripts/bench-guis.toml` asks `vix-egui` and `vix-gpui` for their version
+  again, and the performance note says so. (Done, branch `task/guiversion`:
+  each front end's `run` now parses the command line first, before
+  `reexec_with_login_shell_path`, the crash reporter, settings and the
+  toolkit; `--help`/`-h` and a bad argument end in clap (status 0 / 2), and
+  `--version`/`-V` (with `--json` too) prints the new
+  `vix::cli::Cli::version_text` with the front end's name (`vix-egui 3.1.0`)
+  and exits 0. The terminal `vix` prints through the same function and
+  gained `-V` (it had only `--version`; `-V` was a usage error), so the
+  short form is the same everywhere. Tests: `gui/<front end>/tests/version.rs`
+  in all seven (`--version`, `-V`, `--version --json`, `--help`, `-h`, an
+  unknown flag; no `DISPLAY`/`WAYLAND_DISPLAY`, a fresh home that must stay
+  empty; a five-minute hang guard, no timing check) and
+  `cli::version_text_tests`. `cargo fmt --manifest-path gui/Cargo.toml --all
+  --check`, `cargo clippy --manifest-path gui/Cargo.toml --locked --workspace
+  --all-targets --all-features -- -D warnings` and `cargo test
+  --manifest-path gui/Cargo.toml --locked --workspace` pass on macOS (7 × 4
+  version tests). A Windows release build has no console of its own, so
+  there the text reaches only a pipe or a redirected file (spec'd).
+  [GUI spec](gui/spec/index.md#behavior-every-front-end-implements),
+  [CLI guide](docs/cli/index.md).)
+
 ## Run FLAKE — gate flakes (2026-12-03)
 
 Tests that failed a full gate and passed alone; each is hunted to its cause
@@ -12403,7 +12434,7 @@ CI-discovered rounds to get genuinely right on Windows).
 28. **Run SEC (maintainer security rules, 2026-12-02):** T930 and T931 are
     done.
 
-29. **Run BENCH (findings from T900):** T932 and T933 are done; the hot-exit
+29. **Run BENCH (findings from T900):** T932, T933 and T942 are done; the hot-exit
     recovery offer's quit key waits for the maintainer.
 
 30. **Run FLAKE (gate flakes, 2026-12-03):** T934, T935 and T940 are done.
