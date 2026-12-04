@@ -104,6 +104,7 @@ job_examples() {
 	run cargo run --example textops_pipeline -- index.md >/dev/null
 	run cargo run --example query_search -- tui/examples/demo-workspace TODO >/dev/null
 	run cargo run --example chaos_monkey -- --seed 1 --iterations 3 --events 150 >/dev/null
+	run cargo run --example chaos_monkey -- --seed 2 --iterations 2 --events 150 --churn 1 >/dev/null
 }
 job_doc() { RUSTDOCFLAGS="-D warnings" run cargo doc --workspace --no-deps; }
 job_reference_docs() {

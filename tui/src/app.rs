@@ -6488,6 +6488,14 @@ impl App {
             return;
         }
         self.last_disk_poll = Some(std::time::Instant::now());
+        self.check_file_changes();
+    }
+
+    /// [`App::poll_file_changes`] without its once-a-second throttle: stat
+    /// every open file now and react to the ones that changed. For a driver
+    /// that changes files itself and wants the reaction at once and the same
+    /// every run (the chaos monkey's `--churn`, T831).
+    pub fn check_file_changes(&mut self) {
         // Drop the state of files whose tabs closed since the last poll (T830).
         self.prune_closed_file_state();
         // Nothing to poll over a lost connection (each try would wait for

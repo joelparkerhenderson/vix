@@ -941,6 +941,8 @@ fn menu_pointer_click_opens_a_submenu_and_runs_its_item() {
 /// the next hover elsewhere drops).
 #[test]
 fn menu_pointer_hover_walks_the_submenu_levels() {
+    // Hovering each View → Theme row previews that theme live.
+    let _theme = live_theme_lock();
     let mut app = app_at(Path::new("."));
     let (mi, parent) = top_item("menu.item.view.theme");
     app.menu.open_index(mi);

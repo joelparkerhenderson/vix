@@ -477,6 +477,8 @@ if in_tier full; then
 	# T575: a tiny fixed-seed smoke of the chaos monkey, so the driver cannot rot. The
 	# long randomized runs are the nightly `chaos.yml` workflow, not this gate.
 	cargo run --example chaos_monkey -- --seed 1 --iterations 3 --events 150 >/dev/null
+	# T831: the same with outside file changes, so the churn cannot rot either.
+	cargo run --example chaos_monkey -- --seed 2 --iterations 2 --events 150 --churn 1 >/dev/null
 	step_end
 fi
 

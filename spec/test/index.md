@@ -13,7 +13,7 @@ no sleeps, no screen scraping.
 | **Property** | Same, with `proptest` | Invariants over generated input — "the cursor a rewrite returns is always inside the text it returns" | `cargo test` |
 | **Integration** | `tui/tests/integration/main.rs` | A real `App`: keys in, state out. Menus, actions, keymaps, overlays, files | `cargo test` |
 | **Acceptance** | `tui/tests/integration/acceptance.rs`, and the tests [`spec/acceptance`](../acceptance/index.md) names | One named test per cross-feature promise (a tab one feature makes for another, one action reached by several routes, work kept across a restart), linked from both owning specs; `tui/tests/acceptance_links.rs` checks the table, the tests and the links agree (T813) | `cargo test` |
-| **Snapshot** | `tui/tests/snapshots.rs` | Golden text screens — the actual rendered frame, not just state, for scenarios where the layout itself is the thing being tested | `cargo test` |
+| **Snapshot** | `tui/tests/snapshots.rs` | Golden text screens — the actual rendered frame, not just state, for scenarios where the layout itself is the thing being tested; and golden style maps of a few screens, the TUI's visual regression (colors and text attributes, see [Visual regression](#visual-regression-t831)) | `cargo test` |
 | **Repo invariants** | `tui/tests/i18n_keys.rs`, `tui/tests/code_lints.rs`, `tui/tests/spawn_sites.rs`, `tui/tests/blocking_calls.rs`, `tui/tests/secret_scan.rs` | Facts about the repository itself — every `t!` key exists, every call fills exactly the `%{name}` placeholders its string declares, every catalog entry has an `en` fallback | `cargo test` |
 | **Action sweep** | `tui/tests/action_sweep.rs` | Every action id the dispatch scan finds (`vix_action_catalog::dispatch_scan`) runs once on a fresh `App`, its frame drawn wide and narrow, then any prompt it opened answered (`sweep`, Enter), then poked (hover, click and scroll over a grid of points, the navigation keys), then Enter on whatever is highlighted and Esc pressed twice — no panic, no hang. Runs in a sandbox like the chaos monkey (a `PATH` holding only a link to `git` and a fake `docker` that prints canned JSON listings with shell built-ins, a throwaway `HOME` and git config, no `SHELL`) over a workspace that is a throwaway repository with history, a branch, a stash and a change but no remote, re-executing its own test binary, killed after 10 minutes with the action it was on named. It is the cheapest way to draw every overlay under test and coverage | `cargo test` |
 | **Keymap sweep** | `tui/tests/action_sweep.rs` | Every keymap (`vix_keymap_model::KEYMAPS`) fed `C-x` and `C-c` with each letter (plain and Ctrl), the Space leader with each letter, plain letters in normal mode and a few Vim `:` commands, drawing after each; same sandbox, a fresh `App` after a quit | `cargo test` |
@@ -241,6 +241,28 @@ With `cargo-insta` installed (`cargo install cargo-insta`), `cargo insta
 review` gives an interactive accept/reject prompt over the same `.snap.new`
 files instead of a raw `git diff`. Either way: a snapshot changing is a
 signal, not a formality — read *why* the screen changed before accepting it.
+
+### Visual regression (T831)
+
+A text snapshot cannot see a color. The `styles_*` tests in
+`tui/tests/snapshots.rs` draw a frame the same way and snapshot
+`render_styles` instead: a legend giving each distinct cell style
+(foreground, background, modifiers, as ratatui prints them) a symbol in the
+order it first appears, then the screen as a grid of those symbols, one per
+cell and untrimmed, with the rows `render_screen` redacts redacted the same
+way. A theme color, a highlight capture, a selection or cursor-line style or
+the 256- and 16-color downsampling changing shows as a changed legend line or
+a changed run of symbols, reviewed like any snapshot. The scenarios: an
+opened Rust file (syntax colors) in truecolor, 256 and 16 colors (setting
+`App::terminal_caps.color_depth`, which every frame is reduced to), the File menu open, and the same with the bundled Nord theme. They are
+deterministic because an `App` built without a terminal draws truecolor and
+the default theme. The theme is process-wide
+(`vix::theme_model::set_custom`), so every test in the file that changes or
+depends on it holds one lock (`DefaultTheme::hold`), starts from the default
+theme and puts it back. Checked by a planted change: one unit of the default
+theme's comment color (`tui/themes/dark.json`) fails the truecolor style
+snapshot while the text snapshots of the same screens pass. The GUIs' pixel
+screenshots are not covered (see `tasks.md` T831).
 
 ## Fuzzing
 
@@ -898,6 +920,36 @@ above). With the old and new test binaries run side by side, twelve copies
 of each at a time under 24 busy loops and a second build (load 160 to
 300), 63 of 120 runs of the module failed before (this test in 32) and 0 of
 120 after, and the slowest run of the module went from 19.7 s to 1.4 s.
+
+T940: `frame_gate::tests::a_keystroke_redraws_only_the_cells_it_changed`
+(T830) failed a gate at a load of about 50 and passed alone. Its cell counts
+did not depend on time: with pauses of up to 4 s before every tick and
+frame, it still counted 3,000, 0, 41 and 3 cells. They depended on the live
+theme, which is one process-wide value that every frame reads: a cell's
+colors are part of what `Buffer::diff` compares, and
+`integration::menu::menu_pointer_hover_walks_the_submenu_levels` hovers
+every **View → Theme** row, previewing each theme, so when it ran between
+two of the test's frames an "unchanged" frame changed 484 to 2,417 cells and
+a typed character 1,605. Running the test with only the `integration::menu`
+tests beside it reproduced it in 8 runs of 15. Both tests, and the other
+tests that switch the live theme (the High Contrast menu item, the theme
+editor's live preview, a custom theme applied), now hold
+`test_scratch::live_theme_lock`, the lock `tui/tests/integration/common.rs`
+already gave the theme tests, moved into the crate so unit tests in `src/`
+take the same one. Counts, the test with the menu, theme, accessibility,
+picker-panel and crash tests beside it, 32 test threads, 16 busy loops (load
+50 to 70): 32 of 80 runs failed before and 0 of 80 after; the whole library
+test binary under the same busy loops (load up to 180): 1 of 6 runs failed
+before, 0 of 16 after. The gate's log had no panic message for it either:
+the crash-report test swaps the process-wide panic hook while it runs, and
+its hooks swallowed a panic from another test's thread and wrote that
+panic's report into the test's own folder, where it could push the test's
+own report out (the crash test failed beside it once in those 80 runs).
+Its hooks now write no report for another thread's panic and pass it on to
+the harness's hook: with a test panicking 400 times beside it, all 400
+messages reach the output and the crash test passes, where before it failed
+every time. A test that compares two frames' cells must hold the
+live-theme lock, and so must a test that switches the live theme.
 
 A hunt that starts its copies as background jobs of `sh` (`cmd &`) runs
 them with SIGINT ignored, which a child cannot undo with a `trap`, so every

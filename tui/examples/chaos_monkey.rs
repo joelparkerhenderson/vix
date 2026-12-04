@@ -15,8 +15,21 @@
 //! printed), `--iterations N` (default 50), `--events N` per iteration (default
 //! 300), `--timeout SECS` per iteration (default 20), `--last N` events kept for
 //! the report (default 40), `--rtl 1` (Arabic UI with bidi reordering and the mirrored
-//! layout forced on). Iteration `i` uses seed `seed + i`, so the seed
-//! printed for a failure replays it with `--iterations 1`.
+//! layout forced on), `--churn 1` (change the workspace from outside while the
+//! app runs, see below). Iteration `i` uses seed `seed + i`, so the seed
+//! printed for a failure replays it with `--iterations 1` (and the same flags).
+//!
+//! With `--churn 1` (T831), before about one event in 25 the driver changes the
+//! workspace the way another process would: it rewrites a file with generated
+//! contents (empty, CRLF, a byte-order mark, one 10,000+ character line,
+//! thousands of lines, invalid UTF-8 with a NUL, no final newline, random
+//! Unicode), appends to one, deletes one, renames one, replaces one with a
+//! directory, or deletes a directory, giving each write a new modification
+//! time; then it has the app look for outside changes at once
+//! ([`App::check_file_changes`], the throttle-free form of the event loop's
+//! poll), so clean buffers reload and dirty ones warn mid-stream. The churn
+//! draws from its own generator, so a seed's key and mouse stream is the same
+//! with or without it.
 //!
 //! The run re-executes itself in a sandbox: an empty `PATH` (so no random
 //! command line can start `sh`, `git` or anything else), and a throwaway `HOME`
@@ -81,9 +94,10 @@ fn parse_options() -> Options {
             ("--timeout", Some(v)) => o.timeout = Duration::from_secs(v),
             ("--last", Some(v)) => o.last = usize::try_from(v).unwrap_or(40),
             ("--rtl", Some(v)) => RTL.store(v != 0, Ordering::Relaxed),
+            ("--churn", Some(v)) => CHURN.store(v != 0, Ordering::Relaxed),
             _ => {
                 eprintln!(
-                    "usage: chaos_monkey [--seed N] [--iterations N] [--events N] [--timeout SECS] [--last N] [--rtl 1]"
+                    "usage: chaos_monkey [--seed N] [--iterations N] [--events N] [--timeout SECS] [--last N] [--rtl 1] [--churn 1]"
                 );
                 std::process::exit(64);
             }
@@ -267,6 +281,117 @@ fn make_workspace(root: &Path) {
     }
 }
 
+/// `--churn 1`: change the workspace from outside between events (T831).
+static CHURN: AtomicBool = AtomicBool::new(false);
+
+/// The paths the churn touches: the workspace's files and two new ones.
+const CHURN_PATHS: &[&str] = &[
+    "notes.txt",
+    "main.rs",
+    "README.md",
+    "data.csv",
+    "sub/nested.txt",
+    "new.txt",
+    "sub/deeper/new.rs",
+];
+
+/// Generated contents of the shapes an outside writer leaves behind.
+fn churn_contents(rng: &mut Rng) -> Vec<u8> {
+    match rng.below(9) {
+        0 => Vec::new(),
+        1 => "one\r\ntwo\r\nthree\r\n"
+            .repeat(1 + rng.below(50))
+            .into_bytes(),
+        2 => {
+            let mut bytes = b"\xEF\xBB\xBF".to_vec();
+            bytes.extend_from_slice("byte-order mark \u{2713}\n".as_bytes());
+            bytes
+        }
+        3 => "x".repeat(10_000 + rng.below(20_000)).into_bytes(),
+        4 => (0..2_000 + rng.below(4_000))
+            .fold(String::new(), |mut text, n| {
+                let _ = writeln!(text, "line {n}");
+                text
+            })
+            .into_bytes(),
+        5 => vec![0xff, 0xfe, 0x00, b'a', 0x80, b'\n'],
+        6 => b"no newline at the end".to_vec(),
+        7 => (0..=rng.below(400))
+            .map(|_| random_char(rng))
+            .collect::<String>()
+            .into_bytes(),
+        _ => b"short\n".to_vec(),
+    }
+}
+
+/// Write `bytes` to `path` and give it modification time `stamp` seconds
+/// after 2001, so every write is a change whatever the clock's resolution.
+fn churn_write(path: &Path, bytes: &[u8], stamp: u64) {
+    if path.is_dir() {
+        let _ = std::fs::remove_dir_all(path);
+    }
+    if let Some(parent) = path.parent() {
+        let _ = std::fs::create_dir_all(parent);
+    }
+    let _ = std::fs::write(path, bytes);
+    touch(path, stamp);
+}
+
+/// Set `path`'s modification time to `stamp` seconds after 2001.
+fn touch(path: &Path, stamp: u64) {
+    let time = std::time::UNIX_EPOCH + Duration::from_secs(1_000_000_000 + stamp);
+    if let Ok(file) = std::fs::File::options().write(true).open(path) {
+        let _ = file.set_modified(time);
+    }
+}
+
+/// Change the workspace under `root` once, as another process would, and
+/// say what changed. `stamp` counts the writes, for their modification times.
+fn churn(rng: &mut Rng, root: &Path, stamp: &mut u64) -> String {
+    *stamp += 1;
+    let name = *rng.pick(CHURN_PATHS);
+    let path = root.join(name);
+    match rng.below(10) {
+        0..=4 => {
+            let bytes = churn_contents(rng);
+            churn_write(&path, &bytes, *stamp);
+            format!("churn: write {name} ({} bytes)", bytes.len())
+        }
+        5 => {
+            let mut bytes = std::fs::read(&path).unwrap_or_default();
+            bytes.extend_from_slice(b"appended\n");
+            churn_write(&path, &bytes, *stamp);
+            format!("churn: append to {name}")
+        }
+        6 => {
+            let _ = std::fs::remove_file(&path);
+            format!("churn: delete {name}")
+        }
+        7 => {
+            let to = *rng.pick(CHURN_PATHS);
+            if let Some(parent) = root.join(to).parent() {
+                let _ = std::fs::create_dir_all(parent);
+            }
+            let _ = std::fs::rename(&path, root.join(to));
+            touch(&root.join(to), *stamp);
+            format!("churn: rename {name} to {to}")
+        }
+        8 => {
+            let _ = std::fs::remove_file(&path);
+            let _ = std::fs::create_dir_all(&path);
+            format!("churn: replace {name} with a directory")
+        }
+        _ => {
+            let _ = std::fs::remove_dir_all(root.join("sub"));
+            "churn: delete sub/".to_string()
+        }
+    }
+}
+
+/// Seed mix for the churn's own generator, so turning `--churn` on leaves
+/// the input stream of a seed unchanged.
+const CHURN_SEED_MIX: u64 = 0xC4A0_5C4A_05C4_A05C;
+
 /// `--rtl 1`: run in Arabic with the bidi pass and mirrored layout forced on.
 static RTL: AtomicBool = AtomicBool::new(false);
 
@@ -295,21 +420,22 @@ fn run_iteration(seed: u64, events: usize, log: &Mutex<VecDeque<String>>, keep: 
     let session = base.join("session.toml");
 
     let mut rng = Rng::new(seed);
+    let churning = CHURN.load(Ordering::Relaxed);
+    let mut churn_rng = Rng::new(seed ^ CHURN_SEED_MIX);
+    let mut stamp = 0u64;
     let (mut width, mut height) = (80u16, 24u16);
     let mut terminal = Terminal::new(TestBackend::new(width, height)).expect("test backend");
     let mut app = new_app(&root, &session);
 
     for n in 0..events {
-        let input = next_input(&mut rng, width, height);
-        {
-            let mut log = log
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner);
-            if log.len() >= keep {
-                log.pop_front();
-            }
-            log.push_back(format!("#{n} {}", describe(&input)));
+        if churning && churn_rng.below(25) == 0 {
+            let what = churn(&mut churn_rng, &root, &mut stamp);
+            push_log(log, keep, format!("#{n} {what}"));
+            app.check_file_changes();
+            check_invariants(&app);
         }
+        let input = next_input(&mut rng, width, height);
+        push_log(log, keep, format!("#{n} {}", describe(&input)));
         match input {
             Input::Key(k) => app.on_key(k),
             Input::Mouse(m) => app.on_mouse(m),
@@ -332,6 +458,17 @@ fn run_iteration(seed: u64, events: usize, log: &Mutex<VecDeque<String>>, keep: 
         }
     }
     let _ = std::fs::remove_dir_all(&base);
+}
+
+/// Keep `line` among the last `keep` lines of the report's event log.
+fn push_log(log: &Mutex<VecDeque<String>>, keep: usize, line: String) {
+    let mut log = log
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    if log.len() >= keep {
+        log.pop_front();
+    }
+    log.push_back(line);
 }
 
 /// Invariants that must hold after every event, checked so a bug is caught at
@@ -375,9 +512,16 @@ fn report(kind: &str, seed: u64, message: &str, log: &Mutex<VecDeque<String>>) {
     if !message.is_empty() {
         let _ = writeln!(out, "message: {message}");
     }
+    let mut flags = String::new();
+    if RTL.load(Ordering::Relaxed) {
+        flags.push_str(" --rtl 1");
+    }
+    if CHURN.load(Ordering::Relaxed) {
+        flags.push_str(" --churn 1");
+    }
     let _ = writeln!(
         out,
-        "replay: cargo run --release --example chaos_monkey -- --seed {seed} --iterations 1"
+        "replay: cargo run --release --example chaos_monkey -- --seed {seed} --iterations 1{flags}"
     );
     let _ = writeln!(out, "last events (oldest first):");
     for line in log
@@ -420,8 +564,15 @@ fn main() {
     }
     let o = parse_options();
     println!(
-        "chaos monkey: seed {}, {} iterations x {} events",
-        o.seed, o.iterations, o.events
+        "chaos monkey: seed {}, {} iterations x {} events{}",
+        o.seed,
+        o.iterations,
+        o.events,
+        if CHURN.load(Ordering::Relaxed) {
+            ", outside file changes on"
+        } else {
+            ""
+        }
     );
 
     let panic_message = Arc::new(Mutex::new(String::new()));

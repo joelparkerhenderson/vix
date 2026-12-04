@@ -99,6 +99,8 @@ fn ascii_home_and_end_jump_to_the_ends() {
 
 #[test]
 fn picking_a_color_for_the_theme_editor_applies_it_and_returns_to_the_editor() {
+    // The theme editor previews its draft in the live theme.
+    let _theme = crate::test_scratch::live_theme_lock();
     let mut app = fresh("pp3-pick");
     app.open_theme_editor();
     assert!(app.theme_editor.is_some());

@@ -86,6 +86,26 @@ impl DerefMut for ScratchApp {
     }
 }
 
+/// Serializes the tests that switch the live theme or draw with it and
+/// compare what they drew.
+///
+/// The active theme is one process-wide `RwLock` (`vix_theme_model`):
+/// a theme chosen from **View → Theme**, the menu's hover preview, the
+/// High Contrast theme and the theme editor's live preview all write it, and
+/// every frame reads it. Without this, a test that leaves a preview or a
+/// non-default theme in place can land between another test's revert and its
+/// check of `vix::theme::region_fg` (seen on the macOS runner), and a test
+/// that counts the cells one frame changed from the last sees every cell
+/// change when another test previews a theme between its two frames (T940).
+/// Every `App::new` writes the default theme too, which is harmless: that is
+/// what the reverting tests expect, and what the drawing tests draw with. A
+/// poisoned lock just means another theme test failed, so it is taken anyway.
+pub(crate) fn live_theme_lock() -> std::sync::MutexGuard<'static, ()> {
+    static LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    LOCK.lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
