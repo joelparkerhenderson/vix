@@ -28,6 +28,7 @@
 // compiled out (T587).
 #![cfg(feature = "full")]
 
+use std::fmt::Write as _;
 use std::fs;
 use std::path::PathBuf;
 use std::process::Command;
@@ -177,6 +178,54 @@ fn render_screen(app: &mut App, width: u16, height: u16) -> String {
         })
         .collect::<Vec<_>>()
         .join("\n")
+}
+
+/// Symbols for the styles of [`render_styles`], in first-seen order.
+const STYLE_SYMBOLS: &str = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
+
+/// Render one frame and describe its colors and text attributes, which
+/// [`render_screen`] drops (T831, "Visual regression" in `spec/test`): a
+/// legend giving each distinct style (foreground, background, modifiers) a
+/// symbol in the order it first appears, then the screen as a grid of those
+/// symbols, one per cell, untrimmed (a space can still have a background).
+/// Rows [`render_screen`] would redact are redacted here too.
+fn render_styles(app: &mut App, width: u16, height: u16) -> String {
+    let mut term = Terminal::new(TestBackend::new(width, height)).unwrap();
+    term.draw(|f| vix::ui::draw(app, f)).unwrap();
+    let buf = term.backend().buffer();
+    let raw = app.root.display().to_string();
+    let canonical =
+        fs::canonicalize(&app.root).map_or_else(|_| raw.clone(), |p| p.display().to_string());
+    let mut legend: Vec<String> = Vec::new();
+    let mut grid: Vec<String> = Vec::new();
+    for y in 0..height {
+        let text: String = (0..width).map(|x| buf[(x, y)].symbol()).collect();
+        if text.contains(&canonical) || text.contains(&raw) {
+            grid.push("<status bar redacted: shows the opened file's absolute path>".to_string());
+            continue;
+        }
+        let row = (0..width)
+            .map(|x| {
+                let cell = &buf[(x, y)];
+                let style = format!("fg {:?}  bg {:?}  {:?}", cell.fg, cell.bg, cell.modifier);
+                let index = legend.iter().position(|s| *s == style).unwrap_or_else(|| {
+                    legend.push(style);
+                    legend.len() - 1
+                });
+                STYLE_SYMBOLS.chars().nth(index).unwrap_or_else(|| {
+                    panic!("more than {} styles on one screen", STYLE_SYMBOLS.len())
+                })
+            })
+            .collect();
+        grid.push(row);
+    }
+    let mut out = String::new();
+    for (style, symbol) in legend.iter().zip(STYLE_SYMBOLS.chars()) {
+        let _ = writeln!(out, "{symbol}  {style}");
+    }
+    out.push('\n');
+    out.push_str(&grid.join("\n"));
+    out
 }
 
 #[test]
@@ -339,6 +388,7 @@ fn theme_other_than_default() {
     // A bundled theme name (from `themes/nord.json`), not one loaded from a
     // user's on-disk custom-themes directory — that keeps this deterministic
     // regardless of what the machine running the test happens to have there.
+    let _theme = DefaultTheme::hold();
     let mut app = app_at("theme-nord");
     app.run_action("view.theme:Nord");
     let screen = render_screen(&mut app, 100, 30);
@@ -378,12 +428,110 @@ fn every_bundled_theme_renders_without_panicking() {
         "expected at least the themes.rs-pinned five, got {}",
         names.len()
     );
+    let _theme = DefaultTheme::hold();
     for name in names {
         let mut app = app_at("theme-smoke");
         app.run_action(&format!("view.theme:{name}"));
         let screen = render_screen(&mut app, 100, 30);
         assert!(!screen.trim().is_empty(), "{name} rendered a blank screen");
     }
+}
+
+// T831: visual regression. The text snapshots above cannot see a color; these
+// pin the styles of a few screens that between them use most of the theme
+// (syntax colors, the cursor line, the menu bar and a dropdown, the docks and
+// the status bar), and the same editor screen downsampled to the 256- and
+// 16-color palettes a terminal without truecolor gets.
+
+/// The theme is process-wide (`vix::theme_model::set_custom`), so a test
+/// that changes it would race a styles snapshot running beside it. Both hold
+/// this lock; a styles test starts from the default theme and a theme test
+/// puts the default back when it ends.
+static THEME_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+/// Hold [`THEME_LOCK`] with the default theme active, putting it back when
+/// dropped.
+struct DefaultTheme(
+    #[allow(dead_code, reason = "held for its drop")] std::sync::MutexGuard<'static, ()>,
+);
+
+impl DefaultTheme {
+    fn hold() -> Self {
+        let guard = THEME_LOCK
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        vix::theme_model::set_custom(None);
+        DefaultTheme(guard)
+    }
+}
+
+impl Drop for DefaultTheme {
+    fn drop(&mut self) {
+        vix::theme_model::set_custom(None);
+    }
+}
+
+/// An opened, highlighted Rust file drawn at `depth`, as styles. Wide, so the
+/// status bar's path is never clipped and its row is redacted whole (see
+/// [`render_screen`]).
+fn rust_file_styles(tag: &str, depth: vix::theme::color_depth::ColorDepth) -> String {
+    let _theme = DefaultTheme::hold();
+    let root = fixture_root(tag);
+    fs::write(
+        root.join("src/main.rs"),
+        "// A point.\nstruct Point {\n    x: i32,\n}\n\nfn main() {\n    let p = Point { x: 1 };\n    println!(\"{}\", p.x);\n}\n",
+    )
+    .unwrap();
+    let mut app = app_at_root(root.clone());
+    app.terminal_caps.color_depth = depth;
+    app.open_initial(&root.join("src/main.rs"));
+    render_styles(&mut app, 220, 20)
+}
+
+#[test]
+fn styles_editor_with_an_opened_rust_file() {
+    let styles = rust_file_styles(
+        "styles-rust",
+        vix::theme::color_depth::ColorDepth::TrueColor,
+    );
+    insta::assert_snapshot!(styles);
+}
+
+#[test]
+fn styles_editor_in_256_colors() {
+    let styles = rust_file_styles(
+        "styles-rust-256",
+        vix::theme::color_depth::ColorDepth::Ansi256,
+    );
+    insta::assert_snapshot!(styles);
+}
+
+#[test]
+fn styles_editor_in_16_colors() {
+    let styles = rust_file_styles(
+        "styles-rust-16",
+        vix::theme::color_depth::ColorDepth::Ansi16,
+    );
+    insta::assert_snapshot!(styles);
+}
+
+#[test]
+fn styles_file_menu_open() {
+    let _theme = DefaultTheme::hold();
+    let mut app = app_at("styles-file-menu");
+    app.on_key(alt(KeyCode::Char('f')));
+    let styles = render_styles(&mut app, 80, 24);
+    insta::assert_snapshot!(styles);
+}
+
+#[test]
+fn styles_theme_other_than_default() {
+    let _theme = DefaultTheme::hold();
+    let mut app = app_at("styles-theme-nord");
+    app.run_action("view.theme:Nord");
+    app.on_key(alt(KeyCode::Char('f')));
+    let styles = render_styles(&mut app, 80, 24);
+    insta::assert_snapshot!(styles);
 }
 
 // T609: one snapshot per overlay family, driven by action id.
@@ -460,6 +608,7 @@ fn db_connections_chooser() {
 
 #[test]
 fn theme_editor_overlay() {
+    let _theme = DefaultTheme::hold();
     insta::assert_snapshot!(overlay_screen("ov-theme", "", "view.theme_edit"));
 }
 
