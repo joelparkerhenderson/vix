@@ -6,7 +6,7 @@ file in the platform configuration directory, under the application name `vix`.
 | Platform | Path                                                        |
 | -------- | ----------------------------------------------------------- |
 | Linux    | `~/.config/vix/config.toml`                                 |
-| macOS    | `~/Library/Application Support/rs.vix/config.toml`          |
+| macOS    | `~/.config/vix/config.toml`                                 |
 | Windows  | `%APPDATA%\vix\config\config.toml`                          |
 
 The exact location follows `confy`'s platform conventions. The file is created

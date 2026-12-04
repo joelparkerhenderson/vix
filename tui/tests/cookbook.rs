@@ -15,6 +15,9 @@
 //!    count for every keymap).
 //! 3. Every action id in parentheses is in `docs/reference/actions.md`, or
 //!    starts with one of the dynamic prefixes (`view.keymap:`, …).
+//!
+//! The FAQ and the tutorials written in the same forms (`CHECKED_PAGES`) get
+//! all three checks too.
 #![allow(
     clippy::unwrap_used,
     clippy::expect_used,
@@ -160,21 +163,30 @@ fn check_menu_paths(
     menu_claims
 }
 
-#[test]
-fn cookbook_menu_paths_actions_and_keys_are_real() {
-    let text = read("docs/cookbook.md");
-    let menus = menu_paths();
-    let actions = listed_action_ids();
-    let mut problems = Vec::new();
+/// How many claims of each kind [`check_claims`] found on a page.
+struct Claims {
+    menu_paths: usize,
+    keys: usize,
+    ids: usize,
+}
 
+/// Checks every claim in `text` the cookbook's rules cover (bold menu paths
+/// and the action id after one, keys with an action id, action ids in
+/// parentheses), adding what is wrong to `problems`.
+fn check_claims(
+    text: &str,
+    menus: &BTreeMap<String, BTreeSet<&'static str>>,
+    actions: &BTreeSet<String>,
+    problems: &mut Vec<String>,
+) -> Claims {
     // 1. Menu paths, and the action id after one.
-    let menu_claims = check_menu_paths(&text, &menus, &mut problems);
+    let menu_paths = check_menu_paths(text, menus, problems);
 
     // 2. Keys, with the keymap they belong to.
     let key_claim = Regex::new(r"`([^`\n]+)` \(`([^`]+)`(?:, ([A-Za-z]+))?\)").unwrap();
-    let mut key_claims = 0_usize;
-    for c in key_claim.captures_iter(&text) {
-        key_claims += 1;
+    let mut keys = 0_usize;
+    for c in key_claim.captures_iter(text) {
+        keys += 1;
         let keymap = c
             .get(3)
             .map_or("apple".to_string(), |m| m.as_str().to_lowercase());
@@ -189,13 +201,27 @@ fn cookbook_menu_paths_actions_and_keys_are_real() {
     // 3. Every action id in parentheses.
     let id_claim = Regex::new(r"\(`([a-z][a-z0-9_]*[.:][a-zA-Z0-9_.:-]*)`[,)]").unwrap();
     let mut ids = 0_usize;
-    for c in id_claim.captures_iter(&text) {
+    for c in id_claim.captures_iter(text) {
         ids += 1;
         let id = &c[1];
         if !actions.contains(id) && !DYNAMIC_PREFIXES.iter().any(|p| id.starts_with(p)) {
             problems.push(format!("`{id}` is not in docs/reference/actions.md"));
         }
     }
+    Claims {
+        menu_paths,
+        keys,
+        ids,
+    }
+}
+
+#[test]
+fn cookbook_menu_paths_actions_and_keys_are_real() {
+    let text = read("docs/cookbook.md");
+    let menus = menu_paths();
+    let actions = listed_action_ids();
+    let mut problems = Vec::new();
+    let found = check_claims(&text, &menus, &actions, &mut problems);
 
     let recipes = text.lines().filter(|l| l.starts_with("### ")).count();
     assert!(
@@ -203,15 +229,47 @@ fn cookbook_menu_paths_actions_and_keys_are_real() {
         "only {recipes} recipes: the cookbook lost some"
     );
     assert!(
-        menu_claims >= 150 && key_claims >= 25 && ids >= 150,
-        "too few claims found ({menu_claims} menu paths, {key_claims} keys, {ids} ids): \
-         the patterns no longer match how the cookbook is written"
+        found.menu_paths >= 150 && found.keys >= 25 && found.ids >= 150,
+        "too few claims found ({} menu paths, {} keys, {} ids): \
+         the patterns no longer match how the cookbook is written",
+        found.menu_paths,
+        found.keys,
+        found.ids
     );
     assert!(
         problems.is_empty(),
         "docs/cookbook.md:\n{}",
         problems.join("\n")
     );
+}
+
+/// Pages written in the cookbook's forms whose every claim is checked the
+/// same way (T828): the FAQ, and the tutorials written after the cookbook.
+const CHECKED_PAGES: &[&str] = &[
+    "docs/faq.md",
+    "docs/tutorials/16-advanced-git/index.md",
+    "docs/tutorials/17-custom-themes/index.md",
+    "docs/tutorials/18-extending-vix-with-a-crate/index.md",
+];
+
+#[test]
+fn faq_and_tutorial_menu_paths_actions_and_keys_are_real() {
+    let menus = menu_paths();
+    let actions = listed_action_ids();
+    let mut problems = Vec::new();
+    for page in CHECKED_PAGES {
+        let mut found = Vec::new();
+        let claims = check_claims(&read(page), &menus, &actions, &mut found);
+        assert!(
+            claims.menu_paths > 0 && claims.ids > 0,
+            "{page}: no menu paths or action ids found ({} menu paths, {} keys, {} ids)",
+            claims.menu_paths,
+            claims.keys,
+            claims.ids
+        );
+        problems.extend(found.into_iter().map(|p| format!("{page}: {p}")));
+    }
+    assert!(problems.is_empty(), "{}", problems.join("\n"));
 }
 
 #[test]

@@ -18,6 +18,7 @@
 - [Locales](locales/index.md)
 - [Switch Project](switch-project/index.md)
 - [Cookbook](cookbook.md)
+- [FAQ and Troubleshooting](faq.md)
 
 # Tutorials
 
@@ -37,6 +38,9 @@
 - [13. Scripting with Rhai](tutorials/13-scripting-with-rhai/index.md)
 - [14. AI and Agents](tutorials/14-ai-and-agents/index.md)
 - [15. Large Files and Logs](tutorials/15-large-files-and-logs/index.md)
+- [16. Advanced Git](tutorials/16-advanced-git/index.md)
+- [17. Custom Themes](tutorials/17-custom-themes/index.md)
+- [18. Extending Vix with a New Crate](tutorials/18-extending-vix-with-a-crate/index.md)
 
 # Guides
 
