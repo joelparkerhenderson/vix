@@ -108,6 +108,56 @@ impl BookmarkRecord {
     }
 }
 
+/// The top-level `session.toml` key holding every workspace's changelists
+/// (T941), an array of tables with the workspace `root` beside each
+/// [`ChangelistRecord`]'s fields. A key beside [`Session`]'s fields, like
+/// [`BOOKMARKS_KEY`]: read it with [`Session::changelists_from`], write it
+/// with [`Session::record_changelists_to`], and every other write keeps it.
+pub const CHANGELISTS_KEY: &str = "changelists";
+
+/// One saved changelist (T941): its name (empty for the default list), the
+/// workspace-relative files assigned to it and the files its last shelve
+/// stashed. Build one with [`ChangelistRecord::new`].
+#[non_exhaustive]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ChangelistRecord {
+    /// The list's name; empty for the default list.
+    pub name: String,
+    /// Workspace-relative paths assigned to the list.
+    pub files: Vec<String>,
+    /// Workspace-relative paths on the list's shelf.
+    pub shelved: Vec<String>,
+}
+
+impl ChangelistRecord {
+    /// A changelist named `name` with its `files` and `shelved` files.
+    #[must_use]
+    pub fn new(name: impl Into<String>, files: Vec<String>, shelved: Vec<String>) -> Self {
+        ChangelistRecord {
+            name: name.into(),
+            files,
+            shelved,
+        }
+    }
+}
+
+/// One row of the [`CHANGELISTS_KEY`] array: a changelist and its workspace.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+struct StoredChangelist {
+    /// The workspace key (`WorkspaceSession::root`) the list belongs to.
+    root: String,
+    /// See [`ChangelistRecord::name`].
+    name: String,
+    /// See [`ChangelistRecord::files`]; left out when empty.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    files: Vec<String>,
+    /// See [`ChangelistRecord::shelved`]; left out when empty.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    shelved: Vec<String>,
+}
+
 /// One row of the [`BOOKMARKS_KEY`] array: a bookmark and its workspace.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
@@ -133,6 +183,8 @@ struct Extras {
     last_seen_version: Option<String>,
     /// See [`BOOKMARKS_KEY`].
     bookmarks: Vec<StoredBookmark>,
+    /// See [`CHANGELISTS_KEY`].
+    changelists: Vec<StoredChangelist>,
 }
 
 impl Extras {
@@ -157,6 +209,9 @@ struct Stored<'a> {
     /// See [`BOOKMARKS_KEY`]; left out when there are none.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     bookmarks: Vec<StoredBookmark>,
+    /// See [`CHANGELISTS_KEY`]; left out when there are none.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    changelists: Vec<StoredChangelist>,
 }
 
 /// One workspace's restorable editor state.
@@ -424,12 +479,14 @@ impl Session {
     /// Returns a [`confy::ConfyError`] if the file cannot be written or
     /// serialized.
     pub fn save_to(&self, path: &std::path::Path) -> Result<(), confy::ConfyError> {
-        // The extra keys (T826, T936) are kept from the file being replaced.
+        // The extra keys (T826, T936, T941) are kept from the file being
+        // replaced.
         let extras = Extras::read(path);
         let stored = Stored {
             last_seen_version: extras.last_seen_version,
             session: self,
             bookmarks: extras.bookmarks,
+            changelists: extras.changelists,
         };
         confy::store_path(path, stored)?;
         vix_fileops::restrict_to_owner(path);
@@ -471,10 +528,12 @@ impl Session {
         version: &str,
     ) -> Result<(), confy::ConfyError> {
         let session = Self::load_existing_from(path);
+        let extras = Extras::read(path);
         let stored = Stored {
             last_seen_version: Some(version.to_string()),
             session: &session,
-            bookmarks: Extras::read(path).bookmarks,
+            bookmarks: extras.bookmarks,
+            changelists: extras.changelists,
         };
         confy::store_path(path, stored)?;
         vix_fileops::restrict_to_owner(path);
@@ -544,6 +603,85 @@ impl Session {
             last_seen_version: extras.last_seen_version,
             session: &session,
             bookmarks,
+            changelists: extras.changelists,
+        };
+        confy::store_path(path, stored)?;
+        vix_fileops::restrict_to_owner(path);
+        Ok(())
+    }
+
+    /// The changelists saved for the workspace `root` in the user's
+    /// `session.toml` ([`CHANGELISTS_KEY`], T941), in the order they were
+    /// saved; none when the file or the key is missing. Never creates the
+    /// file.
+    #[must_use]
+    pub fn changelists(root: &str) -> Vec<ChangelistRecord> {
+        Self::user_file()
+            .ok()
+            .map_or_default(|path| Self::changelists_from(&path, root))
+    }
+
+    /// [`Session::changelists`] for an explicit file.
+    #[must_use]
+    pub fn changelists_from(path: &std::path::Path, root: &str) -> Vec<ChangelistRecord> {
+        Extras::read(path)
+            .changelists
+            .into_iter()
+            .filter(|c| c.root == root)
+            .map(|c| ChangelistRecord::new(c.name, c.files, c.shelved))
+            .collect()
+    }
+
+    /// Replace the changelists saved for the workspace `root` in the user's
+    /// `session.toml` with `lists`, leaving the saved sessions, the
+    /// bookmarks and every other workspace's changelists as they are (T941).
+    ///
+    /// # Errors
+    /// Returns a [`confy::ConfyError`] if the file cannot be written.
+    pub fn record_changelists(
+        root: &str,
+        lists: &[ChangelistRecord],
+    ) -> Result<(), confy::ConfyError> {
+        Self::record_changelists_to(&Self::user_file()?, root, lists)
+    }
+
+    /// [`Session::record_changelists`] for an explicit file; the file is
+    /// created when missing and narrowed to owner-only on Unix. As with
+    /// bookmarks, the changelists of a workspace the file no longer keeps a
+    /// session for are dropped; `root`'s own are always kept. A list with
+    /// no files and nothing shelved is kept only when it has a name, so an
+    /// empty default list writes nothing.
+    ///
+    /// # Errors
+    /// Returns a [`confy::ConfyError`] if the file cannot be written.
+    pub fn record_changelists_to(
+        path: &std::path::Path,
+        root: &str,
+        lists: &[ChangelistRecord],
+    ) -> Result<(), confy::ConfyError> {
+        let session = Self::load_existing_from(path);
+        let extras = Extras::read(path);
+        let mut changelists: Vec<StoredChangelist> = extras
+            .changelists
+            .into_iter()
+            .filter(|c| c.root != root && session.workspace(&c.root).is_some())
+            .collect();
+        changelists.extend(
+            lists
+                .iter()
+                .filter(|l| !l.name.is_empty() || !l.files.is_empty() || !l.shelved.is_empty())
+                .map(|l| StoredChangelist {
+                    root: root.to_string(),
+                    name: l.name.clone(),
+                    files: l.files.clone(),
+                    shelved: l.shelved.clone(),
+                }),
+        );
+        let stored = Stored {
+            last_seen_version: extras.last_seen_version,
+            session: &session,
+            bookmarks: extras.bookmarks,
+            changelists,
         };
         confy::store_path(path, stored)?;
         vix_fileops::restrict_to_owner(path);
@@ -814,6 +952,55 @@ mod tests {
         Session::record_bookmarks("/r", &marks).unwrap();
         assert_eq!(Session::bookmarks("/r"), marks);
         assert_eq!(Session::last_seen_version().as_deref(), Some("9.9.9"));
+        let lists = [ChangelistRecord::new("wip", vec!["a.rs".into()], vec![])];
+        Session::record_changelists("/r", &lists).unwrap();
+        assert_eq!(Session::changelists("/r"), lists);
+        assert_eq!(Session::bookmarks("/r"), marks);
+    }
+
+    #[test]
+    fn changelists_round_trip_per_workspace_and_survive_other_writes() {
+        let path = temp_session("changelists");
+        assert_eq!(Session::changelists_from(&path, "/a"), []);
+        let mut s = Session::default();
+        s.set_workspace(ws("/a"));
+        s.set_workspace(ws("/b"));
+        s.save_to(&path).unwrap();
+        let a = vec![
+            ChangelistRecord::new("", vec![], vec!["shelved.rs".into()]),
+            ChangelistRecord::new("feature", vec!["x.rs".into(), "y.rs".into()], vec![]),
+            ChangelistRecord::new("empty", vec![], vec![]),
+        ];
+        let b = vec![ChangelistRecord::new(
+            "docs",
+            vec!["README.md".into()],
+            vec![],
+        )];
+        Session::record_changelists_to(&path, "/a", &a).unwrap();
+        Session::record_changelists_to(&path, "/b", &b).unwrap();
+        assert_eq!(Session::changelists_from(&path, "/a"), a);
+        assert_eq!(Session::changelists_from(&path, "/b"), b);
+        // An empty default list writes nothing.
+        Session::record_changelists_to(&path, "/b", &[ChangelistRecord::default()]).unwrap();
+        assert_eq!(Session::changelists_from(&path, "/b"), []);
+        Session::record_changelists_to(&path, "/b", &b).unwrap();
+        // A session save, a release-notes write and a bookmark write keep them.
+        let mut s = Session::load_from(&path);
+        s.set_workspace(ws("/a"));
+        s.save_to(&path).unwrap();
+        Session::record_seen_version_to(&path, "3.2.0").unwrap();
+        Session::record_bookmarks_to(&path, "/a", &[BookmarkRecord::new("/a/x.rs", 1, 1, None)])
+            .unwrap();
+        assert_eq!(Session::changelists_from(&path, "/a"), a);
+        assert_eq!(Session::changelists_from(&path, "/b"), b);
+        // A workspace the file keeps no session for loses its own.
+        Session::record_changelists_to(&path, "/gone", &b).unwrap();
+        Session::record_changelists_to(&path, "/a", &a).unwrap();
+        assert_eq!(Session::changelists_from(&path, "/gone"), []);
+        // An older file without the key loads with none.
+        let old = temp_session("changelists-old");
+        std::fs::write(&old, "[[workspaces]]\nroot = \"/a\"\n").unwrap();
+        assert_eq!(Session::changelists_from(&old, "/a"), []);
     }
 
     fn ws(root: &str) -> WorkspaceSession {

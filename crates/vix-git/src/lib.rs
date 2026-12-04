@@ -13,6 +13,9 @@
 //! - **Stash and worktrees** (T634): [`parse_stash_list`] and
 //!   [`parse_worktree_list`] (pure), with runners to list, apply, pop, drop and
 //!   show a stash, and to list, add and remove a worktree.
+//! - **Changelists** (T941): [`Changelists`] groups changed files into named
+//!   lists (pure), with runners to stage exactly one list's files and to
+//!   shelve them as a named stash.
 //! - **Interactive rebase and cherry-pick** (T633): [`parse_todo`] and
 //!   [`serialize_todo`] (pure) read and write git's rebase todo list, a
 //!   [`RebaseTodo`] edits one, and runners start, continue, and abort a rebase
@@ -35,6 +38,7 @@
 // below so callers use `vix_git::<name>` regardless of which file defines it.
 // The `process`-gated runners are re-exported only when that feature is on,
 // leaving the pure parsers usable without spawning `git`.
+mod changelist;
 mod codeowners;
 #[cfg(feature = "process")]
 mod index_refresh;
@@ -64,6 +68,12 @@ pub use rebase::{
     rebase_continue, rebase_in_progress, rebase_interactive,
 };
 
+pub use changelist::{
+    Changelist, ChangelistError, Changelists, DEFAULT_SHELF_MESSAGE, MAX_CHANGELIST_NAME,
+    SHELF_PREFIX, check_name, commit_blockers, find_shelf, shelf_message, shelf_name,
+};
+#[cfg(feature = "process")]
+pub use changelist::{stage_paths, stash_push_paths};
 pub use scope::{PathScope, merge_scoped_status};
 #[cfg(feature = "process")]
 pub use scope::{status_in, workspace_prefix};
@@ -1960,6 +1970,7 @@ mod tests {
             include_str!("lib.rs"),
             include_str!("rebase.rs"),
             include_str!("stash.rs"),
+            include_str!("changelist.rs"),
             include_str!("worktree.rs"),
         ];
         let mut seen = 0_usize;

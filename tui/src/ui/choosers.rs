@@ -554,7 +554,9 @@ pub(super) fn draw_git_panel(app: &mut App, frame: &mut Frame, area: Rect) {
         return;
     };
     let shown = app.git_panel_rows();
-    let rows = shown.len().max(1);
+    // T941: with named changelists, each list's files come under its header.
+    let lines = app.git_panel_lines();
+    let rows = lines.len().max(1);
     let width = 64u16.min(area.width);
     let (hint, hint_rows) = super::hint_paragraph(&t!("ui.git_changes_hint"), width.minus(2));
     let max_rows = area.height.minus(hint_rows.plus(3)).max(1);
@@ -596,13 +598,24 @@ pub(super) fn draw_git_panel(app: &mut App, frame: &mut Frame, area: Rect) {
         .constraints([Constraint::Min(1), Constraint::Length(hint_rows)])
         .split(inner);
 
-    if shown.is_empty() {
+    if lines.is_empty() {
         let clean = Line::from(Span::styled(t!("ui.git_clean").to_string(), theme::dim()));
         frame.render_widget(Paragraph::new(clean), chunk(&chunks, 0));
     } else {
-        let items: Vec<ListItem> = shown
+        let items: Vec<ListItem> = lines
             .iter()
-            .map(|s| {
+            .map(|line| {
+                let idx = match line {
+                    crate::app::GitPanelLine::File(idx) => *idx,
+                    crate::app::GitPanelLine::Header {
+                        name,
+                        count,
+                        shelved,
+                    } => return changelist_header(name, *count, *shelved),
+                };
+                let Some(s) = shown.get(idx) else {
+                    return ListItem::new(Line::from(""));
+                };
                 // "[x] M  path" — [x] when staged; the letter is colored by change.
                 let staged = if s.is_staged() { "[\u{2713}]" } else { "[ ]" };
                 let change = s.primary();
@@ -617,7 +630,11 @@ pub(super) fn draw_git_panel(app: &mut App, frame: &mut Frame, area: Rect) {
             .collect();
         let list = List::new(items).highlight_style(theme::selected());
         let mut state = ListState::default();
-        state.select(Some(selected.min(shown.len().minus(1))));
+        let selected = selected.min(shown.len().minus(1));
+        let at = lines
+            .iter()
+            .position(|l| *l == crate::app::GitPanelLine::File(selected));
+        state.select(at);
         frame.render_stateful_widget(list, chunk(&chunks, 0), &mut state);
     }
 
@@ -627,10 +644,25 @@ pub(super) fn draw_git_panel(app: &mut App, frame: &mut Frame, area: Rect) {
         x: chunk(&chunks, 0).x,
         y: chunk(&chunks, 0).y,
         width: chunk(&chunks, 0).width,
-        height: u16::try_from(shown.len())
+        height: u16::try_from(lines.len())
             .unwrap_or(u16::MAX)
             .min(chunk(&chunks, 0).height),
     };
+}
+
+/// A changelist's header line in the Git changes panel (T941): `name (n)`,
+/// and `shelved: n` when the list has a shelf.
+fn changelist_header(name: &str, count: usize, shelved: usize) -> ListItem<'static> {
+    let label = crate::app::App::changelist_label_text(name);
+    let mut text = format!(
+        " {}",
+        t!("ui.changelist_count", list = label.as_str(), n = count)
+    );
+    if shelved > 0 {
+        text.push_str("  ");
+        text.push_str(&t!("ui.changelist_shelved", n = shelved));
+    }
+    ListItem::new(Line::from(Span::styled(text, theme::title(true))))
 }
 
 /// The T207 interactive commit-list panel (**Git → Log → Browse Log…** /
