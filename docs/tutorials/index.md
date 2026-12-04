@@ -31,6 +31,9 @@ Do the first three in order; after that, pick what you need.
   breakpoints, stepping, watches and the REPL.
 - [Tutorial 11: Tasks, Tests and the Terminal](11-tasks-tests-and-the-terminal/index.md):
   running project tasks and tests, and the integrated terminal.
+- [Tutorial 16: Advanced Git](16-advanced-git/index.md): reviewing a branch
+  with comments, interactive rebase, cherry-pick, the merge editor and
+  worktrees.
 
 ## Beyond the editor
 
@@ -53,6 +56,10 @@ Do the first three in order; after that, pick what you need.
   another machine over SSH or in a container.
 - [Tutorial 15: Large Files and Logs](15-large-files-and-logs/index.md):
   opening huge files and staying responsive.
+- [Tutorial 17: Custom Themes](17-custom-themes/index.md): writing a theme
+  file by hand, every color slot, contrast, and proposing a bundled theme.
+- [Tutorial 18: Extending Vix with a New Crate](18-extending-vix-with-a-crate/index.md):
+  adding a feature the way the project does, from the spec to the gate.
 
 Coming from another editor? Start with
 [Migrating from another editor](../migrating/index.md).

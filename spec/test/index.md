@@ -760,6 +760,14 @@ The same menu-path check runs on the user guides listed in `CHECKED_GUIDES`
 hold at least one bold menu path. A palette-only command whose name holds an
 arrow (*Search in Workspace → Dock*) is written in italics there, not bold.
 
+All three checks, menu paths, keys and action ids, run on the pages listed
+in `CHECKED_PAGES`: the FAQ (`docs/faq.md`) and tutorials 16 to 18, written
+in the cookbook's forms (T828, fifth slice). Each must hold at least one menu
+path and one action id
+(`cookbook::faq_and_tutorial_menu_paths_actions_and_keys_are_real`). A menu
+item that exists only in a build with a user's own files, such as a custom
+theme under **View → Theme**, is not written as a bold path there.
+
 ### Crate layering rules (T833)
 
 `tui/tests/crate_layering.rs` enforces the five layering rules of

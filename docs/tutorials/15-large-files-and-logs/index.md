@@ -314,7 +314,7 @@ Syntax highlighting doesn't slow down a large source file:
   binary files open in.
 
 **Previous:** [Tutorial 14 — AI and Agents](../14-ai-and-agents/index.md)  
-**Next:** [all tutorials](../index.md)
+**Next:** [Tutorial 16 — Advanced Git](../16-advanced-git/index.md)
 
 ---
 
