@@ -10997,6 +10997,23 @@ awareness, not capability. Items marked (stale?) may already exist.
   (needs the maintainer to choose where it is published), 10+ new
   `tui/examples/`, the cheat-sheet generator, screenshot and theme
   galleries, quizzes.
+  Sixth slice: the cheat-sheet generator and `docs/patterns/`. One cheat
+  sheet per keymap, `docs/reference/cheat-sheet-<keymap>.md` (14), written by
+  `list_commands --write` from `tui/tests/support/cheat_sheet.rs` (keymap
+  tables, shared bindings, every menu, the action catalog), stale-checked by
+  `tui/tests/cheat_sheets.rs` and the gate's reference-docs step
+  (`spec/test`, § Cheat sheets). They show the default keys; a sheet that
+  also shows a user's `keybindings.toml` overrides (in Vix, from Help) is
+  not built. `docs/patterns/`: four patterns (quoted list with multiple
+  cursors, tidy a settings block, repeat an edit with a macro, rename in one
+  file), each run step by step on its Before text and compared with its
+  After text by `tui/tests/integration/patterns.rs`, and in the cookbook
+  test's `CHECKED_PAGES`. Found: **Edit → Surround** wraps only the main
+  selection with several carets (pinned by
+  `patterns::surround_wraps_only_the_main_selection`, not fixed). Left: labs
+  and role-based learning paths, a hosted `cargo doc` site (needs the
+  maintainer to choose where it is published), 10+ new `tui/examples/`,
+  screenshot and theme galleries, quizzes, more patterns.
 - [ ] **T829 — Packaging channels.** Prepared in `packaging/` but not
   published: AUR, winget, Scoop, Nix flake, mise; public Docker/ghcr.io image;
   official Homebrew cask (instead of the custom tap); also Chocolatey,

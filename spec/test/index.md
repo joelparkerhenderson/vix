@@ -761,8 +761,9 @@ hold at least one bold menu path. A palette-only command whose name holds an
 arrow (*Search in Workspace → Dock*) is written in italics there, not bold.
 
 All three checks, menu paths, keys and action ids, run on the pages listed
-in `CHECKED_PAGES`: the FAQ (`docs/faq.md`) and tutorials 16 to 18, written
-in the cookbook's forms (T828, fifth slice). Each must hold at least one menu
+in `CHECKED_PAGES`: the FAQ (`docs/faq.md`), tutorials 16 to 18 and the
+editing patterns under `docs/patterns/`, written in the cookbook's forms
+(T828, fifth and sixth slices). Each must hold at least one menu
 path and one action id
 (`cookbook::faq_and_tutorial_menu_paths_actions_and_keys_are_real`). A menu
 item that exists only in a build with a user's own files, such as a custom
@@ -822,6 +823,40 @@ needs a parse of every item, not a text scan. Line coverage (`cargo llvm-cov`,
 measured; the page ends with pointers to them. `tui/tests/quality_metrics.rs`
 tests the counters on small inputs (masking, test/property/ignore counts,
 catalog parsing, the allowlist reader, number formatting and line rounding).
+
+### The editing patterns run (T828)
+
+Each page under `docs/patterns/` (not its index) shows a workflow as a
+`Before:` fenced block, numbered steps and an `After:` fenced block.
+`tui/tests/integration/patterns.rs` has one test per page: it puts the page's
+`Before:` block in a buffer, runs the page's steps with the same actions and
+keys a user would (`App::run_action` for a menu item, `App::on_key` for a
+key or typed text), and asserts the buffer equals the page's `After:`
+block. A limit a page warns about (Surround wraps only the main selection;
+Select All Occurrences matches inside longer words) has a test of its own,
+so the page changes when the behavior does. The pages are also in the
+cookbook test's `CHECKED_PAGES` above.
+
+### Cheat sheets (T828)
+
+`docs/reference/cheat-sheet-<keymap>.md` is one cheat sheet per keymap,
+written by `cargo run --example list_commands -- --write` from
+`tui/tests/support/cheat_sheet.rs` and the real data: the keymap's
+`vix_keybindings::TABLES` entry, `vix_keybindings::SHARED`,
+`vix_menu::all_menus` (not `menus`, which a host's action filter can
+change), and the action catalog and palette for titles, all in English
+whatever the process locale. It lists each action the keymap gives a key,
+once, under the first top-level menu holding it, by its path inside that
+menu (`Lines → Sort`), with every key: a chord is its context's name, a
+space and the key; a shared key counts unless the keymap's top level binds
+the same key itself (its own dispatch runs first). Actions in no menu
+follow, grouped by the part of their id before the first `.` or `:` (an id
+with neither under "No prefix"). Keys a user rebinds in `keybindings.toml`
+are not shown; the sheet is the defaults.
+`tui/tests/cheat_sheets.rs` fails when a committed sheet differs from what
+the generator would write (so does the gate's "generated reference docs
+current?" step), and checks the chord, shadowing and grouping rules on a
+planted table.
 
 ### Generated run status (T888)
 

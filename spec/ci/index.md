@@ -716,7 +716,9 @@ it, and a shallow clone and a folder that is no repository are refused.
 `docs/reference/keybindings-shared.md`, `docs/reference/crate-layers.md`,
 `docs/reference/quality-metrics.md` (T833, see
 [`spec/test`](../test/index.md#quality-metrics-t833)), and one
-`docs/reference/keybindings-<keymap>.md` per keymap are generated, not
+`docs/reference/keybindings-<keymap>.md` and one
+`docs/reference/cheat-sheet-<keymap>.md` (T828, see
+[`spec/test`](../test/index.md#cheat-sheets-t828)) per keymap are generated, not
 hand-maintained: `cargo run --example list_commands -- --write`
 (`tui/examples/list_commands.rs`, grown from a plain command lister into this
 generator) reads the real data — `vix_menu::menus()`, `vix_palette::COMMANDS`,
