@@ -88,8 +88,8 @@ palette hold the actions:
 | `git.changelist_new`       | Git → Changelists → New Changelist…   | Ask for a name and make an empty list (`n` in the panel). A name is one line of at most 100 characters and must be new. |
 | `git.changelist_move`      | Git → Changelists → Move to Changelist… | Move the panel's selected file (or, with the panel closed, the active tab's file) to the list chosen in a chooser, or to a new one through its last row, "New Changelist…" (`m` in the panel). |
 | `git.changelist_commit`    | Git → Changelists → Commit Changelist… | Choose a list; stage exactly its changed files (`git add -A -- <files>`) and open the commit prompt filled in with the list's name. Refused, with a message naming them, while a file of another list is staged: `git commit` would carry it and mix the lists. A file of the list that is partly staged is staged whole. |
-| `git.changelist_shelve`    | Git → Changelists → Shelve Changelist… | Choose a list; `git stash push --include-untracked -m <list name> -- <its changed files>` stashes only those files (new ones too) and leaves every other change in place. The files are remembered on the list's shelf. |
-| `git.changelist_unshelve`  | Git → Changelists → Unshelve Changelist… | Choose among the lists that have a stash carrying their name; the most recent one is popped (`git stash pop stash@{N}`) and its files go back into that list. |
+| `git.changelist_shelve`    | Git → Changelists → Shelve Changelist… | Choose a list; `git stash push --include-untracked -m <shelf message> -- <its changed files>` (see below) stashes only those files (new ones too) and leaves every other change in place. The files are remembered on the list's shelf. |
+| `git.changelist_unshelve`  | Git → Changelists → Unshelve Changelist… | Choose among the lists that have a stash carrying their shelf message; the most recent one is popped (`git stash pop stash@{N}`) and its files go back into that list. |
 | `git.changelist_delete`    | Git → Changelists → Delete Changelist… | Choose a named list; its files go back to the default list. Nothing on disk changes. A list with shelved files is refused until it is unshelved, so a shelf never loses its list. |
 
 - **Grouped panel.** With only the default list, the panel is unchanged. Once a
@@ -104,17 +104,20 @@ palette hold the actions:
   [session spec](../../../vix-session/spec/index.md#changelists-t941)) every time they
   change, and read back when the panel or a changelist action first needs
   them in a workspace. Nothing is written into the repository.
-- **Shelves are named stashes.** A shelf is an ordinary stash whose message is
-  the list's name (the default list's translated name for it), so **Git → Stash
-  List…** shows it too (`On main: feature`); `vix_git::find_shelf` finds the
-  most recent stash whose message after `On <branch>: ` is the name. Popping
-  it from the stash list instead also works; the files then come back to
-  the default list.
+- **Shelves are named stashes.** A shelf is an ordinary stash whose message
+  is fixed by the list's stored name, never by the UI language:
+  `vix changelist: <name>` for a named list and `vix changelist (default)`
+  for the default one (`vix_git::shelf_message`), so **Git → Stash List…**
+  shows it too (`On main: vix changelist: feature`) and a shelf made in one
+  locale is unshelved in any other; the translated "Changes" appears only on
+  screen. `vix_git::find_shelf` finds the most recent stash whose message
+  after `On <branch>: ` is that form. Popping it from the stash list instead
+  also works; the files then come back to the default list.
 - **After a commit** (from a changelist or not), files that are no longer
   changed leave their lists (`Changelists::retain_changed`).
 
 Code: `crates/vix-git/src/changelist.rs` (`Changelists`, `commit_blockers`,
-`find_shelf`, `shelf_name`, `stage_paths`, `stash_push_paths`) and
+`find_shelf`, `shelf_message`, `shelf_name`, `stage_paths`, `stash_push_paths`) and
 `tui/src/app/changelists.rs` (`App::run_changelist_action`,
 `App::changelist_chosen`), with the grouped rows in `App::git_panel_lines`
 (`tui/src/app.rs`) and `draw_git_panel` (`tui/src/ui/choosers.rs`). Tests in

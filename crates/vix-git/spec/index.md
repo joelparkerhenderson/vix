@@ -52,7 +52,8 @@ are in the `vix-review` crate (see
 [its spec](../../vix-review/spec/index.md)).
 - **Changelists** (T941): [`Changelists`] groups changed files into named
   lists (pure); [`commit_blockers`] names the staged files a list's commit
-  would carry from another list, [`find_shelf`] finds the stash a list was
+  would carry from another list, [`shelf_message`] gives the locale-independent stash message a list is
+  shelved under, [`find_shelf`] finds the stash a list was
   shelved as, and the runners [`stage_paths`] and [`stash_push_paths`] stage
   or stash exactly a list's files; see the
   [git panel spec](git-panel/index.md#changelists-t941).

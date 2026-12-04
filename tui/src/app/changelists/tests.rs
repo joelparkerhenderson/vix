@@ -258,7 +258,7 @@ fn shelving_a_changelist_stashes_only_its_files_and_unshelving_restores_them() {
         t!("status.changelist_shelved", list = "feature", n = 2).to_string()
     );
     assert!(
-        stashes(&d).contains(": On main: feature"),
+        stashes(&d).contains(": On main: vix changelist: feature"),
         "{}",
         stashes(&d)
     );
@@ -293,13 +293,24 @@ fn shelving_a_changelist_stashes_only_its_files_and_unshelving_restores_them() {
         Vec::<String>::new()
     );
 
-    // The default list shelves under its translated name, too.
+    // The default list shelves under a fixed message, whatever the UI
+    // language: its translated name appears only in the chooser.
     app.run_action("git.changelist_shelve");
     choose(&mut app, &t!("ui.changelist_default"));
+    assert!(
+        stashes(&d).contains(": On main: vix changelist (default)"),
+        "{}",
+        stashes(&d)
+    );
     let default = t!("ui.changelist_default").to_string();
-    assert!(stashes(&d).contains(&format!(": On main: {default}")));
+    assert!(!stashes(&d).contains(&format!(": On main: {default}")));
     assert_eq!(std::fs::read_to_string(d.join("a.txt")).unwrap(), "a\n");
     assert_eq!(std::fs::read_to_string(d.join("b.txt")).unwrap(), "b2\n");
+    // Unshelve finds it by that fixed message, not by the shown name.
+    app.run_action("git.changelist_unshelve");
+    choose(&mut app, &t!("ui.changelist_default"));
+    assert_eq!(std::fs::read_to_string(d.join("a.txt")).unwrap(), "a2\n");
+    assert_eq!(stashes(&d).trim(), "");
 }
 
 #[test]

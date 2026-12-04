@@ -12003,9 +12003,9 @@ one task each, after the maintainer's "go" on the research recommendations
   (Git), palette, i18n in 15 locales, tests with a scratch git repo. (Done,
   branch `task/changelists`: owner `vix-git` (new pure module
   `changelist`: `Changelists`, `Changelist`, `ChangelistError`,
-  `commit_blockers`, `shelf_name`, `find_shelf`, and the runners
+  `commit_blockers`, `shelf_message`, `shelf_name`, `find_shelf`, and the runners
   `stage_paths` (`git add -A -- <files>`) and `stash_push_paths` (`git
-  stash push --include-untracked -m <name> -- <files>`)), persistence in
+  stash push --include-untracked -m <shelf message> -- <files>`)), persistence in
   `vix-session` (a `changelists` key beside the sessions, like T936's
   bookmarks: `ChangelistRecord`, `Session::changelists`/`record_changelists`
   and their `_from`/`_to` forms), UI in `tui/src/app/changelists.rs`. **Git →
@@ -12016,9 +12016,11 @@ one task each, after the maintainer's "go" on the research recommendations
   files. "Mix lists" is read as: committing a list is refused, naming them,
   while a file of another list is staged (git would carry it into the
   commit); a partly staged file of the list itself is staged whole. After any
-  commit, files no longer changed leave their lists. The default list
-  shelves under its translated name. `cargo test -p vix-git --lib
-  changelist` (8 passed), `cargo test -p vix-session --lib` (21 passed,
+  commit, files no longer changed leave their lists. A shelf's stash message
+  does not depend on the UI language (coordinator review): `vix changelist:
+  <name>`, and `vix changelist (default)` for the default list, which is
+  translated only on screen. `cargo test -p vix-git --lib
+  changelist` (9 passed), `cargo test -p vix-session --lib` (21 passed,
   `changelists_round_trip_per_workspace_and_survive_other_writes` new) and
   `cargo test -p vix-tui --lib changelists` (4 passed, scratch repositories:
   grouping, moves, the click on a header, restart from the session, delete;

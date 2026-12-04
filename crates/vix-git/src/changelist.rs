@@ -6,7 +6,7 @@
 //! named lists, and every path no list claims belongs to the default list
 //! (the empty name, shown as "Changes"). It is not stored in git; the host
 //! keeps it per workspace in its session. A list is **shelved** with
-//! `git stash push --include-untracked -m <name> -- <its files>`
+//! `git stash push --include-untracked -m <shelf message> -- <its files>`
 //! ([`stash_push_paths`]) and **unshelved** by popping the most recent stash
 //! carrying its name ([`find_shelf`]). It is **committed** by staging exactly
 //! its files ([`stage_paths`]) once [`commit_blockers`] says no file of
@@ -333,12 +333,32 @@ pub fn shelf_name(entry: &StashEntry) -> Option<&str> {
         .map(|(_, msg)| msg)
 }
 
-/// The index of the most recent stash shelved under `name`, if any.
+/// The stash message prefix a shelf carries, the same in every UI language.
+pub const SHELF_PREFIX: &str = "vix changelist: ";
+
+/// The stash message the default list's shelf carries.
+pub const DEFAULT_SHELF_MESSAGE: &str = "vix changelist (default)";
+
+/// The stash message the list `name` is shelved under (`""`: the default
+/// list). It comes from the list's stored name only, never from the UI
+/// language, so a shelf made in one locale is found in any other.
+#[must_use]
+pub fn shelf_message(name: &str) -> String {
+    if name.is_empty() {
+        DEFAULT_SHELF_MESSAGE.to_string()
+    } else {
+        format!("{SHELF_PREFIX}{name}")
+    }
+}
+
+/// The index of the most recent stash shelved for the list `name` (`""`:
+/// the default list), found by its [`shelf_message`].
 #[must_use]
 pub fn find_shelf(entries: &[StashEntry], name: &str) -> Option<usize> {
+    let message = shelf_message(name);
     entries
         .iter()
-        .filter(|e| shelf_name(e) == Some(name))
+        .filter(|e| shelf_name(e) == Some(message.as_str()))
         .map(|e| e.index)
         .min()
 }
@@ -365,13 +385,13 @@ pub fn stage_paths(dir: &Path, paths: &[String]) -> Result<(), GitError> {
 ///
 /// # Errors
 /// git's stderr on failure; [`GitError::InvalidArgument`] for no paths or
-/// a message [`check_name`] refuses.
+/// an empty message or one with a control character.
 pub fn stash_push_paths(dir: &Path, message: &str, paths: &[String]) -> Result<(), GitError> {
     if paths.is_empty() {
         return Err(GitError::InvalidArgument("no paths to shelve".into()));
     }
-    if check_name(message).is_err() {
-        return Err(GitError::InvalidArgument("invalid shelf name".into()));
+    if message.trim().is_empty() || message.chars().any(char::is_control) {
+        return Err(GitError::InvalidArgument("invalid shelf message".into()));
     }
     let mut args: Vec<&str> = vec!["stash", "push", "--include-untracked", "-m", message, "--"];
     args.extend(paths.iter().map(String::as_str));
@@ -522,8 +542,28 @@ mod tests {
         assert_eq!(shelf_name(&entries[0]), None);
         assert_eq!(shelf_name(&entries[1]), Some("feature"));
         assert_eq!(shelf_name(&entries[2]), Some("feature: part two"));
-        assert_eq!(find_shelf(&entries, "feature"), Some(1));
-        assert_eq!(find_shelf(&entries, "feature: part two"), Some(2));
-        assert_eq!(find_shelf(&entries, "docs"), None);
+        assert_eq!(
+            find_shelf(&entries, "feature"),
+            None,
+            "a bare name is not a shelf"
+        );
+        let shelves = crate::parse_stash_list(
+            "stash@{0}: On main: vix changelist: docs\n\
+             stash@{1}: On main: vix changelist (default)\n\
+             stash@{2}: On topic: vix changelist: feature\n\
+             stash@{3}: On main: vix changelist: feature\n",
+        );
+        assert_eq!(find_shelf(&shelves, "feature"), Some(2));
+        assert_eq!(find_shelf(&shelves, "docs"), Some(0));
+        assert_eq!(find_shelf(&shelves, ""), Some(1));
+        assert_eq!(find_shelf(&shelves, "other"), None);
+    }
+
+    #[test]
+    fn shelf_messages_are_fixed_strings_whatever_the_ui_language() {
+        assert_eq!(shelf_message(""), "vix changelist (default)");
+        assert_eq!(shelf_message("feature"), "vix changelist: feature");
+        // A list named like the default's message is still a different shelf.
+        assert_ne!(shelf_message("(default)"), shelf_message(""));
     }
 }

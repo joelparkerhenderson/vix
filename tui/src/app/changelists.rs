@@ -217,7 +217,7 @@ impl App {
             let label = Self::changelist_label_text(&list.name);
             let keep = match &op {
                 ChangelistOp::Delete => !list.is_default(),
-                ChangelistOp::Unshelve => crate::git::find_shelf(&shelves, &label).is_some(),
+                ChangelistOp::Unshelve => crate::git::find_shelf(&shelves, &list.name).is_some(),
                 _ => true,
             };
             if !keep {
@@ -364,7 +364,7 @@ impl App {
             self.status = t!("status.changelist_empty", list = label.as_str()).to_string();
             return;
         }
-        match crate::git::stash_push_paths(&self.root, &label, &files) {
+        match crate::git::stash_push_paths(&self.root, &crate::git::shelf_message(name), &files) {
             Ok(()) => {
                 self.changelists.shelve(name, &files);
                 self.store_changelists();
@@ -392,7 +392,7 @@ impl App {
     fn changelist_unshelve(&mut self, name: &str) {
         let label = Self::changelist_label_text(name);
         let shelves = crate::git::stash_list(&self.root);
-        let Some(index) = crate::git::find_shelf(&shelves, &label) else {
+        let Some(index) = crate::git::find_shelf(&shelves, name) else {
             self.status = t!("status.changelist_no_shelves").to_string();
             return;
         };

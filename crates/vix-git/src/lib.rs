@@ -69,8 +69,8 @@ pub use rebase::{
 };
 
 pub use changelist::{
-    Changelist, ChangelistError, Changelists, MAX_CHANGELIST_NAME, check_name, commit_blockers,
-    find_shelf, shelf_name,
+    Changelist, ChangelistError, Changelists, DEFAULT_SHELF_MESSAGE, MAX_CHANGELIST_NAME,
+    SHELF_PREFIX, check_name, commit_blockers, find_shelf, shelf_message, shelf_name,
 };
 #[cfg(feature = "process")]
 pub use changelist::{stage_paths, stash_push_paths};
