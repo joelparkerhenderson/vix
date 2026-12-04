@@ -76,7 +76,7 @@ area (75 entries today, `ls tui/src/app`): `keymap.rs` (`on_key` + the fourteen 
 dispatchers), `overlays.rs` (the `OVERLAYS` table that orders drawing and key
 routing, T611; see `spec/overlay-priority`), `git.rs` (git/jj), `git_review.rs`
 (branch review, T665), `git_rebase.rs` (interactive rebase, T633), `git_merge.rs`
-(the three-pane merge editor, T937), `scripts.rs`,
+(the three-pane merge editor, T937), `changelists.rs` (changelists, T941), `scripts.rs`,
 `command_palette.rs`, `session.rs`, `lsp_dap.rs`, `debug_panel.rs` (the Debug
 panel keys, Edit Breakpoint, exception filters, T617), `completion.rs` (T612),
 `ghost.rs` (inline ghost-text completion, T618), `terminal.rs` (terminal
@@ -112,7 +112,7 @@ crates the same way (`vix-workspace-search`, `vix-edit-outline`,
 | Editor      | `vix-editor` (the `CodeEditor` host wrapper), `vix-editor-core` (the widget, above). |
 | MCP         | `vix-mcp-server` (T731: the read-only Model Context Protocol core behind `vix --mcp` — newline-delimited JSON-RPC 2.0 over stdio, `initialize`/`tools/*`/`resources/*`, six read-only tools over open buffers, offline symbols and outline, merge-conflict diagnostics and SQLite schemas; the workspace boundary and secret filter; a `Host` trait the App shell implements in `tui/src/mcp.rs`). |
 | LSP / DAP   | `vix-lsp` (process IO + host wiring), `vix-lsp-core` (JSON-RPC framing, builders, parsers, positions); `vix-dap` (Debug Adapter Protocol client, reuses `lsp_core::frame`; its `view` module is the Debug panel tree model, T617). |
-| Git         | `vix-git` (status/diff/staging via the git CLI), `vix-git-graph` (T681: the interactive commit graph — pure lane assignment from parent links, `%D` ref decorations, paged `git log`, checkout/branch/cherry-pick), `vix-review` (T665: the multi-file review model for a revision range, saved line comments, Markdown/JSON export), `vix-conflict-tool` (merge-marker parser; T937: the three-way merge behind the merge editor). |
+| Git         | `vix-git` (status/diff/staging via the git CLI; T941: changelists), `vix-git-graph` (T681: the interactive commit graph — pure lane assignment from parent links, `%D` ref decorations, paged `git log`, checkout/branch/cherry-pick), `vix-review` (T665: the multi-file review model for a revision range, saved line comments, Markdown/JSON export), `vix-conflict-tool` (merge-marker parser; T937: the three-way merge behind the merge editor). |
 | OC          | `vix-oci` (T700: drive an OCI engine — Docker/Podman/nerdctl — via its CLI: detection, argv builders, NDJSON/array parsers, the `process`-gated runner; T718: `devcontainer` reads `devcontainer.json` (JSONC) and `devcontainer up`'s result), `vix-oci-panel` (T702–T704: the containers/images/volumes/networks/pods list panel with confirm and input modes). |
 | IM          | `vix-im` (T750: the pure core of the IM menu — conversations, messages, presence, `@nick` mentions under IRC case mapping, unread tracking, slash commands, `path:line` code references with workspace-root resolution, the received-text sanitizer, anchored threads with re-anchoring, JSONL history), `vix-im-panel` (T750: the IM dock panel state — conversation cycling, message list, input line, Enter-to-open references). |
 | Spellcheck  | `vix-spellcheck` (Hunspell via `spellbook`).                                  |

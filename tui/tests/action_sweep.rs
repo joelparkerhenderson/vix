@@ -440,7 +440,6 @@ const OPENED_BY_HAND: &[&str] = &[
     "FhirBundle",
     "Hl7Panel",
     "HttpEnvChooser",
-    "ChoiceList",
     "StructuralReplace",
     "ClipboardChooser",
     "WorkspaceChooser",

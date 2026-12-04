@@ -245,6 +245,12 @@ A handful of ids are dynamically suffixed (`view.theme:Dark`, `script:my_script`
 | `git.blame` | Blame Line | Menu |
 | `git.blame_inline` | Toggle Inline Blame | Menu |
 | `git.browse_log` | Browse Log… | Menu |
+| `git.changelist_commit` | Commit Changelist… | Menu |
+| `git.changelist_delete` | Delete Changelist… | Menu |
+| `git.changelist_move` | Move to Changelist… | Menu |
+| `git.changelist_new` | New Changelist… | Menu |
+| `git.changelist_shelve` | Shelve Changelist… | Menu |
+| `git.changelist_unshelve` | Unshelve Changelist… | Menu |
 | `git.changes` | Changes… | Menu |
 | `git.changes_subproject` | Changes… | Menu |
 | `git.changes_workspace` | Changes… | Menu |
@@ -1052,4 +1058,4 @@ A handful of ids are dynamically suffixed (`view.theme:Dark`, `script:my_script`
 | `workspace.open` | Open Workspace from File… | Menu |
 | `workspace.save` | Save Workspace into File… | Menu |
 
-**1045 actions.**
+**1051 actions.**
