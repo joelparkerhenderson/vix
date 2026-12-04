@@ -115,6 +115,21 @@ buffer takes its place; otherwise the active index shifts to a remaining tab. A
 dirty buffer triggers the unsaved-changes prompt first.
 
 **Close All Tabs** drains every tab and leaves a single empty untitled buffer.
+It first asks about each dirty tab (T958).
+
+### Asking before every tab closes
+
+Close All Tabs, Quit, and every command that re-roots the workspace (the recent
+project chooser, opening a workspace file, switching git worktree, and a remote
+workspace that has just connected) ask about each dirty tab in turn with the
+unsaved-changes prompt (T957, T958):
+
+- **Save** writes it. A save that cannot finish (Save As for an untitled
+  buffer, a failed write, a conflict) ends the walk; run the command again.
+- **Don't save** marks the tab for discarding. Its text is dropped only when
+  the whole walk finishes.
+- **Cancel** ends the walk: no tab is closed, no text is lost, the workspace
+  stays, and a remote that had connected is dropped.
 
 **Reopen Closed Tab** maintains a stack of recently closed **files** (paths
 only; untitled buffers are not tracked). The stack is de-duplicated, capped at

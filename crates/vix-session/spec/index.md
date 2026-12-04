@@ -5,6 +5,10 @@ had open per workspace. When you relaunch in the same directory **with no file
 given on the command line**, it reopens the previous session: the open files,
 the focused tab, and each tab's cursor position.
 
+Switching the project, workspace file, git worktree or remote first asks about
+every unsaved tab; see the tabs spec, "Asking before every tab closes"
+([`vix-editor`](../../vix-editor/spec/tabs/index.md)).
+
 ## Behavior
 
 - **Save** — on exit (`App::on_exit`), Vix captures the current session and
