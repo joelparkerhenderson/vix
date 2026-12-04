@@ -11110,7 +11110,7 @@ awareness, not capability. Items marked (stale?) may already exist.
   with baseline comparison reports; flaky-test detection/quarantine; test
   data generators; test-impact analysis for PRs; chaos/stress testing building
   on `chaos.yml`.
-- [~] **T832 — Security follow-ups.** (Started: `docs/threat-model.md` covers each trust boundary with assets, entry points, mitigations by file and open risks, and ends with a new-feature checklist linked from both PR templates and `agents/conventions.md`; `tui/tests/secret_scan.rs` scans tracked files for private key headers and AWS/GitHub/Slack/Anthropic/OpenAI-style keys, empty allowlist, ~0.45 s. Second slice: the input-validation and file-system (TOCTOU, canonicalization) audit is a table in `docs/threat-model.md` ("File-system audit (T832)"), 12 areas; fixed: `copy_recursive` and the SSH copy write through a destination symlink, a dangling link at a paste destination skipped the conflict prompt, `write_atomic` followed another user's link in a sticky `/tmp` (`fs.protected_symlinks` rule added), ACP `contain_on_disk` accepted a dangling link to outside, `is_secret` compared `.git`/`.ssh` case-sensitively. Left open then: ACP check-at-request vs save-later gap, nested destination links in the no-agent SSH `cp -R`; both closed: T857 re-checks ACP containment at save time and removes the source-named links inside an existing destination tree before the SSH `cp -R`, and the T832 follow-up closes the last window between that check and the write: `vix_fileops::write_atomic_within` (through `Authority::write_atomic_within` and `Editor::save_active_within`) walks from the workspace root with `openat(O_NOFOLLOW | O_DIRECTORY)`, refuses a symlink at the name, and `renameat`s the temp into the held directory, tests swapping a file and a directory for a link between check and write through a `fault-injection` hook; the SSH copy rechecked (links at any depth, directory links included). Third slice: `docs/incident-response.md` (linked from `SECURITY.md`, `spec/security`, `docs/release`, the book), report to draft advisory to private fork to patch release to GHSA/RustSec/CHANGELOG to `cargo yank`, outward steps maintainer-only; SBOM: `cargo-cyclonedx = true` (T554) only ever wrote `vix-tui.cdx.xml` (dist runs it in the root workspace; the four planned GUI SBOMs were missing), now `.github/workflows/sbom.yml` as a dist `global-artifacts-jobs` entry, same cargo-cyclonedx 0.5.5; checked with `dist plan` and the job's script locally, a real release still to confirm; `cargo-auditable` left off (spec/ci). Left: GitHub security advisories (process now in the playbook), release signing (T813), sandboxing study (the three open risks were closed by T848). Fourth slice: Dependabot groups minor+patch per entry, majors separate, new `/gui` and `/matrix` entries with the root's ignore list (kept identical by a `code_lints.rs` test), `fuzz/` still excluded (spec/dependabot); `scripts/secret-scan-history` runs `scripts/secret-patterns` over every added line of `git log -p -U0 -M --cc` (all refs, or a range), never prints the secret, exit 1 on a hit; the pre-push hook runs it over the pushed commits; `scripts/test-secret-scan-history` in the push tier; a full-history run found nothing (2,672 commits); quarterly audit checklist and log in `docs/threat-model.md`, linked from `SECURITY.md`.) Quarterly audits with a checklist for new
+- [~] **T832 — Security follow-ups.** (Started: `docs/threat-model.md` covers each trust boundary with assets, entry points, mitigations by file and open risks, and ends with a new-feature checklist linked from both PR templates and `agents/conventions.md`; `tui/tests/secret_scan.rs` scans tracked files for private key headers and AWS/GitHub/Slack/Anthropic/OpenAI-style keys, empty allowlist, ~0.45 s. Second slice: the input-validation and file-system (TOCTOU, canonicalization) audit is a table in `docs/threat-model.md` ("File-system audit (T832)"), 12 areas; fixed: `copy_recursive` and the SSH copy write through a destination symlink, a dangling link at a paste destination skipped the conflict prompt, `write_atomic` followed another user's link in a sticky `/tmp` (`fs.protected_symlinks` rule added), ACP `contain_on_disk` accepted a dangling link to outside, `is_secret` compared `.git`/`.ssh` case-sensitively. Left open then: ACP check-at-request vs save-later gap, nested destination links in the no-agent SSH `cp -R`; both closed: T857 re-checks ACP containment at save time and removes the source-named links inside an existing destination tree before the SSH `cp -R`, and the T832 follow-up closes the last window between that check and the write: `vix_fileops::write_atomic_within` (through `Authority::write_atomic_within` and `Editor::save_active_within`) walks from the workspace root with `openat(O_NOFOLLOW | O_DIRECTORY)`, refuses a symlink at the name, and `renameat`s the temp into the held directory, tests swapping a file and a directory for a link between check and write through a `fault-injection` hook; the SSH copy rechecked (links at any depth, directory links included). Third slice: `docs/incident-response.md` (linked from `SECURITY.md`, `spec/security`, `docs/release`, the book), report to draft advisory to private fork to patch release to GHSA/RustSec/CHANGELOG to `cargo yank`, outward steps maintainer-only; SBOM: `cargo-cyclonedx = true` (T554) only ever wrote `vix-tui.cdx.xml` (dist runs it in the root workspace; the four planned GUI SBOMs were missing), now `.github/workflows/sbom.yml` as a dist `global-artifacts-jobs` entry, same cargo-cyclonedx 0.5.5; checked with `dist plan` and the job's script locally, a real release still to confirm; `cargo-auditable` left off (spec/ci). Left: GitHub security advisories (process now in the playbook), release signing (T813), sandboxing study (the three open risks were closed by T848). Fourth slice: Dependabot groups minor+patch per entry, majors separate, new `/gui` and `/matrix` entries with the root's ignore list (kept identical by a `code_lints.rs` test), `fuzz/` still excluded (spec/dependabot); `scripts/secret-scan-history` runs `scripts/secret-patterns` over every added line of `git log -p -U0 -M --cc` (all refs, or a range), never prints the secret, exit 1 on a hit; the pre-push hook runs it over the pushed commits; `scripts/test-secret-scan-history` in the push tier; a full-history run found nothing (2,672 commits); quarterly audit checklist and log in `docs/threat-model.md`, linked from `SECURITY.md`. Fifth slice (2026-12-03): `scripts/ci secret-history` runs `scripts/secret-scan-history` over the whole fetched history in a `secret-history` job of each forge's security workflow (GitHub, Codeberg, GitLab; push to main, pull requests, weekly) and refuses a shallow clone, so a push from a clone without the hooks is found after the push; `scripts/test-ci` checks the three jobs and runs the job in a throwaway repository (clean passes, a secret added then deleted fails, shallow clone and non-repository refused), each check seen to fail with its guard planted out; crash reports also replace the working directory with `<cwd>` (test `report_text_hides_the_working_directory`, failed first); the sandboxing study is the "Sandboxing study (T832)" section of `docs/threat-model.md` (what Vix starts by kind, Landlock, seccomp, Seatbelt, App Sandbox, Job objects and AppContainer, and why `unsafe_code = "forbid"` means a re-exec helper), nothing built. Left, each needing the maintainer: enabling GitHub private vulnerability reporting and publishing advisories (outward; process in `docs/incident-response.md`); release signing (T813); whether to build the study's recommendation (opt-in confinement of text filters, Windows kill-on-close Job objects) and its two sub-choices; the three open questions of the 2026-12-01 audit log; re-checking a trusted workspace's `.vix/settings.toml` and scripts by hash (a behavior change to trust); off Unix, and where a save cannot rename, the ACP save still writes by path.) Quarterly audits with a checklist for new
   features and a threat-model document; GitHub security advisories; SBOM per
   release; Dependabot or equivalent grouping; secret scanning (gitleaks) in
   hooks/CI; incident-response playbook from `SECURITY.md`; code signing of
@@ -11962,6 +11962,66 @@ one task each, after the maintainer's "go" on the research recommendations
 
 - [x] **T937 — A three-pane merge editor for git conflicts (IDE-15).** (Done: **Git → Merge Editor…** (`git.merge_editor`, menu and palette) opens the active conflicted file, or the first `U` file of `git status`, in theirs | result | yours panes, the base on `v`. `vix_git::conflict_stages` reads index stages 1–3; `vix_conflict_tool::merge::merge3` diffs base→yours and base→theirs by line (`similar`) and groups overlapping or touching hunks as git does into stable, one-sided, same-on-both and conflicting changes; `merge::from_markers` builds conflicts with no base from a marker file git has no stages for. Per change: `t`/`←` theirs, `o`/`→` yours, `b` both (yours first), `i` ignore (keep base), `u` undo; `n`/`p` (`↓`/`↑`, `F7`/`Shift+F7`) move; `a` applies every non-conflicting change; `s`/`Ctrl+S` writes the result through the normal file save (undecided conflicts as `<<<<<<< yours` markers) and, when every change is decided and no marker is left, runs `git add` and closes; a dirty buffer is refused. Gutter marks `!` `~` `✓` carry the state. New overlay `GitMerge` (Esc tested in `escape_tests` and the action sweep's list), i18n in 15 locales; no keymap binding, as IntelliJ and VS Code bind none. Tests: 13 unit tests in `crates/vix-conflict-tool/src/merge.rs`, `crates/vix-git/tests/conflict_stages.rs` and `git::merge_editor_resolves_a_real_conflicted_merge_and_stages_it`, `git::merge_editor_keys_move_decide_undo_and_close`, `git::merge_editor_reads_markers_when_git_has_no_stages` against a real `git merge` stopped on a conflict in a scratch repository. IDE-15 is now `covered`. Not built, written in the spec: editing the result pane in place, per-line choices inside a change, a list of every conflicted file.) As in IntelliJ and VS Code: theirs | result | yours (base on demand), per-conflict accept left/right/both/ignore, next/previous conflict, apply non-conflicting changes, and mark the file resolved (`git add`) on save when no markers remain. Build on the existing conflict support (`vix-conflict-tool`, `git.conflict_*`), don't duplicate it. Menu (Git), palette, i18n in 15 locales, keymap bindings only where nothing conflicts. Tests with a real scratch git repo in a conflicted merge.
 
+- [x] **T938 — Code Cleanup on commit, as IntelliJ's commit-dialog checks.**
+  An opt-in setting (off by default) that, when committing from Vix's commit
+  UI, first runs the configured cleanup on the staged files (format via the
+  existing format-on-save / formatter path, organize imports via the LSP code
+  action `source.organizeImports` where available), re-stages them, and shows
+  what changed; never touches unstaged hunks of partially staged files (skip
+  those files with a message). Settings reference, i18n 15 locales, tests with
+  a scratch git repo. Closes the IDE-4 partial row of
+  [`spec/ide-parity`](spec/ide-parity/index.md). (Done: new setting
+  `cleanup_on_commit` (`vix_settings::CommitSettings`, held back from
+  settings bundles). `App::git_commit` runs `App::begin_commit_cleanup`
+  (`tui/src/app/commit_cleanup.rs`) first: `vix_git::cleanup_targets` splits
+  `git status` into fully and partly staged files; each fully staged file gets
+  Code Cleanup's whitespace pass and, when `prettier_languages` lists it,
+  Prettier on disk, is written and `git add`ed again; a file open in a clean
+  tab with a configured language server then gets `source.organizeImports`
+  (first action with an edit) and, unless Prettier owns it, the server's
+  formatting, one file at a time, each step given up after 3 s; Messages lists
+  the changed files and the skipped partly staged and unsaved ones, then the
+  commit runs. Tests in a scratch git repo:
+  `cargo test -p vix-tui --lib commit_cleanup` (8 passed: cleanup and
+  re-stage with a partly staged file untouched, off by default, nothing to
+  change, unsaved tab skipped and clean tab reloaded, organize then format
+  landing before the commit, a silent server and a late reply, a second commit
+  refused, a tab closed mid-step) and
+  `vix-git`'s `cleanup_targets_skip_partly_staged_deleted_and_unstaged_files`.
+  IDE-4 is now covered. Not done, by design: files not open in a tab get no
+  language-server step (the cleanup would have to open them in the server),
+  and **Edit → Code Cleanup** still does not chain the formatter. Spec:
+  [git panel](crates/vix-git/spec/git-panel/index.md#cleanup-before-commit-t938).)
+
+- [x] **T939 — A dependency view (IDE-25).** A read-only panel listing the
+  workspace's declared dependencies from `Cargo.toml` (workspace members and
+  `[workspace.dependencies]`, dev and build sections, features),
+  `package.json` (`dependencies`, `devDependencies`, `peerDependencies`),
+  `pyproject.toml` (PEP 621 and Poetry) and `go.mod`, with the locked
+  version from `Cargo.lock`, `package-lock.json`, `pnpm-lock.yaml`,
+  `uv.lock`, `poetry.lock` or `go.sum` when present; Enter opens the
+  manifest at the declaring line. No network at all (T891: never query a
+  registry). Pure parsing in a crate (owner check first), UI in `tui`, a
+  menu entry and the palette, i18n in 15 locales, tests with scratch
+  manifests. (Done, branch `task/depview`: owner `vix-tasks` (project types
+  and manifest discovery already there), new module `vix_tasks::deps`:
+  `scan` reads the root manifests, expands Cargo `[workspace] members` and
+  npm `workspaces` / `pnpm-workspace.yaml` globs against the file index,
+  takes lines from `toml`'s spans (`DeTable`) and a key search in JSON,
+  resolves `workspace = true`, renamed crates, path and git sources, PEP 508
+  extras, PEP 735 groups and Poetry groups, and `optionalDependencies` too;
+  a manifest or lock that does not parse adds nothing. **Project →
+  Dependencies…** (`project.dependencies`, core in every build since it
+  runs nothing) opens it in the shared pick-one overlay
+  (`ChoicePurpose::Dependencies`); Enter opens the manifest at the line.
+  Eight unit tests on in-memory manifests and locks
+  (`cargo test -p vix-tasks --lib deps::`: 8 passed) and the App test
+  `ide_parity::the_dependency_view_lists_manifests_with_locked_versions_and_opens_the_declaring_line`
+  on scratch manifests of all four ecosystems (passed). No network or spawn
+  site added (`tui/tests/network_sites.rs` unchanged). IDE-25 is
+  `covered` in [`spec/ide-parity`](spec/ide-parity/index.md), with the
+  read-only scope in its note. Spec: [tasks](crates/vix-tasks/spec/index.md#dependency-view-t939).)
+
 ## Ideas backlog (unscoped)
 
 Bigger or more speculative than the tasks above — not yet sized, not yet
@@ -12062,7 +12122,7 @@ scratch each time they come up.
 
 Generated by `cargo run --example list_commands -p vix-tui -- --write` (T888) from the checkboxes in this file, subtasks included: `- [x]` ticked, `- [~]` partial (started, some of it done), `- [ ]` open. A test fails when this block is stale.
 
-**509 tasks: 486 ticked, 3 partial, 20 open.**
+**510 tasks: 487 ticked, 3 partial, 20 open.**
 
 | Heading | Ticked | Partial | Open | Partial and open tasks |
 |---|---:|---:|---:|---|
@@ -12097,9 +12157,9 @@ Generated by `cargo run --example list_commands -p vix-tui -- --write` (T888) fr
 | Run IJ — lessons from IntelliJ Community (2026-12-02) | 10 | 0 | 0 | — |
 | Run SEC — maintainer security rules (2026-12-02) | 2 | 0 | 0 | — |
 | Run BENCH — findings from T900 | 2 | 0 | 0 | — |
-| Run FLAKE — gate flakes (2026-12-03) | 3 | 0 | 0 | — |
-| Run PARITY: partial rows of the IDE parity ledger (T905) | 2 | 0 | 0 | — |
-| **All** | 486 | 3 | 20 | |
+| Run FLAKE — gate flakes (2026-12-03) | 2 | 0 | 0 | — |
+| Run PARITY: partial rows of the IDE parity ledger (T905) | 4 | 0 | 0 | — |
+| **All** | 487 | 3 | 20 | |
 
 <!-- status:end -->
 
@@ -12309,8 +12369,9 @@ CI-discovered rounds to get genuinely right on Windows).
 30. **Run FLAKE (gate flakes, 2026-12-03):** T934, T935 and T940 are done.
 
 31. **Run PARITY (partial rows of the IDE parity ledger, T905):** T936
-    (bookmark mnemonics, IDE-9) and T937 (the three-pane merge editor,
-    IDE-15) are done.
+    (bookmark mnemonics, IDE-9), T937 (the three-pane merge editor, IDE-15),
+    T938 (Code Cleanup on commit, IDE-4) and T939 (the dependency view,
+    IDE-25) are done.
 
 When a task is finished: check its box here, note the branch/merge commit,
 and record anything learned that changes later tasks.

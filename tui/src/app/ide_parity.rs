@@ -88,6 +88,12 @@ pub(crate) enum ChoicePurpose {
         /// 1-based line of the definition.
         line: usize,
     },
+    /// The dependency view (T939): Enter opens the manifest at the
+    /// declaring line.
+    Dependencies {
+        /// The manifest and its 1-based declaring line, per row.
+        places: Vec<(PathBuf, usize)>,
+    },
     /// Code lenses (T726), one per row: Enter runs it.
     CodeLens {
         /// The lens per row.
@@ -148,6 +154,10 @@ pub(crate) enum CodeActionIntent {
     Organize,
     /// Code cleanup's language-server step: same as organize, then a summary.
     Cleanup,
+    /// The cleanup before commit (T938): organize the imports of the file it
+    /// is on, then move on to that file's formatting.
+    #[cfg(feature = "git")]
+    CommitCleanup,
 }
 
 impl CodeActionIntent {
@@ -157,6 +167,8 @@ impl CodeActionIntent {
             Self::Menu => &[],
             Self::Refactor => &["refactor"],
             Self::Organize | Self::Cleanup => &["source.organizeImports"],
+            #[cfg(feature = "git")]
+            Self::CommitCleanup => &["source.organizeImports"],
         }
     }
 }
@@ -189,6 +201,7 @@ impl App {
             "project.run_config" => self.open_run_configs(),
             "project.run_config_edit" => self.edit_run_configs(),
             "project.import_vscode" => self.open_vscode_import(),
+            "project.dependencies" => self.open_dependency_view(),
             _ => return false,
         }
         true
@@ -318,15 +331,28 @@ impl App {
             }
             ChoicePurpose::Peek { path, line } => {
                 if matches!(action, ChoiceAction::Primary) {
-                    self.with_jump(|s| {
-                        s.open_path(&path, false);
-                        let area = s.editor_view();
-                        s.editor.goto(line, Some(1), area);
-                        s.focus = Focus::Editor;
-                    });
+                    self.open_at_line(&path, line);
+                }
+            }
+            ChoicePurpose::Dependencies { places } => {
+                if matches!(action, ChoiceAction::Primary)
+                    && let Some((path, line)) = places.get(row)
+                {
+                    self.open_at_line(path, *line);
                 }
             }
         }
+    }
+
+    /// Open `path` at 1-based `line` as a jump (Peek Definition, the
+    /// dependency view).
+    fn open_at_line(&mut self, path: &Path, line: usize) {
+        self.with_jump(|s| {
+            s.open_path(path, false);
+            let area = s.editor_view();
+            s.editor.goto(line, Some(1), area);
+            s.focus = Focus::Editor;
+        });
     }
 
     // ----- T720 Local History ---------------------------------------------
@@ -615,13 +641,18 @@ impl App {
                     None => t!("status.organize_none").to_string(),
                 };
             }
+            #[cfg(feature = "git")]
+            CodeActionIntent::CommitCleanup => self.commit_cleanup_code_actions(actions),
         }
     }
 
     /// Apply the first action that carries an edit. `None` when there are no
     /// actions, `Some(false)` when none had an inline edit (command-only),
     /// `Some(true)` when an edit was applied.
-    fn apply_first_edit(&mut self, actions: Vec<crate::lsp::CodeAction>) -> Option<bool> {
+    pub(super) fn apply_first_edit(
+        &mut self,
+        actions: Vec<crate::lsp::CodeAction>,
+    ) -> Option<bool> {
         if actions.is_empty() {
             return None;
         }

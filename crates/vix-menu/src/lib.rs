@@ -2808,6 +2808,7 @@ const PROJECT: &[Item] = &[
         "project.import_vscode",
         "",
     ),
+    Item::leaf("menu.item.project.dependencies", "project.dependencies", ""),
     SEP,
     Item::sub("menu.item.project.subproject", PROJECT_SUBPROJECT),
     Item::sub("menu.item.project.cmake", PROJECT_CMAKE),

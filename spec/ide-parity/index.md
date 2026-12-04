@@ -43,7 +43,7 @@ them from this page.
 | IDE-1 | **Local History** (JetBrains: automatic per-file snapshots independent of Git, label, revert a range) | covered | `file.local_history` `file.local_history_label` | `ide_parity::local_history_restores_a_range_opens_a_snapshot_and_takes_the_mouse` | T720. Snapshots are taken on save only; the diff is a unified one, and renamed files start a new history. |
 | IDE-2 | **Search Everywhere** (files, symbols, actions in one box) | covered | `nav.search_everywhere` | `ide_parity::search_everywhere_mixes_files_and_commands_and_keeps_prefixes` | T721. No double-Shift key and no settings section; the kinds keep a fixed order instead of one ranking. |
 | IDE-3 | **Refactor: rename, extract, inline, move, change signature** | covered | `lsp.refactor` `lsp.rename` | `tui/src/app/ide_parity.rs::code_action_replies_route_by_intent` `tui/src/app/ide_parity.rs::previewing_a_code_action_shows_a_diff_in_a_read_only_tab` | T722. The refactorings are the language server's own; an action that is only a command cannot be applied and says so. |
-| IDE-4 | **Optimize imports, code cleanup, reformat on commit** | partial | `lsp.organize_imports` `edit.cleanup_code` | `ide_parity::code_cleanup_trims_whitespace_and_fixes_the_final_newline` | T723. Missing: the cleanup does not run on commit and does not chain the formatter. |
+| IDE-4 | **Optimize imports, code cleanup, reformat on commit** | covered | `lsp.organize_imports` `edit.cleanup_code` `git.changes` | `ide_parity::code_cleanup_trims_whitespace_and_fixes_the_final_newline` `tui/src/app/commit_cleanup/tests.rs::cleanup_on_commit_cleans_and_restages_fully_staged_files_and_skips_partly_staged_ones` `tui/src/app/commit_cleanup/tests.rs::organize_imports_then_formatting_land_before_the_commit` | T723, T938. With `cleanup_on_commit` on, a commit from Git → Changes… (`c`) cleans up the fully staged files, formats them (Prettier, or the language server for a file open in a tab), organizes their imports and stages the result; partly staged files are skipped. Edit → Code Cleanup itself does not chain the formatter, and a file not open in a tab gets no language-server step. |
 | IDE-5 | **Run configurations** (named, shareable, compound, before-launch steps) | covered | `project.run_config` `project.run_config_edit` | `ide_parity::run_configuration_runs_its_before_step_first` `run_config_exec::a_failed_first_child_stops_the_stage_and_the_dependent` | T724. A compound's members share one output stream; there is no debug-launch kind of configuration. |
 | IDE-6 | **Debugger depth** (conditional and log breakpoints, watches, evaluate, data breakpoints) | covered | `run.edit_breakpoint` `run.watch` `run.data_breakpoint` `run.function_breakpoint` | `debugger::edit_breakpoint_sets_condition_hit_count_and_log_message` `debugger::data_breakpoints_are_set_from_a_panel_variable` | T617. Data and instruction breakpoints need an adapter that supports them. |
 | IDE-7 | **TODO tool window** | covered | `tools.todo_tree` | `tui/src/app/picker_panels.rs::todo_tree_lists_comment_tags_navigates_folds_and_jumps` | T682. |
@@ -64,7 +64,7 @@ them from this page.
 | IDE-22 | **Scratch files** | covered | `file.scratch` | `editing::scratch_buffer_opens_unsaved_with_a_header` |  |
 | IDE-23 | **Presentation mode** | partial | `view.zen` | `editing::zen_mode_hides_then_restores_chrome` | Zen mode hides the chrome. Missing: a larger font, which in a terminal belongs to the terminal. |
 | IDE-24 | **IntelliCode, AI-assisted completion** | partial | `inline_completion.trigger` `inline_completion.accept` | `lsp_smoke::lsp_ghost_text_is_drawn_dropped_when_stale_and_accepted` | T618: ghost-text completion from a language server or the AI provider. Missing: AI ranking of the completion list. |
-| IDE-25 | **NuGet or package-manager UI, solution explorer** | partial | `view.explorer` `project.test` | — | The file explorer and the project types of `vix-tasks`. Missing: a dependency view reading `Cargo.toml` or `package.json`. |
+| IDE-25 | **NuGet or package-manager UI, solution explorer** | covered | `view.explorer` `project.dependencies` | `ide_parity::the_dependency_view_lists_manifests_with_locked_versions_and_opens_the_declaring_line` `crates/vix-tasks/src/deps.rs::cargo_sections_members_and_lock_versions` | T939. The file explorer and the project types of `vix-tasks` stand in for the solution explorer; **Project → Dependencies…** lists what `Cargo.toml` (workspace members included), `package.json`, `pyproject.toml` and `go.mod` declare, with the lock file's version, and opens the declaring line. It is read-only: it never asks a registry for newer versions or installs anything ([no network](../../spec/security/index.md#no-network-without-the-user-t891)); a dependency is added or updated by editing the manifest. |
 
 ## Won't do
 
@@ -87,9 +87,8 @@ engine of their own.
    with a test that shows it, and stays no broader than what Vix does. Vix's
    Local History, Search Everywhere and run configurations are simpler than
    JetBrains'.
-2. The `partial` rows are the backlog. The cheap ones: Code Cleanup on
-   commit (IDE-4), changelists over named stashes (IDE-14); a dependency
-   view (IDE-25) is larger.
+2. The `partial` rows are the backlog. The cheap one: changelists over named
+   stashes (IDE-14).
 3. Refactor and organize-imports quality depends on the server, so test new
    behavior with `rust-analyzer` and one other (the language smoke, T902).
 4. Treat the two big items as products, not features: Cowork and remote

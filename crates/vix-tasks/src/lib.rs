@@ -141,6 +141,10 @@ pub mod history;
 /// output, path resolution, and next/previous-error navigation.
 pub mod matcher;
 
+/// The dependency view (T939): declared dependencies from `Cargo.toml`,
+/// `package.json`, `pyproject.toml` and `go.mod`, with lock-file versions.
+pub mod deps;
+
 /// Test-at-point: locating the nearest enclosing/preceding test definition
 /// and its run command, per language.
 pub mod test_at_point;

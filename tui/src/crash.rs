@@ -3,10 +3,11 @@
 //! When Vix panics, [`install_hook`]'s hook writes a plain-text report to
 //! `<data dir>/crashes/` before the terminal is restored. The report holds the
 //! Vix version, the operating system and architecture, the panic message and
-//! location, and a backtrace, with the home directory, the user name and any
-//! quoted text taken out ([`scrub`]). It never holds buffer text, file names
-//! from the workspace beyond what a backtrace frame names, or anything from
-//! the environment.
+//! location, and a backtrace, with the working directory, the home directory,
+//! the user name and any quoted text taken out ([`scrub`]). It never holds
+//! buffer text, file names from the workspace beyond the part of a path under
+//! the working directory that a backtrace frame names, or anything from the
+//! environment.
 //!
 //! Nothing is sent anywhere. On the next start Vix says a report is waiting;
 //! **Help → Report a Crash…** shows the newest one and, if asked, opens a
@@ -142,9 +143,28 @@ pub fn report_text(crash: &Crash<'_>) -> String {
 /// The report text for `crash` in the front end named `frontend`, scrubbed.
 #[must_use]
 pub fn report_text_for(crash: &Crash<'_>, frontend: &str) -> String {
-    let home = home_dir();
-    let user = user_name();
-    let scrub = |s: &str| scrub(s, home.as_deref(), user.as_deref());
+    let cwd = std::env::current_dir()
+        .ok()
+        .map(|d| d.to_string_lossy().into_owned());
+    report_text_with(
+        crash,
+        frontend,
+        home_dir().as_deref(),
+        user_name().as_deref(),
+        cwd.as_deref(),
+    )
+}
+
+/// [`report_text_for`] with the home folder, user name and working directory
+/// given, so a test need not change the process's own.
+fn report_text_with(
+    crash: &Crash<'_>,
+    frontend: &str,
+    home: Option<&str>,
+    user: Option<&str>,
+    cwd: Option<&str>,
+) -> String {
+    let scrub = |s: &str| scrub(&scrub_cwd(s, cwd, home), home, user);
     let message = scrub(&redact_quoted(crash.message));
     let message: String = message.chars().take(MAX_MESSAGE).collect();
     format!(
@@ -178,6 +198,17 @@ pub fn scrub(text: &str, home: Option<&str>, user: Option<&str>) -> String {
         out = out.replace(user, "<user>");
     }
     out
+}
+
+/// `text` with the working directory (where Vix was started, usually the
+/// workspace) replaced by `<cwd>`, so a path under it names no client or
+/// project. Left alone when it is the root or the home folder itself, which
+/// [`scrub`] already turns into `~`.
+fn scrub_cwd(text: &str, cwd: Option<&str>, home: Option<&str>) -> String {
+    match cwd {
+        Some(dir) if dir.len() > 1 && Some(dir) != home => text.replace(dir, "<cwd>"),
+        _ => text.to_string(),
+    }
 }
 
 /// `message` with quoted text removed: anything between backquotes (the
@@ -357,6 +388,41 @@ mod tests {
         // A short user name would match everywhere, so it is left alone.
         assert_eq!(scrub("a b", None, Some("a")), "a b");
         assert_eq!(scrub("/x", Some("/"), None), "/x");
+    }
+
+    #[test]
+    fn report_text_hides_the_working_directory() {
+        let crash = Crash {
+            message: "failed to open /home/ana/clients/acme-merger/notes.md",
+            location: "/home/ana/clients/acme-merger/vendor/x/src/lib.rs:3:1",
+            backtrace: "   0: x::f\n             at /home/ana/clients/acme-merger/vendor/x/src/lib.rs:3:1\n",
+        };
+        let r = report_text_with(
+            &crash,
+            "vix",
+            Some("/home/ana"),
+            Some("ana"),
+            Some("/home/ana/clients/acme-merger"),
+        );
+        assert!(!r.contains("acme-merger"), "{r}");
+        assert!(r.contains("panic: failed to open <cwd>/notes.md"), "{r}");
+        assert!(r.contains("at: <cwd>/vendor/x/src/lib.rs:3:1"), "{r}");
+        assert!(r.contains("at <cwd>/vendor/x/src/lib.rs:3:1"), "{r}");
+        // Elsewhere under home is still "~"; the home folder itself, or the
+        // root, as the working directory changes nothing more.
+        let other = report_text_with(
+            &crash,
+            "vix",
+            Some("/home/ana"),
+            Some("ana"),
+            Some("/home/ana"),
+        );
+        assert!(
+            other.contains("panic: failed to open ~/clients/acme-merger/notes.md"),
+            "{other}"
+        );
+        let root = report_text_with(&crash, "vix", None, None, Some("/"));
+        assert!(root.contains("/home/ana/clients"), "{root}");
     }
 
     #[test]

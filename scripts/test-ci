@@ -54,7 +54,7 @@ fail "no job is a usage error" scripts/ci
 fail "unknown job is rejected" scripts/ci nonsense
 has "unknown job"
 pass "list works" scripts/ci list
-for j in fmt clippy build test examples doc reference-docs man-page licenses check feature-combos docs-check docs-links docs-links-external docs test-impact verify release-verify; do
+for j in fmt clippy build test examples doc reference-docs man-page licenses identifiers secret-history check feature-combos docs-check docs-links docs-links-external docs test-impact verify release-verify; do
 	if grep -qx "$j" "$work/out"; then ok "list names $j"; else bad "list names $j"; fi
 done
 pass "fmt" scripts/ci fmt
@@ -74,11 +74,15 @@ fail "test-impact needs a base" scripts/ci test-impact
 has "VIX_IMPACT_BASE is not set"
 pass "test-impact reports against the base" env VIX_IMPACT_BASE=abc123 scripts/ci test-impact
 has "scripts/test-impact --base abc123 --format markdown"
+if [ "$(git rev-parse --is-shallow-repository)" = false ]; then
+	pass "secret-history scans the whole history" scripts/ci secret-history
+	has "sh scripts/secret-scan-history"
+fi
 unset VIX_CI_DRY_RUN
 
 echo "== no drift: forge files call scripts/ci with real jobs"
 scripts/ci list >"$work/jobs"
-for f in .github/workflows/ci.yml .forgejo/workflows/ci.yml .forgejo/workflows/docs.yml .gitlab-ci.yml; do
+for f in .github/workflows/ci.yml .forgejo/workflows/ci.yml .forgejo/workflows/docs.yml .github/workflows/security.yml .forgejo/workflows/security.yml .gitlab-ci.yml; do
 	used=$(grep -v '^[[:space:]]*#' "$f" | grep -o 'scripts/ci [a-z-]*' | awk '{print $2}' | sort -u)
 	if [ -z "$used" ]; then
 		bad "$f calls scripts/ci"
@@ -90,7 +94,7 @@ for f in .github/workflows/ci.yml .forgejo/workflows/ci.yml .forgejo/workflows/d
 	done
 done
 # The command lists that moved into scripts/ci must not reappear in a wrapper.
-for f in .github/workflows/ci.yml .forgejo/workflows/ci.yml .forgejo/workflows/docs.yml .gitlab-ci.yml; do
+for f in .github/workflows/ci.yml .forgejo/workflows/ci.yml .forgejo/workflows/docs.yml .github/workflows/security.yml .forgejo/workflows/security.yml .gitlab-ci.yml; do
 	for pat in 'cargo clippy --workspace' 'cargo fmt --all' 'cargo doc --workspace' 'generate_man' 'lychee --offline' 'python3 scripts/check-docs' 'cargo hack check'; do
 		if grep -v '^[[:space:]]*#' "$f" | grep -q -- "$pat"; then bad "$f: no inline '$pat'"; else ok "$f: no inline '$pat'"; fi
 	done
@@ -182,6 +186,56 @@ for f in "$gh"/*.yml .forgejo/workflows/*.yml .gitlab-ci.yml; do
 		ok "$f: only called (its caller is gated)"
 	fi
 done
+
+echo "== secret scan of the history on the three forges (T832)"
+block_has "GitHub: security.yml scans the history" $gh/security.yml secret-history "scripts/ci secret-history"
+block_has "GitHub: ...from a full clone" $gh/security.yml secret-history "fetch-depth: 0"
+block_has "Codeberg: security.yml scans the history" .forgejo/workflows/security.yml secret-history "scripts/ci secret-history"
+block_has "Codeberg: ...from a full clone" .forgejo/workflows/security.yml secret-history "fetch-depth: 0"
+block_has "GitLab: the secret-history job scans the history" .gitlab-ci.yml secret-history "scripts/ci secret-history"
+block_has "GitLab: ...from a full clone" .gitlab-ci.yml secret-history 'GIT_DEPTH: "0"'
+
+echo "== secret-history (throwaway repository, T832)"
+sh_repo="$work/secrets"
+git init -q -b main "$sh_repo" || exit 1
+(
+	cd "$sh_repo" || exit 1
+	git config user.email t@example.com
+	git config user.name Tester
+	git config commit.gpgsign false
+	mkdir -p scripts
+	cp "$src/ci" "$src/secret-scan-history" "$src/secret-patterns" scripts/
+	echo one >file
+	git add -A
+	git commit -q -m one
+) || exit 1
+sh_run() { (cd "$1" && env -u VIX_CI_DRY_RUN sh scripts/ci secret-history); }
+pass "a clean full history passes" sh_run "$sh_repo"
+has "no secret found in 1 commit(s)"
+# A fake AWS key id of real length, built here so this file holds none; added,
+# then deleted, so only the history has it.
+fake="AKI""A$(printf 'Q%.0s' 1 2 3 4 5 6 7 8)$(printf '7%.0s' 1 2 3 4 5 6 7 8)"
+(
+	cd "$sh_repo" || exit 1
+	printf 'key = %s\n' "$fake" >planted.txt
+	git add planted.txt
+	git commit -q -m planted
+	git rm -q planted.txt
+	git commit -q -m removed
+	for n in 1 2 3; do
+		echo "$n" >>file
+		git commit -q -am "after $n"
+	done
+) || exit 1
+fail "a secret added and deleted in history fails the job" sh_run "$sh_repo"
+has "AWS access key id"
+lacks "$fake"
+git clone -q --depth 1 "file://$sh_repo" "$work/shallow" 2>/dev/null || exit 1
+fail "a shallow clone is refused, not scanned" sh_run "$work/shallow"
+has "not a full clone"
+mkdir -p "$work/norepo/scripts" && cp "$src/ci" "$src/secret-scan-history" "$src/secret-patterns" "$work/norepo/scripts/"
+fail "...and so is a folder that is no repository" sh_run "$work/norepo"
+has "not a full clone"
 
 echo "== verify (throwaway repository)"
 ssh-keygen -q -t ed25519 -N '' -C test -f "$work/key" || exit 1

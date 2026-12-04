@@ -143,7 +143,8 @@ against these boundaries.
   `test_command`, `lsp_servers`, formatters, `password_command`,
   `ai_api_key_command`).
 - **The programs those settings name.** Vix runs them; it does not sandbox
-  them.
+  them (what it could confine, and how, is the
+  [sandboxing study](https://vixide.github.io/vix/threat-model.html#sandboxing-study-t832)).
 
 ### Untrusted until you trust the workspace
 
@@ -299,7 +300,8 @@ it.
 - **Secrets.** `tui/tests/secret_scan.rs` fails the tests when a tracked
   file holds a credential-shaped string, and `scripts/secret-scan-history`
   checks every commit in history with the same rules; the opt-in git hooks
-  (`make hooks`) run them on what you commit and push.
+  (`make hooks`) run them on what you commit and push, and CI runs the
+  history scan on every push, pull request and weekly on all three forges.
 - **Private identifiers.** `scripts/identifier-scan` keeps home paths,
   personal addresses, machine names and scratch paths out of the
   repository; the gate, CI and the hooks run it, and it never prints what

@@ -5,7 +5,9 @@ Git integration: status/diff/staging via the git CLI.
 Two layers:
 
 - **Pure logic** (unit-tested, no I/O): [`parse_status`] turns
-`git status --porcelain` output into [`FileStatus`] rows, and [`diff_marks`]
+`git status --porcelain` output into [`FileStatus`] rows, [`cleanup_targets`]
+sorts those rows into the fully and partly staged files a cleanup before
+commit may rewrite or must skip (T938, [git panel](git-panel/index.md#cleanup-before-commit-t938)), and [`diff_marks`]
 computes per-line editor-gutter [`LineMark`]s between a base text (HEAD by
 default; the index, the saved file or a branch via [`GutterBase`] and the
 `git_gutter_base` setting, T664 -- see

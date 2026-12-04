@@ -132,14 +132,14 @@ action ids: run them from the command palette or look up their keys in the
 
 <!-- ide-parity:start -->
 
-Of 30 features, 20 are covered, 5 partly covered and 5 will not be built (generated from [the ledger](../../spec/ide-parity/index.md)).
+Of 30 features, 22 are covered, 3 partly covered and 5 will not be built (generated from [the ledger](../../spec/ide-parity/index.md)).
 
 | Feature | Status | Commands | Notes |
 |---|---|---|---|
 | **Local History** (JetBrains: automatic per-file snapshots independent of Git, label, revert a range) | covered | `file.local_history` `file.local_history_label` | T720. Snapshots are taken on save only; the diff is a unified one, and renamed files start a new history. |
 | **Search Everywhere** (files, symbols, actions in one box) | covered | `nav.search_everywhere` | T721. No double-Shift key and no settings section; the kinds keep a fixed order instead of one ranking. |
 | **Refactor: rename, extract, inline, move, change signature** | covered | `lsp.refactor` `lsp.rename` | T722. The refactorings are the language server's own; an action that is only a command cannot be applied and says so. |
-| **Optimize imports, code cleanup, reformat on commit** | partial | `lsp.organize_imports` `edit.cleanup_code` | T723. Missing: the cleanup does not run on commit and does not chain the formatter. |
+| **Optimize imports, code cleanup, reformat on commit** | covered | `lsp.organize_imports` `edit.cleanup_code` `git.changes` | T723, T938. With `cleanup_on_commit` on, a commit from Git → Changes… (`c`) cleans up the fully staged files, formats them (Prettier, or the language server for a file open in a tab), organizes their imports and stages the result; partly staged files are skipped. Edit → Code Cleanup itself does not chain the formatter, and a file not open in a tab gets no language-server step. |
 | **Run configurations** (named, shareable, compound, before-launch steps) | covered | `project.run_config` `project.run_config_edit` | T724. A compound's members share one output stream; there is no debug-launch kind of configuration. |
 | **Debugger depth** (conditional and log breakpoints, watches, evaluate, data breakpoints) | covered | `run.edit_breakpoint` `run.watch` `run.data_breakpoint` `run.function_breakpoint` | T617. Data and instruction breakpoints need an adapter that supports them. |
 | **TODO tool window** | covered | `tools.todo_tree` | T682. |
@@ -160,7 +160,7 @@ Of 30 features, 20 are covered, 5 partly covered and 5 will not be built (genera
 | **Scratch files** | covered | `file.scratch` |  |
 | **Presentation mode** | partial | `view.zen` | Zen mode hides the chrome. Missing: a larger font, which in a terminal belongs to the terminal. |
 | **IntelliCode, AI-assisted completion** | partial | `inline_completion.trigger` `inline_completion.accept` | T618: ghost-text completion from a language server or the AI provider. Missing: AI ranking of the completion list. |
-| **NuGet or package-manager UI, solution explorer** | partial | `view.explorer` `project.test` | The file explorer and the project types of `vix-tasks`. Missing: a dependency view reading `Cargo.toml` or `package.json`. |
+| **NuGet or package-manager UI, solution explorer** | covered | `view.explorer` `project.dependencies` | T939. The file explorer and the project types of `vix-tasks` stand in for the solution explorer; **Project → Dependencies…** lists what `Cargo.toml` (workspace members included), `package.json`, `pyproject.toml` and `go.mod` declare, with the lock file's version, and opens the declaring line. It is read-only: it never asks a registry for newer versions or installs anything ([no network](../../spec/security/index.md#no-network-without-the-user-t891)); a dependency is added or updated by editing the manifest. |
 | **Profiler, memory and performance tools, snapshot debugging** | won't | — | A profiler is a product of its own and its views (flame graphs, allocation timelines) need pixels. Run the platform's profiler (`perf`, Instruments, `samply`) as a task or run configuration (IDE-5). |
 | **GUI designers (WinForms, XAML), UML diagrams** | won't | — | A designer is a mouse-driven canvas, which a terminal cannot draw. Diagrams as text (Mermaid in Markdown and Org) stay. |
 | **Decompiler** | won't | — | Language servers that can show library code (rust-analyzer's sources, jdtls's decompiled classes) do it through Go to Definition; Vix adds no bytecode tooling of its own. |
