@@ -1108,6 +1108,13 @@ tracked files).
 | VS Code | 1.146.0 | `Code --user-data-dir HOME/… --extensions-dir HOME/… --new-window PROJECT PROJECT/README.md` | `SIGKILL`: not measured |
 | Zed | 1.30.2 | `Zed.app/Contents/MacOS/zed PROJECT PROJECT/README.md` | `SIGTERM` |
 
+The two Vix rows give the checkout's commit as their version because at
+`51cf6ef7` `vix-egui --version` and `vix-gpui --version` opened a window
+instead of printing one. This run found that; T942 fixed it in every desktop
+GUI, and `scripts/bench-guis.toml` now asks each front end for
+`--version` (`vix-egui 3.1.0`) as it asks the other apps, with the commit
+still recorded in `runs.json`.
+
 VS Code ran with its AI features off (`chat.disableAIFeatures`), no
 extensions, and no welcome page, workspace trust prompt, telemetry or update
 check, in a throwaway user data directory, which makes it an instance of its
