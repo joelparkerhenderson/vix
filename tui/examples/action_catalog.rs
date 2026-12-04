@@ -45,14 +45,14 @@ fn main() {
     let mut seen = BTreeSet::new();
     for action in CATALOG {
         assert!(seen.insert(action.id), "{} is listed once", action.id);
-        let title = vix_i18n::t!(action.title, locale = "en", path = "example.rs").to_string();
+        let title = vix_i18n::t!(action.title, locale = "en").to_string();
         assert!(
             !title.is_empty() && title != action.title,
             "{} has an English title",
             action.title
         );
     }
-    let title = vix_i18n::t!("action.cursor_down", locale = "en", path = "example.rs");
+    let title = vix_i18n::t!("action.cursor_down", locale = "en");
     println!(
         "catalog entries: {}; cursor_down is {title:?}",
         CATALOG.len()
