@@ -3,7 +3,10 @@
 #   name             how the app is named in the report
 #   kind             "terminal" (run in a 120 x 40 pseudo-terminal) or "gui"
 #   command          the launch, with placeholders: {vix} (VIX_BIN or
-#                    target/release/vix), {project}, {file} (the opened file,
+#                    target/release/vix), {vix_egui} and {vix_gpui} (the
+#                    desktop front ends: VIX_EGUI_BIN / VIX_GPUI_BIN or
+#                    gui/target/release/...), {repo} (this checkout),
+#                    {project}, {file} (the opened file,
 #                    absolute), {home} (the app's throwaway HOME, which holds
 #                    an empty file empty.toml), {project_name}, {marker}
 #   version          the command whose first output line is the version
@@ -13,12 +16,20 @@
 #                    the opened file's first lines)
 #   quit             keys = "..." typed into the terminal (a list is typed
 #                    part by part, 0.1 s apart, so an Escape is not read as
-#                    Alt with the next key), or signal = "TERM"
+#                    Alt with the next key), or signal = "TERM"; with
+#                    unmeasured = "why", the app is stopped that way but no
+#                    quit time is recorded (a forced stop is not a quit)
 #   single_instance  command-line patterns of an instance that, if already
 #                    running, makes the run refuse this app (never kill it):
 #                    an app that hands a second launch to its first instance
 #   platforms        sys.platform prefixes the app runs on (default: all)
+#   files            { "path under {home}" = "text" }: files written into the
+#                    app's fresh HOME before its first launch, placeholders
+#                    filled (a settings file, for example)
 #   timeout, ready_timeout, quit_timeout   per-app overrides, seconds
+#
+# The desktop GUIs (vix-egui, vix-gpui, Zed, VS Code) are in bench-guis.toml
+# (T892).
 #
 # Every app runs with its user configuration disabled where it allows it, the
 # same file opened, in the project directory.

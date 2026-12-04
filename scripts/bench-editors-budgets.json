@@ -21,12 +21,12 @@
         "margin": 14.3
       },
       "peak_rss_mib": {
-        "budget": 19.0,
-        "margin": 1.0
+        "budget": 19,
+        "margin": 1
       },
       "idle_cpu_pct": {
-        "budget": 0.0,
-        "margin": 1.0
+        "budget": 0,
+        "margin": 1
       }
     },
     "10k-line .rs": {
@@ -36,11 +36,11 @@
       },
       "peak_rss_mib": {
         "budget": 35.6,
-        "margin": 1.0
+        "margin": 1
       },
       "idle_cpu_pct": {
-        "budget": 0.0,
-        "margin": 1.0
+        "budget": 0,
+        "margin": 1
       }
     },
     "100 MB .log, buffer": {
@@ -50,11 +50,11 @@
       },
       "peak_rss_mib": {
         "budget": 127.2,
-        "margin": 1.0
+        "margin": 1
       },
       "idle_cpu_pct": {
-        "budget": 0.0,
-        "margin": 1.0
+        "budget": 0,
+        "margin": 1
       }
     },
     "100 MB .log, viewer": {
@@ -64,12 +64,109 @@
       },
       "peak_rss_mib": {
         "budget": 20.9,
-        "margin": 1.0
+        "margin": 1
       },
       "idle_cpu_pct": {
-        "budget": 0.0,
-        "margin": 1.0
+        "budget": 0,
+        "margin": 1
+      }
+    },
+    "vix-egui (bench-compare)": {
+      "first_screen_ms": {
+        "budget": 443.1,
+        "margin": 547
+      },
+      "peak_rss_mib": {
+        "budget": 139.1,
+        "margin": 1.6
+      },
+      "settled_rss_mib": {
+        "budget": 139,
+        "margin": 1.6
+      },
+      "peak_footprint_mib": {
+        "budget": 221.2,
+        "margin": 1.6
+      },
+      "settled_footprint_mib": {
+        "budget": 221,
+        "margin": 1.6
+      },
+      "idle_cpu_pct": {
+        "budget": 0.3,
+        "margin": 1
+      },
+      "ready_ms": {
+        "budget": 443.3,
+        "margin": 547
+      },
+      "cpu_until_ready_s": {
+        "budget": 0.39,
+        "margin": 0.13
+      },
+      "quit_ms": {
+        "budget": 3.7,
+        "margin": 2
+      }
+    },
+    "vix-gpui (bench-compare)": {
+      "first_screen_ms": {
+        "budget": 968.6,
+        "margin": 34.2
+      },
+      "peak_rss_mib": {
+        "budget": 132.2,
+        "margin": 2.5
+      },
+      "settled_rss_mib": {
+        "budget": 132,
+        "margin": 2.5
+      },
+      "peak_footprint_mib": {
+        "budget": 286.9,
+        "margin": 1
+      },
+      "settled_footprint_mib": {
+        "budget": 60.5,
+        "margin": 1
+      },
+      "idle_cpu_pct": {
+        "budget": 0,
+        "margin": 1
+      },
+      "ready_ms": {
+        "budget": 968.7,
+        "margin": 34.2
+      },
+      "cpu_until_ready_s": {
+        "budget": 0.53,
+        "margin": 0.05
+      },
+      "quit_ms": {
+        "budget": 3.8,
+        "margin": 2
       }
     }
+  },
+  "measured_guis": {
+    "date": "2026-12-04 01:11:04 +0000",
+    "commit": "51cf6ef7",
+    "version": {
+      "vix-egui": "vix-egui, release build of 51cf6ef7 (2026-12-04)",
+      "vix-gpui": "vix-gpui, release build of 51cf6ef7 (2026-12-04)",
+      "zed": "1.30.2",
+      "vscode": "1.146.0"
+    },
+    "machine": {
+      "os": "macOS 27.2.1 (Darwin 27.2.0)",
+      "arch": "arm64",
+      "PATH entries": "123",
+      "cpu": "Apple M4 Max (16 cores)",
+      "ram": "128 GiB",
+      "load": "8.3 16.2 17.8"
+    },
+    "max_load_1m": 19.1,
+    "run": "docs/performance/bench-compare/2026-12-04-guis-vix.json",
+    "tool": "scripts/bench-compare --apps scripts/bench-guis.toml (T892)"
   }
 }
