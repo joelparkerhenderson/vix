@@ -10985,6 +10985,18 @@ awareness, not capability. Items marked (stale?) may already exist.
   learning paths, `docs/patterns/`, a hosted `cargo doc` site, 10+ new
   `tui/examples/`, the cheat-sheet generator, FAQ/troubleshooting rewrite,
   screenshot/theme galleries with a submission guide, quizzes.
+  Fifth slice: `docs/faq.md` rewritten as FAQ and troubleshooting from the
+  source (the old one named keys that do other things, a `[editor]` table
+  and a `RUST_LOG` switch that do not exist, and a wrong macOS settings
+  path, also fixed in `docs/configuration`), now in `docs/SUMMARY.md`; three
+  tutorials: 16 Advanced Git, 17 Custom Themes (with the theme-submission
+  guide) and 18 Extending Vix with a New Crate, each flow run in Vix or
+  built and tested on a checkout; `tui/tests/cookbook.rs` checks the menu
+  paths, keys and action ids of all four (`CHECKED_PAGES`). Left: labs and
+  role-based learning paths, `docs/patterns/`, a hosted `cargo doc` site
+  (needs the maintainer to choose where it is published), 10+ new
+  `tui/examples/`, the cheat-sheet generator, screenshot and theme
+  galleries, quizzes.
 - [ ] **T829 — Packaging channels.** Prepared in `packaging/` but not
   published: AUR, winget, Scoop, Nix flake, mise; public Docker/ghcr.io image;
   official Homebrew cask (instead of the custom tap); also Chocolatey,

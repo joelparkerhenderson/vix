@@ -1,356 +1,414 @@
 # Frequently Asked Questions
 
-This page collects common questions and troubleshooting tips for Vix users.
+Short answers to the questions people ask most, and what to try when
+something does not work. Each answer names the menu item, action id and
+default key that does the job, and links to the page that explains it in
+full.
 
-## General
+Keys are written the way the [keybinding references](reference/keybindings-shared.md)
+write them: `C-` is Ctrl, `A-` is Alt, `S-` is Shift, and a space separates
+the keys of a chord. A key is for the default **Apple** keymap unless the
+answer names another one. Menu paths such as **File → Save** (`file.save`)
+are the menu bar's own labels, followed by the action id that item runs.
+The menu paths, keys and action ids on this page are checked against the
+source by `tui/tests/cookbook.rs`, like the [cookbook](cookbook.md)'s.
 
-### What is Vix?
+## Contents
 
-Vix is a keyboard-friendly terminal text editor and IDE built in Rust. It
-combines familiar shortcuts (Ctrl+S to save, Ctrl+F to find) with powerful
-features like LSP, DAP debugging, Git integration, and a database workbench —
-all in a single binary that runs in your terminal.
-
-### How do I install Vix?
-
-See the [Install](#install) section in the README or the
-[Getting Started](getting-started/index.md) guide.
-
-### How do I update Vix?
-
-The update method depends on how you installed:
-
-- **Homebrew**: `brew upgrade vix-tui`
-- **npm**: `npm update -g @vixide/vix`
-- **cargo**: `cargo install --force vix-tui`
-- **From source**: `git pull && cargo build`
-
-### What platforms does Vix support?
-
-Vix runs on Linux, macOS, and Windows. It supports x86_64 and aarch64
-(ARM64) architectures on all platforms.
-
-### Does Vix support my language?
-
-Vix supports any language with a Language Server Protocol (LSP) server. It
-also has built-in Tree-sitter highlighting for many languages. See the
-[LSP setup guide](tutorials/05-setting-up-lsp/index.md) for details.
+- [Getting started](#getting-started)
+- [Settings and files](#settings-and-files)
+- [Editing](#editing)
+- [Troubleshooting](#troubleshooting)
+- [Privacy and safety](#privacy-and-safety)
+- [Getting help](#getting-help)
 
 ---
 
-## Getting Started
+## Getting started
 
-### I'm new to Vix. Where should I start?
+### What is Vix?
 
-Try the interactive tutorial:
+A keyboard-friendly text editor and IDE that runs in a terminal. It has
+the shortcuts most desktop programs use (`C-s` (`file.save`) saves,
+`C-f` (`edit.find`) finds) and thirteen other keymaps, including Emacs, Vi,
+Helix and VS Code. Language servers, a debugger, Git, a database workbench,
+Org mode and an HTTP client are built in. See [Why Vix?](why-vix/index.md).
 
-```sh
-vix --tutor
-```
+### How do I install Vix, and how do I update it?
 
-Or work through the [written tutorials](tutorials/).
+[Getting Started](getting-started/index.md#install) lists every route. The
+common ones, with the matching update:
 
-### How do I open a file?
+| Installed with | Install | Update |
+| --- | --- | --- |
+| Cargo | `cargo install vix` | run `cargo install vix` again: it replaces an older version |
+| Homebrew | `brew tap vixide/tap`, then `brew install vix` | `brew upgrade vix` |
+| npm | `npm install -g @vixide/vix` | `npm update -g @vixide/vix` |
+| Linux package | the `.deb`, `.rpm` or `.pkg.tar.zst` from the latest release | install the next release's package; there is no package repository yet |
 
-- `vix <filename>` from the command line
-- `Ctrl+P` then type the filename (Quick Open / fuzzy finder)
-- `Ctrl+O` to open a file dialog
+`vix --version` prints the version you have. [Verifying a
+Download](verify-release/index.md) says how to check a file before you
+install it.
 
-### How do I save a file?
+### I'm new. Where do I start?
 
-`Ctrl+S` — just like most other applications.
+- `vix --tutor` starts the interactive tutorial, as does
+  **Help → Tutorial…** (`help.tutorial`) in a running Vix.
+- **Help → Welcome…** (`help.welcome`) shows the welcome screen again.
+- The [tutorials](tutorials/index.md) are hands-on lessons; do the first
+  three in order.
+- Coming from another editor? [Migrating](migrating/index.md) has a guide
+  for each.
 
-### How do I quit Vix?
+### How do I open, save and close files, and quit?
 
-`Ctrl+Q` to quit. `Ctrl+W` to close the current tab.
+| Job | Apple keymap | Emacs keymap |
+| --- | --- | --- |
+| Open a file | `C-o` (`file.open`) | `C-x C-f` (`file.open`, Emacs) |
+| Save | `C-s` (`file.save`) | `C-x C-s` (`file.save`, Emacs) |
+| Close the tab | `C-w` (`file.close`) | |
+| Quit | `C-q` (`file.quit`) | `C-x C-c` (`file.quit`, Emacs) |
 
-### How do I see all keyboard shortcuts?
+From the shell, `vix FILE` opens a file, `vix FILE:LINE:COL` opens it at a
+position, and `vix .` opens a folder as the workspace. See
+[Command line](cli/index.md).
 
-Press `F1` to see every shortcut in a help panel.
+### How do I find a command, or the key for it?
+
+- `C-p` (`tools.palette`) opens the command palette. Type `>` and a few
+  letters of any menu item, for example `>stage hunk`. Under Emacs it is
+  `A-x` (`tools.palette`, Emacs).
+- `F1` (`help.shortcuts`) lists the keys of the keymap you are using,
+  in every keymap. **Help → Keyboard Shortcuts** (`help.shortcuts`) is the
+  same list.
+- `F10` (`view.toggle_menu`) opens the menu bar, in every keymap. The
+  menus show each item's key on the right.
+
+### How do I switch to Emacs, Vi or another keymap?
+
+Choose one under **View → Keymap**, for example **View → Keymap → Emacs**
+(`view.keymap:emacs`) or **View → Keymap → Vi** (`view.keymap:vi`). The
+choice is saved in the `keymap` setting. The [Keymaps](keymaps/index.md)
+page compares them, and each has a generated
+[reference](reference/keybindings-emacs.md).
+
+### Why does a shortcut do nothing?
+
+The terminal saw the key first, or never sent it:
+
+- **The terminal kept it.** Most terminals keep `Cmd+C`, `Cmd+V` and
+  `Cmd+N` on macOS, and some keep `Ctrl+Tab` or `F10`. Free the key in
+  the terminal's keyboard settings, or use the menu or the palette.
+- **The Command key.** On macOS, `Cmd` does what `Ctrl` does, but only in
+  a terminal that speaks the kitty keyboard protocol. Terminal.app does
+  not. See [Keybindings](keybindings/index.md#macos-the-command-key).
+- **Alt on macOS.** Many terminals send `Option` as a character (`Option+F`
+  types `ƒ`) instead of as Alt. Turn on "Use Option as Meta key" (or
+  your terminal's equivalent) for Alt shortcuts and the menu mnemonics.
+- **tmux or screen in between.** They hold some keys for themselves;
+  check their prefix key and key tables.
+
+Every command is still in the palette and the menus, so a missing key never
+locks you out of a feature.
+
+---
+
+## Settings and files
+
+### Where is the settings file?
+
+| Platform | Path |
+| --- | --- |
+| Linux and macOS | `~/.config/vix/config.toml` (`$XDG_CONFIG_HOME/vix/` when that is set) |
+| Windows | `%APPDATA%\vix\config\config.toml` |
+
+**Vix → Settings…** (`vix.settings`) opens it in a tab. After you save
+changes made there or in another editor, choose **Vix → Reload Settings**
+(`vix.reload_settings`). The [Settings Reference](reference/settings.md)
+lists every key with its default, and
+[Configuration](configuration/index.md) explains the file.
+
+The other files Vix keeps sit beside it: `themes/`, `scripts/`,
+`keybindings.toml` (edit it with **Vix → Keybindings…**
+(`keybindings.editor`)), `user_dictionary.txt`, `backup/` (unsaved work)
+and `session.toml` (open files per workspace).
+
+### Vix says "Could not load settings, using defaults"
+
+Your `config.toml` has a TOML error, such as a missing quote. Vix starts
+with the default settings and puts this message, with the line at fault,
+in the Messages dock. Fix that line, save, and choose **Vix → Reload Settings**
+(`vix.reload_settings`).
+
+### How do I go back to the default settings?
+
+Quit Vix and rename `config.toml` (to keep it) or delete it. A missing file
+means every setting takes its default, and Vix writes a new file. A key
+left out of the file also takes its default, so you can keep just the lines
+you changed.
+
+### Can a project have its own settings?
+
+Yes: `.vix/settings.toml` at the workspace root, with the same keys, applies
+over yours, and `[languages.<id>]` tables set keys for one language. A
+project file can change which commands Vix runs, so it applies only after
+you answer **y** to the "Trust Workspace?" question. See
+[Configuration](configuration/index.md).
+
+### How do I take my settings to another computer?
+
+**Vix → Export Settings…** (`vix.export_settings`), or
+`vix --export-settings FILE`, writes your settings, macros, key bindings,
+user dictionary and active custom theme into one file.
+**Vix → Import Settings…** (`vix.import_settings`), or
+`vix --import-settings FILE`, restores them on the other machine, keeping a
+`.bak` copy of each file it replaces.
+
+### Why didn't Vix reopen my files?
+
+Vix restores the last session of a workspace only when you start it with no
+file on the command line (`vix` or `vix .`), and only while
+`restore_session` is on, which it is by default.
 
 ---
 
 ## Editing
 
-### How do I enable multi-cursor editing?
+### Undo, redo, and getting back older text
 
-- `Ctrl+D` to select the next occurrence of the word under cursor
-- `Ctrl+Shift+L` to select all occurrences of the current selection
-- `Alt+Click` (or `Ctrl+Click` on some keymaps) to add cursors manually
+- `Ctrl+Z` undoes and `Ctrl+Shift+Z` redoes, as do **Edit → Undo**
+  (`edit.undo`) and **Edit → Redo** (`edit.redo`). Under Emacs,
+  `C-/` (`edit.undo`, Emacs) undoes.
+- **Edit → Undo Tree…** (`edit.undo_tree`) shows every earlier state of the
+  buffer, including ones you undid away from. While `persistent_undo` is on
+  (the default), it survives closing the file and restarting Vix.
+- **File → Local History…** (`file.local_history`) keeps a copy from each
+  save that changed the file. See [Undo Tree](undo-tree/index.md) and
+  [Persistent Undo](undo-store/index.md).
 
-See the [multi-cursor tutorial](tutorials/03-find-replace-and-multi-cursor/index.md).
+### How do I edit in several places at once?
 
-### How do I do column/rectangular selection?
+Put the cursor on a word and choose **Edit → Select → Select All Occurrences**
+(`edit.select_all_occurrences`), then type. **Edit → Select → Column Select Down**
+(`edit.column_select_down`) adds a cursor on the next line. See
+[Multiple Cursors](multiple-cursors/index.md).
 
-- `Ctrl+Shift+Up/Down` to add cursors in a column
-- `Shift+Alt+Drag` to select a rectangle with the mouse
+### How do I comment out lines?
 
-### How do I comment out a line?
+Select them, or leave the cursor on one, and press `C-/`
+(`edit.toggle_comment`), or choose **Edit → Comment**
+(`edit.toggle_comment`). Run it again to uncomment.
 
-- `Ctrl+/` to toggle the current line's comment
-- Select multiple lines and press `Ctrl+/` to comment/uncomment them all
+### Why can't I type in this file?
 
-### How do I find and replace?
+The tab is read-only. Files under the `read_only_paths` globs (dependency
+sources such as `~/.cargo/registry/**` and `**/node_modules/**`, where
+**Go to Definition** often lands) open read-only on purpose.
+**View → Editor → Read-Only** (`view.read_only`) unlocks the tab.
 
-- `Ctrl+F` to open the find bar
-- `Ctrl+H` to open find and replace
-- `F3`/`Shift+F3` to navigate between matches
+### Tabs or spaces, and how wide?
 
-### How do I undo/redo?
+The `indent_style` (`"spaces"` or `"tabs"`) and `tab_width` settings set the
+default. A project's `.editorconfig`, a Vim or Emacs modeline in the file,
+and a `[languages.<id>]` table override it for the files they cover. See
+[EditorConfig](editorconfig/index.md) and [Modelines](modelines/index.md).
 
-- `Ctrl+Z` to undo
-- `Ctrl+Y` or `Ctrl+Shift+Z` to redo
+### The file shows strange characters
 
-Vix has a persistent undo tree: you can undo changes even after switching
-files or closing and reopening Vix.
+It is probably not UTF-8. **File → Reopen with Encoding…**
+(`file.reopen_with_encoding`) reads it again in the encoding you pick, and
+**File → Save with Encoding…** (`file.save_with_encoding`) writes it in
+another. See [File Encodings](encoding/index.md).
 
-### How do I cut/copy/paste?
+### Brackets and quotes close themselves
 
-- `Ctrl+X` to cut
-- `Ctrl+C` to copy
-- `Ctrl+V` to paste
+That is `auto_pair`. Turn it off with **View → Editor → Auto-Pair Brackets**
+(`view.auto_pair`).
 
-These work with the system clipboard.
+### Copy and paste don't reach my computer over SSH
 
----
-
-## Performance
-
-### Vix feels slow on my machine. What can I do?
-
-1. **Check your terminal**: Vix requires a reasonably fast terminal emulator.
-   Slow terminals (like some older terminal multiplexers) can bottleneck Vix.
-
-2. **Reduce features**: Start Vix with `--no-default-features` for a minimal
-   build with no LSP, DAP, or other optional features.
-
-3. **Check file size**: Very large files (>100MB) may take longer to open.
-   Vix is optimized for files up to 100MB (opens in ~14ms).
-
-4. **Disable plugins**: If you have Rhai scripts or other customizations, try
-   disabling them.
-
-### Why does Vix use so much memory?
-
-Vix loads the entire file into memory for fast editing. For a 100MB file,
-this is expected. The memory usage is roughly proportional to the file
-size plus the number of open buffers.
-
----
-
-## Features
-
-### How do I use Git in Vix?
-
-- `Alt+G` to open the Git panel
-- `G` then `S` to stage changes
-- `G` then `C` to commit
-- `G` then `L` to view the commit log
-
-See the [Git workflow tutorial](tutorials/04-the-git-workflow/index.md).
-
-### How do I use LSP (code completion, go-to-definition)?
-
-LSP is enabled automatically if a language server is available on your
-system. See the [LSP setup guide](tutorials/05-setting-up-lsp/index.md).
-
-To check if LSP is working:
-- Open a file in a supported language
-- Move the cursor to a symbol and press `F12` for go-to-definition
-- Or use `Ctrl+Space` for autocomplete
-
-### How do I debug my code?
-
-Vix has a built-in DAP debugger. Set breakpoints and step from the **Run**
-menu; `F5` starts debugging (or continues a paused session) and `Shift+F5`
-stops, in every keymap but IntelliJ's, which uses `Shift+F9`, `F9` and
-`Ctrl+F2`.
-
-See the [debugging tutorial](tutorials/10-debugging-with-dap/index.md).
-
-### How do I use the database workbench?
-
-- `Alt+D` to open the DB menu
-- Select **Connections…** to add or select a database connection
-- Use the workbench to run queries, browse schemas, and export data
-
-See the [DB workbench tutorial](tutorials/07-the-db-workbench/index.md) and
-the [deep dive documentation](db/index.md).
-
-### How do I use Org mode?
-
-Vix has comprehensive Org mode support:
-- Headlines with `*` prefixes
-- TODO cycling with `Ctrl+Enter`
-- Tables with formulas
-- Agenda views
-- Org-roam for linked notes
-
-See the [Org mode tutorial](tutorials/06-org-mode-and-roam/index.md).
-
-### How do I use the HTTP client?
-
-Create a `.http` file and write HTTP requests in it. Vix will recognize the
-file type and allow you to send requests.
-
-See the [HTTP client documentation](http-client/index.md).
-
----
-
-## Customization
-
-### How do I change the theme?
-
-- `Alt+T` to open the theme picker
-- Use arrow keys to preview themes
-- Press Enter to apply a theme
-
-Or set `theme = "your-theme-name"` in your `config.toml`.
-
-### How do I change the keymap?
-
-- `Alt+K` to open the keymap picker
-- Select from: Apple, VS Code (macOS/Windows), Emacs, Vi, Spacemacs,
-  Helix, IntelliJ (macOS/Windows), Eclipse, Sublime, Zed, Fresh, ttt
-
-Or set `keymap = "your-keymap"` in your `config.toml`.
-
-### Where is the configuration file?
-
-Configuration files are located in:
-
-- **Linux**: `~/.config/vix/config.toml`
-- **macOS**: `~/Library/Application Support/vix/config.toml`
-- **Windows**: `%APPDATA%\vix\config.toml`
-
-### How do I add a custom snippet?
-
-Create a `.snippets.toml` file in your configuration directory. See the
-[Snippets documentation](snippets/index.md).
-
-### How do I write a custom script?
-
-Vix uses Rhai for scripting. Create a `.rhai` file and add it to your
-scripts directory. See the [Scripting documentation](scripting/index.md).
+Set `clipboard_provider = "osc52"` (the default, `"auto"`, already uses
+OSC 52 when `SSH_TTY` or `SSH_CONNECTION` is set). Your terminal must
+allow OSC 52 clipboard writes, and inside tmux, `set -g allow-passthrough on`.
+See [Clipboard](clipboard/index.md).
 
 ---
 
 ## Troubleshooting
 
-### Vix won't start
+### Start with the diagnostics
 
-Try running with verbose output:
+Run `vix --doctor` in a shell, or choose **Help → Run Diagnostics**
+(`help.doctor`). It checks that `git` is on `PATH`, that the language
+servers you configured can start, that a spelling dictionary for your
+language loads, and how many colors your terminal shows, then prints one
+line per check:
 
-```sh
-RUST_LOG=debug vix
+```text
+[PASS] git -- found on PATH
+[SKIP] LSP servers -- none configured
+[FAIL] Spellcheck dictionary -- locale 'en': no dictionary found for locale 'en'
+[PASS] Terminal -- TERM=xterm-256color
+[PASS] build capabilities -- sql, image, script, terminal, http, ai, git, jj, oc, im, lsp, dap, tasks, hunspell
+[PASS] terminal colors -- truecolor colors (COLORTERM=truecolor, TERM=xterm-256color, TERM_PROGRAM=tmux)
+
+4 passed, 1 failed, 1 skipped
 ```
 
-This will show detailed information about what Vix is doing during startup.
+The `build capabilities` line lists what this build of Vix has.
+`vix --version --json` prints the same list for scripts.
 
-### I get an error about missing dependencies
+### "No dictionary found" for spell checking
 
-Vix requires a C++ compiler for some features (Tree-sitter grammars).
-Install `g++` or `clang++` on your system.
+Vix uses Hunspell dictionaries (an `.aff` and a `.dic` file) and looks for
+them in the usual system directories. Install one for your language with
+your package manager (for example `hunspell-en-us`), or put the two files in
+a directory and set `dictionary_path` to it. Spell checking is off until you turn it on with
+**View → Editor → Toggle Spellcheck** (`view.spellcheck`). See
+[Dictionaries](dictionaries/index.md).
 
-- **Ubuntu/Debian**: `sudo apt install build-essential`
-- **Fedora**: `sudo dnf install gcc-c++`
-- **macOS**: `xcode-select --install`
-- **Windows**: Install Visual Studio with C++ support
+### The language server doesn't start
 
-### LSP isn't working
+1. **Trust the workspace.** The first time you open a file a well-known
+   server on `PATH` handles (`rust-analyzer`, `gopls`, …), Vix asks
+   whether to trust the workspace and names the server, because the server
+   runs the project's build scripts. It starts only after **y**.
+2. **Check it is installed.** The program (`rust-analyzer`,
+   `pyright-langserver`, `gopls`, …) must be on the `PATH` Vix was
+   started with.
+3. **Look at its state.** **View → LSP Status…** (`lsp.status`) shows
+   each server's state (not started, starting, running or failed), its
+   command and its last error, and
+   **Tools → Language Server → Show Server Log** (`lsp.show_log`) shows what
+   it said.
+4. **Check the settings.** `lsp_enabled = false` turns every server off.
+   An `[[lsp_servers]]` entry for an extension replaces the built-in
+   server for it, and `[lsp_preferred]` picks between alternatives such
+   as `pyright-langserver` and `pylsp`.
 
-1. Make sure you have a language server installed for your language
-2. Check that the language server is in your PATH
-3. Run `vix --doctor` to check for issues
-4. Enable LSP logging with `RUST_LOG=lsp=vix` and check the output
+See [Language Server Protocol](language-server-protocol/index.md) and
+[Tutorial 5](tutorials/05-setting-up-lsp/index.md).
 
-### Git integration isn't working
+### Colors look wrong or washed out
 
-1. Make sure Git is installed on your system
-2. Check that Git is in your PATH
-3. Run `vix --doctor` to verify Git integration
+Vix works out how many colors the terminal shows from `COLORTERM`, `TERM`
+and `TERM_PROGRAM`, and converts each theme color to the nearest one the
+terminal has. Terminal.app gets 256 colors and the Linux console 16. If
+your terminal shows full RGB color but Vix chose fewer, start Vix with
+`COLORTERM=truecolor`; `vix --doctor` shows what it chose. For the most
+contrast pick High Contrast under **View → Theme**, and `theme = "auto"` follows the terminal's light or dark background. See
+[Themes](themes/index.md).
 
-### The terminal is slow or glitchy
+### My theme doesn't appear in the list
 
-1. Try a different terminal emulator (Alacritty, Kitty, WezTerm work well)
-2. Make sure your terminal supports truecolor
-3. Try disabling some Vix features to isolate the issue
+Vix skips a theme file without a word when:
 
-### Colors look wrong
+- it is not in the `themes/` directory beside `config.toml`;
+- its name does not end in `.json`;
+- it is not valid JSON (a trailing comma is enough);
+- it has no `"name"`.
 
-1. Make sure your terminal supports truecolor (`COLORTERM=truecolor`)
-2. Try a different theme
-3. Check if your terminal has a custom color scheme that's interfering
+Vix reads the directory when it starts and on **Vix → Reload Settings**
+(`vix.reload_settings`). [Tutorial 17](tutorials/17-custom-themes/index.md)
+walks through writing one.
 
-### Text rendering is broken
+### Vix feels slow
 
-1. Make sure your terminal font supports all the characters you're using
-2. Try a different font
-3. Check if the issue is specific to certain characters or file encodings
+- **Note what was slow.** An input that takes longer than
+  `stall_threshold_ms` (500 ms by default) to reach the screen is logged
+  with its action id in `stalls.log` in Vix's state directory, and the
+  first one in a session is mentioned in Messages. Nothing leaves your
+  computer.
+- **Time a whole session.** `VIX_PROFILE=profile.txt vix` writes a frame
+  profile when you quit. See
+  [Performance](performance/index.md#profiling-a-session-vix_profile).
+- **Very large files.** Vix asks before opening a file over
+  `large_file_mb` (50 MB by default), and opens one over 1 GiB in the
+  read-only **File → Open in Large File Viewer…** (`file.open_large`),
+  which never loads the whole file. See
+  [Tutorial 15](tutorials/15-large-files-and-logs/index.md).
+
+### Vix crashed
+
+Vix saves a crash report on your computer (usually
+`~/.local/share/vix/crashes/`) and says so the next time it starts. Nothing
+is sent. **Help → Report a Crash…** (`help.report_crash`) shows the newest
+report and offers to open a GitHub issue with it, which you can edit before
+you submit. See [Crash Reports](crash-reports/index.md).
+
+### I lost unsaved work
+
+While `hot_exit` is on (the default), Vix backs up each unsaved buffer
+while you are idle and when you quit. The next time you open the file, it
+offers the backup with a diff. Saved versions are in
+**File → Local History…** (`file.local_history`).
+
+### The file changed on disk while I had it open
+
+Vix reloads a file that changed on disk while its tab has no unsaved edits.
+If you have edited it, Vix keeps your edits and warns that the file changed
+on disk; save to keep yours, or close the tab without saving and reopen it
+to take the file's.
+
+### A menu or command is missing
+
+Some features are left out of some builds. The `vix-minimal` archive, for
+example, has no Git, language servers, debugger, terminal, AI, database or
+HTTP client. `vix --doctor` lists the capabilities of yours. The
+**AI** menu is also hidden while the `ai` setting is `"off"`.
 
 ---
 
-## Configuration
+## Privacy and safety
 
-### How do I change settings?
+### Does Vix connect to the network?
 
-Edit your `config.toml` file. Common settings include:
+Only when you ask for something that needs it, such as **Git → Push**
+(`git.push`), sending an HTTP request, or an AI request to a provider you
+configured. Every place in Vix that opens a connection is listed, with the
+action that starts it, in `tui/tests/network_sites.rs`, and that test fails
+when a new one appears unlisted. The `vix-minimal` build makes no network
+connections at all.
 
-```toml
-[editor]
-font_size = 14
-line_height = 1.5
+### How do I turn off every AI feature?
 
-[theme]
-name = "Dark"
+Set `ai = "off"` in `config.toml`. The AI menu and every AI palette entry
+disappear, and any AI request is refused, so no prompt leaves Vix. See
+[Agent Panel](agent-panel/index.md).
 
-[keymap]
-name = "VSCode"
-```
+### What does "Trust Workspace?" mean?
 
-### Where can I find all available settings?
-
-See the [Configuration documentation](configuration/index.md) for a
-complete list of all settings.
+A project can ask Vix to run things: scripts in `.vix/scripts/`, commands in
+`.vix/settings.toml`, its own Prettier, a language server that builds the
+project. Vix asks before any of that runs and remembers the answer for the
+workspace. Answer **y** only for projects you trust. See [Threat Model](threat-model.md).
 
 ---
 
-## Community and Support
+## Getting help
 
-### Where can I ask questions?
+### Where can I ask a question?
 
-- [GitHub Discussions](https://github.com/vixide/vix/discussions) —
-  Ask questions, discuss features, and get help from the community
-- [GitHub Issues](https://github.com/vixide/vix/issues) — Report bugs
-
-### How do I contribute to Vix?
-
-See the [CONTRIBUTING.md](../CONTRIBUTING.md) guide.
+In [GitHub Discussions](https://github.com/vixide/vix/discussions). Search
+first: someone may have asked already.
 
 ### How do I report a bug?
 
-1. Check if the issue has already been reported
-2. Create a new issue with:
-   - A clear title
-   - Steps to reproduce
-   - Expected vs actual behavior
-   - Your OS and terminal
-   - Vix version (`vix --version`)
+**Help → Report an Issue…** (`help.report_issue`) shows what to include and
+the address of the issue tracker. Say what you did, what you expected and what happened, and include the
+output of `vix --version` and `vix --doctor`. Report a security
+vulnerability privately instead, as [SECURITY.md](../SECURITY.md) explains.
 
----
+### How do I contribute?
 
-## License
+See [CONTRIBUTING.md](../CONTRIBUTING.md) and the
+[Development Setup](development.md) guide.
 
-Vix is licensed under your choice of:
-- Apache 2.0
-- BSD 3-Clause
-- MIT
-- GPL 2.0
-- GPL 3.0
-- UK Open Government Licence v3.0 (OGL-UK-3.0)
-- Creative Commons Attribution Share Alike 4.0 International (CC-BY-SA-4.0)
+### What license is Vix under?
 
-See the [LICENSE](../LICENSE) file for details.
+Your choice of Apache 2.0, BSD 3-Clause, MIT, GPL 2.0, GPL 3.0, the UK Open
+Government Licence 3.0 or CC BY-SA 4.0. The last two cover the source code
+and documentation, not the distributed programs. See [LICENSE.md](../LICENSE.md).
 
 ---
 
