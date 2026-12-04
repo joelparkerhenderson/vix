@@ -91,7 +91,7 @@ count is worth a look.
 
 | Allowlist | Entries | Where |
 |---|---|---|
-| Files that may print | 4 (19 print macros) | `PRINT_ALLOWED` in `tui/tests/code_lints.rs` |
+| Files that may print | 4 (18 print macros) | `PRINT_ALLOWED` in `tui/tests/code_lints.rs` |
 | Untranslated message-sink literals | 0 | `SINK_ALLOWED` in `tui/tests/code_lints.rs` |
 | Files that may hold secret-shaped text | 0 | `allow` lines in `scripts/secret-patterns` |
 | Equivalent mutants | 14 | `exclude_re` in `.cargo/mutants.toml` |
