@@ -383,7 +383,7 @@ mod tests {
     use super::*;
     use crate::parse_status;
 
-    fn lists(names: &[&str]) -> Changelists {
+    fn lists<const N: usize>(names: [&str; N]) -> Changelists {
         let mut c = Changelists::new();
         for n in names {
             c.create(n).unwrap();
@@ -411,7 +411,7 @@ mod tests {
 
     #[test]
     fn files_move_between_lists_and_group_with_the_status_rows() {
-        let mut c = lists(&["feature", "docs"]);
+        let mut c = lists(["feature", "docs"]);
         c.move_file("a.rs", "feature").unwrap();
         c.move_file("README.md", "docs").unwrap();
         c.move_file("a.rs", "docs").unwrap();
@@ -442,7 +442,7 @@ mod tests {
 
     #[test]
     fn removing_a_list_returns_its_files_to_the_default_one() {
-        let mut c = lists(&["feature"]);
+        let mut c = lists(["feature"]);
         c.move_file("a.rs", "feature").unwrap();
         assert_eq!(c.remove(""), Err(ChangelistError::Default));
         assert_eq!(c.remove("nope"), Err(ChangelistError::Unknown));
@@ -456,7 +456,7 @@ mod tests {
 
     #[test]
     fn shelving_moves_files_to_the_shelf_and_unshelving_brings_them_back() {
-        let mut c = lists(&["feature", "other"]);
+        let mut c = lists(["feature", "other"]);
         c.move_file("a.rs", "feature").unwrap();
         c.move_file("b.rs", "feature").unwrap();
         c.shelve("feature", &["a.rs".to_string()]);
@@ -493,7 +493,7 @@ mod tests {
 
     #[test]
     fn retain_changed_forgets_files_that_are_no_longer_changed() {
-        let mut c = lists(&["feature"]);
+        let mut c = lists(["feature"]);
         c.move_file("a.rs", "feature").unwrap();
         c.move_file("b.rs", "feature").unwrap();
         let rows = parse_status(" M b.rs\n");
