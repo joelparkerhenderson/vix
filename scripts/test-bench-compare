@@ -17,7 +17,14 @@
 #   left running;
 # * warm-up rounds are kept but not summarized, the order rotates by round,
 #   and report.md gives median (min–max) and valid/attempted;
-# * an apps file whose quit has both keys and a signal is rejected.
+# * an apps file whose quit has both keys and a signal is rejected, and so is
+#   one whose files escape the app's HOME;
+# * an app's files are written into its fresh HOME with the placeholders
+#   filled before it starts (the fake prints one as its marker);
+# * the run records its commit and the highest 1-minute load;
+# * the desktop GUI apps file (scripts/bench-guis.toml, T892) loads, and with
+#   the Vix front ends pointed at paths that do not exist they are reported
+#   missing: no window is ever opened here.
 #
 # The fake's pauses only give the harness something to see. Nothing outside
 # a temp directory is touched.
@@ -46,6 +53,11 @@ if mode == "hang":
 if mode == "idle":
     time.sleep(120)
     sys.exit(0)
+if mode == "file":
+    with open(sys.argv[2]) as f:
+        sys.stdout.write("\x1b[2J\x1b[H" + f.read().strip() + "\r\n")
+    sys.stdout.flush()
+    time.sleep(120)
 sys.stdout.write("\x1b[2J\x1b[HFIXTUREMARK on screen\r\n")
 sys.stdout.flush()
 if mode == "keys":
@@ -90,6 +102,14 @@ quit = { signal = "TERM" }
 timeout = 2
 
 [[app]]
+name = "fake-files"
+kind = "terminal"
+command = ["$py", "$work/fake.py", "file", "{home}/conf/marker.txt"]
+marker = "{marker}"
+quit = { signal = "TERM" }
+files = { "conf/marker.txt" = "{marker} from {project_name}" }
+
+[[app]]
 name = "fake-single"
 kind = "terminal"
 command = ["$py", "$work/fake.py", "ok"]
@@ -118,10 +138,29 @@ E
 	--out "$work/out-bad" >"$work/stdout-bad" 2>&1
 bad_status=$?
 
+cat >"$work/escape.toml" <<E
+[[app]]
+name = "escape"
+kind = "terminal"
+command = ["$py"]
+marker = "x"
+quit = { signal = "TERM" }
+files = { "../outside.txt" = "x" }
+E
+"$py" "$src/bench-compare" --project "$work/project" --apps "$work/escape.toml" \
+	--out "$work/out-escape" >"$work/stdout-escape" 2>&1
+escape_status=$?
+
+VIX_EGUI_BIN="$work/no-such-egui" VIX_GPUI_BIN="$work/no-such-gpui" \
+	"$py" "$src/bench-compare" --project "$work/project" --apps "$src/bench-guis.toml" \
+	--runs 1 --warmups 0 --out "$work/out-guis" vix-egui vix-gpui >"$work/stdout-guis" 2>&1
+guis_status=$?
+
 alive=no
 kill -0 "$sleeper" 2>/dev/null && alive=yes
 
 VIX_T_WORK="$work" VIX_T_STATUS="$status" VIX_T_BAD="$bad_status" \
+VIX_T_ESCAPE="$escape_status" VIX_T_GUIS="$guis_status" \
 VIX_T_ALIVE="$alive" "$py" - <<'E'
 import json, os, sys
 from pathlib import Path
@@ -155,7 +194,7 @@ def of(app, warmup=False):
     return [a for a in att if a["app"] == app and a["warmup"] == warmup]
 
 
-for app in ("fake-ok", "fake-keys"):
+for app in ("fake-ok", "fake-keys", "fake-files"):
     runs = of(app)
     check(f"{app}: two measured attempts, both valid",
           len(runs) == 2 and all(a["status"] == "valid" for a in runs),
@@ -203,6 +242,21 @@ check("report: the refusal is stated", "Refused: fake-single" in report, report)
 check("an apps file with keys and a signal is rejected",
       os.environ["VIX_T_BAD"] not in ("0", "1")
       and "quit has keys or a signal" in (work / "stdout-bad").read_text())
+check("files outside the app's HOME are rejected",
+      os.environ["VIX_T_ESCAPE"] not in ("0", "1")
+      and "files maps paths inside its HOME" in (work / "stdout-escape").read_text(),
+      (work / "stdout-escape").read_text())
+check("the run records its commit and highest 1-minute load",
+      res.get("commit") and isinstance(res.get("max_load_1m"), (int, float)),
+      {k: res.get(k) for k in ("commit", "max_load_1m")})
+try:
+    guis = json.loads((work / "out-guis" / "runs.json").read_text())
+except (OSError, ValueError) as e:
+    guis = {"error": str(e), "stdout": (work / "stdout-guis").read_text()[-2000:]}
+check("the GUI apps file loads; front ends that are not built are missing",
+      os.environ["VIX_T_GUIS"] == "0" and not guis.get("attempts")
+      and any(m.startswith("vix-egui") for m in guis.get("missing", []))
+      and any(m.startswith("vix-gpui") for m in guis.get("missing", [])), guis)
 
 if fails:
     print(f"scripts/test-bench-compare: {fails} check(s) FAILED")

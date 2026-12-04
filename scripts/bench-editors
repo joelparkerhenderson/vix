@@ -54,6 +54,10 @@ but some verdict withheld (no result, or a budgeted case not measured);
 2: a usage or file error. --propose-budgets prints a budgets file from a
 run (the budget is the median, the margin the spread of the samples, with a
 floor), for the maintainer to commit with the measurement it came from.
+Both also read a scripts/bench-compare runs.json (T892: the desktop GUIs
+measured with scripts/bench-guis.toml): each Vix app there is the case
+"<app> (bench-compare)", its first window the first screen, with ready,
+CPU until ready and quit judged as times.
 
 --targets measures Vix alone against T830's startup and memory targets: an
 empty workspace (no file argument, an empty folder), the 10k-line file, and
@@ -510,7 +514,24 @@ METRICS = {
     "peak_uss_mib": ("memory", 1.0),
     "settled_uss_mib": ("memory", 1.0),
     "idle_cpu_pct": ("idle CPU", 1.0),
+    # From scripts/bench-compare runs (T892: the desktop GUIs): ready, the CPU
+    # spent until then, and quit. CPU time is withheld on a loaded machine
+    # like a time: contention makes the same work cost more of it.
+    "ready_ms": ("time", 2.0),
+    "cpu_until_ready_s": ("time", 0.05),
+    "quit_ms": ("time", 2.0),
 }
+
+# A bench-compare attempt's field names in this file's names: its first frame
+# (a GUI's first window) is the first screen, its final figure the settled one.
+COMPARE_FIELDS = {"first_frame_ms": "first_screen_ms", "final_rss_mib": "settled_rss_mib",
+                  "final_footprint_mib": "settled_footprint_mib",
+                  "final_uss_mib": "settled_uss_mib"}
+
+
+def compare_case(app: str) -> str:
+    """The budgets case of a Vix app measured by scripts/bench-compare."""
+    return f"{app} (bench-compare)"
 
 
 def normalized(record: dict) -> dict:
@@ -527,7 +548,22 @@ def normalized(record: dict) -> dict:
 
 def vix_cases(run: dict) -> dict[str, list[dict]]:
     """{case label: Vix's measured runs} from a --targets or a comparison
-    --json file."""
+    --json file, or a scripts/bench-compare runs.json (one case per Vix app,
+    "vix-egui (bench-compare)": its measured attempts, failed ones with no
+    figures, warm-ups and refusals left out)."""
+    if isinstance(run.get("attempts"), list):
+        cases: dict[str, list[dict]] = {}
+        for a in run["attempts"]:
+            if a.get("warmup") or a.get("status") == "refused":
+                continue
+            if not str(a.get("app", "")).startswith("vix"):
+                continue
+            if a.get("status") == "valid":
+                rec = {COMPARE_FIELDS.get(k, k): v for k, v in a.items()}
+            else:
+                rec = {}
+            cases.setdefault(compare_case(a["app"]), []).append(rec)
+        return cases
     runs = run.get("runs", {})
     if not isinstance(runs, dict):
         return {}
@@ -565,8 +601,9 @@ def judge(run: dict, budgets: dict) -> tuple[list[tuple[str, str, str, str]], in
                                  f"no valid sample in {len(cases[case])} run(s)"))
                 continue
             med = statistics.median(vals)
-            detail = (f"median {med:.1f} of {len(vals)}, budget {budget:.1f} "
-                      f"+ margin {margin:.1f}")
+            d = digits(metric)
+            detail = (f"median {med:.{d}f} of {len(vals)}, budget {budget:.{d}f} "
+                      f"+ margin {margin:.{d}f}")
             if kind == "time" and (load is None or load > limit):
                 why = ("no load recorded" if load is None else
                        f"1-minute load reached {load:.1f}, over {limit:g}")
@@ -606,6 +643,11 @@ def check(run_path: str, budgets_path: str) -> int:
     return code
 
 
+def digits(metric: str) -> int:
+    """Decimal places of a proposed budget: seconds of CPU need two."""
+    return 2 if metric.endswith("_s") else 1
+
+
 def propose(run_path: str) -> int:
     """--propose-budgets: a budgets file from a run, on stdout."""
     try:
@@ -619,8 +661,8 @@ def propose(run_path: str) -> int:
             vals = [r.get(metric) for r in runs if r.get(metric) is not None]
             if vals:
                 cases.setdefault(case, {})[metric] = {
-                    "budget": round(statistics.median(vals), 1),
-                    "margin": round(max(max(vals) - min(vals), floor), 1),
+                    "budget": round(statistics.median(vals), digits(metric)),
+                    "margin": round(max(max(vals) - min(vals), floor), digits(metric)),
                 }
     out = {
         "about": "Owned by the maintainer: a budget changes only with a new "
@@ -628,7 +670,8 @@ def propose(run_path: str) -> int:
                  "(spec/test, Whole-app budgets).",
         "load_limit_1m": 10,
         "measured": {"date": run.get("date"), "commit": run.get("commit"),
-                     "version": run.get("version"), "machine": run.get("machine"),
+                     "version": run.get("version") or run.get("versions"),
+                     "machine": run.get("machine"),
                      "max_load_1m": run.get("max_load_1m")},
         "cases": cases,
     }

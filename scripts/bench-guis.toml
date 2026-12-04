@@ -1,0 +1,77 @@
+# The desktop GUI apps scripts/bench-compare measures (T892), in the format of
+# scripts/bench-compare.toml (see the keys there):
+#
+#     scripts/bench-compare --apps scripts/bench-guis.toml --project DIR [--file REL]
+#
+# Every app opens the project folder with one file in it ({project} is also
+# the working directory) and is measured by its first on-screen window, which
+# needs a window list (macOS so far). The Vix front ends are the release
+# builds of this checkout's gui/ workspace (VIX_EGUI_BIN and VIX_GPUI_BIN
+# override them): build them first with
+#
+#     (cd gui && cargo build --release -p vix-egui -p vix-gpui)
+#
+# Neither front end prints a version without opening a window, so their
+# version is this checkout's commit. VS Code runs with a throwaway
+# --user-data-dir and --extensions-dir under its fresh HOME, which makes it an
+# instance of its own beside any VS Code already open (VS Code's single
+# instance lock lives in the user data directory), with its AI features off
+# (chat.disableAIFeatures) and no welcome page, workspace trust prompt,
+# telemetry or update check. Zed hands a second launch to its running
+# instance, so a running Zed is refused, never stopped (whether Zed's
+# --user-data-dir avoids that is untried: a wrong guess would open the
+# project in the user's own Zed window).
+
+[[app]]
+name = "vix-egui"
+kind = "gui"
+command = ["{vix_egui}", "{file}"]
+version = ["git", "-C", "{repo}", "log", "-1", "--format=vix-egui, release build of %h (%cs)"]
+marker = "{project_name}"
+quit = { signal = "TERM" }
+
+[[app]]
+name = "vix-gpui"
+kind = "gui"
+command = ["{vix_gpui}", "{file}"]
+version = ["git", "-C", "{repo}", "log", "-1", "--format=vix-gpui, release build of %h (%cs)"]
+marker = "{project_name}"
+quit = { signal = "TERM" }
+
+[[app]]
+name = "zed"
+kind = "gui"
+platforms = ["darwin"]
+command = ["/Applications/Zed.app/Contents/MacOS/zed", "{project}", "{file}"]
+version = ["plutil", "-extract", "CFBundleShortVersionString", "raw", "/Applications/Zed.app/Contents/Info.plist"]
+marker = "{project_name}"
+quit = { signal = "TERM" }
+single_instance = ["/Applications/Zed.app/Contents/MacOS/zed"]
+
+[[app]]
+name = "vscode"
+kind = "gui"
+platforms = ["darwin"]
+command = ["/Applications/Visual Studio Code.app/Contents/MacOS/Code",
+           "--user-data-dir", "{home}/vscode-data", "--extensions-dir", "{home}/vscode-extensions",
+           "--new-window", "{project}", "{file}"]
+version = ["plutil", "-extract", "CFBundleShortVersionString", "raw", "/Applications/Visual Studio Code.app/Contents/Info.plist"]
+marker = "{project_name}"
+# VS Code's main process ignores SIGTERM, SIGINT and SIGHUP on macOS, and a
+# quit Apple Event sent to its pid (NSRunningApplication terminate) did not
+# reach it from here, so it is stopped and its quit time is not measured.
+quit = { signal = "KILL", unmeasured = "VS Code ignores SIGTERM, SIGINT and SIGHUP on macOS; stopped with SIGKILL" }
+# Written once, before the first launch, under the app's fresh HOME.
+files = { "vscode-data/User/settings.json" = """
+{
+  "chat.disableAIFeatures": true,
+  "workbench.startupEditor": "none",
+  "window.restoreWindows": "none",
+  "security.workspace.trust.enabled": false,
+  "telemetry.telemetryLevel": "off",
+  "update.mode": "none",
+  "extensions.autoCheckUpdates": false,
+  "extensions.autoUpdate": false,
+  "workbench.enableExperiments": false
+}
+""" }

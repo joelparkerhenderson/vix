@@ -26,8 +26,11 @@ demand only (never in `scripts/check` or CI): `scripts/bench-editors`
 (startup, memory and idle CPU against other terminal editors, and T830's
 targets with `--targets`; see [T744](#startup-and-memory-vs-other-editors-t744))
 and `scripts/bench-compare` (Vix, Helix, Neovim and Zed on one project:
-first frame, ready, memory, quit; see [T900](#outside-in-comparison-t900-measured-2026-12-02)).
-Build first with `cargo build --release -p vix-tui`.
+first frame, ready, memory, quit; see [T900](#outside-in-comparison-t900-measured-2026-12-02);
+with `--apps scripts/bench-guis.toml`, the desktop GUIs `vix-egui` and
+`vix-gpui` beside Zed and VS Code, see [T892](#desktop-guis-outside-in-t892-measured-2026-12-04)).
+Build first with `cargo build --release -p vix-tui` (the GUIs:
+`cd gui && cargo build --release -p vix-egui -p vix-gpui`).
 
 ## Baseline (measured 2026-09-15, `editor/open` re-measured after T121, `startup/*` added for T122)
 
@@ -1078,6 +1081,104 @@ Reproduce: `cargo build --release -p vix-tui && scripts/bench-compare
 and app names to limit it). Use a scratch clone: editors may write state
 into the project. Close a running Zed first or it is refused.
 
+## Desktop GUIs, outside-in (T892, measured 2026-12-04)
+
+The same harness, `scripts/bench-compare`, with the apps file
+`scripts/bench-guis.toml`: each app opens the project folder with its
+`README.md` (the folder is the working directory and, for Zed and VS Code,
+also an argument) and is measured by the **first on-screen window** of the
+process tree it started, then ready (the start of the first 2 s in which the
+whole tree used under 10% of one core), CPU until ready, idle CPU over the
+next 5 s, peak and final memory of every process of the tree and time to
+quit. The raw run, every scan of every attempt included, is
+[`bench-compare/2026-12-04-guis-vix.json`](bench-compare/2026-12-04-guis-vix.json).
+
+Conditions: Apple M4 Max (16 cores), 128 GiB, macOS 27.2.1, a `PATH` of 123
+entries, **load average 8–19** during the run (other agents' builds; the
+memory figures do not depend on it, the times do). Warm cache: the OS file
+cache was not purged, one warm-up round discarded; 5 measured rounds,
+alternating between the apps in rotating order. Every app had a fresh
+`HOME` and ran on a scratch clone of this repository at `51cf6ef7` (2,700
+tracked files).
+
+| App | Version | Command | Quit |
+| --- | ------- | ------- | ---- |
+| vix-egui | release build of `51cf6ef7` | `vix-egui PROJECT/README.md` | `SIGTERM` |
+| vix-gpui | release build of `51cf6ef7` | `vix-gpui PROJECT/README.md` | `SIGTERM` |
+| VS Code | 1.146.0 | `Code --user-data-dir HOME/… --extensions-dir HOME/… --new-window PROJECT PROJECT/README.md` | `SIGKILL`: not measured |
+| Zed | 1.30.2 | `Zed.app/Contents/MacOS/zed PROJECT PROJECT/README.md` | `SIGTERM` |
+
+VS Code ran with its AI features off (`chat.disableAIFeatures`), no
+extensions, and no welcome page, workspace trust prompt, telemetry or update
+check, in a throwaway user data directory, which makes it an instance of its
+own beside the maintainer's open VS Code. **Zed was not measured**: the
+maintainer's Zed was running, and Zed hands a second launch to its running
+instance, so every round refused it (the harness never stops an instance it
+did not start). Whether Zed's `--user-data-dir` makes a separate instance,
+as VS Code's does, was not tried: a wrong guess opens the project in the
+maintainer's own Zed window. Rerun with Zed closed to add it.
+
+| App | First window, ms | Ready, ms | CPU until ready, s | Idle CPU, % | Peak RSS, MiB | Final RSS, MiB | Peak footprint, MiB | Final footprint, MiB | Quit, ms | Processes | Valid |
+| --- | ---------------- | --------- | ------------------ | ----------- | ------------- | -------------- | ------------------- | -------------------- | -------- | --------- | ----- |
+| **vix-egui** | **443.1 (430.8–977.8)** | **443 (431–978)** | **0.39 (0.38–0.51)** | **0.3** | **139.1 (138.5–140.1)** | **139.0 (138.3–139.8)** | **221.2 (220.6–222.2)** | **221.0 (220.3–221.9)** | **3.7 (3.1–3.7)** | **2** | **5/5** |
+| **vix-gpui** | **968.6 (960.4–994.7)** | **969 (961–995)** | **0.53 (0.53–0.54)** | **0.0** | **132.2 (131.5–134.1)** | **132.0 (131.3–133.9)** | **286.9 (286.5–287.4)** | **60.5 (60.1–60.9)** | **3.8 (3.3–4.2)** | **2** | **5/5** |
+| VS Code | 402.4 (394.3–427.2) | 4,793 (3,529–6,590) | 5.64 (3.88–6.20) | 1.8 (0.1–15.0) | 1,532.9 (1,387.6–1,621.1) | 1,531.6 (1,387.6–1,613.3) | 1,466.0 (1,382.5–1,500.8) | 811.8 (798.9–1,123.2) | not measured | 12 (12–13) | 5/5 |
+
+Every measured attempt was valid; the attempts that did not count, kept in
+the JSON, are Zed's refusals.
+
+What the numbers say, without spin:
+
+- **First window: VS Code is first** (about 400 ms), then `vix-egui`
+  (about 440 ms; its first measured round, right after the warm-up, took
+  978 ms), then `vix-gpui` (about 970 ms, and 4 s in the warm-up round,
+  its first launch after the build). VS Code's window is up first but its
+  tree is busy until 3.5 to 6.6 s after launch; it uses that time loading.
+  Both Vix front ends are quiet at their first window.
+- **CPU until ready**: Vix's front ends use 0.4–0.5 s of CPU to get there,
+  VS Code 3.9–6.2 s.
+- **Memory**: Vix's front ends hold about 130–140 MiB resident against VS
+  Code's 1.4–1.6 GiB over 12 processes (RSS counts the shared libraries in
+  each process, so VS Code's sum overstates; its footprint, 0.8 GiB settled,
+  is the fairer figure). `vix-gpui`'s footprint peaks at 287 MiB while it
+  starts and settles at 60 MiB; `vix-egui`'s stays at 221 MiB (what holds
+  it is not investigated here; both are far above the terminal `vix`'s
+  10 MiB footprint, [T900](#outside-in-comparison-t900-measured-2026-12-02)).
+- **Idle CPU**: `vix-gpui` 0.0, `vix-egui` 0.3% of a core, VS Code 1.8%
+  (up to 15% in one round).
+- **Quit**: both Vix front ends exit in about 4 ms on `SIGTERM`. VS Code's
+  quit was **not measured**: its main process ignores `SIGTERM`, `SIGINT`
+  and `SIGHUP` on macOS (checked by hand: the tree stayed up 12 s after
+  each), and a quit Apple Event sent to its process id
+  (`NSRunningApplication terminate`) did not reach it from the harness, so
+  it is stopped with `SIGKILL` and the apps file says so
+  (`quit = { signal = "KILL", unmeasured = "…" }`).
+
+Limits of this run:
+
+- **The window titles could not be read**: the harness has no Screen
+  Recording permission here, so every first window was taken from the window
+  list by its owner (`shown_by` is "window (title unreadable)" in the JSON),
+  not confirmed to show the project by its title. VS Code's early window is
+  the case where that matters most. Granting the permission to the terminal
+  that runs the harness makes it check the title for the project's name.
+- **Times are soft**: the 1-minute load reached 19, over the budgets file's
+  limit of 10, so `scripts/bench-editors --check` gives the times of this
+  run as "no result"; memory and idle CPU are judged at any load.
+
+The budgets of `vix-egui (bench-compare)` and `vix-gpui (bench-compare)`
+in `scripts/bench-editors-budgets.json` come from this run
+([Whole-app budgets](#whole-app-budgets-scriptsbench-editors---check-measured-2026-12-02)).
+
+Reproduce: `(cd gui && cargo build --release -p vix-egui -p vix-gpui) &&
+scripts/bench-compare --apps scripts/bench-guis.toml --project DIR`, on a
+scratch clone (editors may write state into the project), then
+`scripts/bench-editors --check target/bench-compare/<run>/runs.json`. Close
+a running Zed first or it is refused. The app homes go under `/tmp` when it
+can be written: VS Code's socket in its user data directory must fit a Unix
+socket path (104 bytes), which macOS's per-user temp directory does not
+leave room for.
+
 ## Binary size budget (T514)
 
 CI's `binary-size` job (T008) only tracks a delta against the immediately
@@ -1874,7 +1975,27 @@ USS (Linux) pair; no budget is set for them yet, which is the maintainer's
 call with the next measurement. A `--json` run from before T887 is judged on
 its `tree_rss_mib` as the peak.
 
-Two things the harness needed for this run:
+**The desktop GUIs (T892).** The same file holds the cases
+`vix-egui (bench-compare)` and `vix-gpui (bench-compare)`, from the
+[GUI run of 2026-12-04](#desktop-guis-outside-in-t892-measured-2026-12-04)
+(its conditions in the file's `measured_guis`): first window
+(`first_screen_ms`), `ready_ms`, `cpu_until_ready_s`, `quit_ms`, peak and
+settled RSS and footprint, and idle CPU, by the same rule. `--check` reads a
+`scripts/bench-compare` `runs.json` directly:
+
+```sh
+(cd gui && cargo build --release -p vix-egui -p vix-gpui)
+scripts/bench-compare --apps scripts/bench-guis.toml --project DIR --out guis vix-egui vix-gpui
+scripts/bench-editors --check guis/runs.json   # the --targets cases read "not measured"
+```
+
+Checked against their own budgets, the GUI run gives "ok" for every memory
+and idle-CPU verdict and "no result" for every time (load 19, over 10). As
+with the terminal cases, the time budgets come from a loaded run and are
+wide; `vix-egui`'s first-window margin (547 ms) comes from its 978 ms
+first round.
+
+Two things the harness needed for the `--targets` run:
 
 - **`cargo bench` replaces `target/release/vix`.** A bench build turns on the
   dev-dependency feature `isolated-user-dirs`, and the `vix` binary it
