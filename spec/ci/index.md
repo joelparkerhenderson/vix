@@ -482,10 +482,18 @@ demand: seeded random key, mouse, paste and resize streams into the real `App` o
 (`unshare -n`, as in the offline test job). The example re-executes itself in a
 sandbox (empty `PATH`, throwaway `HOME`) so a random command line cannot start
 anything. A second pass runs the same streams with `--rtl 1` (Arabic, bidi reordering and the
-mirrored layout forced on). It also asserts, after every event, that the cursor, selections and extra
+mirrored layout forced on), and a third with `--churn 1` (T831): before about one event
+in 25 the driver changes the workspace as another process would (rewrites a file with
+generated contents: empty, CRLF, a byte-order mark, a 10,000+ character line, thousands of
+lines, invalid UTF-8 with a NUL, no final newline, random Unicode; appends, deletes, renames,
+replaces a file with a directory, deletes a directory; each write with a new modification
+time), then calls `App::check_file_changes` so clean buffers reload and dirty ones warn at
+once. The churn has its own generator, so a seed's input stream is the same with or without
+it. It also asserts, after every event, that the cursor, selections and extra
 carets lie inside the text. A failure prints the seed, Vix's own stack frames and the
 last events; `--seed N --iterations 1` replays it. It is not in the per-push gate;
-`scripts/check` runs only a three-iteration fixed-seed smoke so the driver cannot rot.
+`scripts/check` (and `scripts/ci examples`) runs only a three-iteration fixed-seed smoke, and
+a two-iteration one with `--churn 1`, so the driver cannot rot.
 
 ### SSH authority against a real sshd (T719)
 

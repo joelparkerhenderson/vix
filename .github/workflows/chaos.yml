@@ -1,6 +1,7 @@
 # Chaos monkey (T575, tasks.md): long seeded random key/mouse/paste/resize
 # streams driven into the real App on a TestBackend, each iteration under a
-# watchdog. A panic or hang prints the seed and the last events so it replays
+# watchdog; a third pass also changes the workspace's files from outside
+# (--churn 1, T831). A panic or hang prints the seed and the last events so it replays
 # exactly with `cargo run --release --example chaos_monkey -- --seed N --iterations 1`.
 #
 # Deliberately not part of the per-push gate (ci.yml): it is randomized and long.
@@ -55,6 +56,14 @@ jobs:
           EVENTS: ${{ inputs.events || '600' }}
         run: |
           sudo unshare -n -- sh -c "ip link set lo up && exec sudo -u $USER env PATH=$PATH HOME=$HOME target/release/examples/chaos_monkey --seed $SEED --iterations $ITERATIONS --events $EVENTS --rtl 1"
+      # The same streams while files change on disk under the app (T831).
+      - name: run (outside file changes)
+        env:
+          SEED: ${{ inputs.seed || github.run_id }}
+          ITERATIONS: ${{ inputs.iterations || '500' }}
+          EVENTS: ${{ inputs.events || '600' }}
+        run: |
+          sudo unshare -n -- sh -c "ip link set lo up && exec sudo -u $USER env PATH=$PATH HOME=$HOME target/release/examples/chaos_monkey --seed $SEED --iterations $ITERATIONS --events $EVENTS --churn 1"
       - name: run
         env:
           SEED: ${{ inputs.seed || github.run_id }}
