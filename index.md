@@ -418,7 +418,9 @@ scripts/check    # the full local gate that CI runs (--tier fast|push for quicke
 
 Runnable examples live in [`tui/examples/`](tui/examples/) — for instance
 `cargo run --example headless_edit` (open, edit and save a file with no UI)
-and `cargo run --example list_commands` (print every command). The demo GIFs
+and `cargo run --example list_commands` (print every command); the
+[examples index](tui/examples/index.md) lists them all with the API each one
+shows. The demo GIFs
 are [VHS](https://github.com/charmbracelet/vhs) scripts in
 [`docs/demos/`](docs/demos/), rendered by `scripts/render-demos.sh --container --casts`
 (real VHS in a container, plus an asciicast of each; every tape runs in a fresh

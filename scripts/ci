@@ -103,6 +103,19 @@ job_examples() {
 	run cargo run --example render_frame -- index.md >/dev/null
 	run cargo run --example textops_pipeline -- index.md >/dev/null
 	run cargo run --example query_search -- tui/examples/demo-workspace TODO >/dev/null
+	run cargo run --example scratch_undo >/dev/null
+	run cargo run --example action_catalog >/dev/null
+	run cargo run --example keymap_lookup >/dev/null
+	run cargo run --example syntax_highlight >/dev/null
+	run cargo run --example edit_plan_apply >/dev/null
+	run cargo run --example dependency_scan >/dev/null
+	run cargo run --example idle_frames >/dev/null
+	run cargo run --example theme_catalog >/dev/null
+	run cargo run --example structural_replace >/dev/null
+	run cargo run --example snippet_library >/dev/null
+	run cargo run --example editorconfig_resolve >/dev/null
+	run cargo run --example textops_transforms >/dev/null
+	run cargo run --example i18n_lookup >/dev/null
 	run cargo run --example chaos_monkey -- --seed 1 --iterations 3 --events 150 >/dev/null
 	run cargo run --example chaos_monkey -- --seed 2 --iterations 2 --events 150 --churn 1 >/dev/null
 }

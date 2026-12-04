@@ -6,6 +6,10 @@
 //! Run with: `cargo run --example i18n_lookup -- [key]`
 //! Defaults to `status.opened` (a key that also takes an interpolated
 //! argument, to show that working too).
+//!
+//! Self-checking (T828): it panics if a locale has no translation of the
+//! key (`t!` hands back the key itself then) or if every locale gives the
+//! same text.
 #![allow(
     clippy::unwrap_used,
     clippy::expect_used,
@@ -30,8 +34,17 @@ fn main() {
         .nth(1)
         .unwrap_or_else(|| "status.opened".to_string());
 
+    let mut texts = Vec::new();
     for locale in LOCALES {
-        let text = vix_i18n::t!(&key, locale = *locale, path = "example.rs");
+        let text = vix_i18n::t!(&key, locale = *locale, path = "example.rs").to_string();
         println!("{locale:>3}: {text}");
+        assert!(!text.is_empty() && text != key, "{locale} translates {key}");
+        texts.push(text);
     }
+    texts.sort();
+    texts.dedup();
+    assert!(
+        texts.len() > 1,
+        "{key} is translated, not copied, across locales"
+    );
 }

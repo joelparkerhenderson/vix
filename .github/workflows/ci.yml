@@ -458,6 +458,20 @@ jobs:
           cargo run --example render_frame -- index.md >/dev/null
           cargo run --example textops_pipeline -- index.md >/dev/null
           cargo run --example query_search -- tui/examples/demo-workspace TODO >/dev/null
+          # T828: library-API examples that assert their own output.
+          cargo run --example scratch_undo >/dev/null
+          cargo run --example action_catalog >/dev/null
+          cargo run --example keymap_lookup >/dev/null
+          cargo run --example syntax_highlight >/dev/null
+          cargo run --example edit_plan_apply >/dev/null
+          cargo run --example dependency_scan >/dev/null
+          cargo run --example idle_frames >/dev/null
+          cargo run --example theme_catalog >/dev/null
+          cargo run --example structural_replace >/dev/null
+          cargo run --example snippet_library >/dev/null
+          cargo run --example editorconfig_resolve >/dev/null
+          cargo run --example textops_transforms >/dev/null
+          cargo run --example i18n_lookup >/dev/null
 
   # Advisory coverage (T607): never gates a merge. Uploads a Cobertura
   # report that Vix's own coverage gutter (Tools → Load Coverage File…) reads.

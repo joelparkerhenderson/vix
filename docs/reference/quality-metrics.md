@@ -25,7 +25,7 @@ Every other number (crates, tests, keys, allowlist entries) is exact.
 | Desktop GUI crates (`gui/`) | 7 |
 | Lines of Rust in `src/` | 395,000 |
 | Lines of Rust in `tests/` | 79,000 |
-| Lines of Rust elsewhere (`benches/`, `examples/`, `build.rs`) | 6,000 |
+| Lines of Rust elsewhere (`benches/`, `examples/`, `build.rs`) | 7,000 |
 | Test functions (`#[test]`, `#[tokio::test]`) | 8,001 |
 | Property tests (`#[test]` in `proptest!`) | 137 in 62 blocks |
 | Fuzz targets (`fuzz/fuzz_targets/`) | 29 |
