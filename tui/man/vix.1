@@ -4,7 +4,7 @@
 .SH NAME
 vix \- Vix: Simple Terminal Rust IDE
 .SH SYNOPSIS
-\fBvix\fR [\fB\-l\fR|\fB\-\-locale\fR] [\fB\-\-diff\fR] [\fB\-\-version\fR] [\fB\-\-json\fR] [\fB\-\-tutor\fR] [\fB\-\-doctor\fR] [\fB\-\-export\-settings\fR] [\fB\-\-import\-settings\fR] [\fB\-\-mcp\fR] [\fB\-\-remote\-agent\fR] [\fB\-\-plugin\fR] [\fB\-\-notebook\-text\fR] [\fB\-h\fR|\fB\-\-help\fR] [\fIFILES\fR] 
+\fBvix\fR [\fB\-l\fR|\fB\-\-locale\fR] [\fB\-\-diff\fR] [\fB\-V\fR|\fB\-\-version\fR] [\fB\-\-json\fR] [\fB\-\-tutor\fR] [\fB\-\-doctor\fR] [\fB\-\-export\-settings\fR] [\fB\-\-import\-settings\fR] [\fB\-\-mcp\fR] [\fB\-\-remote\-agent\fR] [\fB\-\-plugin\fR] [\fB\-\-notebook\-text\fR] [\fB\-h\fR|\fB\-\-help\fR] [\fIFILES\fR] 
 .SH DESCRIPTION
 Vix: Simple Terminal Rust IDE
 .SH OPTIONS
@@ -15,7 +15,7 @@ UI language as a locale code (e.g. en, es, fr, de, cy). Overrides the saved `loc
 \fB\-\-diff\fR \fI<OLD>\fR\fI \fR\fI<NEW>\fR
 Open a read\-only unified\-diff overlay comparing two files directly, bypassing the active buffer — the shape a `git difftool` driver invokes with (`$LOCAL $REMOTE`). See `docs/cli/index.md` for the git config snippet
 .TP
-\fB\-\-version\fR
+\fB\-V\fR, \fB\-\-version\fR
 Print the version and exit. Combine with `\-\-json` for a machine\-readable form
 .TP
 \fB\-\-json\fR

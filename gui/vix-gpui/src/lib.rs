@@ -38,11 +38,19 @@ use crate::view::VixView;
 /// (`cargo install vix --features gpui`) are each a `main` that only calls
 /// it. Call it once per process, from `main`.
 pub fn run() {
+    // First, as in the terminal binary (T942): `--help`, `-h` and a bad
+    // argument print and exit inside `Cli::parse`, and `--version` (`-V`)
+    // prints and exits here, before the login shell, settings, the display or
+    // a window.
+    let cli = Cli::parse();
+    if let Some(text) = cli.version_text("vix-gpui", env!("CARGO_PKG_VERSION")) {
+        println!("{text}");
+        return;
+    }
     // Started from the Dock or a launcher: take the login shell's PATH.
     vix::reexec_with_login_shell_path();
     // A panic from here on leaves a local, scrubbed crash report.
     startup::install_crash_reporting();
-    let cli = Cli::parse();
     let loaded = startup::load(&cli);
 
     gpui_kit::application().run(move |cx| {

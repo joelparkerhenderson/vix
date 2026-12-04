@@ -24,9 +24,9 @@ Every other number (crates, tests, keys, allowlist entries) is exact.
 | Workspace crates (`tui/` and `crates/`) | 150 |
 | Desktop GUI crates (`gui/`) | 7 |
 | Lines of Rust in `src/` | 395,000 |
-| Lines of Rust in `tests/` | 77,000 |
+| Lines of Rust in `tests/` | 79,000 |
 | Lines of Rust elsewhere (`benches/`, `examples/`, `build.rs`) | 6,000 |
-| Test functions (`#[test]`, `#[tokio::test]`) | 7,970 |
+| Test functions (`#[test]`, `#[tokio::test]`) | 7,999 |
 | Property tests (`#[test]` in `proptest!`) | 137 in 62 blocks |
 | Fuzz targets (`fuzz/fuzz_targets/`) | 29 |
 | Criterion benchmark files (`benches/`) | 15 |
@@ -91,7 +91,7 @@ count is worth a look.
 
 | Allowlist | Entries | Where |
 |---|---|---|
-| Files that may print | 4 (19 print macros) | `PRINT_ALLOWED` in `tui/tests/code_lints.rs` |
+| Files that may print | 4 (18 print macros) | `PRINT_ALLOWED` in `tui/tests/code_lints.rs` |
 | Untranslated message-sink literals | 0 | `SINK_ALLOWED` in `tui/tests/code_lints.rs` |
 | Files that may hold secret-shaped text | 0 | `allow` lines in `scripts/secret-patterns` |
 | Equivalent mutants | 14 | `exclude_re` in `.cargo/mutants.toml` |
@@ -241,7 +241,7 @@ file of the crate, property tests included.
 | `vix-theme-model` | 1,200 | 0 | 13 | 0 | 0 |
 | `vix-time-zone-model` | 2,700 | 0 | 4 | 0 | 0 |
 | `vix-todo-tree` | 500 | 0 | 8 | 0 | 0 |
-| `vix-tui` | 140,600 | 56,000 | 3,097 | 0 | 9 |
+| `vix-tui` | 140,600 | 56,000 | 3,098 | 0 | 9 |
 | `vix-tutor` | 500 | 0 | 14 | 0 | 0 |
 | `vix-undo-store` | 1,100 | 0 | 17 | 0 | 0 |
 | `vix-undo-tree-panel` | 500 | 0 | 7 | 0 | 0 |
@@ -261,13 +261,13 @@ file of the crate, property tests included.
 
 | Crate | src | tests | Test fns | Property tests | Ignored |
 |---|---|---|---|---|---|
-| `vix-bui` | 3,800 | 0 | 63 | 0 | 0 |
-| `vix-egui` | 2,100 | 100 | 20 | 0 | 0 |
-| `vix-gpui` | 1,700 | 0 | 16 | 0 | 0 |
-| `vix-gtk4` | 2,300 | 0 | 23 | 0 | 0 |
-| `vix-iced` | 2,400 | 0 | 21 | 0 | 0 |
-| `vix-slint` | 2,700 | 0 | 25 | 0 | 0 |
-| `vix-zgui` | 2,200 | 0 | 26 | 0 | 0 |
+| `vix-bui` | 3,800 | 200 | 67 | 0 | 0 |
+| `vix-egui` | 2,200 | 300 | 24 | 0 | 0 |
+| `vix-gpui` | 1,700 | 200 | 20 | 0 | 0 |
+| `vix-gtk4` | 2,300 | 200 | 27 | 0 | 0 |
+| `vix-iced` | 2,400 | 200 | 25 | 0 | 0 |
+| `vix-slint` | 2,700 | 200 | 29 | 0 | 0 |
+| `vix-zgui` | 2,200 | 200 | 30 | 0 | 0 |
 
 ## Not on this page
 

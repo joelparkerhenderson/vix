@@ -52,11 +52,19 @@ use crate::view::VixIced;
 /// Returns the toolkit's error when its event loop or window could not start.
 #[must_use = "the exit status: return it from `main`"]
 pub fn run() -> iced::Result {
+    // First, as in the terminal binary (T942): `--help`, `-h` and a bad
+    // argument print and exit inside `Cli::parse`, and `--version` (`-V`)
+    // prints and exits here, before the login shell, settings, the display or
+    // a window.
+    let cli = Cli::parse();
+    if let Some(text) = cli.version_text("vix-iced", env!("CARGO_PKG_VERSION")) {
+        println!("{text}");
+        return Ok(());
+    }
     // Started from the Dock or a launcher: take the login shell's PATH.
     vix::reexec_with_login_shell_path();
     // A panic from here on leaves a local, scrubbed crash report.
     startup::install_crash_reporting();
-    let cli = Cli::parse();
     let loaded = startup::load(&cli);
     let root = cli.root_dir();
     let title = startup::window_title(&root);

@@ -122,20 +122,8 @@ fn query_background_colour() -> Option<(u8, u8, u8)> {
 /// a shared DB connection, T783): `--version`, `--remote-agent` and
 /// `--mcp`. Returns whether one ran; a failed server exits with status 1.
 fn run_early_modes(cli: &Cli) -> bool {
-    if cli.version {
-        if cli.json {
-            let capabilities = crate::capability::enabled_names()
-                .iter()
-                .map(|c| format!("\"{c}\""))
-                .collect::<Vec<_>>()
-                .join(",");
-            println!(
-                r#"{{"name":"vix","version":"{}","capabilities":[{capabilities}]}}"#,
-                env!("CARGO_PKG_VERSION")
-            );
-        } else {
-            println!("vix {}", env!("CARGO_PKG_VERSION"));
-        }
+    if let Some(text) = cli.version_text("vix", env!("CARGO_PKG_VERSION")) {
+        println!("{text}");
         return true;
     }
     // `--remote-agent` (T717): a Vix on another machine drives this process

@@ -51,11 +51,19 @@ const APP_ID: &str = "io.github.vixide.Vix";
 pub fn run() -> glib::ExitCode {
     // Vix's own command line, parsed before GTK sees anything; GTK is then
     // given only argv[0], so it never tries to open the file arguments.
+    // First, as in the terminal binary (T942): `--help`, `-h` and a bad
+    // argument print and exit inside `Cli::parse`, and `--version` (`-V`)
+    // prints and exits here, before the login shell, settings, the display or
+    // a window.
+    let cli = Cli::parse();
+    if let Some(text) = cli.version_text("vix-gtk4", env!("CARGO_PKG_VERSION")) {
+        println!("{text}");
+        return glib::ExitCode::SUCCESS;
+    }
     // Started from the Dock or a launcher: take the login shell's PATH.
     vix::reexec_with_login_shell_path();
     // A panic from here on leaves a local, scrubbed crash report.
     startup::install_crash_reporting();
-    let cli = Cli::parse();
     let loaded = startup::load(&cli);
 
     // NON_UNIQUE: each `vix-gtk4` is its own process and window, so two
