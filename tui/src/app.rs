@@ -5658,8 +5658,12 @@ impl App {
 
     /// Toggle `prefix`/`suffix` around the active selection (a conventional wrap;
     /// see [`crate::affix::toggle`]). With no selection, insert the empty pair and
-    /// leave the cursor between the two halves.
+    /// leave the cursor between the two halves. With several carets, every
+    /// caret's selection is toggled (T943; see [`Self::toggle_wrap_every_caret`]).
     fn toggle_wrap(&mut self, prefix: &str, suffix: &str) {
+        if self.toggle_wrap_every_caret(prefix, suffix) {
+            return;
+        }
         let area = self.layout.editor;
         let selection = self
             .editor
@@ -5678,6 +5682,52 @@ impl App {
                 }
             }
         }
+    }
+
+    /// [`Self::toggle_wrap`] at every caret when there are several (T943):
+    /// each caret's selection is wrapped or unwrapped on its own, and a bare
+    /// caret gets the empty pair with the caret between the halves, all as
+    /// one undo step. [`Editor::edit_selections`] applies the edits in
+    /// buffer order with a running offset, so a later caret (on the same line
+    /// or a later one) moves by the affixes inserted before it. A wrapped
+    /// selection leaves a bare caret after its text, as one selection does.
+    /// Returns `false` when there is one caret (or no tab), leaving the job
+    /// to the single-selection path; a read-only or image tab is left alone.
+    ///
+    /// [`Editor::edit_selections`]: crate::editor_core::editor::Editor::edit_selections
+    fn toggle_wrap_every_caret(&mut self, prefix: &str, suffix: &str) -> bool {
+        use crate::editor_core::multicursor::SelectionEdit;
+        let area = self.layout.editor;
+        let Some(t) = self.editor.active_tab_mut() else {
+            return false;
+        };
+        if !t.editor.has_multi_carets() {
+            return false;
+        }
+        if t.is_image() || t.read_only {
+            return true;
+        }
+        let inside = prefix.chars().count();
+        let pair = format!("{prefix}{suffix}");
+        let edits: Vec<SelectionEdit> = t
+            .editor
+            .caret_anchors()
+            .into_iter()
+            .map(|(anchor, cursor)| {
+                let (start, end) = (anchor.min(cursor), anchor.max(cursor));
+                if start == end {
+                    SelectionEdit::new(start, end, &pair).selecting(inside, inside)
+                } else {
+                    let selected = t.editor.get_content_slice(start, end);
+                    SelectionEdit::new(start, end, &crate::affix::toggle(&selected, prefix, suffix))
+                }
+            })
+            .collect();
+        t.editor.edit_selections(&edits);
+        t.editor.focus(&area);
+        t.dirty = true;
+        t.preview = false;
+        true
     }
 
     // ----- Color Converter ------------------------------------------------

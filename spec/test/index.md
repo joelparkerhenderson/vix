@@ -832,8 +832,8 @@ Each page under `docs/patterns/` (not its index) shows a workflow as a
 `Before:` block in a buffer, runs the page's steps with the same actions and
 keys a user would (`App::run_action` for a menu item, `App::on_key` for a
 key or typed text), and asserts the buffer equals the page's `After:`
-block. A limit a page warns about (Surround wraps only the main selection;
-Select All Occurrences matches inside longer words) has a test of its own,
+block. A limit a page warns about (Select All Occurrences matches inside
+longer words) has a test of its own,
 so the page changes when the behavior does. The pages are also in the
 cookbook test's `CHECKED_PAGES` above.
 

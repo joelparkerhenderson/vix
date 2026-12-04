@@ -49,10 +49,8 @@ fn quote_a_list() {
     let (mut app, after) = start("quote-a-list", 0);
     app.run_action("edit.select_all");
     app.run_action("edit.split_selection_into_lines");
-    app.on_key(keycode(KeyCode::Home));
-    app.on_key(key('"'));
-    app.on_key(keycode(KeyCode::End));
-    type_str(&mut app, "\",");
+    app.run_action("edit.surround.double_quote");
+    type_str(&mut app, ",");
     app.on_key(esc());
     assert_eq!(
         text(&app),
@@ -62,17 +60,6 @@ fn quote_a_list() {
     app.run_action("edit.select_all");
     app.run_action("edit.join_lines");
     assert_eq!(text(&app), after);
-}
-
-#[test]
-fn surround_wraps_only_the_main_selection() {
-    // The page's Variations say so; when Surround learns every caret, this
-    // fails and the page can offer it.
-    let (mut app, _) = start("quote-a-list", 0);
-    app.run_action("edit.select_all");
-    app.run_action("edit.split_selection_into_lines");
-    app.run_action("edit.surround.double_quote");
-    assert_eq!(text(&app).matches('"').count(), 2, "{:?}", text(&app));
 }
 
 #[test]

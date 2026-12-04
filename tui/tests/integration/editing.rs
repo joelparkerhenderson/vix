@@ -497,6 +497,59 @@ fn surround_wraps_and_unwraps_the_selection() {
     assert_eq!(app.editor.active_tab().unwrap().text(), "word");
 }
 
+/// The active tab's text.
+fn surround_text(app: &App) -> String {
+    app.editor.active_tab().unwrap().text()
+}
+
+#[test]
+fn surround_wraps_every_selection_on_one_line_and_across_lines() {
+    // T943: three selections, two on the first line and one on the next.
+    let mut app = app_at(Path::new("."));
+    buffer_with(&mut app, "ab ab\nab\n", 1);
+    app.run_action("edit.select_all_occurrences");
+    app.run_action("edit.surround.paren");
+    assert_eq!(surround_text(&app), "(ab) (ab)\n(ab)\n");
+    // Each caret ends after its own wrapped text, shifted by the pairs
+    // inserted before it on the same line and on earlier lines.
+    let mut carets = app.editor.active_tab().unwrap().editor.caret_positions();
+    carets.sort_unstable();
+    assert_eq!(carets, vec![4, 9, 14]);
+    // One undo step takes back every wrap.
+    app.run_action("edit.undo");
+    assert_eq!(surround_text(&app), "ab ab\nab\n");
+}
+
+#[test]
+fn surround_unwraps_every_selection_and_pairs_every_bare_caret() {
+    // Unwrap: each line is its own selection, each already quoted.
+    let mut app = app_at(Path::new("."));
+    buffer_with(&mut app, "\"a\"\n\"b\"\n", 0);
+    app.run_action("edit.select_all");
+    app.run_action("edit.split_selection_into_lines");
+    app.run_action("edit.surround.double_quote");
+    assert_eq!(surround_text(&app), "a\nb\n");
+    // Bare carets: an empty pair at each, the caret between the halves, so
+    // typing fills every pair.
+    let mut app = app_at(Path::new("."));
+    buffer_with(&mut app, "x\ny\n", 1);
+    app.run_action("spawn_multi_cursor_down");
+    app.run_action("edit.surround.bracket");
+    assert_eq!(surround_text(&app), "x[]\ny[]\n");
+    type_str(&mut app, "1");
+    assert_eq!(surround_text(&app), "x[1]\ny[1]\n");
+}
+
+#[test]
+fn inline_markers_share_surround_and_wrap_every_selection() {
+    // Tools → Insert → Marker and Org emphasis go through the same wrap.
+    let mut app = app_at(Path::new("."));
+    buffer_with(&mut app, "go go\n", 0);
+    app.run_action("edit.select_all_occurrences");
+    app.run_action("tools.insert.marker.bold");
+    assert_eq!(surround_text(&app), "*go* *go*\n");
+}
+
 #[test]
 fn pomodoro_start_closes_dialog_and_runs_in_background() {
     let mut app = app_at(Path::new("."));

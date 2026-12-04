@@ -19,6 +19,10 @@ anything with lines or files, only strings — the surrounding feature lives in
 With nothing selected, Surround still runs: it inserts the empty pair at the
 cursor and leaves the cursor between the two halves, ready to type.
 
+With several cursors or selections (for example after **Edit → Select →
+Split Selection into Lines**), Surround wraps every selection, and puts an
+empty pair at every bare cursor, as one undo step.
+
 ## Available pairs
 
 | Menu item          | Action ID                     | Pair    |
