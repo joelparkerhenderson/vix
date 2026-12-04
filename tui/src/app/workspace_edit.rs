@@ -69,13 +69,11 @@ fn skip_reason(skip: &Skip) -> String {
 /// [`App::revert_workspace_edit`] can put it back.
 #[derive(Debug, Clone)]
 pub(crate) enum Before {
-    /// An open buffer: its text and dirty flag before the edit (the text keeps
-    /// any unsaved work that was already there).
+    /// An open buffer: its text before the edit (which keeps any unsaved
+    /// work that was already there).
     Buffer {
         /// The buffer's text before the edit.
         text: String,
-        /// Whether it had unsaved changes before the edit.
-        dirty: bool,
     },
     /// A closed file on disk: its contents before the edit.
     Disk(String),
@@ -152,8 +150,9 @@ impl App {
         {
             return Ok(tab.text());
         }
+        // The same decoding the plan is applied with (T959).
         crate::authority::current()
-            .read_to_string(path)
+            .read_to_string_guarded(path)
             .map_err(|e| e.to_string())
     }
 
@@ -267,8 +266,9 @@ impl App {
     }
 
     /// Revert the last multi-file edit (`lsp.revert_workspace_edit`): each
-    /// open buffer gets back its text and dirty flag from before the edit
-    /// (pre-existing unsaved work included), each closed file its contents.
+    /// open buffer gets back its text from before the edit (pre-existing
+    /// unsaved work included), unsaved when it differs from the file, and
+    /// each closed file its contents.
     /// A file changed again since the edit is left alone and named.
     pub(super) fn revert_workspace_edit(&mut self) {
         let Some(changed) = self.last_workspace_edit.take() else {
@@ -285,16 +285,23 @@ impl App {
                 .iter_mut()
                 .find(|t| t.path.as_deref() == Some(c.path.as_path()));
             let done = match (&c.before, tab) {
-                (Before::Buffer { text, dirty }, Some(tab)) if tab.text() == c.after => {
+                (Before::Buffer { text }, Some(tab)) if tab.text() == c.after => {
                     let caret = tab.editor.get_cursor().min(text.chars().count());
                     tab.editor.set_content(text);
                     tab.editor.set_cursor(caret);
-                    tab.dirty = *dirty;
+                    // Unsaved means "differs from the file" now, not what it
+                    // meant before the edit: it may have been saved since
+                    // (T961).
+                    tab.dirty = !auth
+                        .read_to_string_guarded(&c.path)
+                        .is_ok_and(|disk| disk == *text);
                     true
                 }
                 (Before::Disk(text), None) => {
-                    auth.read_to_string(&c.path).is_ok_and(|now| now == c.after)
-                        && auth.write(&c.path, text.as_bytes()).is_ok()
+                    auth.read_to_string_guarded(&c.path)
+                        .is_ok_and(|now| now == c.after)
+                        && super::edit_plan::write_in_file_encoding(auth.as_ref(), &c.path, text)
+                            .is_ok()
                 }
                 _ => false,
             };

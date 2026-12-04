@@ -144,3 +144,78 @@ fn agent_plan_skips_a_changed_buffer() {
     assert_eq!(fs::read_to_string(&a).unwrap(), "old\n", "nothing on disk");
     fs::remove_dir_all(&dir).ok();
 }
+
+/// A one-range edit of the first line: columns `from..to` become `new`.
+fn first_line(from: u32, to: u32, new: &str) -> Vec<(vix_lsp_core::Range, String)> {
+    let at = |character| vix_lsp_core::Position { line: 0, character };
+    let range = vix_lsp_core::Range {
+        start: at(from),
+        end: at(to),
+    };
+    vec![(range, new.to_string())]
+}
+
+/// T959: a closed file is edited as the editor decodes it, so a byte-order
+/// mark is not column 0 and survives; the bytes match an edit of the same
+/// file open in a tab and saved.
+#[test]
+fn a_closed_file_with_a_byte_order_mark_is_edited_like_an_open_one() {
+    let utf16 = |s: &str| -> Vec<u8> {
+        let mut out = vec![0xFF, 0xFE];
+        out.extend(s.encode_utf16().flat_map(u16::to_le_bytes));
+        out
+    };
+    let cases: [(&str, Vec<u8>, Vec<u8>); 2] = [
+        (
+            "utf8",
+            b"\xEF\xBB\xBFabc\n".to_vec(),
+            b"\xEF\xBB\xBFXbc\n".to_vec(),
+        ),
+        ("utf16", utf16("abc\n"), utf16("Xbc\n")),
+    ];
+    for (name, before, after) in cases {
+        let dir = temp(&format!("t959-{name}"));
+        let closed = dir.join("closed.txt");
+        let open = dir.join("open.txt");
+        fs::write(&closed, &before).unwrap();
+        fs::write(&open, &before).unwrap();
+        let mut app = app_at(&dir);
+        app.open_path(&open, false);
+        app.apply_workspace_edit(&[
+            (closed.clone(), first_line(0, 1, "X")),
+            (open.clone(), first_line(0, 1, "X")),
+        ]);
+        app.run_action("file.save");
+        assert_eq!(fs::read(&closed).unwrap(), after, "{name} closed");
+        assert_eq!(fs::read(&open).unwrap(), after, "{name} open");
+        app.revert_workspace_edit();
+        assert_eq!(fs::read(&closed).unwrap(), before, "{name} reverted");
+        fs::remove_dir_all(&dir).ok();
+    }
+}
+
+/// T961: after apply and save, a revert leaves the buffer differing from the
+/// file, so it is unsaved and Save All writes it.
+#[test]
+fn a_revert_after_a_save_is_unsaved_until_it_is_written() {
+    let dir = temp("t961");
+    let a = dir.join("a.txt");
+    fs::write(&a, "a\n").unwrap();
+    let mut app = app_at(&dir);
+    app.open_path(&a, false);
+    app.apply_workspace_edit(&[(a.clone(), first_line(0, 1, "b"))]);
+    app.revert_workspace_edit();
+    assert!(
+        !app.editor.active_tab().unwrap().dirty,
+        "back to the saved text"
+    );
+
+    app.apply_workspace_edit(&[(a.clone(), first_line(0, 1, "b"))]);
+    app.run_action("file.save");
+    app.revert_workspace_edit();
+    assert_eq!(app.editor.active_tab().unwrap().text(), "a\n");
+    assert!(app.editor.active_tab().unwrap().dirty);
+    app.run_action("file.save_all");
+    assert_eq!(fs::read_to_string(&a).unwrap(), "a\n");
+    fs::remove_dir_all(&dir).ok();
+}
