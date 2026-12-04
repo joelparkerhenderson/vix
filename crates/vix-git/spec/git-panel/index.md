@@ -10,7 +10,9 @@ In the panel you can see the state of your workspace at a glance: the active bra
 (shown in the panel title and the status bar), which files have changed, and the
 current staging state of each file (a `[✓]` checkbox plus the M/A/?/D/R/U change
 letter). Stage/unstage with `Space`/`s`/`u`, open a file's diff with `Enter`, discard its
-unstaged changes with `d` (after a confirm), commit with `c`, refresh with `r`.
+unstaged changes with `d` (after a confirm), commit with `c`, refresh with `r`,
+move the selected file to another changelist with `m` and make a new changelist
+with `n` (see [Changelists](#changelists-t941)).
 
 ## Filter (T800d)
 
@@ -72,3 +74,58 @@ runs with what was staged. Code: `tui/src/app/commit_cleanup.rs`
 `tui/src/app/commit_cleanup/tests.rs::a_server_that_does_not_answer_is_skipped_and_a_late_reply_changes_nothing`,
 `tui/src/app/commit_cleanup/tests.rs::a_file_with_unsaved_edits_is_skipped_and_its_clean_open_tab_is_reloaded`,
 `crates/vix-git/src/lib.rs::cleanup_targets_skip_partly_staged_deleted_and_unstaged_files`.
+
+## Changelists (T941)
+
+As in `IntelliJ`, changed files can be grouped into named **changelists**, so
+one working tree holds several unrelated changes and each can be committed or
+put aside on its own. Every changed file no named list claims is in the
+**default list**, shown as "Changes". **Git → Changelists** and the command
+palette hold the actions:
+
+| Action                     | Menu                                  | Behavior |
+| -------------------------- | ------------------------------------- | -------- |
+| `git.changelist_new`       | Git → Changelists → New Changelist…   | Ask for a name and make an empty list (`n` in the panel). A name is one line of at most 100 characters and must be new. |
+| `git.changelist_move`      | Git → Changelists → Move to Changelist… | Move the panel's selected file (or, with the panel closed, the active tab's file) to the list chosen in a chooser, or to a new one through its last row, "New Changelist…" (`m` in the panel). |
+| `git.changelist_commit`    | Git → Changelists → Commit Changelist… | Choose a list; stage exactly its changed files (`git add -A -- <files>`) and open the commit prompt filled in with the list's name. Refused, with a message naming them, while a file of another list is staged: `git commit` would carry it and mix the lists. A file of the list that is partly staged is staged whole. |
+| `git.changelist_shelve`    | Git → Changelists → Shelve Changelist… | Choose a list; `git stash push --include-untracked -m <list name> -- <its changed files>` stashes only those files (new ones too) and leaves every other change in place. The files are remembered on the list's shelf. |
+| `git.changelist_unshelve`  | Git → Changelists → Unshelve Changelist… | Choose among the lists that have a stash carrying their name; the most recent one is popped (`git stash pop stash@{N}`) and its files go back into that list. |
+| `git.changelist_delete`    | Git → Changelists → Delete Changelist… | Choose a named list; its files go back to the default list. Nothing on disk changes. A list with shelved files is refused until it is unshelved, so a shelf never loses its list. |
+
+- **Grouped panel.** With only the default list, the panel is unchanged. Once a
+  named list exists, each list (the default first, then the named ones in the
+  order they were made, empty ones too) gets a header line `name (n)` with
+  its count of listed files and `shelved: n` when it has a shelf, and its
+  files follow it. Selection, keys and clicks act on file rows; a click on a
+  header does nothing. A list's chooser preselects the list of the panel's
+  selected file.
+- **Per workspace, not in git.** The lists are saved beside the session in
+  `session.toml` (`vix_session::Session::record_changelists`, see the
+  [session spec](../../../vix-session/spec/index.md#changelists-t941)) every time they
+  change, and read back when the panel or a changelist action first needs
+  them in a workspace. Nothing is written into the repository.
+- **Shelves are named stashes.** A shelf is an ordinary stash whose message is
+  the list's name (the default list's translated name for it), so **Git → Stash
+  List…** shows it too (`On main: feature`); `vix_git::find_shelf` finds the
+  most recent stash whose message after `On <branch>: ` is the name. Popping
+  it from the stash list instead also works; the files then come back to
+  the default list.
+- **After a commit** (from a changelist or not), files that are no longer
+  changed leave their lists (`Changelists::retain_changed`).
+
+Code: `crates/vix-git/src/changelist.rs` (`Changelists`, `commit_blockers`,
+`find_shelf`, `shelf_name`, `stage_paths`, `stash_push_paths`) and
+`tui/src/app/changelists.rs` (`App::run_changelist_action`,
+`App::changelist_chosen`), with the grouped rows in `App::git_panel_lines`
+(`tui/src/app.rs`) and `draw_git_panel` (`tui/src/ui/choosers.rs`). Tests in
+scratch repositories:
+`tui/src/app/changelists/tests.rs::changelists_group_the_panel_move_files_and_survive_a_restart`,
+`tui/src/app/changelists/tests.rs::committing_a_changelist_stages_only_its_files_and_refuses_a_mixed_index`,
+`tui/src/app/changelists/tests.rs::shelving_a_changelist_stashes_only_its_files_and_unshelving_restores_them`,
+`tui/src/app/changelists/tests.rs::changelist_actions_outside_a_repository_say_so`,
+and the model's unit tests in `crates/vix-git/src/changelist.rs`.
+
+Untested: a renamed file in a list; it is shelved and staged by its new path only.
+Not built: an active changelist that new changes go to (they always land in
+the default list), a list comment or description, and moving single hunks
+between lists.

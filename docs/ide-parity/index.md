@@ -132,7 +132,7 @@ action ids: run them from the command palette or look up their keys in the
 
 <!-- ide-parity:start -->
 
-Of 30 features, 22 are covered, 3 partly covered and 5 will not be built (generated from [the ledger](../../spec/ide-parity/index.md)).
+Of 30 features, 23 are covered, 2 partly covered and 5 will not be built (generated from [the ledger](../../spec/ide-parity/index.md)).
 
 | Feature | Status | Commands | Notes |
 |---|---|---|---|
@@ -149,7 +149,7 @@ Of 30 features, 22 are covered, 3 partly covered and 5 will not be built (genera
 | **Peek Definition** (Visual Studio), **Quick Definition** (JetBrains) | covered | `nav.peek_definition` | T725. A read-only popup of the first definition, without syntax colors. |
 | **Inlay hints, Code Vision / CodeLens** | covered | `view.inlay_hints` `view.code_lens` `lsp.code_lens_run` `lsp.code_lens` | T726. A client-side lens command other than Run (rust-analyzer's Debug) is reported as unsupported. |
 | **Postfix completion and live templates** | covered | `tools.snippets` | T727. Postfix templates expand on Tab; they are not offered in the completion popup, and there are no user-defined postfix templates. |
-| **Changelists and Shelve** (JetBrains) | partial | `git.stash` `git.stash_list` | Git stashes stand in for shelves (list, review, pop, drop). Missing: changelists. |
+| **Changelists and Shelve** (JetBrains) | covered | `git.stash` `git.stash_list` `git.changelist_new` `git.changelist_move` `git.changelist_commit` `git.changelist_shelve` `git.changelist_unshelve` `git.changelist_delete` | T941. Named changelists group the changes panel and are saved per workspace in the session; a list commits alone (refused while another list's file is staged) and shelves as a stash named after it. No active changelist (new changes go to the default one), no per-hunk lists, and a shelf is a whole-file `git stash`, not a patch file. |
 | **Interactive rebase, annotate/blame, three-way merge** | covered | `git.rebase_interactive` `git.blame` `git.blame_inline` `git.conflict_list` `git.merge_editor` | T937: a three-pane merge editor (theirs, result, yours; the base on demand) with accept left, right, both or neither per change, apply non-conflicting changes, and `git add` on a save that leaves no marker. The result pane is not edited in place, choices are per change rather than per line, and it takes one conflicted file at a time. |
 | **Services tool window** (Docker, databases, servers) | covered | `oc.containers` `oc.images` `db.connections` | The OC menu (T700 onward) for containers; databases are IDE-20. |
 | **Remote Development, Gateway, Remote-SSH** | covered | `file.open_remote` `file.reconnect_remote` `oc.open_workspace` | Own spec: [remote editing](../../spec/remote-editing/index.md). Runs against a real Kubernetes cluster and WSL are still open (T718a, T718b). |

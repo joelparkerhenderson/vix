@@ -50,6 +50,12 @@ content at a revision. See [git-history](git-history/index.md).
 range for **Git → Review Range…**; the multi-file model, comments and export
 are in the `vix-review` crate (see
 [its spec](../../vix-review/spec/index.md)).
+- **Changelists** (T941): [`Changelists`] groups changed files into named
+  lists (pure); [`commit_blockers`] names the staged files a list's commit
+  would carry from another list, [`find_shelf`] finds the stash a list was
+  shelved as, and the runners [`stage_paths`] and [`stash_push_paths`] stage
+  or stash exactly a list's files; see the
+  [git panel spec](git-panel/index.md#changelists-t941).
 - **Stash and worktrees** (T634): [`parse_stash_list`]/
 [`parse_worktree_list`] and their runners; see the section below.
 - **Code owners** (T800i): [`CodeOwners`] parses a `CODEOWNERS` file and

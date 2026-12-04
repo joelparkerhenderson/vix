@@ -1050,3 +1050,7 @@ landlock
 bubblewrap
 privs
 depview
+unshelve
+unshelved
+unshelves
+unshelving

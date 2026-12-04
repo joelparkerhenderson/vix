@@ -1901,6 +1901,32 @@ const GIT_WORKTREE: &[Item] = &[
     Item::leaf("menu.item.git.worktree_remove", "git.worktree_remove", ""),
 ];
 
+/// Changelists (T941), grouped under Git → Changelists.
+const GIT_CHANGELISTS: &[Item] = &[
+    Item::leaf("menu.item.git.changelist_new", "git.changelist_new", ""),
+    Item::leaf("menu.item.git.changelist_move", "git.changelist_move", ""),
+    Item::leaf(
+        "menu.item.git.changelist_commit",
+        "git.changelist_commit",
+        "",
+    ),
+    Item::leaf(
+        "menu.item.git.changelist_shelve",
+        "git.changelist_shelve",
+        "",
+    ),
+    Item::leaf(
+        "menu.item.git.changelist_unshelve",
+        "git.changelist_unshelve",
+        "",
+    ),
+    Item::leaf(
+        "menu.item.git.changelist_delete",
+        "git.changelist_delete",
+        "",
+    ),
+];
+
 /// Rebase and cherry-pick (T633), grouped under Git → Rebase.
 const GIT_REBASE: &[Item] = &[
     Item::leaf(
@@ -1930,6 +1956,7 @@ const GIT: &[Item] = &[
     SEP,
     Item::leaf("menu.item.git.status", "git.status", ""),
     Item::leaf("menu.item.git.changes", "git.changes", ""),
+    Item::sub("menu.item.git.changelists", GIT_CHANGELISTS),
     Item::sub("menu.item.git.log", GIT_LOG),
     Item::leaf("menu.item.git.grep", "git.grep", ""),
     Item::sub("menu.item.git.in_subproject", GIT_SUBPROJECT),

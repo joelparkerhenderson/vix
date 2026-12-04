@@ -9,12 +9,12 @@ expression: screen
  README.md  M         │                                                 ││
                        │                                                 ││
                        │                                                 ││
-                       │                                                 ││
                   ╭  Changes — vix-test ────────────────────────────────────────╮
                   │  [ ] M README.md                                             │
                   │                                                              │
                   │↑↓ select   Space stage/unstage   Enter diff   d discard      │
-                  │c commit   f filter   r refresh   Esc close                   │
+                  │c commit   f filter   m move   n new list   r refresh         │
+                  │Esc close                                                     │
                   ╰──────────────────────────────────────────────────────────────╯
                        │                                                 ││
                        │                                                 ││

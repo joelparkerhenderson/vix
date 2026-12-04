@@ -60,6 +60,8 @@ use crate::geo::{Geo, later};
 use cowork as cowork_state;
 #[cfg(not(feature = "cowork"))]
 use cowork_off as cowork_state;
+#[cfg(feature = "git")]
+mod changelists;
 mod cmake;
 mod file_browser_input;
 #[cfg(feature = "git")]
@@ -355,6 +357,8 @@ pub enum PromptKind {
     GitRebaseReword,
     /// Enter the branch (or revision) to cherry-pick a commit from (T633).
     GitCherryPickFrom,
+    /// Enter the name of a new changelist (T941).
+    GitChangelistNew,
     /// Enter a query to search symbols across the project (LSP workspace/symbol).
     WorkspaceSymbol,
     /// Enter a free-text instruction for the AI to apply to the selection
@@ -1084,6 +1088,23 @@ pub enum UnsavedMode {
 pub struct GitPanel {
     /// Index of the highlighted row in the changed-files list.
     pub selected: usize,
+}
+
+/// One drawn line of the Git changes panel ([`App::git_panel_lines`]).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum GitPanelLine {
+    /// A changelist's header (T941): its name (empty for the default list),
+    /// how many of the listed files it holds, and how many it has shelved.
+    Header {
+        /// The list's name; empty for the default list.
+        name: String,
+        /// Its listed changed files.
+        count: usize,
+        /// Its shelved files.
+        shelved: usize,
+    },
+    /// The file at this index of [`App::git_panel_rows`].
+    File(usize),
 }
 
 /// One row of the right-click context menu: an i18n label key and the action to
@@ -2726,6 +2747,15 @@ pub struct App {
     /// The workspace key whose saved bookmarks were read back this run
     /// (T936), so saving the session never wipes bookmarks it did not load.
     pub(crate) bookmarks_loaded_for: Option<String>,
+    /// This workspace's changelists (T941): named groups of changed files
+    /// in the Git changes panel, saved beside the session.
+    pub(crate) changelists: crate::git::Changelists,
+    /// The workspace key whose saved changelists [`App::changelists`] holds.
+    #[cfg(feature = "git")]
+    pub(crate) changelists_loaded_for: Option<String>,
+    /// The file the new-changelist prompt moves into the list it makes.
+    #[cfg(feature = "git")]
+    pub(crate) changelist_new_moves: Option<String>,
     /// Current index into [`App::nav_history`].
     pub(crate) nav_idx: usize,
     /// Terminal image picker; `None` until set from a real terminal (so tests
@@ -3432,6 +3462,11 @@ impl App {
             nav_history: Vec::new(),
             bookmarks: Vec::new(),
             bookmarks_loaded_for: None,
+            changelists: crate::git::Changelists::new(),
+            #[cfg(feature = "git")]
+            changelists_loaded_for: None,
+            #[cfg(feature = "git")]
+            changelist_new_moves: None,
             nav_idx: 0,
             picker: None,
             image_probe: None,
@@ -7375,10 +7410,59 @@ impl App {
     /// The rows the Git changes panel lists: the cached status filtered by
     /// the panel's scope (T800d).
     pub(crate) fn git_panel_rows(&self) -> Vec<&crate::git::FileStatus> {
-        self.git_status
+        let rows: Vec<&crate::git::FileStatus> = self
+            .git_status
             .iter()
             .filter(|s| self.git_panel_scope.contains(&s.path))
+            .collect();
+        // T941: with named changelists, the rows come list by list.
+        if !self.changelists.has_named() {
+            return rows;
+        }
+        self.changelists
+            .group(&rows)
+            .into_iter()
+            .flat_map(|(_, files)| files)
             .collect()
+    }
+
+    /// A changelist's name as shown (T941): the default list's (the empty
+    /// name) is translated.
+    pub(crate) fn changelist_label_text(name: &str) -> String {
+        if name.is_empty() {
+            t!("ui.changelist_default").to_string()
+        } else {
+            name.to_string()
+        }
+    }
+
+    /// The lines of the Git changes panel (T941): one per changed file, in
+    /// [`App::git_panel_rows`] order, and, once a named changelist exists, a
+    /// header before each list's files (every list has one, empty or not).
+    pub(crate) fn git_panel_lines(&self) -> Vec<GitPanelLine> {
+        let rows: Vec<&crate::git::FileStatus> = self
+            .git_status
+            .iter()
+            .filter(|s| self.git_panel_scope.contains(&s.path))
+            .collect();
+        if !self.changelists.has_named() {
+            return (0..rows.len()).map(GitPanelLine::File).collect();
+        }
+        let mut out = Vec::new();
+        let mut next = 0_usize;
+        for (name, files) in self.changelists.group(&rows) {
+            let shelved = self.changelists.get(name).map_or(0, |l| l.shelved.len());
+            out.push(GitPanelLine::Header {
+                name: name.to_string(),
+                count: files.len(),
+                shelved,
+            });
+            for _ in files {
+                out.push(GitPanelLine::File(next));
+                next = next.plus(1);
+            }
+        }
+        out
     }
 
     /// `path` relative to the workspace root, or `None` outside it (unlike
@@ -14424,6 +14508,8 @@ impl App {
             PromptKind::GitRebaseReword => self.git_rebase_reword(prompt.input.trim()),
             #[cfg(feature = "git")]
             PromptKind::GitCherryPickFrom => self.git_cherry_pick_from(prompt.input.trim()),
+            #[cfg(feature = "git")]
+            PromptKind::GitChangelistNew => self.changelist_create(&prompt.input),
             #[cfg(not(feature = "git"))]
             PromptKind::GitCommit
             | PromptKind::GitNewBranch
@@ -14437,7 +14523,8 @@ impl App {
             | PromptKind::GitWorktreeAdd
             | PromptKind::GitRebaseBase
             | PromptKind::GitRebaseReword
-            | PromptKind::GitCherryPickFrom => {}
+            | PromptKind::GitCherryPickFrom
+            | PromptKind::GitChangelistNew => {}
             PromptKind::WorkspaceSymbol => {
                 if let Some(path) = self.active_path()
                     && self.lsp.handles(&path)
