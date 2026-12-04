@@ -4,6 +4,9 @@ Every shortcut Vix currently implements. The bindings below are the **Apple**
 keymap (the default): familiar macOS/Windows modifier shortcuts. Two other
 keymaps change this dispatch — **Emacs** (`Ctrl` chords) and **Vim** (modal).
 Switch via **View → Keymap…**; the choice persists. See [Keymaps](#keymaps).
+For a one-page list of the commands each keymap gives a key, grouped by
+menu, see the generated cheat sheets, starting with the
+[Apple cheat sheet](../reference/cheat-sheet-apple.md).
 
 ## Global
 

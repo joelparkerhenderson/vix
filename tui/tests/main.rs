@@ -21,6 +21,9 @@ vix_i18n::surface!();
 )]
 mod script;
 
+#[path = "support/cheat_sheet.rs"]
+mod cheat_sheet;
+
 #[path = "support/crate_graph.rs"]
 mod crate_graph;
 
@@ -38,6 +41,7 @@ mod action_catalog;
 mod action_sweep;
 mod ai_provider_smoke;
 mod blocking_calls;
+mod cheat_sheets;
 mod code_lints;
 mod cookbook;
 mod crate_layering;

@@ -12,7 +12,9 @@
 //! `keybindings-shared.md` for the bindings every keymap shares, and
 //! `docs/reference/crate-layers.md` (T833: every workspace crate's layer,
 //! direct workspace dependencies and dependent count, from `cargo metadata`),
-//! and `docs/reference/quality-metrics.md` (T833: lines, tests, property
+//! one `docs/reference/cheat-sheet-<keymap>.md` per keymap (T828: the
+//! commands each keymap gives a key, by menu, from
+//! `tests/support/cheat_sheet.rs`), and `docs/reference/quality-metrics.md` (T833: lines, tests, property
 //! tests, fuzz targets, ignored tests, translation completeness and allowlist
 //! sizes, read from the source tree as text). It also rewrites the VS Code
 //! migration ledger's summary in `docs/vix-for-visual-studio-code-users/`
@@ -37,6 +39,8 @@
 extern crate vix_i18n;
 vix_i18n::surface!();
 
+#[path = "../tests/support/cheat_sheet.rs"]
+mod cheat_sheet;
 #[path = "../tests/support/crate_graph.rs"]
 mod crate_graph;
 #[path = "../tests/support/quality_metrics.rs"]
@@ -113,12 +117,16 @@ fn write_reference_docs(root: &Path) {
             &out_dir.join(format!("keybindings-{}.md", keymap.id)),
             &render_keymap_keybindings(keymap),
         );
+        write(
+            &root.join(cheat_sheet::page_path(keymap.id)),
+            &render_cheat_sheet(keymap),
+        );
     }
     write_vscode_ledger_summary(root);
     write_ide_parity_summary(root);
     write_task_status(root);
     println!(
-        "Wrote docs/reference/{{actions,settings,keybindings-shared,crate-layers,quality-metrics}}.md and {} keybindings-<keymap>.md files",
+        "Wrote docs/reference/{{actions,settings,keybindings-shared,crate-layers,quality-metrics}}.md and {} keybindings-<keymap>.md and cheat-sheet-<keymap>.md files each",
         KEYMAPS.len()
     );
 }
@@ -483,6 +491,22 @@ fn render_shared_keybindings() -> String {
         keybindings::SHARED.len()
     );
     out
+}
+
+/// The cheat sheet for `keymap` (T828), from its table, the shared
+/// bindings and every menu.
+fn render_cheat_sheet(keymap: &vix::keymap_model::Keymap) -> String {
+    let table = keybindings::TABLES
+        .iter()
+        .find(|t| t.keymap_id == keymap.id)
+        .unwrap_or_else(|| panic!("no vix_keybindings::TABLES entry for {}", keymap.id));
+    cheat_sheet::render(
+        keymap.id,
+        keymap.name,
+        table.contexts,
+        keybindings::SHARED,
+        menu::all_menus(),
+    )
 }
 
 fn render_keymap_keybindings(keymap: &vix::keymap_model::Keymap) -> String {
