@@ -254,8 +254,7 @@ way. A theme color, a highlight capture, a selection or cursor-line style or
 the 256- and 16-color downsampling changing shows as a changed legend line or
 a changed run of symbols, reviewed like any snapshot. The scenarios: an
 opened Rust file (syntax colors) in truecolor, 256 and 16 colors (setting
-`App::terminal_caps.color_depth`, which the renderer downsamples every frame
-to), the File menu open, and the same with the bundled Nord theme. They are
+`App::terminal_caps.color_depth`, which every frame is reduced to), the File menu open, and the same with the bundled Nord theme. They are
 deterministic because an `App` built without a terminal draws truecolor and
 the default theme. The theme is process-wide
 (`vix::theme_model::set_custom`), so every test in the file that changes or
