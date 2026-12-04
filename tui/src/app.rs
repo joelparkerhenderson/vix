@@ -119,6 +119,7 @@ use jupyter_off as jupyter_state;
 pub(crate) mod chooser;
 mod debug_panel;
 mod debug_target;
+mod dependencies;
 pub(crate) mod edit_surface;
 pub(crate) mod info_panel;
 mod keymap;

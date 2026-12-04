@@ -64,7 +64,7 @@ them from this page.
 | IDE-22 | **Scratch files** | covered | `file.scratch` | `editing::scratch_buffer_opens_unsaved_with_a_header` |  |
 | IDE-23 | **Presentation mode** | partial | `view.zen` | `editing::zen_mode_hides_then_restores_chrome` | Zen mode hides the chrome. Missing: a larger font, which in a terminal belongs to the terminal. |
 | IDE-24 | **IntelliCode, AI-assisted completion** | partial | `inline_completion.trigger` `inline_completion.accept` | `lsp_smoke::lsp_ghost_text_is_drawn_dropped_when_stale_and_accepted` | T618: ghost-text completion from a language server or the AI provider. Missing: AI ranking of the completion list. |
-| IDE-25 | **NuGet or package-manager UI, solution explorer** | partial | `view.explorer` `project.test` | — | The file explorer and the project types of `vix-tasks`. Missing: a dependency view reading `Cargo.toml` or `package.json`. |
+| IDE-25 | **NuGet or package-manager UI, solution explorer** | covered | `view.explorer` `project.dependencies` | `ide_parity::the_dependency_view_lists_manifests_with_locked_versions_and_opens_the_declaring_line` `crates/vix-tasks/src/deps.rs::cargo_sections_members_and_lock_versions` | T939. The file explorer and the project types of `vix-tasks` stand in for the solution explorer; **Project → Dependencies…** lists what `Cargo.toml` (workspace members included), `package.json`, `pyproject.toml` and `go.mod` declare, with the lock file's version, and opens the declaring line. It is read-only: it never asks a registry for newer versions or installs anything ([no network](../../spec/security/index.md#no-network-without-the-user-t891)); a dependency is added or updated by editing the manifest. |
 
 ## Won't do
 
@@ -88,7 +88,7 @@ engine of their own.
    Local History, Search Everywhere and run configurations are simpler than
    JetBrains'.
 2. The `partial` rows are the backlog. The cheap one: changelists over named
-   stashes (IDE-14); a dependency view (IDE-25) is larger.
+   stashes (IDE-14).
 3. Refactor and organize-imports quality depends on the server, so test new
    behavior with `rust-analyzer` and one other (the language smoke, T902).
 4. Treat the two big items as products, not features: Cowork and remote
