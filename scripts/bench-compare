@@ -40,6 +40,11 @@ directory and its user configuration disabled where the app allows it, in
 the project directory. The project is used where it is, so pick one an
 editor may write state into (a scratch clone).
 
+The desktop GUIs (T892) are measured the same way with the apps file
+scripts/bench-guis.toml: vix-egui and vix-gpui (release builds of this
+checkout's gui/ workspace, or VIX_EGUI_BIN and VIX_GPUI_BIN), Zed and VS Code,
+each opening the project folder with one file.
+
 Usage:
     scripts/bench-compare --project DIR [--file REL] [--marker TEXT]
         [--apps FILE] [--runs N] [--warmups N] [--out DIR] [APP ...]
@@ -105,6 +110,23 @@ def vix_bin() -> str:
     return os.environ.get("VIX_BIN", str(REPO / "target" / "release" / "vix"))
 
 
+def short_tmp() -> str | None:
+    """Where the apps' throwaway HOMEs go: /tmp when it can be written, so a
+    Unix socket an app makes under its HOME stays within the 104-byte limit
+    of a socket path (VS Code's, under its --user-data-dir, did not under
+    macOS's per-user temp directory); otherwise the system's temp directory."""
+    if os.name == "posix" and os.path.isdir("/tmp") and os.access("/tmp", os.W_OK):
+        return "/tmp"
+    return None
+
+
+def gui_bin(name: str) -> str:
+    """A Vix desktop front end under test (vix-egui, vix-gpui): the release
+    build of the gui/ workspace, or VIX_EGUI_BIN / VIX_GPUI_BIN."""
+    env = name.upper().replace("-", "_") + "_BIN"
+    return os.environ.get(env, str(REPO / "gui" / "target" / "release" / name))
+
+
 class Fail(Exception):
     """An attempt that failed, with the reason kept in the results."""
 
@@ -145,8 +167,18 @@ def load_apps(path: Path) -> list[dict]:
         q = a["quit"]
         if ("keys" in q) == ("signal" in q):
             usage_error(f"{path}: app {a['name']}: quit has keys or a signal")
+        if not isinstance(q.get("unmeasured", ""), str):
+            usage_error(f"{path}: app {a['name']}: quit's unmeasured is the reason, "
+                        "as text")
         if a["name"] in names:
             usage_error(f"{path}: app {a['name']} is listed twice")
+        files = a.get("files", {})
+        if not isinstance(files, dict) or not all(
+                isinstance(k, str) and isinstance(v, str) and k
+                and not Path(k).is_absolute() and ".." not in Path(k).parts
+                for k, v in files.items()):
+            usage_error(f"{path}: app {a['name']}: files maps paths inside its "
+                        "HOME to their text")
         names.add(a["name"])
     return apps
 
@@ -386,7 +418,10 @@ def attempt(app: dict, argv: list[str], env: dict[str, str], cwd: Path,
                     break
             if time.perf_counter() - q0 > quit_timeout:
                 raise Fail(f"did not quit within {quit_timeout:g} s")
-        rec["quit_ms"] = (time.perf_counter() - q0) * 1000
+        if quit_cmd.get("unmeasured"):  # a forced stop is not a quit
+            rec["quit_not_measured"] = quit_cmd["unmeasured"]
+        else:
+            rec["quit_ms"] = (time.perf_counter() - q0) * 1000
         rec["exit"] = exit_reason(run.status)
         return rec
     except Fail as e:
@@ -396,6 +431,19 @@ def attempt(app: dict, argv: list[str], env: dict[str, str], cwd: Path,
     finally:
         rec["scans"] = [s.as_dict() for s in run.sampler.scans]
         run.stop()
+
+
+def quit_text(quit_cmd: dict) -> str:
+    """How an app is quit, for the report."""
+    if "keys" in quit_cmd:
+        keys = quit_cmd["keys"]
+        text = "keys " + ", ".join(repr(k) for k in ([keys] if isinstance(keys, str)
+                                                      else keys))
+    else:
+        text = "SIG" + quit_cmd["signal"]
+    if quit_cmd.get("unmeasured"):
+        text += f" (quit time not measured: {quit_cmd['unmeasured']})"
+    return text
 
 
 def version_of(app: dict, subs: dict[str, str]) -> str:
@@ -445,7 +493,9 @@ def report(results: dict) -> str:
     lines.append("- Terminal apps: a 120 x 40 pseudo-terminal answering terminal "
                  "queries; every app with a fresh HOME")
     for name, v in results["versions"].items():
-        lines.append(f"- {name}: {v}; `{' '.join(results['commands'][name])}`")
+        quit = results.get("quits", {}).get(name, "")
+        lines.append(f"- {name}: {v}; `{' '.join(results['commands'][name])}`"
+                     + (f"; quit: {quit}" if quit else ""))
     if results["missing"]:
         lines.append("- Not installed (skipped): " + ", ".join(results["missing"]))
     for name, why in results["refused"].items():
@@ -492,8 +542,14 @@ def prepare(apps: list[dict], project: Path, target: Path, marker: str, tmp: str
         home = Path(tmp) / f"home-{app['name']}"
         home.mkdir()
         (home / "empty.toml").write_text("")
-        subs = {"vix": vix_bin(), "project": str(project), "file": str(target),
+        subs = {"vix": vix_bin(), "vix_egui": gui_bin("vix-egui"),
+                "vix_gpui": gui_bin("vix-gpui"), "repo": str(REPO),
+                "project": str(project), "file": str(target),
                 "home": str(home), "project_name": project.name, "marker": marker}
+        for rel, text in app.get("files", {}).items():
+            dest = home / rel
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            dest.write_text(expand(text, subs))
         argv = expand(app["command"], subs)
         exe = argv[0] if "/" in argv[0] else shutil.which(argv[0])
         if not exe or not Path(exe).exists():
@@ -506,6 +562,7 @@ def prepare(apps: list[dict], project: Path, target: Path, marker: str, tmp: str
         results["commands"][app["name"]] = [
             a.replace(tmp, "$TMP").replace(str(project), "$PROJECT")
             .replace(str(REPO), "$REPO") for a in argv]
+        results.setdefault("quits", {})[app["name"]] = quit_text(app["quit"])
         live.append({"app": app, "argv": argv, "env": app_env(home),
                      "marker": expand(app["marker"], subs)})
     return live
@@ -547,10 +604,11 @@ def run_rounds(live: list[dict], project: Path, args: argparse.Namespace,
             results["attempts"].append(rec)
             tag = "warm-up" if rec["warmup"] else f"round {rec['round']}"
             if rec["status"] == "valid":
+                quit = (f"{rec['quit_ms']:.1f} ms" if "quit_ms" in rec
+                        else "not measured")
                 print(f"  {name:10} {tag:>8}: frame {rec['first_frame_ms']:.1f} ms, "
                       f"ready {rec['ready_ms']:.0f} ms, peak "
-                      f"{rec['peak_rss_mib']:.1f} MiB, quit {rec['quit_ms']:.1f} ms",
-                      flush=True)
+                      f"{rec['peak_rss_mib']:.1f} MiB, quit {quit}", flush=True)
             else:
                 print(f"  {name:10} {tag:>8}: FAILED: {rec['reason']}", flush=True)
 
@@ -602,8 +660,11 @@ def main() -> int:
         apps = [a for a in apps if a["name"] in args.only]
     out.mkdir(parents=True, exist_ok=True)
 
+    commit = subprocess.run(["git", "-C", str(REPO), "rev-parse", "--short", "HEAD"],
+                            capture_output=True, text=True, check=False).stdout.strip()
     results: dict = {
         "date": time.strftime("%Y-%m-%d %H:%M:%S %z"),
+        "commit": commit or "unknown",
         "machine": machine(),
         "project": project_info(project),
         "file": args.file,
@@ -617,7 +678,7 @@ def main() -> int:
     }
     results["load_before"] = results["machine"].get("load", "unknown")
     windows = window_lister()
-    with tempfile.TemporaryDirectory(prefix="vix-bench-compare.") as tmp:
+    with tempfile.TemporaryDirectory(prefix="vbc.", dir=short_tmp()) as tmp:
         live = prepare(apps, project, target, marker, tmp, results, windows)
         print("Machine:", ", ".join(f"{k}: {v}" for k, v in results["machine"].items()))
         print("Missing (skipped):", ", ".join(results["missing"]) or "none")
@@ -625,9 +686,16 @@ def main() -> int:
             print(f"  {n}: {v}")
         run_rounds(live, project, args, results, windows)
     try:
-        results["load_after"] = " ".join(f"{x:.1f}" for x in os.getloadavg())
+        after = os.getloadavg()
+        results["load_after"] = " ".join(f"{x:.1f}" for x in after)
     except OSError:
+        after = None
         results["load_after"] = "unknown"
+    # The highest 1-minute load seen, for scripts/bench-editors --check, which
+    # withholds a timing verdict from a loaded machine (T886, T892).
+    loads = [a.get("load1") for a in results["attempts"] if a["status"] != "refused"]
+    results["max_load_1m"] = (None if after is None or any(v is None for v in loads)
+                              else round(max([after[0], *loads]), 2))
     (out / "runs.json").write_text(json.dumps(results, indent=1) + "\n")
     text = report(results)
     (out / "report.md").write_text(text)
