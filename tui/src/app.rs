@@ -55,6 +55,8 @@ mod git_refresh;
 #[cfg(feature = "ai-agents")]
 mod native_agents;
 mod test_panel;
+#[cfg(test)]
+mod unsaved_tests;
 use crate::geo::{Geo, later};
 #[cfg(feature = "cowork")]
 use cowork as cowork_state;
@@ -1082,6 +1084,20 @@ pub enum UnsavedMode {
     CloseTab,
     /// Quitting; each dirty tab is resolved before the program exits.
     Quit,
+}
+
+/// What the unsaved-changes walk does once every dirty tab is answered, in
+/// place of quitting (T957, T958). Private, beside the published
+/// [`UnsavedMode`], which keeps its two variants.
+enum AfterUnsaved {
+    /// File → Close All Tabs.
+    CloseAll,
+    /// Switch to a recent project or a git worktree.
+    SwitchWorkspace(PathBuf),
+    /// Open the workspace file at this path.
+    OpenWorkspace(String),
+    /// Make a remote that connected meanwhile the workspace.
+    EnterRemote(Box<remote_session::Connected>),
 }
 
 /// The git changes panel: a list of changed files with stage/unstage/commit
@@ -2355,6 +2371,11 @@ pub struct App {
     pub(crate) dir_edit_confirm: Option<dir_edit::DirEditConfirm>,
     /// Pending unsaved-changes prompt (close tab / quit), when active.
     pub(crate) unsaved: Option<UnsavedPrompt>,
+    /// What [`App::unsaved`] leads to when it is not closing or quitting.
+    after_unsaved: Option<AfterUnsaved>,
+    /// Tabs answered "don't save" in the open walk. They stay dirty until
+    /// the walk finishes, so cancelling it loses nothing.
+    unsaved_discarded: Vec<usize>,
     /// Spell-suggestion popup (Ctrl+;), when open.
     pub(crate) spell_suggest: Option<SpellSuggest>,
     /// Editor right-click context menu, when open.
@@ -3305,6 +3326,8 @@ impl App {
             dir_edit: None,
             dir_edit_confirm: None,
             unsaved: None,
+            after_unsaved: None,
+            unsaved_discarded: Vec::new(),
             spell_suggest: None,
             context_menu: None,
             git_panel: None,
@@ -3802,11 +3825,7 @@ impl App {
             "file.save_with_encoding" => self.open_encoding_chooser(EncodingAction::Save),
             "file.close" => self.request_close_active(),
             "file.close_all" => {
-                for p in self.editor.close_all() {
-                    self.push_closed_tab(p);
-                }
-                self.focus = Focus::Editor;
-                self.status = t!("status.closed_all").into();
+                self.ask_unsaved_before(AfterUnsaved::CloseAll);
             }
             "file.reopen_closed" => self.reopen_closed_tab(),
             "file.quit" => self.request_quit(),
@@ -8301,7 +8320,7 @@ impl App {
             self.status = t!("status.project_missing", path = root).to_string();
             return;
         }
-        self.switch_workspace(&path, &[]);
+        self.ask_unsaved_before(AfterUnsaved::SwitchWorkspace(path));
     }
 
     // ----- Workspaces (multi-folder, saved to a file) ----------------------
@@ -8356,6 +8375,7 @@ impl App {
     /// Open a workspace file: re-root at its first folder, register the rest, and
     /// reopen its files.
     fn workspace_open(&mut self, path: &str) {
+        let given = path;
         let path = self.resolve(path.trim());
         let ws = match crate::workspace::Workspace::load(&path) {
             Ok(ws) => ws,
@@ -8374,6 +8394,11 @@ impl App {
             return;
         }
         let folders: Vec<PathBuf> = ws.folders.iter().map(PathBuf::from).collect();
+        // Re-rooting closes every tab: ask first, then come back here.
+        if !folders.is_empty() && self.first_dirty_tab().is_some() {
+            self.ask_unsaved_before(AfterUnsaved::OpenWorkspace(given.to_string()));
+            return;
+        }
         if let Some(primary) = folders.first() {
             // Passes the whole set so the fresh Lsp's own `initialize`
             // already names every folder (T123f), and `workspace_folders`
@@ -9083,16 +9108,20 @@ impl App {
             .unwrap_or_else(|| t!("ui.untitled").to_string())
     }
 
-    /// Index of the first tab with unsaved changes (skipping read-only images).
+    /// Index of the first tab with unsaved changes the open walk has not yet
+    /// answered (skipping read-only images).
     fn first_dirty_tab(&self) -> Option<usize> {
         self.editor
             .tabs
             .iter()
-            .position(|t| t.dirty && !t.is_image())
+            .enumerate()
+            .find(|(i, t)| t.dirty && !t.is_image() && !self.unsaved_discarded.contains(i))
+            .map(|(i, _)| i)
     }
 
     /// Close the active tab, prompting first if it has unsaved changes.
     fn request_close_active(&mut self) {
+        self.forget_unsaved_walk();
         if self
             .editor
             .active_tab()
@@ -9116,8 +9145,15 @@ impl App {
         self.status = t!("status.closed_buffer").into();
     }
 
+    /// Drop what an earlier, abandoned walk was leading to.
+    fn forget_unsaved_walk(&mut self) {
+        self.after_unsaved = None;
+        self.unsaved_discarded.clear();
+    }
+
     /// Quit, prompting for each tab that has unsaved changes first.
     fn request_quit(&mut self) {
+        self.forget_unsaved_walk();
         if let Some(idx) = self.first_dirty_tab() {
             self.editor.active = idx;
             self.unsaved = Some(UnsavedPrompt {
@@ -9129,8 +9165,53 @@ impl App {
         }
     }
 
-    /// After a dirty tab is resolved during quit, move on to the next one (or
-    /// actually quit when none remain).
+    /// Do `then`, which closes every tab, after asking about each dirty one
+    /// as quitting does. Cancel leaves the tabs and the workspace as they are.
+    fn ask_unsaved_before(&mut self, then: AfterUnsaved) {
+        self.forget_unsaved_walk();
+        if let Some(idx) = self.first_dirty_tab() {
+            self.editor.active = idx;
+            self.after_unsaved = Some(then);
+            self.unsaved = Some(UnsavedPrompt {
+                mode: UnsavedMode::Quit,
+                name: self.active_tab_name(),
+            });
+        } else {
+            self.finish_unsaved_walk(Some(then));
+        }
+    }
+
+    /// Every dirty tab is answered: drop the discarded text for good, then
+    /// quit, or do what the walk was for.
+    fn finish_unsaved_walk(&mut self, then: Option<AfterUnsaved>) {
+        let active = self.editor.active;
+        for i in std::mem::take(&mut self.unsaved_discarded) {
+            self.editor.active = i;
+            self.drop_active_backup(None);
+            if let Some(t) = self.editor.active_tab_mut() {
+                t.dirty = false;
+            }
+        }
+        self.editor.active = active;
+        match then {
+            None => {
+                self.flags.insert(AppFlags::SHOULD_QUIT);
+            }
+            Some(AfterUnsaved::CloseAll) => {
+                for p in self.editor.close_all() {
+                    self.push_closed_tab(p);
+                }
+                self.focus = Focus::Editor;
+                self.status = t!("status.closed_all").into();
+            }
+            Some(AfterUnsaved::SwitchWorkspace(path)) => self.switch_workspace(&path, &[]),
+            Some(AfterUnsaved::OpenWorkspace(path)) => self.workspace_open(&path),
+            Some(AfterUnsaved::EnterRemote(connected)) => self.enter_remote(*connected),
+        }
+    }
+
+    /// After a dirty tab is resolved during the walk, move on to the next one
+    /// (or, when none remain, quit or do what the walk was for).
     fn advance_quit(&mut self) {
         if let Some(idx) = self.first_dirty_tab() {
             self.editor.active = idx;
@@ -9140,7 +9221,8 @@ impl App {
             }
         } else {
             self.unsaved = None;
-            self.flags.insert(AppFlags::SHOULD_QUIT);
+            let then = self.after_unsaved.take();
+            self.finish_unsaved_walk(then);
         }
     }
 
@@ -9155,7 +9237,10 @@ impl App {
         match key.code {
             KeyCode::Char('s' | 'S') => self.unsaved_save(),
             KeyCode::Char('d' | 'D') => self.unsaved_discard(),
-            KeyCode::Char('c' | 'C') | KeyCode::Esc => self.unsaved = None,
+            KeyCode::Char('c' | 'C') | KeyCode::Esc => {
+                self.unsaved = None;
+                self.forget_unsaved_walk();
+            }
             _ => {}
         }
     }
@@ -9170,6 +9255,7 @@ impl App {
         // either way, drop the prompt and let that flow take over.
         if self.editor.active_tab().is_some_and(|t| t.dirty) {
             self.unsaved = None;
+            self.forget_unsaved_walk();
             return;
         }
         match mode {
@@ -9194,9 +9280,7 @@ impl App {
                 self.do_close_active();
             }
             Some(UnsavedMode::Quit) => {
-                if let Some(t) = self.editor.active_tab_mut() {
-                    t.dirty = false;
-                }
+                self.unsaved_discarded.push(self.editor.active);
                 self.advance_quit();
             }
             None => self.unsaved = None,

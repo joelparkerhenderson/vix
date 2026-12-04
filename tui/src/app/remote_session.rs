@@ -362,7 +362,10 @@ impl App {
         self.request_frame();
         match result {
             Ok(connected) if reconnect => self.finish_reconnect(connected),
-            Ok(connected) => self.enter_remote(connected),
+            // Text typed while connecting is asked about, not discarded.
+            Ok(connected) => {
+                self.ask_unsaved_before(super::AfterUnsaved::EnterRemote(Box::new(connected)));
+            }
             Err(message) => {
                 self.messages.error(message);
                 self.status = t!("status.remote_connect_failed", host = label).to_string();
@@ -518,7 +521,7 @@ impl App {
     }
 
     /// Make a freshly connected remote the workspace.
-    fn enter_remote(&mut self, connected: Connected) {
+    pub(super) fn enter_remote(&mut self, connected: Connected) {
         // The current workspace's session is saved under its own key before
         // the authority (which the key is computed through) changes.
         if let Err(e) = self.save_session() {

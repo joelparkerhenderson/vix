@@ -337,7 +337,7 @@ impl App {
             return;
         }
         self.chooser = None;
-        self.switch_workspace(&w.path, &[]);
+        self.ask_unsaved_before(super::AfterUnsaved::SwitchWorkspace(w.path));
     }
 
     /// `d` (or `Enter` in remove mode): ask before removing the highlighted
