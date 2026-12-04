@@ -11013,6 +11013,20 @@ awareness, not capability. Items marked (stale?) may already exist.
   and role-based learning paths, a hosted `cargo doc` site (needs the
   maintainer to choose where it is published), 10+ new `tui/examples/`,
   screenshot and theme galleries, quizzes, more patterns.
+  Seventh slice: 12 new `tui/examples/`, each showing one library API and
+  asserting its own output: `scratch_undo`, `action_catalog`,
+  `keymap_lookup`, `syntax_highlight`, `edit_plan_apply`,
+  `dependency_scan`, `idle_frames` (counts frames in simulated time, no
+  timing), `theme_catalog`, `structural_replace`, `snippet_library`,
+  `editorconfig_resolve`, `textops_transforms`; `i18n_lookup` now
+  asserts too. All 13 run in the gate's "run headless examples (T505)"
+  step, `scripts/ci` `job_examples` and the GitHub workflow (`spec/ci`,
+  § The gate). New examples index `tui/examples/index.md` (`README.md`
+  symlink) lists every example with its API and whether the gate runs it,
+  linked from `index.md`, `docs/development.md` and the crate map. Left:
+  labs and role-based learning paths, a hosted `cargo doc` site (needs the
+  maintainer to choose where it is published), screenshot and theme
+  galleries, quizzes, more patterns.
 - [ ] **T829 — Packaging channels.** Prepared in `packaging/` but not
   published: AUR, winget, Scoop, Nix flake, mise; public Docker/ghcr.io image;
   official Homebrew cask (instead of the custom tap); also Chocolatey,

@@ -174,7 +174,7 @@ crates the same way (`vix-workspace-search`, `vix-edit-outline`,
 | `tui/themes/`   | Bundled JSON color themes (embedded by the TUI).                    |
 | `spec/`         | Cross-cutting / app-level and build/meta specs (per-crate specs live in `crates/<crate>/spec/`). |
 | `docs/`         | Architecture, keybindings, themes, i18n, LSP, configuration, panels. |
-| `tui/examples/` | Runnable headless examples (`headless_edit.rs`, `list_commands.rs` — which also regenerates `docs/reference/` with `--write` — `generate_man.rs`, `render_frame.rs`, `org_export.rs`, …), plus `config/`, `scripts/` and the `demo-workspace/`. |
+| `tui/examples/` | Runnable headless examples, listed in `tui/examples/index.md` (`headless_edit.rs`, `list_commands.rs` — which also regenerates `docs/reference/` with `--write` — `generate_man.rs`, `render_frame.rs`, `org_export.rs`, …), plus `config/`, `scripts/` and the `demo-workspace/`. |
 | `tui/tests/`    | `tui/tests/integration/main.rs` (+ one submodule per area — `catalog`, `cowork`, `editing`, `git`, `ide_parity`, `im`, `large_file`, `mcp`, `org`, … and `common`), `authority_*.rs` and `remote_*.rs` (remote editing; `authority_ssh.rs` is opt-in against a real `sshd`), `mcp_stdio.rs`, `spawn_sites.rs`, `action_catalog.rs`, `db_smoke.rs`, `lsp_smoke.rs`, `i18n_keys.rs`, `example_scripts.rs`, `snapshots.rs` (+ `snapshots/*.snap`) — terminal-independent tests. |
 | `fuzz/`         | `cargo-fuzz` targets over the pure text/parse cores.                |
 | `tui/`          | The terminal UI: package `vix-tui` (command `vix`, library crate `vix`) — the App shell's `src/`, `tests/`, `benches/`, `examples/`, `themes/`, `man/`, `wix/` (T643). |

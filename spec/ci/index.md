@@ -21,6 +21,10 @@ cargo test --workspace
 cargo run --example list_commands && cargo run --example headless_edit \
   && cargo run --example render_frame -- <file> && cargo run --example textops_pipeline -- <file> \
   && cargo run --example query_search -- <dir> <pattern>
+# T828: the library-API examples, each asserting its own output (list in tui/examples/index.md)
+for e in scratch_undo action_catalog keymap_lookup syntax_highlight edit_plan_apply \
+  dependency_scan idle_frames theme_catalog structural_replace snippet_library \
+  editorconfig_resolve textops_transforms i18n_lookup; do cargo run --example "$e"; done
 cargo doc --workspace --no-deps                          # RUSTDOCFLAGS=-D warnings
 cargo run --example list_commands -- --write && git diff --exit-code -- docs/reference/  # T305: generated reference current?
 cargo run --example generate_man && git diff --exit-code -- tui/man/          # T307: man page current?

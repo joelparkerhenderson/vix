@@ -580,6 +580,11 @@ cargo run --example render_frame -- Cargo.toml
 cargo run --example headless_edit
 ```
 
+The [examples index](../tui/examples/index.md) lists every example and the
+library API it shows (action ids, keymap lookup, syntax highlighting, edit
+plans, the frame gate, themes, …); most check their own output and run in
+the gate.
+
 A bug you can reproduce that way belongs in a test: `tui/tests/snapshots.rs`
 renders frames the same way (with `ratatui`'s `TestBackend`) and compares them
 with golden screens under `tui/tests/snapshots/`.
