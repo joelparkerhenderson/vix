@@ -357,8 +357,6 @@ pub enum PromptKind {
     GitRebaseReword,
     /// Enter the branch (or revision) to cherry-pick a commit from (T633).
     GitCherryPickFrom,
-    /// Enter the name of a new changelist (T941).
-    GitChangelistNew,
     /// Enter a query to search symbols across the project (LSP workspace/symbol).
     WorkspaceSymbol,
     /// Enter a free-text instruction for the AI to apply to the selection
@@ -544,6 +542,9 @@ pub enum PromptKind {
     BookmarkMnemonic,
     /// **Go to Bookmark…**: one key, a bookmark's mnemonic (T936).
     BookmarkGoto,
+    /// Enter the name of a new changelist (T941). Last, so no earlier
+    /// variant's discriminant moves.
+    GitChangelistNew,
 }
 
 /// A single-line input prompt (open / save-as).
