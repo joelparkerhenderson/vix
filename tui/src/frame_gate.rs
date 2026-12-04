@@ -258,10 +258,17 @@ mod tests {
     /// cells that changed. With a 200-line file open on a 100 × 30 screen
     /// (3,000 cells), the first frame draws the screen, an unchanged frame
     /// sends nothing, and a typed character or a cursor move sends a small
-    /// part of it: the edited line, the gutter and the status line.
+    /// part of it: the edited line, the gutter and the status line. The
+    /// counts do not depend on time: pauses of up to 4 s before each tick and
+    /// frame left them unchanged (T940).
     #[test]
     fn a_keystroke_redraws_only_the_cells_it_changed() {
         use vix_input::{KeyCode, KeyEvent, KeyModifiers};
+        // The cells compared include their colors, which come from the one
+        // process-wide live theme: another test previewing a theme between
+        // two of these frames changed every cell (T940), so hold the lock
+        // the theme-switching tests hold.
+        let _theme = crate::test_scratch::live_theme_lock();
         let mut app = ScratchApp::new(Settings::default());
         let path = app.workspace().join("cells.txt");
         let text: String = (0..200).fold(String::new(), |mut s, i| {

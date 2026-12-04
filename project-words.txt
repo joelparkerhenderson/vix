@@ -1050,3 +1050,4 @@ landlock
 bubblewrap
 privs
 depview
+framegateflake
