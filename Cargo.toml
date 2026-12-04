@@ -43,7 +43,9 @@ ignore = "0.4"
 # backend, which Vix replaces (vix-fileops' `freedesktop_trash`); keep the
 # Windows COM default.
 trash = { version = "5", default-features = false, features = ["coinit_apartmentthreaded"] }
-ureq = "3"
+# Without the default `rustls` feature, which selects `ring`: each agent is
+# given the `aws-lc-rs` provider explicitly (spec/post-quantum-cryptography).
+ureq = { version = "3", default-features = false, features = ["rustls-no-provider", "rustls-webpki-roots", "gzip"] }
 regex = "1"
 # macOS and Windows: store secrets (DB passwords, T124's AI provider API
 # keys) through the native credential store (Security framework / Credential
@@ -72,14 +74,16 @@ etcetera = "0.11"
 clap = { version = "4.6.10", features = ["derive"] }
 rust-i18n = "4.2.4"
 base64 = "0.23"
-# TLS for the IRC connection (`vix-im-irc/net`): the same rustls 0.23 and
-# webpki-roots 1.x that ureq already pulls in, with `ring` as the provider
-# (as ureq uses) -- no aws-lc, no rustls logging.
-rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+# TLS for every connection Vix makes itself: rustls 0.23 with the `aws-lc-rs`
+# provider and `prefer-post-quantum`, so the hybrid key exchange
+# `X25519MLKEM768` is offered first (spec/post-quantum-cryptography/vix.md).
+# `ring` has no post-quantum algorithm and is banned (deny.toml). No rustls
+# logging.
+rustls = { version = "0.23", default-features = false, features = ["aws_lc_rs", "prefer-post-quantum", "std", "tls12"] }
 webpki-roots = "1"
 # Test-only (dev-dependency): mints throwaway CA, server and client
-# certificates for the HL7 TLS loopback tests (T810), on `ring` like rustls.
-rcgen = { version = "0.14", default-features = false, features = ["crypto", "pem", "ring"] }
+# certificates for the HL7 TLS loopback tests (T810), on `aws-lc-rs` like rustls.
+rcgen = { version = "0.14", default-features = false, features = ["crypto", "pem", "aws_lc_rs"] }
 # Wipes the IRC SASL password from memory once the handshake is done.
 zeroize = "1"
 # Held at 11.x deliberately: evalexpr 12.0.0 relicensed from MIT to
@@ -139,7 +143,7 @@ tree-sitter-rust = { version = "0.24" }
 tree-sitter-toml-ng = { version = "0.7.0" }
 tree-sitter-typescript = { version = "0.23" }
 tree-sitter-yaml = { version = "0.7" }
-sqlx = { version = "0.9.1", default-features = false, features = ["runtime-tokio", "tls-rustls-ring", "sqlite", "postgres", "mysql"] }
+sqlx = { version = "0.9.1", default-features = false, features = ["runtime-tokio", "tls-rustls-aws-lc-rs", "sqlite", "postgres", "mysql"] }
 tokio = { version = "1.54.1", features = ["rt", "net", "time", "sync", "macros"] }
 futures-util = { version = "0.3", default-features = false }
 mimalloc = "0.1"

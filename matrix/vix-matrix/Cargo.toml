@@ -17,14 +17,15 @@ include = ["/src", "/spec"]
 # The protocol (types and JSON-lines codec) Vix speaks; never redefined here.
 # Without `net`: the helper needs no process-spawning code.
 vix-matrix-protocol = { path = "../../crates/vix-matrix-protocol", version = "3.1.0" }
-# Default features off: they include `rustls-aws-lc-rs`, which would pull in
-# aws-lc. `matrix-sdk` turns on `reqwest/rustls-no-provider` itself, and the
-# helper installs `ring` as the process's rustls provider (`main`).
+# Default features off. `matrix-sdk` turns on `reqwest/rustls-no-provider`
+# itself, and the helper installs `aws-lc-rs` as the process's rustls provider
+# (`main`).
 # `bundled-sqlite` builds SQLite from source, so a release binary does not
 # depend on the system's SQLite version.
 matrix-sdk = { version = "0.20.0", default-features = false, features = ["e2e-encryption", "sqlite", "bundled-sqlite"] }
-# Vix's own rustls line: `ring`, no aws-lc, no logging.
-rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+# Vix's own rustls line: `aws-lc-rs` with the hybrid key exchange first, no
+# logging (spec/post-quantum-cryptography/vix.md).
+rustls = { version = "0.23", default-features = false, features = ["aws_lc_rs", "prefer-post-quantum", "std", "tls12"] }
 tokio = { version = "1.54.1", features = ["rt-multi-thread", "macros", "sync", "time"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"

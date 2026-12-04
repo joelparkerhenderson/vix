@@ -26,10 +26,10 @@ use std::time::Duration;
 use tracing::level_filters::LevelFilter;
 
 fn main() -> ExitCode {
-    // `ring`, not aws-lc, as the rustls provider for every TLS connection
+    // `aws-lc-rs` (hybrid `X25519MLKEM768` first) for every TLS connection
     // (`matrix-sdk` builds reqwest with `rustls-no-provider`). An error
     // means a provider is already installed, which is fine.
-    let _ = rustls::crypto::ring::default_provider().install_default();
+    let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
     // stderr only, capped at `warn`, whatever `RUST_LOG` says: the SDK's
     // debug and trace output can include event contents.
     tracing_subscriber::fmt()

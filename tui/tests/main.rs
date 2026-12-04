@@ -27,6 +27,8 @@ mod cheat_sheet;
 #[path = "support/crate_graph.rs"]
 mod crate_graph;
 
+mod post_quantum;
+
 #[path = "support/spec_refs.rs"]
 mod spec_refs;
 

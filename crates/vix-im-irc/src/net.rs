@@ -230,10 +230,10 @@ fn dial(options: &ConnectOptions) -> io::Result<TcpStream> {
     Err(last)
 }
 
-/// Build the TLS client configuration: the bundled Mozilla roots (`webpki-roots`, so no OS trust store is needed), the `ring` crypto provider, safe default protocol versions and no client certificate.
+/// Build the TLS client configuration: the bundled Mozilla roots (`webpki-roots`, so no OS trust store is needed), the `aws-lc-rs` crypto provider (hybrid `X25519MLKEM768` first), safe default protocol versions and no client certificate.
 fn tls_config() -> io::Result<Arc<rustls::ClientConfig>> {
     let roots = rustls::RootCertStore::from_iter(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());
-    let provider = Arc::new(rustls::crypto::ring::default_provider());
+    let provider = Arc::new(rustls::crypto::aws_lc_rs::default_provider());
     let config = rustls::ClientConfig::builder_with_provider(provider)
         .with_safe_default_protocol_versions()
         .map_err(io::Error::other)?

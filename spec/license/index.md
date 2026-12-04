@@ -59,7 +59,7 @@ toolkit it is built on) and of the rest of its dependency graph:
 
 | Binary | Framework (license) | Binary license | Narrowed by |
 | --- | --- | --- | --- |
-| `vix` (`vix-tui`) | ratatui (MIT) | Apache-2.0 OR BSD-3-Clause OR MIT OR GPL-3.0-only | Apache-2.0-only crates (`approx`, `gethostname`, `htmd`, `ring`, `similar`) |
+| `vix` (`vix-tui`) | ratatui (MIT) | Apache-2.0 OR BSD-3-Clause OR MIT OR GPL-3.0-only | Apache-2.0-only crates (`approx`, `gethostname`, `htmd`, `similar`) |
 | `vix-gpui` | GPUI Kit, GPUI (Apache-2.0) | Apache-2.0 OR BSD-3-Clause OR MIT OR GPL-3.0-only | the framework itself, plus the above |
 | `vix-egui` | egui, eframe (MIT OR Apache-2.0) | Apache-2.0 OR BSD-3-Clause OR MIT OR GPL-3.0-only | Apache-2.0-only crates (`winit`, `glutin`, `ab_glyph`, …) |
 | `vix-iced` | iced (MIT) | Apache-2.0 OR BSD-3-Clause OR MIT OR GPL-3.0-only | Apache-2.0-only crates (`winit`, `ab_glyph`, …) |

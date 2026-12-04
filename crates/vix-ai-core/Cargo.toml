@@ -12,6 +12,7 @@ serde_json = { workspace = true }
 # "json" enables `read_json` (not on by default in ureq 3);
 # scoped to this crate rather than the shared
 # workspace entry since `vix-http-client` sends/reads plain text, not JSON.
+rustls = { workspace = true }
 ureq = { workspace = true, features = ["json"] }
 
 # macOS and Windows: store the API key through the native credential store
