@@ -588,11 +588,26 @@ mod tests {
         let dir = crate::app::cov4::temp("hook");
         let dir_for_hook = dir.clone();
 
-        let original = std::panic::take_hook();
+        // The panic hook is process-wide: a test failing on another thread
+        // while this one runs panics through these hooks too. They write no
+        // report for it (its directory is `None`) and pass it on to the
+        // harness's hook, so its message still reaches the test output
+        // (T940: one was lost, leaving only this hook's notice).
+        let original = Arc::new(std::panic::take_hook());
+        let ours = std::thread::current().id();
         let chained = Arc::new(AtomicBool::new(false));
         let flag = Arc::clone(&chained);
-        std::panic::set_hook(Box::new(move |_| flag.store(true, Ordering::SeqCst)));
-        install_hook_with_dir("vix-test", move || Some(dir_for_hook.clone()));
+        let others = Arc::clone(&original);
+        std::panic::set_hook(Box::new(move |info| {
+            if std::thread::current().id() == ours {
+                flag.store(true, Ordering::SeqCst);
+            } else {
+                others(info);
+            }
+        }));
+        install_hook_with_dir("vix-test", move || {
+            (std::thread::current().id() == ours).then(|| dir_for_hook.clone())
+        });
         let caught_str = std::panic::catch_unwind(|| {
             panic!("r4 hook test \"short secret\"");
         });
@@ -602,14 +617,22 @@ mod tests {
         // Also cover the `saved == None` branch when no report directory exists,
         // chained onto a quiet hook so it doesn't overwrite `dir`'s report.
         let _ = std::panic::take_hook();
-        std::panic::set_hook(Box::new(|_| {}));
+        let others = Arc::clone(&original);
+        std::panic::set_hook(Box::new(move |info| {
+            if std::thread::current().id() != ours {
+                others(info);
+            }
+        }));
         install_hook_with_dir("vix-test", || None);
         let caught_none = std::panic::catch_unwind(|| {
             panic!("l2 no-dir panic");
         });
         // Restore: drop our hook, put back the harness's.
         let _ = std::panic::take_hook();
-        std::panic::set_hook(original);
+        match Arc::try_unwrap(original) {
+            Ok(hook) => std::panic::set_hook(hook),
+            Err(shared) => std::panic::set_hook(Box::new(move |info| shared(info))),
+        }
 
         assert!(caught_str.is_err());
         assert!(caught_owned.is_err());

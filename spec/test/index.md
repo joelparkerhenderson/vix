@@ -921,6 +921,36 @@ of each at a time under 24 busy loops and a second build (load 160 to
 300), 63 of 120 runs of the module failed before (this test in 32) and 0 of
 120 after, and the slowest run of the module went from 19.7 s to 1.4 s.
 
+T940: `frame_gate::tests::a_keystroke_redraws_only_the_cells_it_changed`
+(T830) failed a gate at a load of about 50 and passed alone. Its cell counts
+did not depend on time: with pauses of up to 4 s before every tick and
+frame, it still counted 3,000, 0, 41 and 3 cells. They depended on the live
+theme, which is one process-wide value that every frame reads: a cell's
+colors are part of what `Buffer::diff` compares, and
+`integration::menu::menu_pointer_hover_walks_the_submenu_levels` hovers
+every **View → Theme** row, previewing each theme, so when it ran between
+two of the test's frames an "unchanged" frame changed 484 to 2,417 cells and
+a typed character 1,605. Running the test with only the `integration::menu`
+tests beside it reproduced it in 8 runs of 15. Both tests, and the other
+tests that switch the live theme (the High Contrast menu item, the theme
+editor's live preview, a custom theme applied), now hold
+`test_scratch::live_theme_lock`, the lock `tui/tests/integration/common.rs`
+already gave the theme tests, moved into the crate so unit tests in `src/`
+take the same one. Counts, the test with the menu, theme, accessibility,
+picker-panel and crash tests beside it, 32 test threads, 16 busy loops (load
+50 to 70): 32 of 80 runs failed before and 0 of 80 after; the whole library
+test binary under the same busy loops (load up to 180): 1 of 6 runs failed
+before, 0 of 16 after. The gate's log had no panic message for it either:
+the crash-report test swaps the process-wide panic hook while it runs, and
+its hooks swallowed a panic from another test's thread and wrote that
+panic's report into the test's own folder, where it could push the test's
+own report out (the crash test failed beside it once in those 80 runs).
+Its hooks now write no report for another thread's panic and pass it on to
+the harness's hook: with a test panicking 400 times beside it, all 400
+messages reach the output and the crash test passes, where before it failed
+every time. A test that compares two frames' cells must hold the
+live-theme lock, and so must a test that switches the live theme.
+
 A hunt that starts its copies as background jobs of `sh` (`cmd &`) runs
 them with SIGINT ignored, which a child cannot undo with a `trap`, so every
 SIGINT test fails; reset it first (`perl -e '$SIG{INT}="DEFAULT"; exec @ARGV'`).
