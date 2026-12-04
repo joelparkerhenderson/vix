@@ -11032,7 +11032,7 @@ awareness, not capability. Items marked (stale?) may already exist.
   official Homebrew cask (instead of the custom tap); also Chocolatey,
   Flatpak, Snap, portable Windows ZIP and an auto-update mechanism (check
   current 2.0.2+ status before acting; publishing is a maintainer action).
-- [ ] **T830 — Startup and memory.** Defer the git refresh until first Git
+- [x] **T830 — Startup and memory.** (Closed 2026-12-04 by the maintainer's decision 4 in Run DEC: no paged editable buffer for the under-50 MB target, no OS file watcher.) Defer the git refresh until first Git
   panel open (the assessment measured a 12.2 ms full startup vs ~134 µs
   `App::new`); lazy-load rarely used features (DB, containers, Jupyter); stated
   targets: <100 ms empty workspace (later <50 ms), <50 MB with a 100 MB log
@@ -12176,6 +12176,76 @@ until it is fixed.
   limit in `spec/test` and the T828 note. `cargo test -p vix-tui --lib --
   patterns surround`: 12 passed.)
 
+## Run DEC: maintainer decisions (2026-12-04)
+
+Answers to the open questions after Run PARITY. Items 1 (the hot-exit
+recovery offer's quit key), 3 (the agent-skill description limit) and 6
+(IDE-25 covered or partial) are still unanswered.
+
+- [ ] **T944 — More IntelliJ keys where nothing in Vix conflicts.** Decision
+  2: yes. Bind IntelliJ's own keys in `intellij-windows` and
+  `intellij-macos` for the actions the upstream table lists as unbound
+  (T926), e.g. `Alt+Shift+Up/Down` move line, `Ctrl+Shift+J` join lines,
+  `Ctrl+P` parameter info, `Ctrl+Alt+B` go to implementation; only where
+  no Vix binding in that keymap conflicts and the terminal can send the key;
+  update the [upstream table](crates/vix-keymap-model/spec/upstream/index.md)
+  rows and the generated coverage figure.
+- [ ] **T945 — Drop the `[~]` partial checkbox.** Decision 5: no. Go back to
+  `[ ]` and `[x]` only: revert T718, T831 and T832 to `[ ]` (their notes
+  keep saying what is done), remove the partial state from the T888
+  generator, its test and spec (`spec/test` "Generated run status") and
+  from the quarantine lint in `code_lints.rs`.
+- [ ] **T946 — Cleanup on commit for staged files not open in a tab.**
+  Decision 7: yes. T938's language-server step (organize imports, format)
+  runs only on files open in a clean tab; open each other fully staged file
+  in its language server just for the cleanup (didOpen, the two requests,
+  didClose), with the same 3 s per-step limit, then write and re-stage.
+- [ ] **T947 — Sandboxing for spawned text filters.** Decision 8: yes, build
+  the [threat model](docs/threat-model.md)'s "Sandboxing study (T832)"
+  recommendation: opt-in confinement of formatters and other text filters,
+  and kill-on-close Job objects on Windows. Sub-choices still to confirm
+  with the maintainer before building: Linux without Landlock (recommend:
+  run unconfined with a Messages warning, since the feature is opt-in) and
+  macOS's deprecated `sandbox-exec` (recommend: use it while it works,
+  with a test that notices when it stops).
+- [ ] **T948 — Re-check a trusted workspace by hash.** Decision 8: yes. Record
+  a hash of `.vix/settings.toml` and the workspace scripts when the
+  workspace is trusted; when either changes, ask again before running
+  anything from it.
+- [ ] **T949 — GitHub private vulnerability reporting.** Decision 8: yes. The
+  permission classifier blocked Claude from changing the repository
+  setting; the maintainer runs
+  `gh api -X PUT repos/vixide/vix/private-vulnerability-reporting`, then
+  advisories follow [incident response](docs/incident-response.md).
+- [ ] **T950 — The rest of T831's test infrastructure.** Decision 9: yes to
+  all: a database suite against live Postgres and MySQL services in CI;
+  the first full mutation pass on the core crates (dispatched 2026-12-04
+  as `mutants.yml` with `since: full`, run 47290111553), its triage, then
+  the weekly run failing on missed mutants; pixel screenshots of the
+  desktop GUIs on runners with a display; more platforms (Windows MinGW,
+  macOS Intel, FreeBSD, more Linux distributions); shared test-data
+  generators; PR CI running only the affected crates.
+- [ ] **T951 — Re-measure the desktop GUIs.** Decision 10: yes. Rerun T892's
+  `scripts/bench-compare --apps scripts/bench-guis.toml` on a quiet
+  machine with Zed closed (it was running on 2026-12-04, so it would be
+  refused again); Screen Recording was granted to the terminal on
+  2026-12-04, so window titles can now be checked. Tighten the time budgets
+  from that run.
+- [ ] **T952 — Publish `vix-edit-plan`.** Decision 11: yes. Publish the new
+  crate (T923) with the next release, in dependency order, then remove its
+  exclusion from the semver step in `scripts/check` and the GitHub
+  `semver` job.
+- [ ] **T953 — docs.rs is the hosted API documentation.** Decision 12:
+  <https://docs.rs/>. Link each published crate's docs.rs page from the
+  docs (README, development guide, crate map), add
+  `[package.metadata.docs.rs]` where a crate needs features or targets to
+  build there, check every published crate builds on docs.rs, and drop the
+  "hosted cargo doc site" item from T828.
+
+Decision 4: no. The under-50 MB target does not cover a large file opened
+as an editable buffer (the Large File Viewer meets it), and Vix keeps its
+polling scan rather than an OS file watcher; T830 is closed with that.
+
 ## Ideas backlog (unscoped)
 
 Bigger or more speculative than the tasks above — not yet sized, not yet
@@ -12276,7 +12346,7 @@ scratch each time they come up.
 
 Generated by `cargo run --example list_commands -p vix-tui -- --write` (T888) from the checkboxes in this file, subtasks included: `- [x]` ticked, `- [~]` partial (started, some of it done), `- [ ]` open. A test fails when this block is stale.
 
-**514 tasks: 492 ticked, 3 partial, 19 open.**
+**524 tasks: 493 ticked, 3 partial, 28 open.**
 
 | Heading | Ticked | Partial | Open | Partial and open tasks |
 |---|---:|---:|---:|---|
@@ -12305,7 +12375,7 @@ Generated by `cargo run --example list_commands -p vix-tui -- --write` (T888) fr
 | Run U — another GUI front end (2026-11-06) | 1 | 0 | 0 | — |
 | Run X — worldwide editing | 4 | 0 | 0 | — |
 | Run Y — user feedback (2026-11-24) | 16 | 0 | 0 | — |
-| Run Z — audit follow-ups (2026-11-25) | 71 | 2 | 8 | T816, T824, T825, T828, T829, T830, T831 (partial), T832 (partial), T834, T835 |
+| Run Z — audit follow-ups (2026-11-25) | 72 | 2 | 7 | T816, T824, T825, T828, T829, T831 (partial), T832 (partial), T834, T835 |
 | Run AA — lessons from VSRustium (2026-12-02) | 9 | 0 | 1 | T895 |
 | Run AB — lessons from OpenIDEA (2026-12-02) | 7 | 0 | 1 | T906 |
 | Run IJ — lessons from IntelliJ Community (2026-12-02) | 10 | 0 | 0 | — |
@@ -12314,7 +12384,8 @@ Generated by `cargo run --example list_commands -p vix-tui -- --write` (T888) fr
 | Run FLAKE — gate flakes (2026-12-03) | 3 | 0 | 0 | — |
 | Run PARITY: partial rows of the IDE parity ledger (T905) | 5 | 0 | 0 | — |
 | Run DOCS: bugs found while writing docs (T828) | 1 | 0 | 0 | — |
-| **All** | 492 | 3 | 19 | |
+| Run DEC: maintainer decisions (2026-12-04) | 0 | 0 | 10 | T944, T945, T946, T947, T948, T949, T950, T951, T952, T953 |
+| **All** | 493 | 3 | 28 | |
 
 <!-- status:end -->
 
@@ -12527,6 +12598,9 @@ CI-discovered rounds to get genuinely right on Windows).
     (bookmark mnemonics, IDE-9), T937 (the three-pane merge editor, IDE-15),
     T938 (Code Cleanup on commit, IDE-4), T939 (the dependency view,
     IDE-25) and T941 (changelists, IDE-14) are done.
+
+32. **Run DEC (maintainer decisions, 2026-12-04):** T944–T953 are open;
+    T830 is closed by decision 4.
 
 When a task is finished: check its box here, note the branch/merge commit,
 and record anything learned that changes later tasks.
