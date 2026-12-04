@@ -11426,7 +11426,7 @@ Ranked there by value over effort; the order below follows the ranking.
   passes when no non-loopback connection is attempted. Acceptance: a planted
   unprompted request (a test-only build flag) makes both fail; the result and
   method are in [`spec/security`](spec/security/index.md). Lesson 6.
-- [ ] **T892 — Outside-in numbers for the desktop GUIs.** Extend the harness
+- [x] **T892 — Outside-in numbers for the desktop GUIs.** (Done 2026-12-04: new apps file `scripts/bench-guis.toml` for `scripts/bench-compare` (`vix-egui` and `vix-gpui` release builds of the `gui/` workspace, or `VIX_EGUI_BIN`/`VIX_GPUI_BIN`, Zed, and VS Code with `chat.disableAIFeatures`, no extensions, welcome page, trust prompt, telemetry or update check, in a throwaway `--user-data-dir` that makes it an instance of its own), each opening the project folder with one file; new placeholders `{vix_egui}`, `{vix_gpui}`, `{repo}`, an app's `files` written into its fresh `HOME`, `quit = { …, unmeasured = "why" }` for an app stopped by force (no quit time), the quit method in the report, the run's commit and `max_load_1m` in `runs.json`, app homes under `/tmp` (VS Code's socket path overflowed the 104-byte limit under macOS's temp directory, and VS Code exited at once). Budgets joined T886's file: `scripts/bench-editors --check`/`--propose-budgets` read a bench-compare `runs.json` as cases `vix-egui (bench-compare)` and `vix-gpui (bench-compare)` (first window as `first_screen_ms`, final as settled, plus `ready_ms`, `cpu_until_ready_s`, `quit_ms` as times), set from the run in `scripts/bench-editors-budgets.json` (`measured_guis`). Self-tests, no window opened and no time judged: `scripts/test-bench-compare` (files written with placeholders filled, files escaping HOME rejected, commit and load recorded, the GUI apps file loads and unbuilt front ends are reported missing) and `scripts/test-bench-editors` (a bench-compare run judged per Vix app with warm-ups, refusals and other editors left out; memory over budget fails; times on a loaded machine are no result; propose). Measured 2026-12-04 on a scratch clone of this repository at `51cf6ef7`, 5 rounds after 1 warm-up, alternating, load 8–19, raw run `docs/performance/bench-compare/2026-12-04-guis-vix.json`, table in docs/performance "Desktop GUIs, outside-in (T892)": first window vix-egui 443 ms, vix-gpui 969 ms, VS Code 1.146.0 402 ms (ready 4.8 s); peak RSS 139 / 132 / 1,533 MiB; idle CPU 0.3 / 0.0 / 1.8%; quit 3.7 / 3.8 ms, VS Code not measured. Left: **Zed 1.30.2 not measured** (the maintainer's Zed was running, so it was refused; rerun `scripts/bench-compare --apps scripts/bench-guis.toml --project DIR` with Zed closed); **VS Code's quit time not measured** (its main process ignores SIGTERM, SIGINT and SIGHUP on macOS, and a quit Apple Event to its pid did not arrive, so it is stopped with SIGKILL); **window titles unreadable** (no Screen Recording permission for the harness here, so first windows are taken by owner, not confirmed by title; granting it to the terminal makes the harness check titles); times are from a loaded machine ("no result" under `--check`), so a quiet re-measure should tighten the time budgets, the maintainer's call. Found: `vix-egui --version` and `vix-gpui --version` open a window instead of printing the version (the front ends do not read `Cli::version`), so the report gives the checkout's commit.) Extend the harness
   (or add `scripts/bench-guis`) to launch `vix-egui` (the qualified front end,
   T871) and `vix-gpui` with a folder and a file, and measure from outside:
   time to the first on-screen window of the launched process, "ready" (the
@@ -12034,6 +12034,46 @@ one task each, after the maintainer's "go" on the research recommendations
   `covered` in [`spec/ide-parity`](spec/ide-parity/index.md), with the
   read-only scope in its note. Spec: [tasks](crates/vix-tasks/spec/index.md#dependency-view-t939).)
 
+- [x] **T941 — Changelists (IDE-14), as the ledger's advice says: changelists
+  over named stashes.** Group changed files into named changelists (a
+  default one plus user-made ones), persisted per workspace in the session
+  (not in git), shown grouped in the Git changes panel; move files between
+  lists; commit one changelist (stage exactly its files, leaving others
+  untouched; refuse with a message when a file is partly staged in a way that
+  would mix lists); shelve a changelist = `git stash push -- <its files>`
+  with the list's name as the message, unshelve = pop it back into that
+  list. Build on the existing git panel, stash list and session code. Menu
+  (Git), palette, i18n in 15 locales, tests with a scratch git repo. (Done,
+  branch `task/changelists`: owner `vix-git` (new pure module
+  `changelist`: `Changelists`, `Changelist`, `ChangelistError`,
+  `commit_blockers`, `shelf_message`, `shelf_name`, `find_shelf`, and the runners
+  `stage_paths` (`git add -A -- <files>`) and `stash_push_paths` (`git
+  stash push --include-untracked -m <shelf message> -- <files>`)), persistence in
+  `vix-session` (a `changelists` key beside the sessions, like T936's
+  bookmarks: `ChangelistRecord`, `Session::changelists`/`record_changelists`
+  and their `_from`/`_to` forms), UI in `tui/src/app/changelists.rs`. **Git →
+  Changelists** holds `git.changelist_new`, `_move`, `_commit`, `_shelve`,
+  `_unshelve` and `_delete` (menu and palette); in **Git → Changes…** `m`
+  moves the selected file and `n` makes a list, and once a named list exists
+  the panel shows a `name (n)` header (with `shelved: n`) before each list's
+  files. "Mix lists" is read as: committing a list is refused, naming them,
+  while a file of another list is staged (git would carry it into the
+  commit); a partly staged file of the list itself is staged whole. After any
+  commit, files no longer changed leave their lists. A shelf's stash message
+  does not depend on the UI language (coordinator review): `vix changelist:
+  <name>`, and `vix changelist (default)` for the default list, which is
+  translated only on screen. `cargo test -p vix-git --lib
+  changelist` (9 passed), `cargo test -p vix-session --lib` (21 passed,
+  `changelists_round_trip_per_workspace_and_survive_other_writes` new) and
+  `cargo test -p vix-tui --lib changelists` (4 passed, scratch repositories:
+  grouping, moves, the click on a header, restart from the session, delete;
+  a refused mixed commit then the list's own commit; shelve and unshelve with
+  an untracked file, the default list's shelf; outside a repository). IDE-14
+  is `covered` in [`spec/ide-parity`](spec/ide-parity/index.md). Not built,
+  written in the spec: an active changelist, list descriptions, per-hunk
+  lists. Spec: [git panel](crates/vix-git/spec/git-panel/index.md#changelists-t941),
+  [session](crates/vix-session/spec/index.md#changelists-t941).)
+
 ## Ideas backlog (unscoped)
 
 Bigger or more speculative than the tasks above — not yet sized, not yet
@@ -12134,7 +12174,7 @@ scratch each time they come up.
 
 Generated by `cargo run --example list_commands -p vix-tui -- --write` (T888) from the checkboxes in this file, subtasks included: `- [x]` ticked, `- [~]` partial (started, some of it done), `- [ ]` open. A test fails when this block is stale.
 
-**511 tasks: 488 ticked, 3 partial, 20 open.**
+**512 tasks: 490 ticked, 3 partial, 19 open.**
 
 | Heading | Ticked | Partial | Open | Partial and open tasks |
 |---|---:|---:|---:|---|
@@ -12164,14 +12204,14 @@ Generated by `cargo run --example list_commands -p vix-tui -- --write` (T888) fr
 | Run X — worldwide editing | 4 | 0 | 0 | — |
 | Run Y — user feedback (2026-11-24) | 16 | 0 | 0 | — |
 | Run Z — audit follow-ups (2026-11-25) | 71 | 2 | 8 | T816, T824, T825, T828, T829, T830, T831 (partial), T832 (partial), T834, T835 |
-| Run AA — lessons from VSRustium (2026-12-02) | 8 | 0 | 2 | T892, T895 |
+| Run AA — lessons from VSRustium (2026-12-02) | 9 | 0 | 1 | T895 |
 | Run AB — lessons from OpenIDEA (2026-12-02) | 7 | 0 | 1 | T906 |
 | Run IJ — lessons from IntelliJ Community (2026-12-02) | 10 | 0 | 0 | — |
 | Run SEC — maintainer security rules (2026-12-02) | 2 | 0 | 0 | — |
 | Run BENCH — findings from T900 | 2 | 0 | 0 | — |
 | Run FLAKE — gate flakes (2026-12-03) | 3 | 0 | 0 | — |
-| Run PARITY: partial rows of the IDE parity ledger (T905) | 4 | 0 | 0 | — |
-| **All** | 488 | 3 | 20 | |
+| Run PARITY: partial rows of the IDE parity ledger (T905) | 5 | 0 | 0 | — |
+| **All** | 490 | 3 | 19 | |
 
 <!-- status:end -->
 
@@ -12382,8 +12422,8 @@ CI-discovered rounds to get genuinely right on Windows).
 
 31. **Run PARITY (partial rows of the IDE parity ledger, T905):** T936
     (bookmark mnemonics, IDE-9), T937 (the three-pane merge editor, IDE-15),
-    T938 (Code Cleanup on commit, IDE-4) and T939 (the dependency view,
-    IDE-25) are done.
+    T938 (Code Cleanup on commit, IDE-4), T939 (the dependency view,
+    IDE-25) and T941 (changelists, IDE-14) are done.
 
 When a task is finished: check its box here, note the branch/merge commit,
 and record anything learned that changes later tasks.

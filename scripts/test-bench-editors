@@ -17,7 +17,11 @@
 # budget fail at any load; a budgeted case missing from the run is "not
 # measured"; the comparison format (runs per editor) is read for Vix; a run
 # from before T887 (tree_rss_mib, no settled figure) is judged on its tree
-# figure as the peak; an unknown metric in the budgets is a file error;
+# figure as the peak; a scripts/bench-compare runs.json (T892, the desktop
+# GUIs) is judged per Vix app, warm-ups, refusals and other editors left out,
+# its first window and final figure read as the first screen and the settled
+# figure, ready, CPU until ready and quit as times; an unknown metric in the
+# budgets is a file error;
 # --propose-budgets turns a run into a budgets file that run passes; and the
 # checked-in budgets file parses.
 #
@@ -170,6 +174,58 @@ status "a run from before T887 is judged on its tree figure" 1 "$(check legacy)"
 has "pre-T887 run: the tree figure is the peak" "$work/legacy.out" "over .*peak_rss_mib: median 30.0"
 has "pre-T887 run: no settled figure to judge" "$work/legacy.out" "over .*settled_rss_mib: no valid sample"
 
+cat >"$work/guibudgets.json" <<'E'
+{"load_limit_1m": 10, "cases": {"vix-egui (bench-compare)": {
+  "first_screen_ms": {"budget": 200.0, "margin": 20.0},
+  "ready_ms": {"budget": 400.0, "margin": 50.0},
+  "cpu_until_ready_s": {"budget": 0.3, "margin": 0.05},
+  "quit_ms": {"budget": 30.0, "margin": 10.0},
+  "peak_rss_mib": {"budget": 100.0, "margin": 5.0},
+  "settled_rss_mib": {"budget": 90.0, "margin": 5.0},
+  "idle_cpu_pct": {"budget": 0.0, "margin": 1.0}
+}}}
+E
+# guirun NAME LOAD EGUI_PEAK: a bench-compare run with two measured vix-egui
+# attempts, a failed one, a warm-up and a refused and a slower other editor
+# that must all be left out.
+guirun() {
+	cat >"$work/$1.json" <<E
+{"date": "2026-12-04", "commit": "abcd1234", "max_load_1m": $2, "attempts": [
+  {"app": "vix-egui", "round": 0, "warmup": true, "status": "valid", "first_frame_ms": 9999.0, "ready_ms": 9999.0, "cpu_until_ready_s": 9.0, "quit_ms": 999.0, "peak_rss_mib": 999.0, "final_rss_mib": 999.0, "idle_cpu_pct": 50.0, "load1": $2},
+  {"app": "vix-egui", "round": 1, "warmup": false, "status": "valid", "first_frame_ms": 190.0, "ready_ms": 390.0, "cpu_until_ready_s": 0.28, "quit_ms": 25.0, "peak_rss_mib": $3, "final_rss_mib": 88.0, "idle_cpu_pct": 0.1, "load1": $2},
+  {"app": "vix-egui", "round": 2, "warmup": false, "status": "valid", "first_frame_ms": 210.0, "ready_ms": 410.0, "cpu_until_ready_s": 0.30, "quit_ms": 35.0, "peak_rss_mib": $3, "final_rss_mib": 92.0, "idle_cpu_pct": 0.3, "load1": $2},
+  {"app": "vix-egui", "round": 3, "warmup": false, "status": "failed", "reason": "did not quit within 10 s", "first_frame_ms": 200.0, "load1": $2},
+  {"app": "zed", "round": 1, "warmup": false, "status": "refused", "reason": "already running"},
+  {"app": "vscode", "round": 1, "warmup": false, "status": "valid", "first_frame_ms": 900.0, "ready_ms": 3000.0, "cpu_until_ready_s": 4.0, "quit_ms": 300.0, "peak_rss_mib": 900.0, "final_rss_mib": 800.0, "idle_cpu_pct": 2.0, "load1": $2}
+]}
+E
+}
+guicheck() { # NAME: --check NAME.json against the GUI budgets
+	python3 "$bench" --check "$work/$1.json" --budgets "$work/guibudgets.json" >"$work/$1.out" 2>&1
+	echo $?
+}
+guirun guiok 2.0 100.0
+status "a bench-compare run within budget passes" 0 "$(guicheck guiok)"
+has "bench-compare: the first window is the first screen" "$work/guiok.out" "ok .*vix-egui (bench-compare) / first_screen_ms: median 200.0 of 2"
+has "bench-compare: the final figure is the settled one" "$work/guiok.out" "ok .*settled_rss_mib: median 90.0 of 2"
+has "bench-compare: ready is judged" "$work/guiok.out" "ok .*ready_ms: median 400.0"
+has "bench-compare: CPU until ready is judged" "$work/guiok.out" "ok .*cpu_until_ready_s"
+has "bench-compare: quit is judged" "$work/guiok.out" "ok .*quit_ms: median 30.0"
+guirun guifat 2.0 120.0
+status "a bench-compare memory over budget fails" 1 "$(guicheck guifat)"
+has "bench-compare: the peak over budget is named" "$work/guifat.out" "over .*vix-egui (bench-compare) / peak_rss_mib: median 120.0"
+guirun guiloaded 25.0 100.0
+status "bench-compare times on a loaded machine are no result" 3 "$(guicheck guiloaded)"
+has "bench-compare loaded: ready withheld" "$work/guiloaded.out" "no result .*ready_ms"
+has "bench-compare loaded: CPU until ready withheld" "$work/guiloaded.out" "no result .*cpu_until_ready_s"
+has "bench-compare loaded: memory still judged" "$work/guiloaded.out" "ok .*peak_rss_mib"
+python3 "$bench" --propose-budgets "$work/guiok.json" >"$work/guiproposed.json" 2>&1
+status "propose from a bench-compare run exits 0" 0 $?
+has "propose: a case per Vix app" "$work/guiproposed.json" '"vix-egui (bench-compare)"'
+hasnt "propose: other editors get no budget" "$work/guiproposed.json" 'vscode'
+has "propose: ready gets a budget" "$work/guiproposed.json" '"ready_ms"'
+has "propose: quit gets a budget" "$work/guiproposed.json" '"quit_ms"'
+
 cat >"$work/badbudgets.json" <<'E'
 {"load_limit_1m": 10, "cases": {"empty workspace": {"tree_mib": {"budget": 1, "margin": 1}}}}
 E
@@ -208,7 +264,8 @@ for case, metrics in b["cases"].items():
     for metric, v in metrics.items():
         assert metric in ("first_screen_ms", "peak_rss_mib", "settled_rss_mib",
                           "peak_footprint_mib", "settled_footprint_mib",
-                          "peak_uss_mib", "settled_uss_mib", "idle_cpu_pct"), metric
+                          "peak_uss_mib", "settled_uss_mib", "idle_cpu_pct",
+                          "ready_ms", "cpu_until_ready_s", "quit_ms"), metric
         assert float(v["budget"]) >= 0 and float(v["margin"]) > 0, (case, metric)
 print("parsed")
 E

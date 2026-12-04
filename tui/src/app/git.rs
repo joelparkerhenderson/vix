@@ -181,6 +181,7 @@ impl App {
             other if self.run_git_review_action(other) => {}
             other if self.run_git_rebase_action(other) => {}
             other if self.run_git_merge_action(other) => {}
+            other if self.run_changelist_action(other) => {}
             "git.amend" => {
                 if !self.commit_signing_blocked() {
                     self.git_op(crate::git::commit_amend, "status.git_amended");
@@ -825,6 +826,7 @@ impl App {
             self.status = t!("status.git_not_repo").into();
             return;
         }
+        self.ensure_changelists();
         self.git_panel = Some(GitPanel { selected: 0 });
     }
 
@@ -847,6 +849,7 @@ impl App {
         self.flags.insert(AppFlags::GIT_REPO);
         self.git_panel_scope = scope;
         self.refresh_git_panel();
+        self.ensure_changelists();
         self.git_panel = Some(GitPanel { selected: 0 });
     }
 
@@ -953,6 +956,13 @@ impl App {
                 self.clamp_git_selection();
             }
             KeyCode::Char('f' | 'F') => self.git_panel_next_scope(),
+            // T941: move the selected file to another changelist, or make one.
+            KeyCode::Char('m' | 'M') => {
+                self.run_changelist_action("git.changelist_move");
+            }
+            KeyCode::Char('n' | 'N') => {
+                self.run_changelist_action("git.changelist_new");
+            }
             KeyCode::Esc => self.git_panel = None,
             _ => {}
         }
@@ -965,9 +975,10 @@ impl App {
         let Some(row) = crate::app::hit::left_click_row(r, mouse) else {
             return;
         };
-        if row < self.git_panel_rows().len() {
+        // T941: a changelist header is not a file; a click on it does nothing.
+        if let Some(super::GitPanelLine::File(idx)) = self.git_panel_lines().get(row).cloned() {
             if let Some(p) = self.git_panel.as_mut() {
-                p.selected = row;
+                p.selected = idx;
             }
             self.git_toggle_stage();
         }
@@ -1145,13 +1156,22 @@ impl App {
     /// `git commit -m <message>` with a checked, non-empty `message`, then
     /// report the outcome.
     pub(super) fn git_commit_now(&mut self, message: &str) {
-        match crate::git::commit(&self.root, message) {
-            Ok(()) => self.status = t!("status.git_committed").into(),
-            Err(e) => self
-                .messages
-                .error(t!("msg.git_commit_failed", error = git_error_text(&e)).to_string()),
-        }
+        let committed = match crate::git::commit(&self.root, message) {
+            Ok(()) => {
+                self.status = t!("status.git_committed").into();
+                true
+            }
+            Err(e) => {
+                self.messages
+                    .error(t!("msg.git_commit_failed", error = git_error_text(&e)).to_string());
+                false
+            }
+        };
         self.refresh_git();
+        // T941: committed files leave their changelists.
+        if committed {
+            self.prune_changelists();
+        }
     }
 
     /// Begin creating a topic branch: prompt for its name (only in a repo).

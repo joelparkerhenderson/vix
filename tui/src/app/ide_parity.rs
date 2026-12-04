@@ -94,6 +94,15 @@ pub(crate) enum ChoicePurpose {
         /// The manifest and its 1-based declaring line, per row.
         places: Vec<(PathBuf, usize)>,
     },
+    /// A changelist chooser (T941): the list per row, `None` for "New
+    /// Changelist…"; `op` says what the chosen list is for.
+    #[cfg(feature = "git")]
+    Changelist {
+        /// What the chosen list is for.
+        op: super::changelists::ChangelistOp,
+        /// The list's name per row (`""`: the default list).
+        names: Vec<Option<String>>,
+    },
     /// Code lenses (T726), one per row: Enter runs it.
     CodeLens {
         /// The lens per row.
@@ -340,6 +349,10 @@ impl App {
                 {
                     self.open_at_line(path, *line);
                 }
+            }
+            #[cfg(feature = "git")]
+            ChoicePurpose::Changelist { op, names } => {
+                self.changelist_picked(op, &names, row, matches!(action, ChoiceAction::Primary));
             }
         }
     }

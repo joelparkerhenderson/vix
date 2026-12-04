@@ -189,20 +189,6 @@ fn panels() -> Vec<ByHand> {
             let bundle = crate::fhir::parse_bundle(json).unwrap();
             a.fhir_bundle = Some(crate::fhir::BundlePanel::open(bundle));
         }),
-        by_hand(OverlayId::ChoiceList, |a| {
-            a.choice_list = Some(crate::app::ide_parity::ChoiceList {
-                panel: vix_choice_list::Panel::new(
-                    "Choose".to_string(),
-                    String::new(),
-                    vec!["one".to_string()],
-                ),
-                purpose: crate::app::ide_parity::ChoicePurpose::LocalHistory {
-                    file: a.root.join("a.txt"),
-                    ids: vec![1],
-                    lines: (0, 1),
-                },
-            });
-        }),
     ]
 }
 

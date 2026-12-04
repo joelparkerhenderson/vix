@@ -402,6 +402,18 @@ harnesses launch the real release binary instead, on demand only:
   app that would hand the launch to that instance) is refused, never
   killed. No comparison number is published without those conditions
   beside it.
+- The desktop GUIs (T892, lesson 7 of [VSRustium](../lessons/vsrustium/index.md))
+  are measured by the same harness with the apps file
+  `scripts/bench-guis.toml`: the release builds of `vix-egui` and
+  `vix-gpui` and, on macOS, Zed and VS Code, each opening the project folder
+  with one file, by the first on-screen window of the launched process tree
+  (the window list is macOS's; a title is read only with Screen Recording
+  permission). An app file may write files into the app's fresh `HOME`
+  first (VS Code's settings: AI features off, no welcome page, trust prompt,
+  telemetry or update check, in a throwaway `--user-data-dir`, which makes
+  it an instance of its own); an app stopped by force (VS Code ignores
+  `SIGTERM` on macOS) says so with `unmeasured` and gets no quit time.
+  Every app measured is published, the ones faster than Vix included.
 
 Both share `scripts/benchlib.py`, which samples a process tree from its
 launch (T887, below). `scripts/bench-editors` also judges its runs against
@@ -413,7 +425,9 @@ figure under it; a helper forked and gone between two timed scans is still
 counted; the budget verdicts on planted runs) and `scripts/test-bench-compare`
 (a fake app measured on every round, quit by signal and by keys; a crash and
 a timeout that each fail every attempt with the reason; an app already
-running refused and left running; rotation, warm-ups and the report).
+running refused and left running; rotation, warm-ups and the report; an
+app's files written into its home; the GUI apps file loading, its unbuilt
+front ends reported missing, no window opened).
 
 ### Criterion budgets
 
@@ -468,7 +482,7 @@ slot is process-wide.
 
 ### Whole-app budgets
 
-Built by T886 and T887; T892 (the desktop GUIs) is not. The method is
+Built by T886, T887 and T892 (the desktop GUIs). The method is
 borrowed from [VSRustium](../lessons/vsrustium/index.md).
 `scripts/bench-editors` measures the real binary from outside, and every run
 it writes with `--json` records the 1-minute load average at the start and
@@ -489,6 +503,13 @@ rules:
   `peak_uss_mib`/`settled_uss_mib` (Linux); a run from before T887, which
   has only `tree_rss_mib`, is judged on that figure as its peak and has no
   settled figure. A metric the checker does not know is a file error.
+- `--check` and `--propose-budgets` also read a `scripts/bench-compare`
+  `runs.json` (T892): each Vix app in it (`vix-egui`, `vix-gpui`) is the
+  case `<app> (bench-compare)`, its measured attempts only (warm-ups,
+  refusals and other editors left out), the first window read as
+  `first_screen_ms` and the final figures as the settled ones, with three
+  more metrics, `ready_ms`, `cpu_until_ready_s` and `quit_ms`, judged as
+  times (withheld on a loaded machine).
 - A time measured on a loaded machine (1-minute load over the file's
   `load_limit_1m`, or no load recorded) is **no result**: it neither passes
   nor fails, and the run is repeated. Memory and idle CPU are judged at any

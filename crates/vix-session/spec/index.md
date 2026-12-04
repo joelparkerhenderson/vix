@@ -188,6 +188,31 @@ leaves the saved ones alone. Tests:
 in `crates/vix-session/src/lib.rs`, and
 `tui/src/app/bookmarks/tests.rs::bookmarks_and_mnemonics_survive_a_session_save_and_restart`.
 
+## Changelists (T941)
+
+The top-level key `changelists` (`CHANGELISTS_KEY`) is an array of tables,
+one per changelist of every workspace: the workspace key `root`, the list's
+`name` (empty for the default list), its workspace-relative `files` and the
+`shelved` files its last shelve stashed (see the
+[git panel spec](../../vix-git/spec/git-panel/index.md#changelists-t941)).
+Like `bookmarks` it is a key beside `Session`'s fields:
+`Session::changelists(root)` / `changelists_from(path, root)` read one
+workspace's (`ChangelistRecord`, `#[non_exhaustive]`, built with
+`ChangelistRecord::new`) without ever creating the file;
+`Session::record_changelists(root, lists)` / `record_changelists_to(path,
+root, lists)` replace that workspace's and keep everything else, dropping
+the lists of a workspace the file no longer keeps a session for. A default
+list with no files and nothing shelved is not written. `Session::save`,
+`record_seen_version` and `record_bookmarks` keep the key. A file without
+it (any file written before T941) reads as no changelists.
+
+The host writes the lists each time they change and reads them back when the
+changes panel or a changelist action first needs them in a workspace
+(`App::ensure_changelists`). Tests:
+`tests::changelists_round_trip_per_workspace_and_survive_other_writes` in
+`crates/vix-session/src/lib.rs` and
+`tui/src/app/changelists/tests.rs::changelists_group_the_panel_move_files_and_survive_a_restart`.
+
 ## Roadmap
 
 - Per-workspace "reopen last session" command for the disabled-by-default case.
