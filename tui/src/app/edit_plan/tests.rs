@@ -219,3 +219,94 @@ fn a_revert_after_a_save_is_unsaved_until_it_is_written() {
     assert_eq!(fs::read_to_string(&a).unwrap(), "a\n");
     fs::remove_dir_all(&dir).ok();
 }
+
+/// T962: a previewed edit reads each file once, so the diff, the
+/// fingerprint and the later check are all of the same text; a file that
+/// cannot be read is shown and left out of what applies.
+#[test]
+fn a_preview_reads_each_file_once_and_never_applies_an_unreadable_one() {
+    use std::cell::Cell;
+    use std::path::{Path, PathBuf};
+
+    use crate::lsp_core::Encoding;
+
+    let edits = vec![
+        (PathBuf::from("a.txt"), first_line(0, 1, "X")),
+        (PathBuf::from("gone.txt"), first_line(0, 1, "X")),
+    ];
+    let reads = Cell::new(0);
+    // Every read of `a.txt` returns the next revision.
+    let read = |path: &Path| {
+        if path != Path::new("a.txt") {
+            return Err("permission denied".to_string());
+        }
+        reads.set(reads.get() + 1);
+        Ok(format!("{} revision\n", reads.get()))
+    };
+    let reviewed = crate::app::workspace_edit::review_edits(&edits, |_| Encoding::Utf16, read);
+    assert_eq!(reads.get(), 1);
+    assert!(reviewed.body.contains("-1 revision") && reviewed.body.contains("+X revision"));
+    assert!(
+        reviewed.body.contains("permission denied"),
+        "{}",
+        reviewed.body
+    );
+    assert_eq!(
+        reviewed.plan.paths().collect::<Vec<_>>(),
+        [Path::new("a.txt")]
+    );
+    assert_eq!(
+        reviewed.plan.ops()[0].source(),
+        Some(vix_edit_plan::Fingerprint::of("1 revision\n"))
+    );
+    assert_eq!(
+        reviewed.unreadable,
+        [(PathBuf::from("gone.txt"), "permission denied".to_string())]
+    );
+}
+
+/// T963: a language server does not change a tab locked with View → Read
+/// Only, nor a closed file under `read_only_paths`; the outcome is partial,
+/// and a revert leaves a file locked since the edit alone.
+#[test]
+fn a_language_server_edit_leaves_locked_files_alone() {
+    let dir = temp("t963");
+    let locked = dir.join("locked.txt");
+    let open = dir.join("open.txt");
+    let vendor = dir.join("vendor");
+    fs::create_dir_all(&vendor).unwrap();
+    let dep = vendor.join("dep.txt");
+    for f in [&locked, &open, &dep] {
+        fs::write(f, "a\n").unwrap();
+    }
+    let mut app = app_at(&dir);
+    app.editor.read_only_paths = vix_fileops::PathPatterns::new(&["**/vendor/**"]);
+    app.open_path(&locked, false);
+    app.run_action("view.read_only");
+    assert!(app.editor.active_tab().unwrap().read_only);
+    app.open_path(&open, false);
+
+    let out = app.apply_workspace_edit(&[
+        (locked.clone(), first_line(0, 1, "b")),
+        (open.clone(), first_line(0, 1, "b")),
+        (dep.clone(), first_line(0, 1, "b")),
+    ]);
+    let tab_text = |app: &App, name: &std::path::Path| {
+        let tab = app
+            .editor
+            .tabs
+            .iter()
+            .find(|t| t.path.as_deref() == Some(name));
+        tab.expect("tab").text()
+    };
+    assert_eq!(tab_text(&app, &locked), "a\n");
+    assert_eq!(tab_text(&app, &open), "b\n");
+    assert_eq!(fs::read_to_string(&dep).unwrap(), "a\n");
+    assert_eq!(out.skipped_paths(), [locked.as_path(), dep.as_path()]);
+
+    app.run_action("view.read_only");
+    app.revert_workspace_edit();
+    assert_eq!(tab_text(&app, &open), "b\n", "locked since the edit");
+    assert!(app.status.contains("open.txt"), "{}", app.status);
+    fs::remove_dir_all(&dir).ok();
+}

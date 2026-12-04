@@ -7931,6 +7931,10 @@ ui.peek_hint:
   bn: "Enter খুলুন  Esc বন্ধ"
   zh: "Enter 打开  Esc 关闭"
   ja: "Enter 開く  Esc 閉じる"
+ui.refactor_preview_unreadable:
+  en: "Not readable, will not be changed: %{reason}"
+  es: "No se puede leer, no se modificará: %{reason}"
+  fr: "Illisible, ne sera pas modifié : %{reason}"
 ui.refactor_preview_title:
   en: "Preview: %{title}"
   es: "Vista previa: %{title}"
