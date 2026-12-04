@@ -19,6 +19,11 @@
 - [Switch Project](switch-project/index.md)
 - [Cookbook](cookbook.md)
 - [FAQ and Troubleshooting](faq.md)
+- [Editing Patterns](patterns/index.md)
+  - [Turn a column of words into a quoted list](patterns/quote-a-list.md)
+  - [Tidy a block of settings](patterns/tidy-a-settings-block.md)
+  - [Repeat an edit with a macro](patterns/repeat-an-edit-with-a-macro.md)
+  - [Rename a variable in one file](patterns/rename-in-one-file.md)
 
 # Tutorials
 
@@ -187,6 +192,20 @@
 - [Fresh Keybindings](reference/keybindings-fresh.md)
 - [ttt Keybindings](reference/keybindings-ttt.md)
 - [Helix Keybindings](reference/keybindings-helix.md)
+- [Apple Cheat Sheet](reference/cheat-sheet-apple.md)
+- [VSCode macOS Cheat Sheet](reference/cheat-sheet-vscode-macos.md)
+- [VSCode Windows Cheat Sheet](reference/cheat-sheet-vscode-windows.md)
+- [Emacs Cheat Sheet](reference/cheat-sheet-emacs.md)
+- [Vi Cheat Sheet](reference/cheat-sheet-vi.md)
+- [Spacemacs Cheat Sheet](reference/cheat-sheet-spacemacs.md)
+- [IntelliJ macOS Cheat Sheet](reference/cheat-sheet-intellij-macos.md)
+- [IntelliJ Windows Cheat Sheet](reference/cheat-sheet-intellij-windows.md)
+- [Eclipse Cheat Sheet](reference/cheat-sheet-eclipse.md)
+- [Sublime Cheat Sheet](reference/cheat-sheet-sublime.md)
+- [Zed Cheat Sheet](reference/cheat-sheet-zed.md)
+- [Fresh Cheat Sheet](reference/cheat-sheet-fresh.md)
+- [ttt Cheat Sheet](reference/cheat-sheet-ttt.md)
+- [Helix Cheat Sheet](reference/cheat-sheet-helix.md)
 
 # Contributing
 

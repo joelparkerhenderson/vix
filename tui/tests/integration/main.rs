@@ -63,6 +63,7 @@ mod notebook;
 mod org;
 mod palette;
 mod panels;
+mod patterns;
 #[cfg(feature = "image")]
 mod pdf;
 // The Project menu (and so `project.reload_env`) needs the `tasks` capability.

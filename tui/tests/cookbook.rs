@@ -244,12 +244,17 @@ fn cookbook_menu_paths_actions_and_keys_are_real() {
 }
 
 /// Pages written in the cookbook's forms whose every claim is checked the
-/// same way (T828): the FAQ, and the tutorials written after the cookbook.
+/// same way (T828): the FAQ, the tutorials written after the cookbook, and
+/// the editing patterns (`docs/patterns/`).
 const CHECKED_PAGES: &[&str] = &[
     "docs/faq.md",
     "docs/tutorials/16-advanced-git/index.md",
     "docs/tutorials/17-custom-themes/index.md",
     "docs/tutorials/18-extending-vix-with-a-crate/index.md",
+    "docs/patterns/quote-a-list.md",
+    "docs/patterns/tidy-a-settings-block.md",
+    "docs/patterns/repeat-an-edit-with-a-macro.md",
+    "docs/patterns/rename-in-one-file.md",
 ];
 
 #[test]
