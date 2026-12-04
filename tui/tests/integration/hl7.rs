@@ -450,7 +450,7 @@ mod tls {
     /// Serve one TLS MLLP exchange; the handle yields the payload received,
     /// if any.
     fn serve(cert_pem: &str, key_pem: &str) -> (u16, std::thread::JoinHandle<Option<Vec<u8>>>) {
-        let provider = Arc::new(rustls::crypto::ring::default_provider());
+        let provider = Arc::new(rustls::crypto::aws_lc_rs::default_provider());
         let certs = CertificateDer::pem_slice_iter(cert_pem.as_bytes())
             .collect::<Result<Vec<_>, _>>()
             .unwrap();
@@ -547,7 +547,7 @@ mod tls {
         assert!(tab.read_only);
         assert!(tab.title().contains("127.0.0.1"), "{}", tab.title());
         let text = tab.text();
-        assert!(text.contains("TLS 1.3"), "{text}");
+        assert!(text.contains("TLS 1.3, X25519"), "{text}");
         assert!(
             text.contains(t!("ui.hl7_tls_trust_ca").as_ref()),
             "verified by the configured CA: {text}"

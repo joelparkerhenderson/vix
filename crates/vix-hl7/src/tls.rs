@@ -255,7 +255,7 @@ impl TlsPolicy {
             }
             None => roots.extend(webpki_roots::TLS_SERVER_ROOTS.iter().cloned()),
         }
-        let provider = Arc::new(rustls::crypto::ring::default_provider());
+        let provider = Arc::new(rustls::crypto::aws_lc_rs::default_provider());
         let builder = rustls::ClientConfig::builder_with_provider(provider)
             .with_safe_default_protocol_versions()
             .map_err(|_| TlsSetupError::ClientMismatch)?
@@ -323,6 +323,10 @@ fn parse_pin(text: &str) -> Result<[u8; 32], TlsSetupError> {
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct TlsSession {
+    /// The key exchange group, such as `X25519MLKEM768`, the post-quantum
+    /// hybrid. A peer without it falls back to a classical group such as
+    /// `X25519`, and the connection still succeeds, so it is shown.
+    pub key_exchange: String,
     /// The protocol version, such as `TLS 1.3`.
     pub protocol: String,
     /// The negotiated cipher suite, such as `TLS13_AES_256_GCM_SHA384`.
@@ -417,6 +421,9 @@ pub fn send_tls(
             Some(other) => format!("{other:?}"),
             None => "-".to_string(),
         },
+        key_exchange: conn
+            .negotiated_key_exchange_group()
+            .map_or_else(|| "-".to_string(), |g| format!("{:?}", g.name())),
         cipher_suite: conn
             .negotiated_cipher_suite()
             .map_or_else(|| "-".to_string(), |s| format!("{:?}", s.suite())),

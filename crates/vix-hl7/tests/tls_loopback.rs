@@ -83,7 +83,7 @@ type Seen = (Option<Vec<u8>>, bool);
 /// Serve one TLS connection with the given server certificate; with a client
 /// CA, a client certificate signed by it is required.
 fn serve(server: &Leaf, client_ca: Option<&Pki>) -> (Endpoint, thread::JoinHandle<Seen>) {
-    let provider = Arc::new(rustls::crypto::ring::default_provider());
+    let provider = Arc::new(rustls::crypto::aws_lc_rs::default_provider());
     let builder = rustls::ServerConfig::builder_with_provider(Arc::clone(&provider))
         .with_safe_default_protocol_versions()
         .unwrap();
@@ -165,6 +165,8 @@ fn sends_over_tls_verified_by_a_private_ca() {
     assert_eq!(seen.as_deref(), Some(MESSAGE));
     assert!(!offered, "no client certificate was configured");
     assert_eq!(session.protocol, "TLS 1.3");
+    // The post-quantum hybrid, negotiated with a peer that has it.
+    assert_eq!(session.key_exchange, "X25519MLKEM768");
     assert!(session.private_ca && !session.client_certificate && !session.pinned);
     assert_eq!(
         session.peer_sha256.len(),

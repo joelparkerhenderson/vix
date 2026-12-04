@@ -19,7 +19,7 @@ edition = "2024"
 rust-version = "1.98"
 # The helper binary's license (T648, spec/license): the subset of Vix's five
 # source licenses that every crate it links allows. `matrix-sdk` and its
-# `matrix-sdk-*` crates, `vodozemac`, `matrix-pickle`, `ring`, `prost`,
+# `matrix-sdk-*` crates, `vodozemac`, `matrix-pickle`, `prost`,
 # `backon`, `bytesize` and `sync_wrapper` are Apache-2.0 only, which the FSF
 # holds incompatible with GPL-2.0-only, so that one is dropped; every linked
 # crate allows the other four. The same set as `vix` itself.

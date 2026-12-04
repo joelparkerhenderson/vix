@@ -41,7 +41,7 @@ cargo build --release --manifest-path matrix/Cargo.toml
 # put matrix/target/release/vix-matrix beside `vix`, on PATH, or at im.matrix_helper
 ```
 
-TLS is rustls with the `ring` provider, installed as the process default
+TLS is rustls with the `aws-lc-rs` provider (hybrid `X25519MLKEM768` first), installed as the process default
 at startup. `matrix-sdk`'s default features are off, which keeps its
 `rustls-aws-lc-rs` feature, and so aws-lc, out of the build. SQLite is
 built from source (`bundled-sqlite`), so a binary does not depend on the
@@ -177,7 +177,7 @@ after `vix-matrix-protocol`).
 ## License
 
 `Apache-2.0 OR BSD-3-Clause OR MIT OR GPL-3.0-only`, the same set as `vix`.
-`matrix-sdk` and its sub-crates, `vodozemac`, `matrix-pickle`, `ring`,
+`matrix-sdk` and its sub-crates, `vodozemac`, `matrix-pickle`,
 `prost`, `backon`, `bytesize` and `sync_wrapper` are Apache-2.0 only, which
 rules out GPL-2.0-only ([`spec/license`](../../../spec/license/index.md)).
 Every other linked crate allows all five.

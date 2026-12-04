@@ -9,7 +9,7 @@ description = "HL7 v2 (ER7, pipe-and-hat) message parser, viewer model and MLLP 
 
 [features]
 # The blocking TCP sender (`net`), plaintext or TLS-wrapped (T810: rustls with
-# ring, as `vix-im-irc` uses; sha2 for the certificate fingerprint). Off by
+# aws-lc-rs, as `vix-im-irc` uses; sha2 for the certificate fingerprint). Off by
 # default so a build without the `http` capability carries no socket or TLS
 # code from this crate.
 net = ["dep:rustls", "dep:webpki-roots", "dep:sha2"]

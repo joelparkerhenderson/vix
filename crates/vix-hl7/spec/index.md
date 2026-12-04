@@ -121,7 +121,8 @@ guide's "Transport security for pilots" section tells a site how to choose
    `tcp://host:port` as plaintext; any other `scheme://` is refused
    (`EndpointError::UnknownScheme`), never guessed. `send_tls(&Endpoint,
    payload, &SendOptions, &TlsPolicy)` runs the same one-message exchange
-   inside TLS 1.2 or 1.3 (`rustls` with `ring`, as `vix-im-irc` uses).
+   inside TLS 1.2 or 1.3 (`rustls` with `aws-lc-rs`, as `vix-im-irc` uses, offering the hybrid key
+   exchange `X25519MLKEM768` first).
 2. **A managed tunnel** (a site VPN, an interface engine's TLS front end,
    `stunnel`, an SSH port forward): Vix sends plaintext MLLP to the tunnel's
    local end on loopback and the tunnel carries it.
@@ -152,7 +153,9 @@ a server checks a client certificate after the client's last handshake
 message, so a refused client certificate is reported when the reply is read
 (`Refused`); the server has then accepted nothing.
 
-`TlsSession` is what the reply tab shows: the protocol (`TLS 1.3`), the
+`TlsSession` is what the reply tab shows: the protocol (`TLS 1.3`), the key
+exchange group (`X25519MLKEM768`, or the classical group a peer without the
+hybrid fell back to), the
 cipher suite, the server certificate's SHA-256 (colon-separated hex, the form
 `openssl x509 -fingerprint -sha256` prints, so a site can compare it with the
 partner's), and whether the CA bundle, a client certificate and a pin were

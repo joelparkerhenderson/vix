@@ -524,7 +524,16 @@ fn run_request(
         .timeout_resolve(Some(timeouts.connect))
         .timeout_connect(Some(timeouts.connect))
         .timeout_per_read(Some(timeouts.read))
-        .timeout_per_write(Some(timeouts.read));
+        .timeout_per_write(Some(timeouts.read))
+        .tls_config(
+            ureq::tls::TlsConfig::builder()
+                // `aws-lc-rs`, which offers the hybrid `X25519MLKEM768` first
+                // (spec/post-quantum-cryptography/vix.md).
+                .unversioned_rustls_crypto_provider(std::sync::Arc::new(
+                    rustls::crypto::aws_lc_rs::default_provider(),
+                ))
+                .build(),
+        );
     if has_custom_secret_header {
         cfg = cfg.max_redirects(0);
     }

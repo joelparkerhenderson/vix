@@ -479,7 +479,7 @@ fn hl7_transport_lines(session: Option<&crate::hl7::tls::TlsSession>) -> String 
         "{}\n{}",
         t!(
             "ui.hl7_transport_tls",
-            protocol = s.protocol.as_str(),
+            protocol = format!("{}, {}", s.protocol, s.key_exchange),
             cipher = s.cipher_suite.as_str(),
             sha256 = s.peer_sha256.as_str()
         ),

@@ -60,6 +60,10 @@ confidence-threshold = 0.9
 # transitive copy survives an upgrade of its sibling.
 multiple-versions = "warn"
 wildcards = "deny"
+# `ring` has no post-quantum key exchange, and a dependency that selects it
+# removes the hybrid X25519MLKEM768 without an error
+# (spec/post-quantum-cryptography/vix.md).
+deny = [{ crate = "ring", reason = "no post-quantum key exchange; use aws-lc-rs" }]
 
 [sources]
 unknown-registry = "deny"

@@ -221,6 +221,11 @@ does:
   version and has its uploads checked by SHA-256.
 - **IRC** uses TLS by default and warns before a plaintext connection.
   **PostgreSQL** and **MySQL** connections use rustls.
+- **Key exchange.** Every TLS connection Vix makes itself offers the hybrid
+  `X25519MLKEM768` first, and falls back to a classical group when the other
+  end lacks it. Cowork's key exchange is classical. SSH follows your OpenSSH.
+  A PostgreSQL 18 server offers the hybrid only once its `ssl_groups` is set.
+  [Inventory and limits](https://github.com/vixide/vix/blob/main/spec/post-quantum-cryptography/vix.md).
 
 This is checked. A repository test lists every place in the code that can
 open a network connection, with the action of yours that starts it, and

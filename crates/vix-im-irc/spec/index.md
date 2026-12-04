@@ -135,7 +135,7 @@ named `vix-im-irc`:
 - resolve, then `TcpStream::connect_timeout` per address; 10 s write
   timeout;
 - with `tls = true` (the default the App uses), a `rustls` client with the
-  `ring` provider and `webpki-roots` trust anchors, the handshake completed
+  `aws-lc-rs` provider (hybrid key exchange `X25519MLKEM768` first) and `webpki-roots` trust anchors, the handshake completed
   under the connect timeout; `tls = false` is plaintext (the App warns);
 - the read timeout is `poll_interval` (default 100 ms): between reads the
   thread drains App commands, so `Handle::close` returns within about one

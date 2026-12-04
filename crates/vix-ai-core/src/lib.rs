@@ -210,6 +210,15 @@ pub fn complete(
         .timeout_connect(Some(std::time::Duration::from_secs(15)))
         .timeout_global(Some(std::time::Duration::from_secs(120)))
         .max_redirects(0)
+        .tls_config(
+            ureq::tls::TlsConfig::builder()
+                // `aws-lc-rs`, which offers the hybrid `X25519MLKEM768` first
+                // (spec/post-quantum-cryptography/vix.md).
+                .unversioned_rustls_crypto_provider(std::sync::Arc::new(
+                    rustls::crypto::aws_lc_rs::default_provider(),
+                ))
+                .build(),
+        )
         .build()
         .into();
     // Serialized here (compact) rather than via `send_json`, which pretty-prints.
