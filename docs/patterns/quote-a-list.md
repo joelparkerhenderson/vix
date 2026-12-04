@@ -20,8 +20,10 @@ cherry
 2. Choose **Edit → Select → Split Selection into Lines**
    (`edit.split_selection_into_lines`). Each line is now its own selection,
    with a caret of its own.
-3. Press **Home**, then type `"`. Every line gets an opening quote.
-4. Press **End**, then type `",`. Every line gets a closing quote and a comma.
+3. Choose **Edit → Surround → " Double Quotes "**
+   (`edit.surround.double_quote`). Every line is wrapped in quotes, and each
+   caret ends after its own closing quote.
+4. Type `,`. Every line gets a comma.
 5. Press **Esc** to go back to one cursor.
 
 The lines now read:
@@ -44,12 +46,13 @@ After:
 
 ## Variations
 
-- Type `'` instead of `"` for single quotes, or nothing at the start and
-  `,` at the end for a bare comma-separated list.
+- Choose **Edit → Surround → ' Single Quotes '**
+  (`edit.surround.single_quote`) for single quotes, or leave out step 3
+  and press **End** before step 4 for a bare comma-separated list.
 - Leave out step 6 to keep one item per line, as `rustfmt` and Prettier
   format a long array.
-- **Edit → Surround** wraps only the main selection, not every caret's, so
-  use typing, as above, when there are several carets.
+- Surround on a selection that is already quoted removes the quotes, on
+  every line at once, so step 3 also undoes a quoted list.
 
 This pattern is run step by step by `quote_a_list` in
 `tui/tests/integration/patterns.rs`, which starts from the **Before** text
