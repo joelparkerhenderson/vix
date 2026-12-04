@@ -188,7 +188,7 @@ fn a_closed_file_with_a_byte_order_mark_is_edited_like_an_open_one() {
         app.run_action("file.save");
         assert_eq!(fs::read(&closed).unwrap(), after, "{name} closed");
         assert_eq!(fs::read(&open).unwrap(), after, "{name} open");
-        app.run_action("lsp.revert_workspace_edit");
+        app.revert_workspace_edit();
         assert_eq!(fs::read(&closed).unwrap(), before, "{name} reverted");
         fs::remove_dir_all(&dir).ok();
     }
@@ -204,7 +204,7 @@ fn a_revert_after_a_save_is_unsaved_until_it_is_written() {
     let mut app = app_at(&dir);
     app.open_path(&a, false);
     app.apply_workspace_edit(&[(a.clone(), first_line(0, 1, "b"))]);
-    app.run_action("lsp.revert_workspace_edit");
+    app.revert_workspace_edit();
     assert!(
         !app.editor.active_tab().unwrap().dirty,
         "back to the saved text"
@@ -212,7 +212,7 @@ fn a_revert_after_a_save_is_unsaved_until_it_is_written() {
 
     app.apply_workspace_edit(&[(a.clone(), first_line(0, 1, "b"))]);
     app.run_action("file.save");
-    app.run_action("lsp.revert_workspace_edit");
+    app.revert_workspace_edit();
     assert_eq!(app.editor.active_tab().unwrap().text(), "a\n");
     assert!(app.editor.active_tab().unwrap().dirty);
     app.run_action("file.save_all");
