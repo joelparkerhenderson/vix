@@ -11822,7 +11822,7 @@ What the outside-in comparison (T900) found while measuring.
   built binary with `--version` with no display; the `gui` workspace built,
   linted and tested with the commands of CI's `gui` job; then
   `scripts/bench-guis.toml` asks `vix-egui` and `vix-gpui` for their version
-  again, and the performance note says so. (Done, branch `task/guiversion`:
+  again, and the performance note says so. (Done 2026-12-04:
   each front end's `run` now parses the command line first, before
   `reexec_with_login_shell_path`, the crash reporter, settings and the
   toolkit; `--help`/`-h` and a bad argument end in clap (status 0 / 2), and
@@ -11840,8 +11840,8 @@ What the outside-in comparison (T900) found while measuring.
   --manifest-path gui/Cargo.toml --locked --workspace` pass on macOS (7 × 4
   version tests). A Windows release build has no console of its own, so
   there the text reaches only a pipe or a redirected file (spec'd).
-  `scripts/bench-guis.toml` (from T892, merged into this branch from
-  `task/guibench`, which was not on `main` yet) runs
+  `scripts/bench-guis.toml` (from T892, whose branch was merged into this
+  one because it was not on `main` yet) runs
   `["{vix_egui}", "--version"]` and `["{vix_gpui}", "--version"]` again, and
   docs/performance "Desktop GUIs, outside-in (T892)" says why its table
   still shows commits.
