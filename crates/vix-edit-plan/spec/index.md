@@ -36,9 +36,11 @@ clock's resolution, or one that keeps the size, is still noticed.
 
 **Ranges.** `Change::apply` resolves each range against the text it is given:
 a line past the end means the end of the text, a column past a line's end
-means the end of that line, a column inside a character means the character
-after it, a range given end-first is put in order, and the edits apply from
-the last to the first so earlier positions stay valid.
+means the end of that line, before its `\n` or `\r\n`, a column inside a
+character means the character after it, a range given end-first is put in
+order, and the edits apply from the last to the first so earlier positions
+stay valid. Edits that start at one position read in their order in the
+array, and a replacement there never consumes an insertion (T960).
 
 ## Applying a plan
 

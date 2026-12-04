@@ -89,8 +89,9 @@ pub enum Change {
 impl Change {
     /// The text `text` becomes. Ranges resolve against `text`: a line past
     /// the end means the end, a column past a line's end means that line's
-    /// end (its line break included), and the edits apply from the last to
-    /// the first so earlier positions stay valid.
+    /// end (before its `\n` or `\r\n`), and the edits apply from the last to
+    /// the first so earlier positions stay valid. Edits that start at the
+    /// same position read in their order in the array.
     #[must_use]
     pub fn apply(&self, text: &str) -> String {
         match self {
@@ -131,7 +132,10 @@ fn apply_ranges(text: &str, enc: Encoding, edits: &[RangeEdit]) -> String {
         let (Some(start), Some(text)) = (line_start.get(li), lines.get(li)) else {
             return acc;
         };
-        start.saturating_add(col_to_char(text, p.character, enc))
+        // The line break is not part of the line's columns (T960).
+        let line = text.strip_suffix('\n').unwrap_or(text);
+        let line = line.strip_suffix('\r').unwrap_or(line);
+        start.saturating_add(col_to_char(line, p.character, enc))
     };
     let mut resolved: Vec<(usize, usize, &str)> = edits
         .iter()
@@ -141,7 +145,11 @@ fn apply_ranges(text: &str, enc: Encoding, edits: &[RangeEdit]) -> String {
             (s.min(t), s.max(t), e.text.as_str())
         })
         .collect();
-    resolved.sort_by_key(|e| std::cmp::Reverse(e.0));
+    // Last first. At one start a replacement goes before an insertion (so it
+    // cannot consume the inserted text), and equal ranges go in reverse array
+    // order, which leaves them in array order in the result.
+    resolved.reverse();
+    resolved.sort_by_key(|e| std::cmp::Reverse((e.0, e.1)));
     let mut chars: Vec<char> = text.chars().collect();
     for (start, end, new_text) in resolved {
         let (a, b) = (start.min(chars.len()), end.min(chars.len()));

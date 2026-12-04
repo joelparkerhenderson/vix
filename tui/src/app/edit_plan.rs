@@ -50,6 +50,18 @@ pub(crate) enum PlanMode {
     Agent,
 }
 
+/// Rewrite the file at `path` with `text` in the encoding and byte-order mark
+/// it already has (T959). Written in place, not by rename, so a file that is
+/// read-only on disk is still refused.
+pub(super) fn write_in_file_encoding(
+    auth: &dyn Authority,
+    path: &Path,
+    text: &str,
+) -> std::io::Result<()> {
+    let existing = auth.read_text_guarded(path, vix_fileops::HARD_MAX_TEXT_BYTES);
+    auth.write(path, &vix_fileops::encode_like(existing, text)?)
+}
+
 /// The App as a [`Target`]: its tabs over the current authority.
 struct AppTarget<'a> {
     /// The App.
@@ -102,7 +114,9 @@ impl Target for AppTarget<'_> {
             }
             PlanMode::Lsp => match tab {
                 Some(tab) => Current::Text(tab.editor.get_content()),
-                None => match self.auth.read_to_string(path) {
+                // Decoded as the editor decodes it: a byte-order mark is
+                // not column 0, and UTF-16 can be edited (T959).
+                None => match self.auth.read_to_string_guarded(path) {
                     Ok(text) => Current::Text(text),
                     Err(e) => Current::Unreadable(e.to_string()),
                 },
@@ -137,7 +151,6 @@ impl Target for AppTarget<'_> {
             PlanMode::Lsp => {
                 if let Some(tab) = idx.and_then(|i| self.app.editor.tabs.get_mut(i)) {
                     let caret = tab.editor.get_cursor().min(after.chars().count());
-                    let dirty = tab.dirty;
                     tab.editor.set_content(after);
                     tab.editor.set_cursor(caret);
                     tab.dirty = true;
@@ -146,14 +159,12 @@ impl Target for AppTarget<'_> {
                         path: path.to_path_buf(),
                         before: Before::Buffer {
                             text: before.to_string(),
-                            dirty,
                         },
                         after: after.to_string(),
                     });
                     return Ok(Wrote::Buffer);
                 }
-                self.auth
-                    .write(path, after.as_bytes())
+                write_in_file_encoding(self.auth.as_ref(), path, after)
                     .map_err(|e| e.to_string())?;
                 self.changed.push(Changed {
                     path: path.to_path_buf(),

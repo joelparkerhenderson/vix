@@ -238,6 +238,45 @@ fn a_plan_lists_its_paths_and_sources() {
     assert_eq!(plan.ops()[1].source(), None);
 }
 
+/// `text` with the ranges `(line, from, to_line, to, new)` applied.
+fn ranged(text: &str, edits: &[(u32, u32, u32, u32, &str)]) -> String {
+    let edits = edits
+        .iter()
+        .map(|&(l0, c0, l1, c1, new)| {
+            RangeEdit::new(Position::new(l0, c0), Position::new(l1, c1), new)
+        })
+        .collect();
+    Change::Ranges {
+        encoding: Encoding::Utf16,
+        edits,
+    }
+    .apply(text)
+}
+
+/// T960: edits sharing a start keep their order in the array, as the
+/// protocol says, and a replacement never consumes an insertion.
+#[test]
+fn edits_at_one_position_apply_in_array_order() {
+    let insert = |new| (0, 1, 0, 1, new);
+    let replace = (0, 1, 0, 2, "B");
+    assert_eq!(ranged("xy", &[insert("A"), insert("B")]), "xABy");
+    assert_eq!(ranged("xy", &[insert("A"), replace]), "xAB");
+    assert_eq!(ranged("xy", &[replace, insert("A")]), "xAB");
+}
+
+/// T960: a column past a line's end is that line's end, before its
+/// terminator; only a range ending on the next line removes the break.
+#[test]
+fn an_overlong_column_keeps_the_line_break() {
+    assert_eq!(ranged("one\ntwo", &[(0, 0, 0, 999, "A")]), "A\ntwo");
+    assert_eq!(ranged("one\r\ntwo", &[(0, 0, 0, 999, "A")]), "A\r\ntwo");
+    assert_eq!(
+        ranged("one\r\ntwo", &[(0, 999, 0, 999, "!")]),
+        "one!\r\ntwo"
+    );
+    assert_eq!(ranged("one\r\ntwo", &[(0, 0, 1, 0, "A")]), "Atwo");
+}
+
 proptest! {
     #[test]
     fn no_ranges_leave_the_text_alone(text in ".{0,64}") {

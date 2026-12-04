@@ -738,7 +738,8 @@ A multi-file edit (a rename, a code action's edit, a server's
 `workspace/applyEdit`) is applied by path: a file open in a tab is edited in
 its buffer, which is left unsaved (the edit lands on top of any unsaved work
 already there); a closed file is read and rewritten on disk through the
-workspace authority. The App reports the real outcome:
+workspace authority, decoded and re-encoded as the editor would: its
+byte-order mark and encoding are kept, and the mark is not column 0 (T959). The App reports the real outcome:
 
 - **Every file changed:** "Renamed in N files" as before.
 - **Some files skipped:** a closed file that cannot be read (missing,
@@ -747,8 +748,10 @@ workspace authority. The App reports the real outcome:
   file with the reason. Nothing is rolled back automatically.
 - **Recovery:** LSP → Revert Last Multi-File Edit (`lsp.revert_workspace_edit`)
   undoes the last multi-file edit that changed anything: each buffer gets back
-  its text and unsaved flag from just before the edit (so unsaved work that
-  was there survives), each closed file its old contents. A file changed again
+  its text from just before the edit (so unsaved work that was there
+  survives) and is unsaved exactly when that text differs from the file now,
+  which it does if the edit was saved in between (T961); each closed file
+  gets its old contents. A file changed again
   since the edit is left alone and named.
 
 **Preview before applying.** `p` in the code-action chooser opens the
