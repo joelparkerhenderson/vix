@@ -58,11 +58,19 @@ fn dark_appearance() -> bool {
 /// it. Call it once per process, from `main`.
 #[must_use = "the exit status: return it from `main`"]
 pub fn run() -> std::process::ExitCode {
+    // First, as in the terminal binary (T942): `--help`, `-h` and a bad
+    // argument print and exit inside `Cli::parse`, and `--version` (`-V`)
+    // prints and exits here, before the login shell, settings, the display or
+    // a window.
+    let cli = Cli::parse();
+    if let Some(text) = cli.version_text("vix-bui", env!("CARGO_PKG_VERSION")) {
+        println!("{text}");
+        return std::process::ExitCode::SUCCESS;
+    }
     // Started from the Dock or a launcher: take the login shell's PATH.
     vix::reexec_with_login_shell_path();
     // A panic from here on leaves a local, scrubbed crash report.
     startup::install_crash_reporting();
-    let cli = Cli::parse();
     let loaded = startup::load(&cli);
     let dark = dark_appearance();
     let (app, title) = match startup::start(&cli, loaded, dark) {

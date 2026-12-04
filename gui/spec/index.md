@@ -120,7 +120,22 @@ A new front end, or a toolkit upgrade, follows the same rule. See
   workspace root, as for the terminal binary (`Cli::root_dir`; the folder is
   left out of the files `App::start` opens, `Cli::without_workspace_dir`).
   Otherwise the root is the current directory.
-- **Login-shell `PATH`.** `main` first calls
+- **Version and help (T942).** `--version` (`-V`), `--version --json`,
+  `--help` (`-h`) and an argument that does not parse behave as in the
+  terminal binary, with the front end's own name: `vix-egui --version`
+  prints `vix-egui 3.1.0` (`Cli::version_text`, the same text the terminal
+  `vix` prints as `vix 3.1.0`, and the same JSON with its `name`),
+  `--help` prints clap's reference with `Usage: vix-egui …`, both exit with
+  status 0, and a bad argument prints clap's error and exits with status 2.
+  The command line is parsed first thing in `run`, so none of these
+  re-execs through the login shell, installs the crash reporter, loads or
+  creates settings, connects to the display or opens a window: they work on a
+  headless machine and in a package manager's test (Homebrew's
+  `vix-zgui --version`). A Windows release build is a GUI-subsystem program
+  with no console of its own, so there the text reaches a pipe or a
+  redirected file (`vix-egui --version | more`), not the console it was
+  typed in.
+- **Login-shell `PATH`.** After that, `run` calls
   `vix::reexec_with_login_shell_path`: a GUI started outside a terminal (the
   macOS Dock or Finder, a Linux desktop launcher) inherits the session's
   minimal `PATH`, so it would not find `~/.cargo/bin/rust-analyzer`,
@@ -408,3 +423,10 @@ item), font fallback choice, and its toolkit adapter
 (GPUI keystroke parsing and modifier flags; egui's Key/Text/IME split,
 Option-as-Meta, and scripted keystrokes round-tripping) and native menu
 conversion.
+
+Each front end's `tests/version.rs` (T942) runs its real binary with
+`--version`, `-V`, `--version --json`, `--help`, `-h` and an unknown flag,
+with a fresh empty home and configuration folders and no `DISPLAY` or
+`WAYLAND_DISPLAY`, and checks the output, the exit status (0, or 2 for the
+bad flag) and that the home is still empty afterwards; a run that has not
+exited after five minutes (a window opened instead) is killed and fails.
