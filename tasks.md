@@ -12218,7 +12218,8 @@ recovery offer's quit key), 3 (the agent-skill description limit) and 6
   `gh api -X PUT repos/vixide/vix/private-vulnerability-reporting`, then
   advisories follow [incident response](docs/incident-response.md).
 - [ ] **T950 — The rest of T831's test infrastructure.** Decision 9: yes to
-  all: a database suite against live Postgres and MySQL services in CI;
+  all: a database suite against live Postgres (version
+  19; never below 18) and MySQL services in CI;
   the first full mutation pass on the core crates (dispatched 2026-12-04
   as `mutants.yml` with `since: full`, run 47290111553), its triage, then
   the weekly run failing on missed mutants; pixel screenshots of the
@@ -12245,6 +12246,152 @@ recovery offer's quit key), 3 (the agent-skill description limit) and 6
 Decision 4: no. The under-50 MB target does not cover a large file opened
 as an editable buffer (the Large File Viewer meets it), and Vix keeps its
 polling scan rather than an OS file watcher; T830 is closed with that.
+
+## Run PQC: post-quantum key exchange (2026-12-04)
+
+From [`spec/post-quantum-cryptography`](spec/post-quantum-cryptography/index.md);
+what applies to Vix is in
+[its inventory](spec/post-quantum-cryptography/vix.md).
+
+- [x] **T954 — Offer the hybrid key exchange on every TLS connection.**
+  Done: `ring` to `aws-lc-rs` with `prefer-post-quantum` for every TLS
+  client in all four workspaces, `ring` banned in `deny.toml`, the HL7 reply
+  tab shows the negotiated group, the inventory, and
+  `tui/tests/post_quantum.rs` (reads each client's `ClientHello`; fails on
+  an unlisted cryptography package or a build of `ring` or OpenSSL). Not
+  checked: the musl, Windows and Alpine builds of `aws-lc-sys` (CI and the
+  next release are the first), the MySQL driver and the Matrix helper on the
+  wire.
+- [ ] **T955 — Cowork's key exchange is classical.**
+  `Noise_NKpsk0_25519_ChaChaPoly_BLAKE2s` is X25519; only the invite's
+  symmetric secret protects a recording from a future quantum computer.
+  Advice: do not compose a hybrid by hand (the guidance's rule 1). First
+  measure what a recorder needs: if the invite is sent over the same channel
+  as the session, say so in the Cowork spec and the threat model. Then
+  choose: wait for a maintained hybrid Noise, or carry the session over TLS
+  1.3 with the hybrid. Needs the maintainer's decision.
+- [ ] **T956 — Show the negotiated key exchange beyond HL7.** The guidance's
+  rule 9: a fallback must be seen. Advice: add the group to the database
+  connection information (PostgreSQL: `pg_stat_ssl` has no group, so check
+  what `sqlx` exposes first), and to the HTTP reply header block if `ureq`
+  exposes it; where a library does not expose it, record that in the
+  inventory rather than guessing. Also add loopback checks for the MySQL
+  driver and the Matrix helper.
+
+## Run AUDIT: the 2026-11-25 and 2026-12-03 audits
+
+Three reports from `docs/audits/` (since deleted): two variants of a
+correctness audit of 3 December (reviewed `fb22f220`; the shorter one's 9
+findings are all among the longer one's 14) and a production-quality audit of
+`3e18f808`. Each finding was checked against `cafdc2d0` **by reading the
+code only: nothing was reproduced**, so start each task with the failing test.
+
+Assessment: all 14 correctness findings are still present. Of the
+production-quality audit's 10, nine are fixed (T795, T796, T864–T866,
+T869–T871) and one only partly (T969); T969–T972 are its leftovers.
+
+Advised order: T957 and T958 (typed text is discarded), then T959–T961
+(wrong bytes or a false clean state), then T962–T964, T965–T966, the rest.
+
+- [ ] **T957 — Switching projects discards dirty tabs (high).**
+  `App::reroot_workspace` (`tui/src/app/session.rs`) calls
+  `editor.close_all()` with no check; reached from the project chooser,
+  workspace open and the worktree chooser. Hot exit narrows the loss but
+  does not remove it. `open_remote` checks only before its background
+  connect, so typing during the connect is lost too. Advice: Save / Discard
+  / Cancel before any teardown (before `save_session` and `lsp.shutdown`),
+  carrying the continuation; cover `enter_remote`. Refusing while dirty is
+  an acceptable first step. Spec `crates/vix-session/spec`. Test: a dirty
+  file and an untitled draft; cancel and a failed save leave root, texts and
+  disk bytes as they were.
+- [ ] **T958 — Close All Tabs drops dirty tabs without asking (high).**
+  Found while checking T957: `"file.close_all"` in `tui/src/app.rs` calls
+  `editor.close_all()` directly, while Close asks.
+  `crates/vix-editor/spec/tabs` is silent. Advice: the same prompt as T957,
+  shared; say so in the tabs spec.
+- [ ] **T959 — A language-server edit of a closed file with a byte-order
+  mark edits the wrong character and can drop the mark (high).** `AppTarget`
+  in `tui/src/app/edit_plan.rs` (`PlanMode::Lsp`) uses `read_to_string` and
+  a truncating `write`, so U+FEFF is column 0. UTF-16 and legacy encodings
+  are skipped, not corrupted. Advice: read and write through the editor's
+  decoder and file encoding in `current`, `write`, `current_text_of` and
+  both disk paths of revert. Test: the same column-0 edit with the file open
+  and closed gives identical bytes; add UTF-16.
+- [ ] **T960 — Edit ranges reorder, consume each other or join lines
+  (high).** `apply_ranges` in `crates/vix-edit-plan/src/change.rs`:
+  equal-start edits splice in the wrong order (`xy` gives `xBAy`), and a
+  column past the line end counts the terminator (`one\ntwo` gives `Atwo`).
+  Advice: sort descending by (start, end, array index); resolve columns
+  against the line without `\r\n` or `\n` but keep full lengths for line
+  starts; fix the doc comment and spec. Test: `xABy`, `xAB`, the LF and CRLF
+  overlong column.
+- [ ] **T961 — Revert after save marks divergent text clean (high).**
+  `revert_workspace_edit` (`tui/src/app/workspace_edit.rs`) restores the
+  dirty flag from before the edit, so Save All skips a tab that differs from
+  disk. Advice: dirty = restored text differs from the decoded disk text, or
+  disk unreadable. `crates/vix-lsp/spec` (T819) promises the old flag and
+  must change. Test: apply, save, revert, Save All, assert disk bytes.
+- [ ] **T962 — A code-action preview reads each file twice (medium).**
+  `preview_selected_code_action` diffs one read and fingerprints another; an
+  unreadable file gets no fingerprint and is then accepted as unchanged.
+  Advice: capture once for both; show unreadable targets and never apply
+  them from a preview. Test: a scripted authority returning two revisions.
+- [ ] **T963 — A language-server edit modifies a tab locked with View → Read
+  Only (medium).** `current` in `PlanMode::Lsp` returns text for any tab;
+  review mode already returns `ReadOnly`. Advice: the same here, decide what
+  a closed file matching `read_only_paths` gets (it is written today), and
+  make revert respect a lock added later. Test: one writable, one locked
+  tab; partial outcome and `applied: false`.
+- [ ] **T964 — Task commands and breakpoints leak into the next project
+  (medium).** `reroot_workspace` keeps the session-loaded flag, command
+  cache, history, last command, breakpoints and function breakpoints, and
+  `save_session` writes them under the new key; the new project's
+  breakpoints are restored only at startup, so they are overwritten. Advice:
+  reset all of them, then restore. Test: A, B, A with a save in B.
+- [ ] **T965 — Session restore and bookmark jumps assume an open succeeded
+  (medium).** `apply_session` counts attempted opens (a missing file shifts
+  focus; a deferred large file can leave zero tabs), and `jump_to_bookmark`
+  moves the cursor of the current file when the target is gone. Advice:
+  `open_path_with` returns opened(index), deferred or failed; map saved
+  indices through it; audit other open-then-goto callers. Tests: missing
+  file before the active one, missing active file, one oversized file then
+  cancel, a deleted bookmark target via both bookmark commands.
+- [ ] **T966 — Trim and final newline on save never reach the buffer
+  (medium).** `write_to_within` normalizes a copy and clears `dirty`; the
+  language server, Local History and persistent undo then get the unsaved
+  shape, and undo is dropped on reopen. Advice: after a successful write,
+  apply minimal line edits as an undo step, keeping cursor and scroll; check
+  against T961's comparison. Test: both options on; buffer equals disk, undo
+  survives reopen, a failed write stays dirty.
+- [ ] **T967 — Large File Viewer search can disagree with the view
+  (medium).** `Source`, `LineIndex` and `Search` each open by path, so after
+  log rotation a hit from the new file is drawn on the old; and a freshly
+  typed query starts at the previous hit, not the line start. Advice: share
+  one handle; pass a fresh-or-repeat flag. Update
+  `crates/vix-large-file/spec`. Tests: rename an equal-length file over the
+  path; `alpha beta` in both directions. In-place rewrite stays uncovered.
+- [ ] **T968 — The large-file status line can count most of a one-line file
+  on the UI thread (low).** Checkpoints are every 1,024 lines only. Advice:
+  also checkpoint by byte interval; test a bound on bytes read, not time.
+  The audit's 82 ms was not reproduced.
+- [ ] **T969 — Desktop GUIs never offer interrupted-save recovery
+  (medium).** `notice_interrupted_saves` is called only from
+  `tui/src/entry.rs`. Advice: call it from each GUI's startup, not
+  `App::new`, so tests never read the real home. Test: seed a record in an
+  isolated state directory and run the `vix-egui` startup.
+- [ ] **T970 — Workspace replace: two wrong-message cases (low).** In
+  `tui/src/app/replace_guard.rs` an unreadable target is reported as changed
+  and offered again. By reading only, a clean tab stale against disk may
+  also conflict forever until reloaded. Test both before changing anything.
+- [ ] **T971 — `cargo publish` is not tied to signed check evidence (low).**
+  `AI_STATEMENT.md` §3 asks for a green `scripts/check`, not `scripts/attest
+  --verify --release`, which refuses skipped checks. Advice: require it in
+  §3 or a publish wrapper. Needs the maintainer's decision, since it changes
+  the publishing rule.
+- [ ] **T972 — Replace planning still scans on the input thread (low).**
+  `plan_text_replace`, structural replace in the workspace and the rescan
+  after applying. Advice: reuse the T869 worker; test with a held fake
+  authority that Esc is handled while planning.
 
 ## Ideas backlog (unscoped)
 
@@ -12346,7 +12493,7 @@ scratch each time they come up.
 
 Generated by `cargo run --example list_commands -p vix-tui -- --write` (T888) from the checkboxes in this file, subtasks included: `- [x]` ticked, `- [~]` partial (started, some of it done), `- [ ]` open. A test fails when this block is stale.
 
-**524 tasks: 493 ticked, 3 partial, 28 open.**
+**543 tasks: 494 ticked, 3 partial, 46 open.**
 
 | Heading | Ticked | Partial | Open | Partial and open tasks |
 |---|---:|---:|---:|---|
@@ -12385,7 +12532,9 @@ Generated by `cargo run --example list_commands -p vix-tui -- --write` (T888) fr
 | Run PARITY: partial rows of the IDE parity ledger (T905) | 5 | 0 | 0 | — |
 | Run DOCS: bugs found while writing docs (T828) | 1 | 0 | 0 | — |
 | Run DEC: maintainer decisions (2026-12-04) | 0 | 0 | 10 | T944, T945, T946, T947, T948, T949, T950, T951, T952, T953 |
-| **All** | 493 | 3 | 28 | |
+| Run PQC: post-quantum key exchange (2026-12-04) | 1 | 0 | 2 | T955, T956 |
+| Run AUDIT: the 2026-11-25 and 2026-12-03 audits | 0 | 0 | 16 | T957, T958, T959, T960, T961, T962, T963, T964, T965, T966, T967, T968, T969, T970, T971, T972 |
+| **All** | 494 | 3 | 46 | |
 
 <!-- status:end -->
 
@@ -12604,3 +12753,7 @@ CI-discovered rounds to get genuinely right on Windows).
 
 When a task is finished: check its box here, note the branch/merge commit,
 and record anything learned that changes later tasks.
+
+33. **Run PQC and Run AUDIT (2026-12-04):** T954 is done. Next T957 and
+    T958, then T959–T961 (all can lose or corrupt work), then T962–T969,
+    then T970–T972. T955 and T971 wait for the maintainer.
