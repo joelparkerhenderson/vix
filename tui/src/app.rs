@@ -61,6 +61,8 @@ mod save_buffer_tests;
 mod test_panel;
 #[cfg(test)]
 mod unsaved_tests;
+#[cfg(test)]
+mod user_dictionary_tests;
 use crate::geo::{Geo, later};
 #[cfg(feature = "cowork")]
 use cowork as cowork_state;
@@ -6211,7 +6213,9 @@ impl App {
             .append(true)
             .open(&path)
         {
-            let _ = writeln!(f, "{word}");
+            // One write for the whole line: `writeln!` writes the newline
+            // separately, so two writers could share a line (T973).
+            let _ = f.write_all(format!("{word}\n").as_bytes());
         }
     }
 
