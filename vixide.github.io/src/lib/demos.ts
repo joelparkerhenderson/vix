@@ -23,7 +23,174 @@ export type Demo = {
   unreleased?: string;
 };
 
-export const demos: Demo[] = [
+// One recording per menu in the menu bar, in menu order.
+export const menuDemos: Demo[] = [
+  {
+    file: 'menu-vix',
+    title: 'Vix menu',
+    text: 'Application and settings capabilities.',
+    steps: [
+      'The Vix menu opens: about, license, keybindings, settings, plugins and quit.',
+      'Keybindings lists every action with its shortcut.',
+      'About Vix shows the version.'
+    ]
+  },
+  {
+    file: 'menu-file',
+    title: 'File menu',
+    text: 'File management capabilities.',
+    steps: [
+      'The File menu opens: new, open, recent, remote, workspace, save and encoding commands.',
+      'Ctrl+N starts a new buffer and a line is typed.',
+      'Save As names it menu-notes.txt.',
+      'main.rs is opened by fuzzy name with Ctrl+P, then Ctrl+W closes it.'
+    ]
+  },
+  {
+    file: 'menu-edit',
+    title: 'Edit menu',
+    text: 'Editing capabilities.',
+    steps: [
+      'The Edit menu opens: undo and undo tree, clipboard, find, structural replace, lines and comments.',
+      'Ctrl+F finds word_counts.',
+      'Select All Occurrences puts a cursor on every copy, and typing tally renames them all at once.'
+    ]
+  },
+  {
+    file: 'menu-view',
+    title: 'View menu',
+    text: 'Theme and layout capabilities.',
+    steps: [
+      'The View menu opens: keymap, theme, locale, split, layout and editor options.',
+      'The Dracula theme is applied.',
+      'The editor is split into two panes and joined again.',
+      'The file explorer is hidden and shown.'
+    ]
+  },
+  {
+    file: 'menu-go',
+    title: 'Go menu',
+    text: 'Navigation capabilities.',
+    steps: [
+      'The Go menu opens: search everywhere, symbols, issues, changes and bookmarks.',
+      '@word jumps to a symbol, and :7 to a line.',
+      'Recent Locations lists where you have been.'
+    ]
+  },
+  {
+    file: 'menu-run',
+    title: 'Run menu',
+    text: 'Debugger capabilities.',
+    steps: [
+      'The Run menu opens: start, attach, breakpoints, stepping and watches.',
+      'A breakpoint is set on line 9.',
+      'The debug panel opens beside the editor.'
+    ]
+  },
+  {
+    file: 'menu-ai',
+    title: 'AI menu',
+    text: 'Artificial Intelligence capabilities.',
+    steps: [
+      'The AI menu opens: chat, summarize, explain, annotate, improve and agent commands.',
+      'Explain sends the file to the configured assistant, and the reply opens in a new tab.',
+      'The assistant in this recording is a stand-in that prints a fixed reply.'
+    ]
+  },
+  {
+    file: 'menu-db',
+    title: 'DB menu',
+    text: 'Database workbench capabilities.',
+    steps: [
+      'The DB menu opens: connections, query editor, execute, explain, history and transactions.',
+      'A connection to the demo SQLite file is added and opened, read-only.',
+      'A join across two tables is run with Ctrl+Enter, and the rows appear in the results grid.'
+    ]
+  },
+  {
+    file: 'menu-jj',
+    title: 'JJ menu',
+    text: 'Jujutsu version control capabilities.',
+    steps: [
+      'The JJ menu opens: status, diff, log, new change, describe, squash, rebase and undo.',
+      'Status shows the changed file in the Output dock.',
+      'Log shows the change graph.'
+    ]
+  },
+  {
+    file: 'menu-git',
+    title: 'Git menu',
+    text: 'Git version control capabilities.',
+    steps: [
+      'The Git menu opens: branches, changes, log, blame, diffs and hunks.',
+      'Stage Hunk stages the changed line.',
+      'The Changes panel commits it with a message.'
+    ]
+  },
+  {
+    file: 'menu-im',
+    title: 'IM menu',
+    text: 'Instant messaging capabilities.',
+    steps: [
+      'The IM menu opens: chat panel, accounts, rooms, sharing and comment threads.',
+      'The word_counts function is selected and shared; Vix shows what will be sent, and to whom, before y sends it.',
+      'The chat panel shows the snippet in Notes, a local conversation.'
+    ]
+  },
+  {
+    file: 'menu-org',
+    title: 'Org menu',
+    text: 'Org mode capabilities.',
+    steps: [
+      'The Org menu opens: capture, headings, tables, TODOs, clocking, agenda and Roam.',
+      'Cycle TODO marks the headline done.',
+      'Toggle Checkbox ticks both items, and the headline count updates.',
+      'Global TODO List collects the open items from the project.'
+    ]
+  },
+  {
+    file: 'menu-project',
+    title: 'Project menu',
+    text: 'Build, test and task capabilities.',
+    steps: [
+      'The Project menu opens: configure, compile, test, run, tasks and subprojects.',
+      'Run Task lists the tasks of the project.',
+      'The report task runs a Python script, and its output appears in the Output dock.'
+    ]
+  },
+  {
+    file: 'menu-oc',
+    title: 'OC menu',
+    text: 'Open Container capabilities.',
+    steps: [
+      'The OC menu opens: containers, images, volumes, networks, compose and image commands.',
+      'Containers lists them with state and ports; Tab moves to images and volumes.',
+      'The container engine in this recording is a stand-in with made-up sample data.'
+    ]
+  },
+  {
+    file: 'menu-tools',
+    title: 'Tools menu',
+    text: 'Utility capabilities.',
+    steps: [
+      'The Tools menu opens: command palette, tasks, tests, terminal, converters and more.',
+      'The calendar opens.',
+      'System Information describes the machine (here, the recording container).',
+      'The ASCII character table opens.'
+    ]
+  },
+  {
+    file: 'menu-help',
+    title: 'Help menu',
+    text: 'Help capabilities.',
+    steps: [
+      'The Help menu opens: welcome, keyboard shortcuts, tutorial, what’s new and diagnostics.',
+      'Keyboard Shortcuts lists every shortcut and scrolls.'
+    ]
+  }
+];
+
+const featureDemos: Demo[] = [
   {
     file: 'overview',
     title: 'Overview',
@@ -151,6 +318,8 @@ export const demos: Demo[] = [
     unreleased: 'an opt-in build feature, not released yet'
   }
 ];
+
+export const demos: Demo[] = [...featureDemos, ...menuDemos];
 
 const known = media as Record<string, DemoMedia>;
 

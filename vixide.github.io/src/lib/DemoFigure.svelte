@@ -33,7 +33,7 @@
       />
     </picture>
     <figcaption>
-      <strong>{d.title}.</strong>
+      <strong>{d.title}{d.title.endsWith(' menu') ? ':' : '.'}</strong>
       {d.text}{#if d.unreleased}{' '}({d.unreleased}){/if}
       <a href={`/demos/#${file}`}>{media.cast ? 'Replay it and read the steps' : 'Read the steps'}</a>
     </figcaption>

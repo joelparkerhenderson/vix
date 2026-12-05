@@ -1,0 +1,24 @@
+#!/bin/sh
+# A stand-in for the docker CLI, used only to record docs/demos/menu-oc.tape:
+# it lists made-up sample containers and images and changes nothing.
+case "$1 $2" in
+"ps "*)
+	echo '{"ID":"4f1c9a2b7d10","Names":"web","Image":"nginx:1.27","State":"running","Status":"Up 2 hours","Ports":"127.0.0.1:8080->80/tcp"}'
+	echo '{"ID":"9b3e5c8a1f42","Names":"db","Image":"postgres:18","State":"running","Status":"Up 2 hours","Ports":"127.0.0.1:5432->5432/tcp"}'
+	echo '{"ID":"c07d2e6b9a35","Names":"worker","Image":"demo/worker:latest","State":"exited","Status":"Exited (0) 5 minutes ago","Ports":""}'
+	;;
+"images "*)
+	echo '{"ID":"sha256:5a1e0c","Repository":"nginx","Tag":"1.27","Size":"192MB","CreatedSince":"2 weeks ago"}'
+	echo '{"ID":"sha256:8d44bf","Repository":"postgres","Tag":"18","Size":"456MB","CreatedSince":"3 weeks ago"}'
+	echo '{"ID":"sha256:19c7aa","Repository":"demo/worker","Tag":"latest","Size":"88MB","CreatedSince":"1 hour ago"}'
+	;;
+"volume ls") echo '{"Name":"db-data","Driver":"local","Mountpoint":"/var/lib/docker/volumes/db-data"}' ;;
+"network ls") echo '{"ID":"n1","Name":"bridge","Driver":"bridge","Scope":"local"}' ;;
+"pod ps") echo '[]' ;;
+"version "* | "info "*) echo '{"Client":{"Version":"29.0.0"}}' ;;
+"logs "*)
+	echo '127.0.0.1 - - "GET / HTTP/1.1" 200 615'
+	echo '127.0.0.1 - - "GET /health HTTP/1.1" 200 2'
+	;;
+*) echo "stand-in docker: $*" ;;
+esac

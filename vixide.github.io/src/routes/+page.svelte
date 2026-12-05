@@ -1,6 +1,8 @@
 <script lang="ts">
   import { Card } from '@lilydesignsystem/svelte-headless';
   import CopyCommand from '#lib/CopyCommand.svelte';
+  import DemoFigure from '#lib/DemoFigure.svelte';
+  import { menuDemos } from '#lib/demos.ts';
   import Rich from '#lib/Rich.svelte';
   import { t } from '#lib/i18n/index.svelte.ts';
 
@@ -201,6 +203,17 @@
     {/each}
   </div>
   <p class="section-more"><a href="/demos/">Every demo, step by step</a></p>
+</section>
+
+<section class="section" aria-labelledby="menus-heading">
+  <header class="section-heading">
+    <h2 id="menus-heading">Every menu, on video</h2>
+  </header>
+  <div class="demo-grid">
+    {#each menuDemos as demo (demo.file)}
+      <DemoFigure file={demo.file} />
+    {/each}
+  </div>
 </section>
 
 <section class="section" aria-labelledby="who-heading">

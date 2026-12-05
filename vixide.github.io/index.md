@@ -21,7 +21,9 @@ The site is for a visitor deciding in about 30 seconds whether to try Vix.
 The home page leads with what Vix is (a terminal text editor and IDE in
 Rust, with familiar Ctrl/Cmd keys and a menu bar rather than modal editing
 by default), a copyable install command, a real screenshot, a six-card
-"Why Vix" grid, a short "New in 2.0" list, recorded demos, the keys to
+"Why Vix" grid, a short "New in 2.0" list, recorded demos and then one recording for each menu in the menu bar (captioned
+"<Menu> menu: <what> capabilities"), each recording on its own row at every
+width, the keys to
 start with, links to the documentation's `for-*-users` guides and feature
 comparison, the desktop GUIs, and the open-source/licensing facts.
 `/whats-new/` is the 2.0 launch page (T745): highlights, upgrading notes and
@@ -74,7 +76,8 @@ asciicast. The site never edits them.
   recording's GIF size and whether its still and `.cast` exist; never
   edited by hand). `src/lib/demos.ts` holds the words: title, one-line
   caption (also the alt text) and the steps, each taken from the
-  recording's `.tape`; a recording whose feature is in the changelog's
+  recording's `.tape` (`menuDemos` there lists the sixteen `menu-*`
+  recordings in menu order); a recording whose feature is in the changelog's
   `[Unreleased]` section says so. A GIF with no entry there is not shown.
   `pnpm run check` runs `sync-demos.js --check`, which fails when the JSON
   does not match the files.
