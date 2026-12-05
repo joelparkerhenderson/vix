@@ -96,6 +96,12 @@ impl Source {
         self.len == 0
     }
 
+    /// Another handle on the same open file, for a background reader: reads
+    /// are positioned, so sharing the file shares no cursor.
+    pub(crate) fn handle(&self) -> io::Result<File> {
+        self.file.try_clone()
+    }
+
     #[cfg(test)]
     pub(crate) fn from_raw_for_test(file: File, len: u64) -> Self {
         Self { file, len }
