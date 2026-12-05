@@ -55,6 +55,8 @@ mod git_refresh;
 #[cfg(feature = "ai-agents")]
 mod native_agents;
 #[cfg(test)]
+mod replace_message_tests;
+#[cfg(test)]
 mod save_buffer_tests;
 mod test_panel;
 #[cfg(test)]
@@ -14010,7 +14012,7 @@ impl App {
         let mut lines: Vec<String> = Vec::new();
         let mut replaced = 0usize;
         for path in &paths {
-            let Some(content) = self.current_text(path) else {
+            let Some(content) = self.replace_source(path) else {
                 continue;
             };
             let (new, count) =
@@ -14247,7 +14249,7 @@ impl App {
         let mut edited = 0usize;
         let mut drifted = 0usize;
         for (path, changes) in by_path {
-            let Some(content) = self.current_text(&path) else {
+            let Some(content) = self.replace_source(&path) else {
                 continue;
             };
             let rewrite = crate::workspace_search::rewrite_lines(&content, &changes);

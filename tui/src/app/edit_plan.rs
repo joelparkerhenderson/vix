@@ -107,6 +107,11 @@ impl Target for AppTarget<'_> {
                         return Current::Text(tab.text());
                     }
                 }
+                // The write below is by rename, which would replace a file
+                // this user may not write (T970).
+                if self.auth.is_unwritable(path) {
+                    return Current::ReadOnly;
+                }
                 match self.auth.read_to_string_guarded(path) {
                     Ok(text) => Current::Text(text),
                     Err(_) if !self.auth.exists(path) => Current::Missing,

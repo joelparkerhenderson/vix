@@ -263,7 +263,8 @@ Each planned target records a fingerprint of the exact text its rewrite was
 computed from. On confirm, the text the rewrite would replace is read again —
 the dirty buffer for a file open with unsaved edits, otherwise the file
 through the authority — and the target is written only while it still holds
-that text (`App::apply_reviewed`, shared with Structural Replace in Workspace
+that text. The plan is made from the same source, so a clean tab the file has
+moved on from is planned from the file, not from its stale buffer (T970) (`App::apply_reviewed`, shared with Structural Replace in Workspace
 and the editable search results; since T923 each review is an
 [`EditPlan`](../../crates/vix-edit-plan/spec/index.md), applied by the App's
 one apply path for every multi-file edit):
@@ -274,7 +275,10 @@ one apply path for every multi-file edit):
   refreshed preview opens for just those, so the user reviews what will now
   be written (`y` applies, `n`/Esc leaves them alone).
 - **Deleted since the preview**: reported and never recreated.
-- **Read-only tab**: refused, as before (T653).
+- **Read-only tab**: refused, as before (T653). So is a file this user may
+  not write: the write is by rename, which would replace it anyway (T970).
+- **Unreadable**: reported as that, not as changed, and not offered again
+  (T970).
 - **Dirty buffer**: changed in memory only, left dirty (T653).
 
 The status line and Messages report what was actually replaced: the sum of
