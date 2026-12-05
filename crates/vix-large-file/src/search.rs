@@ -188,7 +188,17 @@ impl Search {
         from: u64,
         direction: Direction,
     ) -> io::Result<Self> {
-        let file = File::open(path)?;
+        Self::start_on(File::open(path)?, len, needle, from, direction)
+    }
+
+    /// [`Search::start`] on an already open file (the one the viewer shows).
+    pub(crate) fn start_on(
+        file: File,
+        len: u64,
+        needle: &[u8],
+        from: u64,
+        direction: Direction,
+    ) -> io::Result<Self> {
         let shared = Arc::new(Shared::default());
         let worker = Arc::clone(&shared);
         let owned = needle.to_vec();

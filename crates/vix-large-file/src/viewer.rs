@@ -196,7 +196,9 @@ impl Viewer {
     /// The open error; `InvalidInput` for a non-regular file.
     pub fn open(path: &Path) -> io::Result<Self> {
         let src = Source::open(path)?;
-        let index = LineIndex::build(path, src.len())?;
+        // The index and every search read the same open file as the view, so
+        // a path replaced underneath (log rotation) never mixes two files.
+        let index = LineIndex::build_on(src.handle()?, src.len())?;
         Ok(Self {
             path: path.to_path_buf(),
             src,
@@ -470,21 +472,24 @@ impl Viewer {
         }
     }
 
-    /// Start a search for `text` from the cursor's line (or just past the
-    /// last match, so repeating finds the next one).
+    /// Start a new search for `text` from the cursor's line: its start going
+    /// forward, its end going backward, so any match on that line is found.
     fn start_search(&mut self, text: String, direction: Direction) {
+        self.search_from_cursor(text, direction, false);
+    }
+
+    /// Search from the cursor's line, or, for a `repeat`, just past (or
+    /// before) the last match when it is on that line.
+    fn search_from_cursor(&mut self, text: String, direction: Direction, repeat: bool) {
         if text.is_empty() {
             return;
         }
         if let Some(s) = self.search.take() {
             s.cancel();
         }
-        // Past (or before) the last match when it is on the cursor's line;
-        // otherwise from the cursor's line: its start going forward, its end
-        // going backward, so a match on that line is found either way.
-        let hit_here = self
-            .hit
-            .filter(|(at, _)| self.src.line_start_containing(*at).ok() == Some(self.cursor));
+        let hit_here = self.hit.filter(|(at, _)| {
+            repeat && self.src.line_start_containing(*at).ok() == Some(self.cursor)
+        });
         let from = match (direction, hit_here) {
             (Direction::Forward, Some((at, _))) => at + 1,
             (Direction::Backward, Some((at, _))) => at,
@@ -496,7 +501,10 @@ impl Viewer {
                 .flatten()
                 .unwrap_or(self.src.len()),
         };
-        match Search::start(&self.path, self.src.len(), text.as_bytes(), from, direction) {
+        let started = self.src.handle().and_then(|file| {
+            Search::start_on(file, self.src.len(), text.as_bytes(), from, direction)
+        });
+        match started {
             Ok(s) => self.search = Some(s),
             Err(e) => self.notice = Some(Notice::ReadFailed(e.to_string())),
         }
@@ -513,8 +521,8 @@ impl Viewer {
             (Direction::Forward, true) => Direction::Backward,
             (Direction::Backward, true) => Direction::Forward,
         };
-        self.start_search(text, dir);
-        // `start_search` recorded the reversed direction as the "last" one;
+        self.search_from_cursor(text, dir, true);
+        // The search recorded the reversed direction as the "last" one;
         // restore it so `n` keeps meaning the original direction after `N`.
         if let Some(last) = self.last_search.as_mut()
             && reverse
@@ -881,5 +889,61 @@ mod tests {
         }
 
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Type `keys` then Enter, and wait for the search they start.
+    fn query(v: &mut Viewer, prefix: char, text: &str) {
+        let press = |v: &mut Viewer, code| {
+            v.handle_key(KeyEvent::new(code, KeyModifiers::NONE), 5);
+        };
+        press(v, KeyCode::Char(prefix));
+        for c in text.chars() {
+            press(v, KeyCode::Char(c));
+        }
+        press(v, KeyCode::Enter);
+        finish(v);
+    }
+
+    /// Poll until no search is running.
+    fn finish(v: &mut Viewer) {
+        while v.search.is_some() {
+            v.poll();
+            std::thread::sleep(std::time::Duration::from_millis(1));
+        }
+    }
+
+    /// T967: a freshly typed query searches the whole cursor line, wherever
+    /// the last hit on it was; only a repeat steps past that hit.
+    #[test]
+    fn a_new_query_is_not_limited_by_the_last_hit_on_the_line() {
+        let path = crate::testutil::temp_file(b"alpha beta\n");
+        let mut v = Viewer::open(&path).unwrap();
+        query(&mut v, '/', "beta");
+        assert_eq!(v.hit, Some((6, 4)));
+        query(&mut v, '/', "alpha");
+        assert_eq!((v.hit, v.notice()), (Some((0, 5)), None));
+        query(&mut v, '?', "beta");
+        assert_eq!((v.hit, v.notice()), (Some((6, 4)), None));
+        // A repeat still moves on from the hit.
+        v.handle_key(KeyEvent::new(KeyCode::Char('n'), KeyModifiers::NONE), 5);
+        finish(&mut v);
+        assert_eq!(v.notice(), Some(&Notice::NotFound));
+        std::fs::remove_file(path).unwrap();
+    }
+
+    /// T967: after the path is replaced (log rotation), search reads the file
+    /// on screen, not the new one.
+    #[cfg(unix)]
+    #[test]
+    fn search_reads_the_file_that_is_shown_after_a_rename_over_the_path() {
+        let path = crate::testutil::temp_file(b"first line\nold-only\n");
+        let mut v = Viewer::open(&path).unwrap();
+        let other = crate::testutil::temp_file(b"first line\nnew-only\n");
+        std::fs::rename(&other, &path).unwrap();
+        query(&mut v, '/', "new-only");
+        assert_eq!((v.hit, v.notice()), (None, Some(&Notice::NotFound)));
+        query(&mut v, '/', "old-only");
+        assert_eq!(v.hit, Some((11, 8)));
+        std::fs::remove_file(path).unwrap();
     }
 }

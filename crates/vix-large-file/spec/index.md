@@ -58,8 +58,11 @@ is the natural follow-on; it was left out while T717 reworks
 - **Positioned reads.** `Source` reads fixed-size chunks at an offset —
   `pread` (`std::os::unix::fs::FileExt::read_at`) on Unix, `seek_read`
   (`std::os::windows::fs::FileExt`) on Windows. Both are safe std APIs, so
-  there is no memory map and no `unsafe`. Each reader (the view, the index
-  thread, a search thread) opens its own handle, so none shares a file cursor.
+  there is no memory map and no `unsafe`. The view opens the file once; the
+  index thread and each search read that same open file through a duplicated
+  handle (T967). Reads are positioned, so no cursor is shared, and a path
+  replaced underneath (log rotation) cannot make a search hit from one file
+  be drawn on another. A file rewritten in place is still read as it now is.
 - The file's length is taken once at open. Bytes appended later are not
   shown; a file truncated underneath reads short rather than failing.
 - **Rendering reads only what is drawn**: the visible lines, and of each only
@@ -70,8 +73,11 @@ is the natural follow-on; it was left out while T717 reworks
 `LineIndex` scans the file once, on a background thread, in 1 MiB chunks
 (`memchr` for the newlines). It keeps only the byte offset of every 1,024th
 line (`DEFAULT_STRIDE`): about 330 KB of checkpoints for a 4 GiB file of
-100-byte lines. Going to line *N* reads from the nearest checkpoint, at most
-one stride of lines. The view does not wait for the index: the first screen,
+100-byte lines. It also marks, after each 1 MiB chunk, the offset reached and
+the newlines before it (T968). Going to line *N*, and naming the cursor's
+line in the status line, count from the nearer of the checkpoint and the
+mark: never more than about a chunk, even in a file that is one huge line,
+where a stride of lines could be the whole file. The view does not wait for the index: the first screen,
 paging, goto-percent, goto-byte, goto-end, and search all work immediately;
 only a goto-line past the indexed part waits, and is applied as soon as the
 index reaches it (the status line says so). The status line shows the
@@ -138,8 +144,8 @@ groups on a narrow terminal.
 ## Search
 
 A search streams through the file on a background thread from the cursor's
-line (forward from its start, backward from its end; repeated, from just past
-the last match), reading 1 MiB windows that overlap by the needle's length so
+line (a newly typed query: forward from its start, backward from its end; a
+repeat with `n` / `N`: from just past the last match on that line, T967), reading 1 MiB windows that overlap by the needle's length so
 a match across a window edge is found. The status line shows its progress;
 **Esc** cancels it. It is a plain substring search with smart case: a needle
 with no uppercase letter matches ASCII letters of either case. It does not

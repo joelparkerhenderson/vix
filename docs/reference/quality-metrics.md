@@ -23,10 +23,10 @@ Every other number (crates, tests, keys, allowlist entries) is exact.
 |---|---|
 | Workspace crates (`tui/` and `crates/`) | 150 |
 | Desktop GUI crates (`gui/`) | 7 |
-| Lines of Rust in `src/` | 396,000 |
+| Lines of Rust in `src/` | 397,000 |
 | Lines of Rust in `tests/` | 79,000 |
 | Lines of Rust elsewhere (`benches/`, `examples/`, `build.rs`) | 7,000 |
-| Test functions (`#[test]`, `#[tokio::test]`) | 8,027 |
+| Test functions (`#[test]`, `#[tokio::test]`) | 8,030 |
 | Property tests (`#[test]` in `proptest!`) | 137 in 62 blocks |
 | Fuzz targets (`fuzz/fuzz_targets/`) | 29 |
 | Criterion benchmark files (`benches/`) | 15 |
@@ -190,7 +190,7 @@ file of the crate, property tests included.
 | `vix-keybindings` | 3,900 | 0 | 49 | 0 | 0 |
 | `vix-keyboard-shortcut-panel` | 300 | 0 | 3 | 0 | 0 |
 | `vix-keymap-model` | 100 | 0 | 1 | 0 | 0 |
-| `vix-large-file` | 2,700 | 900 | 63 | 4 | 0 |
+| `vix-large-file` | 2,800 | 900 | 66 | 4 | 0 |
 | `vix-left-dock` | 600 | 0 | 3 | 0 | 0 |
 | `vix-list-state` | 300 | 0 | 17 | 0 | 0 |
 | `vix-locale-model` | 300 | 0 | 6 | 0 | 0 |

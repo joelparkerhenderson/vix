@@ -70,6 +70,10 @@ pub enum Lookup {
 struct Shared {
     /// Byte offsets of lines `0, stride, 2*stride, ...`; always starts with `0`.
     checkpoints: Mutex<Vec<u64>>,
+    /// `(offset, newlines before it)` after each chunk scanned (T968): a place
+    /// to count from that is never more than a chunk away, however long the
+    /// lines are.
+    marks: Mutex<Vec<(u64, u64)>>,
     /// Bytes scanned so far.
     scanned: AtomicU64,
     /// Newlines seen so far.
@@ -110,7 +114,16 @@ impl LineIndex {
     ///
     /// The error opening the file.
     pub fn build_with(path: &Path, len: u64, stride: u64, chunk: usize) -> io::Result<Self> {
-        let file = File::open(path)?;
+        Self::spawn(File::open(path)?, len, stride, chunk)
+    }
+
+    /// [`LineIndex::build`] on an already open file (the one the viewer shows).
+    pub(crate) fn build_on(file: File, len: u64) -> io::Result<Self> {
+        Self::spawn(file, len, DEFAULT_STRIDE, INDEX_CHUNK)
+    }
+
+    /// Start the index thread over `file`.
+    fn spawn(file: File, len: u64, stride: u64, chunk: usize) -> io::Result<Self> {
         let shared = Arc::new(Shared::default());
         shared
             .checkpoints
@@ -226,13 +239,26 @@ impl LineIndex {
                 Lookup::Pending
             });
         };
-        Ok(
-            match src.forward_newlines_exact(at, line - k * self.stride)? {
-                Some(off) => Lookup::Found(off),
-                None if self.is_done() => Lookup::BeyondEnd,
-                None => Lookup::Pending,
-            },
-        )
+        // A mark past the checkpoint but still before the line is closer.
+        let (mut at, mut before) = (at, k * self.stride);
+        {
+            let marks = self
+                .shared
+                .marks
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner);
+            let i = marks.partition_point(|&(_, n)| n < line);
+            if let Some(&(off, n)) = i.checked_sub(1).and_then(|i| marks.get(i))
+                && off > at
+            {
+                (at, before) = (off, n);
+            }
+        }
+        Ok(match src.forward_newlines_exact(at, line - before)? {
+            Some(off) => Lookup::Found(off),
+            None if self.is_done() => Lookup::BeyondEnd,
+            None => Lookup::Pending,
+        })
     }
 
     /// The 0-based line number of the line starting at `offset`, once the
@@ -247,17 +273,33 @@ impl LineIndex {
         if !self.is_done() && self.scanned() < offset {
             return Ok(None);
         }
-        let (k, at) = {
+        let (at, before) = self.count_from(offset);
+        Ok(Some(before + src.count_newlines(at, offset)?))
+    }
+
+    /// Where counting newlines up to `offset` starts, and how many precede
+    /// that point: the nearer of the last line checkpoint and the last chunk
+    /// mark at or before `offset`.
+    fn count_from(&self, offset: u64) -> (u64, u64) {
+        let checkpoint = {
             let cps = self
                 .shared
                 .checkpoints
                 .lock()
                 .unwrap_or_else(PoisonError::into_inner);
-            // Last checkpoint at or before `offset`.
             let k = cps.partition_point(|&c| c <= offset).saturating_sub(1);
-            (k as u64, cps.get(k).copied().unwrap_or(0))
+            (cps.get(k).copied().unwrap_or(0), k as u64 * self.stride)
         };
-        Ok(Some(k * self.stride + src.count_newlines(at, offset)?))
+        let marks = self
+            .shared
+            .marks
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        let i = marks.partition_point(|&(off, _)| off <= offset);
+        match i.checked_sub(1).and_then(|i| marks.get(i)) {
+            Some(&mark) if mark.0 > checkpoint.0 => mark,
+            _ => checkpoint,
+        }
     }
 }
 
@@ -312,6 +354,11 @@ fn run(file: &File, len: u64, stride: u64, chunk: usize, shared: &Shared) {
         // the last line (see `total_lines`).
         last = buf.get(got - 1).copied();
         pos += got as u64;
+        shared
+            .marks
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .push((pos, lines));
         shared.newlines.store(lines, Ordering::Release);
         shared.scanned.store(pos, Ordering::Release);
     }
@@ -398,6 +445,26 @@ mod tests {
         shared.done.store(true, Ordering::Release);
         assert_eq!(idx.line_start(&src, 1).unwrap(), Lookup::BeyondEnd);
         assert_eq!(idx.line_start(&src, 2).unwrap(), Lookup::BeyondEnd);
+        std::fs::remove_file(path).unwrap();
+    }
+
+    /// T968: on a file with almost no newlines, a line number is counted from
+    /// at most one chunk back, not from the last line checkpoint.
+    #[test]
+    fn counting_on_a_one_line_file_starts_within_a_chunk() {
+        let mut bytes = vec![b'x'; 100_000];
+        bytes[90_000] = b'\n';
+        let path = temp_file(&bytes);
+        let src = Source::open(&path).unwrap();
+        let mut idx = LineIndex::build_with(&path, src.len(), 1024, 4096).unwrap();
+        idx.wait();
+        for offset in [0, 4095, 50_000, 90_001, 100_000] {
+            let (at, _) = idx.count_from(offset);
+            assert!(at <= offset && offset - at <= 4096, "{offset}: from {at}");
+        }
+        assert_eq!(idx.line_of(&src, 90_001).unwrap(), Some(1));
+        assert_eq!(idx.line_of(&src, 50_000).unwrap(), Some(0));
+        assert_eq!(idx.line_start(&src, 1).unwrap(), Lookup::Found(90_001));
         std::fs::remove_file(path).unwrap();
     }
 
