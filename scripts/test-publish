@@ -1,0 +1,127 @@
+#!/bin/sh
+# Tests for scripts/publish (T971).
+#
+#     scripts/test-publish
+#
+# No network, no build, no real key. A throwaway repository holds the script, a
+# stub scripts/attest (and, for one case, the real one) and a stub `cargo` that
+# records where it ran and what it was given. HOME and the git config are
+# pointed away; nothing outside a temp directory is touched.
+set -u
+
+src=$(cd "$(dirname "$0")" && pwd)
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+export HOME="$work/home"
+export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
+unset GIT_DIR GIT_WORK_TREE VIX_ALLOWED_SIGNERS
+mkdir -p "$HOME" "$work/bin" "$work/elsewhere"
+
+fails=0
+checks=0
+ok() {
+	checks=$((checks + 1))
+	echo "  ok   $1"
+}
+bad() {
+	checks=$((checks + 1))
+	fails=$((fails + 1))
+	echo "  FAIL $1"
+	sed 's/^/       /' "$work/out"
+}
+
+cat >"$work/bin/cargo" <<'E'
+#!/bin/sh
+echo "$(pwd -P)|$*" >>"$STUB_CARGO"
+E
+chmod +x "$work/bin/cargo"
+export PATH="$work/bin:$PATH" STUB_CARGO="$work/cargo.log" STUB_ATTEST="$work/attest.log" STUB_FAIL="$work/FAIL"
+
+repo="$work/repo"
+git init -q -b main "$repo" || exit 1
+cd "$repo" || exit 1
+git config user.email t@example.com
+git config user.name Tester
+git config commit.gpgsign false
+mkdir -p scripts sub
+cp "$src/publish" scripts/publish
+cat >scripts/attest <<'E'
+#!/bin/sh
+echo "$*" >>"$STUB_ATTEST"
+[ ! -e "$STUB_FAIL" ]
+E
+echo one >sub/file
+git add -A
+git commit -q -m one
+root=$(pwd -P)
+head=$(git rev-parse HEAD)
+
+run() {
+	: >"$STUB_CARGO"
+	: >"$STUB_ATTEST"
+	sh "$repo/scripts/publish" "$@" >"$work/out" 2>&1
+}
+# published NAME DIR ARGS: cargo ran once, there, with exactly these.
+published() {
+	if [ "$(cat "$STUB_CARGO")" = "$2|$3" ]; then ok "$1"; else bad "$1"; fi
+}
+# refused NAME MESSAGE ARGS...: a failure that says why, and no cargo.
+refused() {
+	name=$1
+	message=$2
+	shift 2
+	if run "$@"; then
+		bad "$name (unexpectedly passed)"
+	elif [ -s "$STUB_CARGO" ]; then
+		bad "$name (cargo ran)"
+	elif grep -q -- "$message" "$work/out"; then
+		ok "$name"
+	else
+		bad "$name (no '$message')"
+	fi
+}
+
+echo "publishing with evidence"
+if run -p vix-a --package vix-b --package=vix-c --locked; then ok "a verified, clean commit publishes"; else bad "a verified, clean commit publishes"; fi
+published "cargo gets the arguments unchanged" "$root" "publish -p vix-a --package vix-b --package=vix-c --locked"
+if [ "$(cat "$STUB_ATTEST")" = "--verify --release $head" ]; then ok "release evidence is required for HEAD"; else bad "release evidence is required for HEAD"; fi
+cd sub || exit 1
+run --dry-run -p vix-a
+published "from a subdirectory, cargo runs there" "$root/sub" "publish --dry-run -p vix-a"
+cd "$repo" || exit 1
+
+echo "refusals"
+: >"$STUB_FAIL"
+refused "no release-qualifying evidence" "no release-qualifying evidence" -p vix-a
+rm "$STUB_FAIL"
+echo two >>sub/file
+refused "a modified file" "not clean" -p vix-a
+git checkout -q -- sub/file
+: >untracked
+refused "an untracked file" "not clean" -p vix-a
+rm untracked
+for flag in --allow-dirty --no-verify --manifest-path=x/Cargo.toml --config=x -Zunstable-options stray; do
+	refused "$flag" "not accepted" -p vix-a "$flag"
+done
+refused "-p without a name" "needs a crate name" -p
+refused "-p followed by a flag" "needs a crate name" -p --allow-dirty
+cd "$work/elsewhere" || exit 1
+refused "run from outside the checkout" "inside" -p vix-a
+git init -q . || exit 1
+refused "run from another repository" "inside" -p vix-a
+cd "$repo" || exit 1
+
+echo "with the real scripts/attest"
+cp "$src/attest" scripts/attest
+cp "$src/publish" scripts/check
+git add -A
+git commit -q -m two
+: >"$work/allowed"
+export VIX_ALLOWED_SIGNERS="$work/allowed"
+refused "a commit nobody attested" "no gate attestation" -p vix-a
+
+if [ "$fails" -gt 0 ]; then
+	echo "test-publish: $fails of $checks check(s) failed"
+	exit 1
+fi
+echo "test-publish: all $checks checks passed"

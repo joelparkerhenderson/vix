@@ -121,7 +121,8 @@ it is merged.
    `scripts/release-local` is the local alternative, described on the same
    page.
 4. Publish the crates to crates.io, in dependency order, with
-   `cargo publish -p <crate>` for each (`AI_STATEMENT.md` §4–§5). The
+   `scripts/publish -p <crate>` for each (`AI_STATEMENT.md` §3–§5; run
+   `scripts/attest` on the commit first). The
    crates hold the fixed source, so their publication is part of the
    disclosure: it happens now, not before the merge.
 

@@ -1,0 +1,47 @@
+#!/bin/sh
+# `cargo publish`, only for a commit with release-qualifying gate evidence
+# (T971; spec/local-ci, "Publishing a crate").
+#
+#     scripts/publish [-p CRATE]... [--workspace] [--dry-run] [--locked]
+#
+# Run it inside this checkout, from the directory `cargo publish` would run in
+# (gui/ for the GUI crates). It refuses unless the working tree is clean and
+# `scripts/attest --verify --release HEAD` passes: a signed record that every
+# release check ran and none was skipped (`scripts/attest` makes it). Other
+# cargo flags are refused, so none can publish something else than what was
+# checked (--allow-dirty, --no-verify, --manifest-path, --config). It does not
+# check the forges' CI; AI_STATEMENT.md §3 asks for that too.
+set -eu
+
+die() {
+	echo "scripts/publish: $*" >&2
+	exit 1
+}
+
+name=0
+for arg in "$@"; do
+	if [ "$name" = 1 ]; then
+		case "$arg" in -*) die "-p needs a crate name, not '$arg'" ;; esac
+		name=0
+		continue
+	fi
+	case "$arg" in
+	-p | --package) name=1 ;;
+	--package=?* | --workspace | --dry-run | --locked) ;;
+	*) die "'$arg' is not accepted; only -p/--package, --workspace, --dry-run and --locked" ;;
+	esac
+done
+[ "$name" = 0 ] || die "-p needs a crate name"
+
+src=$(cd "$(dirname "$0")/.." && pwd -P)
+here=$(git rev-parse --show-toplevel 2>/dev/null) || here=
+[ -n "$here" ] && [ "$(cd "$here" && pwd -P)" = "$src" ] ||
+	die "run it inside $src, the checkout this script belongs to"
+
+[ -z "$(git status --porcelain)" ] ||
+	die "working tree is not clean; publish from a clean checkout of the attested commit"
+head=$(git rev-parse HEAD)
+sh "$src/scripts/attest" --verify --release "$head" ||
+	die "no release-qualifying evidence for $head; run scripts/attest first"
+
+exec cargo publish "$@"

@@ -482,6 +482,34 @@ record and another tree's record are all refused for a release.
 tool versions, and a missing `cargo-hack` or an old `cargo-semver-checks`
 recorded as `skipped` while the run still passes.
 
+## Publishing a crate (T971, implemented)
+
+A crates.io version can be yanked but never replaced, and `scripts/check`
+passes with checks skipped. So a crate is published only from a commit with
+release-qualifying evidence (above), with `scripts/publish`:
+
+```sh
+scripts/attest                      # once for the release commit
+scripts/publish -p <crate>          # for each crate, in dependency order
+```
+
+It runs `cargo publish` with the same arguments, in the directory it was
+called from, only when that directory is inside the script's own checkout, the
+working tree is clean (untracked files count) and
+`scripts/attest --verify --release HEAD` passes. It accepts `-p`/`--package`,
+`--workspace`, `--dry-run` and `--locked` and refuses everything else, so
+`--allow-dirty`, `--no-verify`, `--manifest-path` and `--config` cannot
+publish something other than what was checked.
+
+Limits: nothing stops `cargo publish` run directly; the script does not check
+the forges' CI, which `AI_STATEMENT.md` §3 also asks for; and the evidence is
+only as wide as `scripts/check`, which does not build or test the separate
+`gui/` workspace.
+
+`scripts/test-publish` (no network, no build; part of the `push` tier) checks
+this with a stub `cargo` and, for the missing record, the real
+`scripts/attest`.
+
 ## One entrypoint (option 8, T767, implemented)
 
 `scripts/ci <job>` is the only place a CI job's commands are written; the GitHub,

@@ -246,7 +246,7 @@ does and exists on GitHub only; GitLab and Codeberg can call the same job.
   `test-secret-scan-history`, `test-identifier-scan`, `test-ci`, `test-check-linux`,
   `test-check-alpine`, `test-build-linux-packages`,
   `test-build-package-repos`, `test-release-local`, `test-verify-release`,
-  `test-desktop-apps`, `test-clean-room`, `test-check-groups`,
+  `test-desktop-apps`, `test-clean-room`, `test-check-groups`, `test-publish`,
   `test-flaky-hunt`, `test-test-impact`, `test-bench-editors`,
   `test-bench-compare`, `test-bench-budgets`, `test-network-capture`; the
   bench ones run the benchmark harnesses on fixture programs and the budget
@@ -352,7 +352,9 @@ already list the same dependencies.
 Who's authorized to do what here is governed by
 [`AI_STATEMENT.md`](../../AI_STATEMENT.md), not by this file: an AI agent may
 publish a crate to crates.io, and may judge on its own that a specific
-release is ready to do that for, without asking first. Pushing the version
+release is ready to do that for, without asking first; it publishes through
+`scripts/publish`, which refuses a commit without release-qualifying evidence
+([`spec/local-ci`](../local-ci/index.md), "Publishing a crate"). Pushing the version
 tag that triggers the pipeline above — and so the GitHub Release, the
 installers, and the Homebrew tap push — is not covered by either grant and
 still gets confirmed first.
