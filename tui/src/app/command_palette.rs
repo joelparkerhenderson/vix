@@ -221,6 +221,16 @@ impl App {
     /// text, when it is UTF-8: a plain prefix test on it is several times
     /// cheaper than `Path::strip_prefix`, which runs per file per keystroke.
     fn palette_rel<'a>(&self, path: &'a Path, root: Option<&str>) -> Cow<'a, str> {
+        let rel = self.palette_rel_native(path, root);
+        // Windows: subproject scopes and typed queries use `/` (T980).
+        if cfg!(windows) && rel.contains('\\') {
+            return Cow::Owned(rel.replace('\\', "/"));
+        }
+        rel
+    }
+
+    /// [`App::palette_rel`] with the platform's own separators.
+    fn palette_rel_native<'a>(&self, path: &'a Path, root: Option<&str>) -> Cow<'a, str> {
         let prefix = crate::editor::REMOTE_PATH_PREFIX;
         match path.to_str() {
             Some(s) => {

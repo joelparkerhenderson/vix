@@ -62,7 +62,7 @@ fn agent_app_with_session(dir: &Path, trusted: bool, session: PathBuf) -> (App, 
     settings.ai_agents = vec![fake_agent_command(&log)];
     if trusted {
         let mut s = vix_session::Session::default();
-        let key = dir.canonicalize().unwrap_or_else(|_| dir.to_path_buf());
+        let key = dunce::canonicalize(dir).unwrap_or_else(|_| dir.to_path_buf());
         s.set_scripts_trusted(&key.to_string_lossy(), Some(true));
         s.save_to(&session).unwrap();
     }

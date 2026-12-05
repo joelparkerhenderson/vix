@@ -432,7 +432,7 @@ mod l1_worktree_tests {
         );
 
         // confirm_remove_selected_worktree when idx != 0 and current == true (L355-356)
-        let canon_root = dir.canonicalize().unwrap_or_else(|_| dir.clone());
+        let canon_root = dunce::canonicalize(&dir).unwrap_or_else(|_| dir.clone());
         app.root.clone_from(&canon_root);
         app.chooser = Some(crate::app::chooser::Chooser::Worktree(WorktreeChooser {
             worktrees: vec![

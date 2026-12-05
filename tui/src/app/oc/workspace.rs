@@ -407,6 +407,7 @@ mod tests {
     /// Reopen in Dev Container refuses without a configuration, with unsaved
     /// buffers, over another remote, or while connecting; otherwise it asks
     /// first.
+    #[cfg_attr(not(unix), ignore = "an ssh target cannot spell a Windows path")]
     #[test]
     fn reopen_in_dev_container_checks_before_asking() {
         let mut a = app_at(&temp("r3-dc-none")).with_devcontainer_cli("/nonexistent/devcontainer");

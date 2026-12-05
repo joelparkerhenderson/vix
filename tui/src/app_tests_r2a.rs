@@ -491,7 +491,7 @@ fn tmp(name: &str) -> PathBuf {
         vix_fileops::user_dirs::temp_dir().join(format!("vix-r2a-{}-{name}", std::process::id()));
     let _ = std::fs::remove_dir_all(&d);
     std::fs::create_dir_all(&d).unwrap();
-    d.canonicalize().unwrap()
+    dunce::canonicalize(&d).unwrap()
 }
 
 fn app_in(dir: &Path) -> App {
@@ -1028,7 +1028,8 @@ fn request_document_symbols_without_a_server_reports_inactive() {
 fn root_relative_strips_the_root_even_through_a_symlinked_prefix() {
     let dir = tmp("relroot");
     let a = app_in(&dir);
-    assert_eq!(a.root_relative(&dir.join("x/y.rs")), "x/y.rs");
+    let want = Path::new("x").join("y.rs");
+    assert_eq!(a.root_relative(&dir.join("x/y.rs")), want.to_string_lossy());
     let other = PathBuf::from("/definitely/elsewhere/z.rs");
     assert_eq!(a.root_relative(&other), "/definitely/elsewhere/z.rs");
     let _ = std::fs::remove_dir_all(&dir);
@@ -4675,11 +4676,16 @@ fn workspace_open_refuses_a_root_folder_and_skips_files_outside_its_folders() {
     );
     assert_eq!(a.root, dir, "the root did not move");
 
-    let ws = format!(
-        "folders = [\"{}\"]\nfiles = [\"{}\", \"/etc/hosts\"]\n",
-        dir.display(),
-        dir.join("in.txt").display()
-    );
+    // Serialized, so a Windows path's `\` is escaped.
+    let ws = crate::workspace::Workspace {
+        folders: vec![dir.to_string_lossy().into_owned()],
+        files: vec![
+            dir.join("in.txt").to_string_lossy().into_owned(),
+            "/etc/hosts".into(),
+        ],
+    }
+    .to_toml()
+    .unwrap();
     std::fs::write(dir.join("ok.vix-workspace"), ws).unwrap();
     a.workspace_open(&dir.join("ok.vix-workspace").to_string_lossy());
     assert!(a.editor.tabs.iter().any(|t| t.text() == "inside"));

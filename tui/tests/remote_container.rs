@@ -90,9 +90,9 @@ fn containers_open_from_the_dialog_and_from_a_dev_container() {
     let inside = scratch.join("inside");
     std::fs::create_dir_all(proj.join(".devcontainer")).unwrap();
     std::fs::create_dir_all(&inside).unwrap();
-    let scratch = scratch.canonicalize().unwrap();
-    let proj = proj.canonicalize().unwrap();
-    let inside = inside.canonicalize().unwrap();
+    let scratch = dunce::canonicalize(&scratch).unwrap();
+    let proj = dunce::canonicalize(&proj).unwrap();
+    let inside = dunce::canonicalize(&inside).unwrap();
     std::fs::write(inside.join("a.txt"), "inside\n").unwrap();
     std::fs::write(
         proj.join(".devcontainer/devcontainer.json"),
@@ -247,9 +247,9 @@ fn an_ssh_workspace_reopens_in_its_hosts_dev_container() {
     let inside = scratch.join("inside");
     std::fs::create_dir_all(proj.join(".devcontainer")).unwrap();
     std::fs::create_dir_all(&inside).unwrap();
-    let scratch = scratch.canonicalize().unwrap();
-    let proj = proj.canonicalize().unwrap();
-    let inside = inside.canonicalize().unwrap();
+    let scratch = dunce::canonicalize(&scratch).unwrap();
+    let proj = dunce::canonicalize(&proj).unwrap();
+    let inside = dunce::canonicalize(&inside).unwrap();
     std::fs::write(inside.join("a.txt"), "inside\n").unwrap();
     std::fs::write(
         proj.join(".devcontainer/devcontainer.json"),

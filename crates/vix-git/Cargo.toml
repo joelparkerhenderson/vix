@@ -20,6 +20,7 @@ vix-civil-date = { workspace = true }
 vix-list-state = { workspace = true }
 
 [dev-dependencies]
+dunce = { workspace = true }
 # Test scratch directories under the per-process isolated root (spec/test).
 vix-fileops = { workspace = true, features = ["isolated-user-dirs"] }
 

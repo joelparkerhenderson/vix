@@ -218,7 +218,9 @@ mod tests {
             r#"{"argv": ["e"], "language": "python"}"#,
         );
         // JUPYTER_PATH-style search path: its `kernels` subdirectory is read.
-        let mut penv = PathEnv::empty(Os::Unix);
+        // The platform's own rules, since the paths here are real ones.
+        let os = if cfg!(windows) { Os::Windows } else { Os::Unix };
+        let mut penv = PathEnv::empty(os);
         penv.jupyter_path = Some(root.to_string_lossy().into_owned());
         let specs = kernelspecs(&penv);
         assert!(specs.iter().any(|s| s.name == "viaenv"));

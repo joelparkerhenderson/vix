@@ -34,6 +34,7 @@ vix-textops = { workspace = true }
 vix-theme = { workspace = true }
 
 [dev-dependencies]
+dunce = { workspace = true }
 image = { workspace = true }
 # Test scratch directories live in the per-process isolated root and go away
 # with it (crates/vix-fileops user_dirs::temp_dir).

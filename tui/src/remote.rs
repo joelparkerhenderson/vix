@@ -262,6 +262,7 @@ mod tests {
     }
 
     #[cfg(feature = "tasks")]
+    #[cfg_attr(not(unix), ignore = "an ssh target cannot spell a Windows path")]
     #[test]
     fn connect_cli_with_and_resolve_connected_cover_dir_file_and_error() {
         use crate::authority::ssh::AgentStatus;
@@ -282,7 +283,7 @@ mod tests {
             ))
         })
         .unwrap();
-        assert_eq!(root, std::fs::canonicalize(&dir).unwrap());
+        assert_eq!(root, dunce::canonicalize(&dir).unwrap());
         assert_eq!(f, None);
         assert_eq!(note, None);
 
@@ -294,7 +295,7 @@ mod tests {
             ))
         })
         .unwrap();
-        let canon_file = std::fs::canonicalize(&file).unwrap();
+        let canon_file = dunce::canonicalize(&file).unwrap();
         assert_eq!(root, canon_file.parent().unwrap());
         assert_eq!(f, Some(canon_file));
 

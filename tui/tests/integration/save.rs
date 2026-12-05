@@ -374,7 +374,7 @@ fn arm(fault: fileops::fault::SaveFault) -> fileops::fault::Injected {
 /// The record a failed in-place save of `file` left in the (test-isolated)
 /// recovery directory, moved into `into` as a restart would find it.
 fn take_record(file: &Path, into: &Path) -> PathBuf {
-    let want = fs::canonicalize(file).unwrap();
+    let want = dunce::canonicalize(file).unwrap();
     let rec = fileops::pending_recoveries(&fileops::recovery_dir().unwrap())
         .into_iter()
         .find(|r| r.original == want)
@@ -439,7 +439,7 @@ fn an_in_place_save_without_a_recovery_copy_leaves_the_file_alone() {
     drop(rename);
     assert_eq!(fs::read_to_string(&file).unwrap(), "new\n");
     assert!(!app.editor.active_tab().unwrap().dirty);
-    let want = fs::canonicalize(&file).unwrap();
+    let want = dunce::canonicalize(&file).unwrap();
     assert!(
         fileops::pending_recoveries(&fileops::recovery_dir().unwrap())
             .iter()

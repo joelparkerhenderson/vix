@@ -134,7 +134,7 @@ fn app_with_file(lines: usize) -> App {
         .join(format!("vix-bench-render-{lines}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
-    let dir: PathBuf = std::fs::canonicalize(&dir).unwrap();
+    let dir: PathBuf = dunce::canonicalize(&dir).unwrap();
     let file = dir.join("main.rs");
     std::fs::write(&file, source(lines)).unwrap();
     let mut app = App::new(dir, Settings::default());

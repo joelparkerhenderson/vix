@@ -20,7 +20,8 @@ fn lsp_range(line: u32, from: u32, to: u32) -> serde_json::Value {
 
 /// The file link's target inside workspace `dir`.
 fn link_target(dir: &std::path::Path) -> String {
-    format!("file://{}#L3", dir.join("r4-target.txt").display())
+    let uri = vix_lsp_core::uri::file_uri_native(&dir.join("r4-target.txt"));
+    format!("{uri}#L3")
 }
 
 /// A file buffer with a color on line 0 and two links on line 2.

@@ -2004,6 +2004,7 @@ mod tests {
 
     /// T865: a legacy record is trusted only when its path is unambiguous;
     /// otherwise `restore` refuses and `restore_to` takes a chosen file.
+    #[cfg_attr(not(unix), ignore = "needs a newline in a file name")]
     #[test]
     fn legacy_records_restore_only_when_their_file_is_established() {
         let dir = fs::canonicalize(scratch("legacy")).unwrap();

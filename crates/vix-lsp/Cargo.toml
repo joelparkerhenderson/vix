@@ -13,6 +13,7 @@ default = ["process"]
 process = ["dep:vix-project-env", "vix-authority/process"]
 
 [dependencies]
+dunce = { workspace = true }
 serde_json = { workspace = true }
 vix-authority = { workspace = true }
 vix-lsp-core = { workspace = true }

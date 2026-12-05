@@ -968,13 +968,13 @@ impl App {
     /// The open tab showing `path`, matched as written or by real path (a tab
     /// may hold the canonical spelling of a path the agent got from the root).
     fn acp_tab_index(&self, path: &std::path::Path) -> Option<usize> {
-        let real = path.canonicalize().ok();
+        let real = dunce::canonicalize(path).ok();
         self.editor.tabs.iter().position(|t| {
             t.path.as_deref().is_some_and(|tp| {
                 tp == path
                     || real
                         .as_deref()
-                        .is_some_and(|r| tp.canonicalize().is_ok_and(|c| c == r))
+                        .is_some_and(|r| dunce::canonicalize(tp).is_ok_and(|c| c == r))
             })
         })
     }
@@ -1145,7 +1145,7 @@ fn displayable(event: Event) -> Event {
 fn acp_path_is_secret(root: &std::path::Path, path: &std::path::Path) -> bool {
     use vix_mcp_server::workspace::is_secret;
     let named = path.strip_prefix(root).is_ok_and(is_secret);
-    let real = match (root.canonicalize(), path.canonicalize()) {
+    let real = match (dunce::canonicalize(root), dunce::canonicalize(path)) {
         (Ok(root), Ok(path)) => path.strip_prefix(&root).is_ok_and(is_secret),
         _ => false,
     };
@@ -1236,7 +1236,7 @@ mod tests {
             .join(format!("vix-r2c-acp-{tag}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
-        let dir = dir.canonicalize().unwrap();
+        let dir = dunce::canonicalize(&dir).unwrap();
         let mut settings = Settings::default();
         settings.ai_agents = agents.iter().map(ToString::to_string).collect();
         let session = dir.join("session.toml");

@@ -176,7 +176,7 @@ impl App {
 
     /// The index of the tab holding `path`, if one does.
     fn tab_for_path(&self, path: &Path) -> Option<usize> {
-        let canonical = path.canonicalize().ok();
+        let canonical = dunce::canonicalize(path).ok();
         self.editor.tabs.iter().position(|t| {
             t.path
                 .as_deref()

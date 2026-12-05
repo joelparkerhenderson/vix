@@ -18,7 +18,7 @@ fn project(tag: &str, trusted: bool) -> std::io::Result<(App, PathBuf)> {
     let _ = std::fs::remove_dir_all(&root);
     let bin_dir = root.join("node_modules").join(".bin");
     std::fs::create_dir_all(&bin_dir)?;
-    let root = root.canonicalize()?;
+    let root = dunce::canonicalize(&root)?;
     let bin = root.join("node_modules").join(".bin").join("prettier");
     script::write(&bin, "#!/bin/sh\necho '// FAKE-PRETTIER'\ncat\n")?;
     std::fs::write(root.join("a.ts"), "let a=1\n")?;

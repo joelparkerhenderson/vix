@@ -6330,6 +6330,7 @@ dependencies = [
 name = "vix-authority"
 version = "3.1.0"
 dependencies = [
+ "dunce",
  "ignore",
  "proptest",
  "sha2 0.11.3",
@@ -6704,6 +6705,7 @@ name = "vix-editor"
 version = "3.1.0"
 dependencies = [
  "bitflags 2.13.2",
+ "dunce",
  "image",
  "proptest",
  "ratatui",
@@ -6798,6 +6800,7 @@ dependencies = [
 name = "vix-file-browser-panel"
 version = "3.1.0"
 dependencies = [
+ "dunce",
  "vix-authority",
  "vix-list-state",
  "vix-palette",
@@ -6853,6 +6856,7 @@ dependencies = [
 name = "vix-git"
 version = "3.1.0"
 dependencies = [
+ "dunce",
  "similar 3.2.1",
  "vix-authority",
  "vix-civil-date",
@@ -7054,6 +7058,7 @@ version = "3.1.0"
 name = "vix-lsp"
 version = "3.1.0"
 dependencies = [
+ "dunce",
  "serde_json",
  "vix-authority",
  "vix-fileops",
@@ -7455,6 +7460,7 @@ dependencies = [
  "confy",
  "criterion",
  "crossterm",
+ "dunce",
  "getrandom 0.4.3",
  "image",
  "include_dir",

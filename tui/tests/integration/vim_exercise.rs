@@ -25,7 +25,7 @@ fn copy_of_the_exercise() -> PathBuf {
     let dir = unique_dir("t844-vim-exercise");
     let _ = fs::remove_dir_all(&dir);
     fs::create_dir_all(dir.join("src")).unwrap();
-    let dir = dir.canonicalize().unwrap();
+    let dir = dunce::canonicalize(&dir).unwrap();
     // Written, not `fs::copy`d: a copy may keep the source's modification
     // time, and `cargo` would then reuse a build of an earlier run's fixed
     // copy from a shared target directory.

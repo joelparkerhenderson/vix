@@ -195,7 +195,7 @@ impl Fx {
             return None;
         }
         // Canonical, as the tabs record their paths.
-        let root = unique_dir("t819-workspace-edit").canonicalize().unwrap();
+        let root = dunce::canonicalize(unique_dir("t819-workspace-edit")).unwrap();
         let mock = root.join("mock_edit.py");
         fs::write(&mock, MOCK_EDIT_SERVER).unwrap();
         let replies = root.join("replies.jsonl");

@@ -155,7 +155,7 @@ fn scratch(tag: &str) -> PathBuf {
         vix_fileops::user_dirs::temp_dir().join(format!("vix-t716-{tag}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
-    dir.canonicalize().unwrap()
+    dunce::canonicalize(&dir).unwrap()
 }
 
 /// The project tree every test works on, under `proj` (a real directory).

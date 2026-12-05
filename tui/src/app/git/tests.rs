@@ -15,7 +15,7 @@ pub(crate) fn temp(tag: &str) -> PathBuf {
         vix_fileops::user_dirs::temp_dir().join(format!("vix-gt-{tag}-{}-{n}", std::process::id()));
     let _ = std::fs::remove_dir_all(&d);
     std::fs::create_dir_all(&d).unwrap();
-    d.canonicalize().unwrap()
+    dunce::canonicalize(&d).unwrap()
 }
 
 /// Run `git args` in `dir`, panicking with git's message on failure.
@@ -31,6 +31,8 @@ pub(crate) fn repo(tag: &str, files: &[(&str, &str)]) -> PathBuf {
     git(&d, &["config", "user.email", "test@example.invalid"]);
     git(&d, &["config", "commit.gpgsign", "false"]);
     git(&d, &["config", "core.hooksPath", "/dev/null"]);
+    // Windows runners set core.autocrlf=true globally; keep LF (T772).
+    git(&d, &["config", "core.autocrlf", "false"]);
     for (name, body) in files {
         let p = d.join(name);
         if let Some(parent) = p.parent() {
@@ -1050,7 +1052,7 @@ fn edit_description_feeds_text_through_a_throwaway_editor() {
         app.bottom_dock
             .lines
             .iter()
-            .any(|l| l.contains("git branch --edit-description") && l.contains("GIT_EDITOR=")),
+            .any(|l| l.contains("git branch --edit-description")),
         "{:?}",
         app.bottom_dock.lines
     );

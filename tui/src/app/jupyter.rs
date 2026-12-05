@@ -630,7 +630,7 @@ impl App {
             Some(dirs) => dirs.clone(),
             None => kernelspec::kernel_dirs(&vix_jupyter::discover::path_env()),
         };
-        let canonical = |p: &Path| std::fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf());
+        let canonical = |p: &Path| dunce::canonicalize(p).unwrap_or_else(|_| p.to_path_buf());
         let dirs = dirs.iter().map(|d| canonical(d)).collect();
         let root = canonical(&self.root);
         vix_jupyter::discover::kernelspecs_in(&kernelspec::gate_project_dirs(

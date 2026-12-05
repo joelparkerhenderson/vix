@@ -35,6 +35,8 @@ authors = ["Joel Parker Henderson <joel@joelparkerhenderson.com>"]
 ratatui = { version = "0.30", features = ["crossterm"] }
 crossterm = "0.29"
 bitflags = "2"
+# Canonical paths without the Windows `\\?\` prefix where that is safe (T978).
+dunce = "1"
 chardetng = "1"
 encoding_rs = "0.8"
 globset = "0.4"

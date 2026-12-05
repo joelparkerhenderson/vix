@@ -378,6 +378,7 @@ impl Plan {
     /// rest of its stage nor the next stage runs (T817).
     #[must_use]
     pub fn shell_command(&self, shell: Shell) -> String {
+        let several = self.stages.iter().filter(|s| !s.is_empty()).count() > 1;
         let stages: Vec<String> = self
             .stages
             .iter()
@@ -385,6 +386,9 @@ impl Plan {
             .map(|stage| {
                 let cmds: Vec<String> = stage.iter().map(|s| s.shell_command(shell)).collect();
                 match (shell, cmds.len()) {
+                    // A command holding `||` or `&` of its own must not take
+                    // the next stage with it.
+                    (Shell::Cmd, 1) if several => format!("({})", cmds.concat()),
                     (_, 1) => cmds.concat(),
                     (Shell::Posix, _) => {
                         // Each child's pid is kept so `wait <pid>` yields its own
@@ -412,12 +416,14 @@ impl Plan {
                             waits.join(" ")
                         )
                     }
+                    // The outer pair matters: `cmd.exe` binds `&&` tighter than
+                    // `||`, so `a || x && b` would skip `b` when `a` succeeds (T979).
                     (Shell::Cmd, _) => stage
                         .iter()
                         .zip(&cmds)
                         .map(|(step, c)| {
                             format!(
-                                "({c}) || (echo vix: {} failed 1>&2 & exit 1)",
+                                "(({c}) || (echo vix: {} failed 1>&2 & exit 1))",
                                 cmd_echo_safe(&step.name)
                             )
                         })
@@ -505,7 +511,7 @@ mod tests {
         );
         assert!(sh.ends_with("[ \"$s\" -eq 0 ]; }"));
         let cmd = p.shell_command(Shell::Cmd);
-        assert!(cmd.starts_with("cargo build && (pushd \"services/api\" && set \"PORT=8080\" && cargo run -p api && popd) || (echo vix: api failed 1>&2 & exit 1) && (npm run dev) || (echo vix: web failed 1>&2 & exit 1)"), "{cmd}");
+        assert!(cmd.starts_with("(cargo build) && ((pushd \"services/api\" && set \"PORT=8080\" && cargo run -p api && popd) || (echo vix: api failed 1>&2 & exit 1)) && ((npm run dev) || (echo vix: web failed 1>&2 & exit 1))"), "{cmd}");
     }
 
     #[test]
@@ -524,7 +530,7 @@ mod tests {
         let p = plan(&c, &tasks, "ab").unwrap();
         assert_eq!(
             p.shell_command(Shell::Cmd),
-            "make lint && (A) || (echo vix: a failed 1>&2 & exit 1) && (B) || (echo vix: b failed 1>&2 & exit 1)"
+            "(make lint) && ((A) || (echo vix: a failed 1>&2 & exit 1)) && ((B) || (echo vix: b failed 1>&2 & exit 1))"
         );
     }
 
