@@ -21,7 +21,8 @@ Older config files wrote a boolean: `true` still loads as `"interval"` and
 on `"interval"`.
 
 Auto-save writes plainly (no format-on-save round trip). Untitled buffers,
-images, remote and read-only tabs are never auto-saved.
+images, remote and read-only tabs are never auto-saved. A line holding a caret
+keeps its trailing blanks (T966, [trim on save](../trim-on-save/index.md#the-buffer-matches-the-file-t966)).
 
 ## Focus events
 

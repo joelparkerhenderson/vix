@@ -820,6 +820,51 @@ impl Editor {
         self.reset_highlight_cache();
     }
 
+    /// The 0-based lines holding the cursor and any extra carets.
+    #[must_use]
+    pub fn caret_lines(&self) -> Vec<usize> {
+        std::iter::once(self.cursor)
+            .chain(self.carets.iter().map(|c| c.pos))
+            .map(|pos| self.code.char_to_line(pos.min(self.code.len_chars())))
+            .collect()
+    }
+
+    /// Delete the char `ranges` (in order, not overlapping) and append `suffix`,
+    /// as a single undo step. The cursor, selection, carets and scroll stay on
+    /// the same text. Does nothing when there is nothing to change.
+    pub fn delete_ranges_and_append(&mut self, ranges: &[(usize, usize)], suffix: &str) {
+        if ranges.is_empty() && suffix.is_empty() {
+            return;
+        }
+        // Where the char at `pos` lands once the ranges are gone.
+        let moved = |pos: usize| {
+            let gone = ranges.iter().fold(0usize, |n, &(start, end)| {
+                n.saturating_add(pos.min(end).saturating_sub(start))
+            });
+            pos.saturating_sub(gone)
+        };
+        self.code.tx();
+        self.code.set_state_before(self.cursor, self.selection);
+        for &(start, end) in ranges.iter().rev() {
+            self.code.remove(start, end);
+        }
+        if !suffix.is_empty() {
+            self.code.insert(self.code.len(), suffix);
+        }
+        self.cursor = moved(self.cursor);
+        self.selection = self
+            .selection
+            .map(|s| Selection::new(moved(s.start), moved(s.end)))
+            .filter(|s| !s.is_empty());
+        for caret in &mut self.carets {
+            caret.pos = moved(caret.pos);
+            caret.anchor = caret.anchor.map(moved);
+        }
+        self.code.set_state_after(self.cursor, self.selection);
+        self.code.commit();
+        self.reset_highlight_cache();
+    }
+
     /// Apply a batch of edits as a single undo step.
     pub fn apply_batch(&mut self, batch: &EditBatch) {
         self.code.tx();

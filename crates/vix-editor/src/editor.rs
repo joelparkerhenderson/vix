@@ -91,28 +91,48 @@ pub struct SaveOptions {
     pub ensure_final_newline: bool,
 }
 
-/// Strip trailing spaces and tabs from each line, preserving the line structure
-/// (including any final newline and any `\r` before a `\n`).
-fn trim_trailing_whitespace(text: &str) -> String {
-    let mut out = String::with_capacity(text.len());
-    for (i, line) in text.split('\n').enumerate() {
-        if i > 0 {
-            out.push('\n');
+/// What saving `text` with `opts` writes, and how it differs: the char ranges
+/// of the trailing spaces and tabs removed (in order, not overlapping) and
+/// whether a final newline is added. Line breaks, a CRLF line's `\r` included,
+/// are kept. Lines in `keep` (0-based) are left as they are.
+fn normalize_for_save(
+    text: &str,
+    opts: SaveOptions,
+    keep: &[usize],
+) -> (String, Vec<(usize, usize)>, bool) {
+    let mut data = String::with_capacity(text.len());
+    let mut removed = Vec::new();
+    if opts.trim_trailing_whitespace {
+        let mut at = 0usize;
+        for (i, line) in text.split('\n').enumerate() {
+            if i > 0 {
+                data.push('\n');
+                at = at.saturating_add(1);
+            }
+            let (body, cr) = line
+                .strip_suffix('\r')
+                .map_or((line, ""), |body| (body, "\r"));
+            let kept = if keep.contains(&i) {
+                body
+            } else {
+                body.trim_end_matches([' ', '\t'])
+            };
+            let end = at.saturating_add(body.chars().count());
+            if kept.len() < body.len() {
+                removed.push((at.saturating_add(kept.chars().count()), end));
+            }
+            data.push_str(kept);
+            data.push_str(cr);
+            at = end.saturating_add(cr.len());
         }
-        push_trimmed(&mut out, line);
+    } else {
+        data.push_str(text);
     }
-    out
-}
-
-/// Append `line` (split on `\n`) to `out` without its trailing spaces and
-/// tabs, keeping a CRLF line's `\r`: the blanks before the `\r` are the
-/// trailing ones.
-fn push_trimmed(out: &mut String, line: &str) {
-    let (body, cr) = line
-        .strip_suffix('\r')
-        .map_or((line, ""), |body| (body, "\r"));
-    out.push_str(body.trim_end_matches([' ', '\t']));
-    out.push_str(cr);
+    let newline = opts.ensure_final_newline && !data.is_empty() && !data.ends_with('\n');
+    if newline {
+        data.push('\n');
+    }
+    (data, removed, newline)
 }
 
 /// File extensions opened as images rather than text.
@@ -505,6 +525,10 @@ bitflags::bitflags! {
         /// captured on open, reload and save, and a save goes through
         /// `Authority::write_atomic_if_unchanged`. On for a remote workspace.
         const CHECK_CONFLICTS = 1 << 4;
+        /// The save under way was not asked for (auto-save): a line holding a
+        /// caret keeps its trailing blanks, which are still being typed
+        /// (T966). The host sets it around such a save.
+        const AUTOMATIC_SAVE = 1 << 5;
     }
 }
 
@@ -1270,13 +1294,12 @@ impl Editor {
                 "shared buffer: the host saves it",
             ));
         }
-        let mut data = self.tabs[idx].text();
-        if opts.trim_trailing_whitespace {
-            data = trim_trailing_whitespace(&data);
-        }
-        if opts.ensure_final_newline && !data.is_empty() && !data.ends_with('\n') {
-            data.push('\n');
-        }
+        let keep = if self.flags.contains(Flags::AUTOMATIC_SAVE) {
+            self.tabs[idx].editor.caret_lines()
+        } else {
+            Vec::new()
+        };
+        let (data, removed, newline) = normalize_for_save(&self.tabs[idx].text(), opts, &keep);
         // In the encoding the file was read in (T661). A character that
         // encoding can't hold fails the save, with the `Unmappable` inside the
         // `InvalidData` error, rather than writing a substitute.
@@ -1303,6 +1326,12 @@ impl Editor {
             }
             (_, Some(root)) => auth.write_atomic_within(root, path, &bytes)?,
         }
+        // The buffer becomes what was written (T966), as one undo step. Only
+        // after the write: a failed save changes nothing.
+        let suffix = if newline { "\n" } else { "" };
+        self.tabs[idx]
+            .editor
+            .delete_ranges_and_append(&removed, suffix);
         self.tabs[idx].dirty = false;
         self.tabs[idx].preview = false;
         self.tabs[idx].disk_stamp = self.stamp(path);
