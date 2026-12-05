@@ -550,7 +550,9 @@ fn escape_sweep(progress: &Path) {
     assert!(failures.is_empty(), "one Esc did not close: {failures:#?}");
     // Between the actions, the hand-opened list and the exceptions, every
     // overlay of the full build is checked from every pane.
-    if cfg!(feature = "full") {
+    // Off Unix the sandbox has no `git` and no fake container engine (both
+    // need a symlink or a shell script), so their overlays are never reached.
+    if cfg!(all(unix, feature = "full")) {
         let panes: std::collections::BTreeSet<String> =
             ESCAPE_FROM.iter().map(|f| format!("{f:?}")).collect();
         let unchecked: Vec<String> = App::overlay_names()

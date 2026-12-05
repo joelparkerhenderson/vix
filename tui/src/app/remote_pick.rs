@@ -202,7 +202,7 @@ mod tests {
             .join(format!("vix-remote-pick-{tag}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
-        dir.canonicalize().unwrap()
+        dunce::canonicalize(&dir).unwrap()
     }
 
     /// A fake program that logs its arguments and runs `body`.

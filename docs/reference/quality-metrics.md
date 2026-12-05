@@ -183,7 +183,7 @@ file of the crate, property tests included.
 | `vix-im-irc` | 3,300 | 400 | 69 | 7 | 0 |
 | `vix-im-panel` | 700 | 0 | 7 | 0 | 0 |
 | `vix-input` | 600 | 0 | 7 | 0 | 0 |
-| `vix-jupyter` | 1,800 | 1,600 | 51 | 0 | 0 |
+| `vix-jupyter` | 1,900 | 1,600 | 51 | 0 | 0 |
 | `vix-jupyter-core` | 4,500 | 1,100 | 109 | 5 | 0 |
 | `vix-jwt-tool` | 200 | 0 | 6 | 2 | 0 |
 | `vix-keybinding-editor-panel` | 400 | 0 | 6 | 0 | 0 |
@@ -241,7 +241,7 @@ file of the crate, property tests included.
 | `vix-theme-model` | 1,200 | 0 | 13 | 0 | 0 |
 | `vix-time-zone-model` | 2,700 | 0 | 4 | 0 | 0 |
 | `vix-todo-tree` | 500 | 0 | 8 | 0 | 0 |
-| `vix-tui` | 141,900 | 56,400 | 3,129 | 0 | 9 |
+| `vix-tui` | 142,000 | 56,400 | 3,129 | 0 | 9 |
 | `vix-tutor` | 500 | 0 | 14 | 0 | 0 |
 | `vix-undo-store` | 1,100 | 0 | 17 | 0 | 0 |
 | `vix-undo-tree-panel` | 500 | 0 | 7 | 0 | 0 |

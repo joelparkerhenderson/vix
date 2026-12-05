@@ -507,6 +507,13 @@ completed with success. No run, a running, failed or cancelled one, and an
 unreachable GitHub all refuse. So push the release commit first, as the head of
 its push (a commit in the middle of a push gets no run).
 
+**Full CI (T982).** A push run is slim: it skips the Windows and macOS builds,
+feature combinations, MSRV and more, so it can pass where a release would not.
+`scripts/publish` therefore also asks for the latest `workflow_dispatch` run of
+`ci.yml` on HEAD, and refuses unless it completed with success. Start one with
+`gh workflow run ci.yml --ref main` after the push run has finished
+(dispatching sooner cancels it).
+
 **A bare `cargo publish` (T975)** is refused: `.cargo/config.toml` gives
 crates.io a credential provider that fails, and `scripts/publish` replaces it,
 for its one run, with `cargo:token` (or `VIX_CARGO_CREDENTIAL_PROVIDER`). Cargo

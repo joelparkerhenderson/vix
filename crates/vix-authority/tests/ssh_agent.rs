@@ -220,7 +220,7 @@ fn an_installed_agent_takes_over_every_operation() {
     assert_eq!(names, ["a"]);
     assert_eq!(
         auth.canonicalize(&work.join("a/../a")).unwrap(),
-        std::fs::canonicalize(work.join("a")).unwrap()
+        dunce::canonicalize(work.join("a")).unwrap()
     );
     assert_eq!(
         auth.walk_files(&work, &vix_authority::WalkOptions::file_index(10))

@@ -369,7 +369,7 @@ fn import_workspace(tag: &str, trusted: Option<bool>) -> (App, PathBuf) {
     let session = isolated_session_path();
     if trusted.is_some() {
         let mut s = vix_session::Session::default();
-        let key = dir.canonicalize().unwrap_or_else(|_| dir.clone());
+        let key = dunce::canonicalize(&dir).unwrap_or_else(|_| dir.clone());
         s.set_scripts_trusted(&key.to_string_lossy(), trusted);
         s.save_to(&session).unwrap();
     }

@@ -307,19 +307,22 @@ fn commands_with_a_preset_type_targets_and_jobs() {
         cwd: Some("data".into()),
         env: BTreeMap::from([("K".into(), "v 1".into())]),
     };
-    let run = r.run_command("app", Path::new("/w/out/dev/app"), &launch, root, sh);
-    assert_eq!(
-        run,
-        "cmake --build out/dev --config RelWithDebInfo --target app -j 4 && \
-         cd /w/data && env 'K=v 1' /w/out/dev/app 'a b'"
-    );
-    let cmd = r.run_command("app", Path::new("C:/b/app.exe"), &launch, root, Shell::Cmd);
-    assert!(
-        cmd.contains("cd /d /w/data && set \"K=v 1\" && C:/b/app.exe \"a b\""),
-        "{cmd}"
-    );
-    let life = r.lifecycle(Some((Path::new("/w/out/dev/app"), &launch)), root, sh);
-    assert_eq!(life.run.as_deref(), Some(run.as_str()));
+    // The expected lines spell paths with `/`, as `Path::join` does on Unix.
+    if cfg!(unix) {
+        let run = r.run_command("app", Path::new("/w/out/dev/app"), &launch, root, sh);
+        assert_eq!(
+            run,
+            "cmake --build out/dev --config RelWithDebInfo --target app -j 4 && \
+             cd /w/data && env 'K=v 1' /w/out/dev/app 'a b'"
+        );
+        let cmd = r.run_command("app", Path::new("C:/b/app.exe"), &launch, root, Shell::Cmd);
+        assert!(
+            cmd.contains("cd /d /w/data && set \"K=v 1\" && C:/b/app.exe \"a b\""),
+            "{cmd}"
+        );
+        let life = r.lifecycle(Some((Path::new("/w/out/dev/app"), &launch)), root, sh);
+        assert_eq!(life.run.as_deref(), Some(run.as_str()));
+    }
     // A preset without binaryDir passes -B; a vanished preset is no preset.
     let no_dir = presets_from(Some(r#"{"configurePresets":[{"name":"p"}]}"#), None, root).unwrap();
     let s = CmakeSettings {

@@ -59,7 +59,7 @@ impl App {
                     .error(t!("msg.open_failed", error = e).to_string());
                 return;
             }
-            let dir = dir.canonicalize().unwrap_or(dir);
+            let dir = dunce::canonicalize(&dir).unwrap_or(dir);
             for chapter in vix_tutor::CHAPTERS {
                 let path = dir.join(chapter.filename());
                 if let Err(e) = std::fs::write(&path, chapter.body()) {

@@ -2184,7 +2184,7 @@ fn reopen_closed_tab_restores_the_last_closed_file() {
     app.run_action("file.reopen_closed");
     assert!(
         app.editor.tabs.iter().any(|t| t.path.as_deref()
-            == Some(dir.join("b.txt").canonicalize().unwrap().as_path())),
+            == Some(dunce::canonicalize(dir.join("b.txt")).unwrap().as_path())),
         "b.txt is reopened"
     );
     fs::remove_dir_all(&dir).ok();
@@ -2509,7 +2509,7 @@ fn clicking_a_dock_location_jumps_to_it() {
     let tab = app.editor.active_tab().unwrap();
     assert_eq!(
         tab.path.as_deref(),
-        Some(file.canonicalize().unwrap().as_path()),
+        Some(dunce::canonicalize(&file).unwrap().as_path()),
         "opened the file"
     );
     assert_eq!(tab.cursor_1based().0, 3, "jumped to line 3");
@@ -3208,7 +3208,7 @@ fn revert_hunk_restores_committed_text() {
     // Canonicalize so the workspace root and the file share a prefix even when
     // the temp dir lives under a symlink (e.g. macOS /var → /private/var); the
     // diff gutter and revert key the HEAD cache off that shared prefix.
-    let dir = dir.canonicalize().unwrap();
+    let dir = dunce::canonicalize(&dir).unwrap();
     init_git_repo(&dir, "Test");
     let run = |args: &[&str]| fixture_git(&dir, args);
     let file = dir.join("a.txt");
@@ -3236,7 +3236,7 @@ fn revert_hunk_restores_committed_text() {
 fn stage_hunk_stages_only_the_cursor_hunk() {
     let dir = unique_dir("stagehunk");
     fs::create_dir_all(&dir).unwrap();
-    let dir = dir.canonicalize().unwrap();
+    let dir = dunce::canonicalize(&dir).unwrap();
     init_git_repo(&dir, "Test");
     let run = |args: &[&str]| fixture_git(&dir, args);
     let file = dir.join("a.txt");
@@ -3265,7 +3265,7 @@ fn stage_hunk_stages_only_the_cursor_hunk() {
 fn unstage_hunk_removes_the_cursor_hunk_from_index() {
     let dir = unique_dir("unstagehunk");
     fs::create_dir_all(&dir).unwrap();
-    let dir = dir.canonicalize().unwrap();
+    let dir = dunce::canonicalize(&dir).unwrap();
     init_git_repo(&dir, "Test");
     let run = |args: &[&str]| fixture_git(&dir, args);
     let file = dir.join("a.txt");

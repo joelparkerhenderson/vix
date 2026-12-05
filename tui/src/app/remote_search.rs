@@ -1024,10 +1024,10 @@ mod tests {
         assert!(
             some.0
                 .iter()
-                .any(|r| r.0 == "d0/f1.rs" && r.3 == "Needle added")
+                .any(|r| r.0.replace('\\', "/") == "d0/f1.rs" && r.3 == "Needle added")
         );
         assert!(
-            !some.0.iter().any(|r| r.0 == "d0/f7.rs"),
+            !some.0.iter().any(|r| r.0.replace('\\', "/") == "d0/f7.rs"),
             "unsaved edit wins"
         );
         assert!(!some.0.iter().any(|r| r.0 == "big.txt"), "over 2 MB");
@@ -1059,7 +1059,7 @@ mod tests {
         // A path filter applies before either scan reads a file.
         let tool = super::buffers_query(ToolQuery::search("needle", false, false));
         let re = Regex::new(&tool.regex).unwrap();
-        let only = |rel: &str| rel.starts_with("d1/");
+        let only = |rel: &str| rel.replace('\\', "/").starts_with("d1/");
         let mut new = Vec::new();
         app.scan_index(&tool, Source::Buffers, &only, |l| {
             if re.is_match(l.text) {
@@ -1169,7 +1169,10 @@ mod tests {
         let (new, old) = both(&app, "needl");
         assert_eq!(new, old);
         for rel in ["d0/f2.rs", "d0/f3.rs"] {
-            assert!(new.0.iter().any(|r| r.0 == rel), "{rel} found again");
+            assert!(
+                new.0.iter().any(|r| r.0.replace('\\', "/") == rel),
+                "{rel} found again"
+            );
         }
         // The just-written file is inside the racy window: not remembered.
         // A stamp ahead of the scan keeps it there however long a loaded
@@ -1189,7 +1192,7 @@ mod tests {
         let quiet = dir.join("d0/f4.rs");
         let stamp = std::fs::metadata(&quiet).unwrap().modified().unwrap();
         let (new, _) = both(&app, "needle");
-        assert!(!new.0.iter().any(|r| r.0 == "d0/f4.rs"));
+        assert!(!new.0.iter().any(|r| r.0.replace('\\', "/") == "d0/f4.rs"));
         std::fs::write(&quiet, "plain needle\nanother\n").unwrap();
         let file = std::fs::OpenOptions::new()
             .write(true)
@@ -1197,12 +1200,15 @@ mod tests {
             .unwrap();
         file.set_modified(stamp).unwrap();
         let (new, old) = both(&app, "needle");
-        assert!(!new.0.iter().any(|r| r.0 == "d0/f4.rs"), "skipped");
-        assert!(old.0.iter().any(|r| r.0 == "d0/f4.rs"));
+        assert!(
+            !new.0.iter().any(|r| r.0.replace('\\', "/") == "d0/f4.rs"),
+            "skipped"
+        );
+        assert!(old.0.iter().any(|r| r.0.replace('\\', "/") == "d0/f4.rs"));
         // Another query that the memo does not cover reads it.
         let (new, old) = both(&app, "plain");
         assert_eq!(new, old);
-        assert!(new.0.iter().any(|r| r.0 == "d0/f4.rs"));
+        assert!(new.0.iter().any(|r| r.0.replace('\\', "/") == "d0/f4.rs"));
         let _ = std::fs::remove_dir_all(&dir);
     }
 

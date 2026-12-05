@@ -162,7 +162,7 @@ fn render_screen(app: &mut App, width: u16, height: u16) -> String {
     let buf = term.backend().buffer();
     let raw = app.root.display().to_string();
     let canonical =
-        fs::canonicalize(&app.root).map_or_else(|_| raw.clone(), |p| p.display().to_string());
+        dunce::canonicalize(&app.root).map_or_else(|_| raw.clone(), |p| p.display().to_string());
     (0..height)
         .map(|y| {
             let line = (0..width)
@@ -195,7 +195,7 @@ fn render_styles(app: &mut App, width: u16, height: u16) -> String {
     let buf = term.backend().buffer();
     let raw = app.root.display().to_string();
     let canonical =
-        fs::canonicalize(&app.root).map_or_else(|_| raw.clone(), |p| p.display().to_string());
+        dunce::canonicalize(&app.root).map_or_else(|_| raw.clone(), |p| p.display().to_string());
     let mut legend: Vec<String> = Vec::new();
     let mut grid: Vec<String> = Vec::new();
     for y in 0..height {

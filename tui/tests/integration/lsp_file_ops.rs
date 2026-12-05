@@ -57,7 +57,7 @@ fn explorer_delete_move_and_copy_reach_the_server() {
         .join(format!("vix-lsp-explorer-fileops-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&root);
     std::fs::create_dir_all(&root).unwrap();
-    let root = root.canonicalize().unwrap();
+    let root = dunce::canonicalize(&root).unwrap();
     let mock = root.join("mock_lsp.py");
     std::fs::write(&mock, MOCK).unwrap();
     let log: PathBuf = root.join("log.txt");

@@ -85,7 +85,7 @@ fn racy_repo(tag: &str, files: usize) -> Repo {
     let _ = fs::remove_dir_all(&base);
     let dir = base.join("repo");
     fs::create_dir_all(&dir).unwrap();
-    let dir = dir.canonicalize().unwrap();
+    let dir = dunce::canonicalize(&dir).unwrap();
     fixture_git(&dir, &["init", "-q", "-b", "main"]);
     for (k, v) in [
         ("user.name", "Vix Test"),

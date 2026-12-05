@@ -40,10 +40,13 @@ cat >"$work/bin/gh" <<'E'
 #!/bin/sh
 echo "$*" >>"$STUB_GH"
 [ ! -e "$STUB_GH_DIR/down" ] || exit 1
+event=
 while [ $# -gt 0 ]; do
 	[ "$1" != --workflow ] || workflow=$2
+	[ "$1" != --event ] || event=.$2
 	shift
 done
+workflow=$workflow$event
 if [ -e "$STUB_GH_DIR/$workflow" ]; then cat "$STUB_GH_DIR/$workflow"; else echo "completed success"; fi
 E
 chmod +x "$work/bin/cargo" "$work/bin/gh"
@@ -103,6 +106,7 @@ published "cargo gets the arguments unchanged" "$root" "publish -p vix-a --packa
 if [ "$(cat "$STUB_ATTEST")" = "--verify --release $head" ]; then ok "release evidence is required for HEAD"; else bad "release evidence is required for HEAD"; fi
 if [ "$(cat "$STUB_PROVIDER")" = cargo:token ]; then ok "the token guard is lifted for this run"; else bad "the token guard is lifted for this run"; fi
 if grep -q -- "--workflow ci.yml --commit $head" "$STUB_GH" && grep -q -- "--workflow security.yml --commit $head" "$STUB_GH"; then ok "CI and Security are asked about HEAD"; else bad "CI and Security are asked about HEAD"; fi
+if grep -q -- "--workflow ci.yml --commit $head --event workflow_dispatch" "$STUB_GH"; then ok "a full CI run is asked about HEAD"; else bad "a full CI run is asked about HEAD"; fi
 VIX_CARGO_CREDENTIAL_PROVIDER=cargo:macos-keychain run -p vix-a
 if [ "$(cat "$STUB_PROVIDER")" = cargo:macos-keychain ]; then ok "another credential provider can be named"; else bad "another credential provider can be named"; fi
 cd sub || exit 1
@@ -145,6 +149,11 @@ rm "$STUB_GH_DIR/ci.yml"
 echo "completed cancelled" >"$STUB_GH_DIR/security.yml"
 refused "cancelled Security" "security.yml is 'completed cancelled'" -p vix-a
 rm "$STUB_GH_DIR/security.yml"
+: >"$STUB_GH_DIR/ci.yml.workflow_dispatch"
+refused "a green push run but no full run" "full CI is 'not run'" -p vix-a
+echo "completed failure" >"$STUB_GH_DIR/ci.yml.workflow_dispatch"
+refused "a failed full run" "full CI is 'completed failure'" -p vix-a
+rm "$STUB_GH_DIR/ci.yml.workflow_dispatch"
 : >"$STUB_GH_DIR/down"
 refused "GitHub unreachable" "cannot ask GitHub" -p vix-a
 rm "$STUB_GH_DIR/down"

@@ -1729,7 +1729,9 @@ mod browser_tests {
         settle(&mut b);
         let msg = b.message.as_deref().unwrap();
         assert!(
-            ["such file", "directory"].iter().any(|s| msg.contains(s)),
+            ["such file", "directory", "cannot find"]
+                .iter()
+                .any(|s| msg.contains(s)),
             "{msg}"
         );
         // Re-opening preserves the remembered format; starting without a dialog is a no-op.
@@ -1903,7 +1905,9 @@ mod browser_tests {
         let rx = spawn(job).unwrap();
         let outcome = super::tests::drain_events(&rx).expect_err("must fail");
         assert!(
-            ["out.sql", "directory"].iter().any(|s| outcome.contains(s)),
+            ["out.sql", "directory", "cannot find"]
+                .iter()
+                .any(|s| outcome.contains(s)),
             "{outcome}"
         );
         let _ = std::fs::remove_dir_all(&dir);

@@ -733,7 +733,7 @@ fn tab_folds_an_org_headline_without_a_language_server() {
 
 #[test]
 fn agenda_file_list_add_remove_clear_and_lock_report_their_state() {
-    let dir = unique_dir("agenda-files").canonicalize().unwrap();
+    let dir = dunce::canonicalize(unique_dir("agenda-files")).unwrap();
     let file = dir.join("plan.org");
     fs::write(&file, "* Task\n").unwrap();
     let config = dir.join("config.toml");

@@ -282,7 +282,7 @@ fn clicking_a_worktree_in_list_mode_switches_the_workspace_to_it() {
     app.on_mouse(click(3, 1));
     assert!(app.chooser.worktree().is_none());
     assert_eq!(
-        app.root.canonicalize().unwrap(),
-        d.join("linked").canonicalize().unwrap()
+        dunce::canonicalize(&app.root).unwrap(),
+        dunce::canonicalize(d.join("linked")).unwrap()
     );
 }

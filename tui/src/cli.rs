@@ -227,7 +227,7 @@ impl Cli {
         let [only] = self.files.as_slice() else {
             return None;
         };
-        only.canonicalize().ok().filter(|p| p.is_dir())
+        dunce::canonicalize(only).ok().filter(|p| p.is_dir())
     }
 
     /// The workspace root for a local run: [`Cli::workspace_dir`], else the
@@ -302,7 +302,7 @@ mod workspace_dir_tests {
         };
 
         let mut cli = parse(&[&dir.join("sub")]);
-        let sub = dir.join("sub").canonicalize().unwrap();
+        let sub = dunce::canonicalize(dir.join("sub")).unwrap();
         assert_eq!(
             cli.workspace_dir(),
             Some(sub.clone()),

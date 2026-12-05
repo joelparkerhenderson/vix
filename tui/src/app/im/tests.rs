@@ -14,7 +14,7 @@ fn temp(tag: &str) -> PathBuf {
         .join(format!("vix-imt-{tag}-{}-{n}", std::process::id()));
     let _ = std::fs::remove_dir_all(&d);
     std::fs::create_dir_all(&d).unwrap();
-    d.canonicalize().unwrap()
+    dunce::canonicalize(&d).unwrap()
 }
 
 fn app() -> App {

@@ -2603,6 +2603,7 @@ dependencies = [
 name = "vix-authority"
 version = "3.2.0"
 dependencies = [
+ "dunce",
  "ignore",
  "vix-fileops",
 ]
@@ -2735,6 +2736,7 @@ name = "vix-fileops"
 version = "3.2.0"
 dependencies = [
  "confy",
+ "dunce",
  "etcetera 0.11.0",
  "globset",
  "jiff",

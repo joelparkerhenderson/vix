@@ -48,7 +48,7 @@ impl Fixture {
             .join(format!("vix-lsp-fileops-{tag}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
         std::fs::create_dir_all(&root).unwrap();
-        let root = root.canonicalize().unwrap();
+        let root = dunce::canonicalize(&root).unwrap();
         let mock = root.join("mock_lsp.py");
         std::fs::write(&mock, MOCK_SERVER_FILE_OPS).unwrap();
         let log = root.join("log.txt");

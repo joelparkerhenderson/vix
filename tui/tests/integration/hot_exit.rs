@@ -238,7 +238,7 @@ fn interrupt_save(file: &Path, text: &str, recovery: &Path) {
     app.run_action("file.save");
     drop(faults);
     assert!(app.editor.active_tab().unwrap().dirty, "the save failed");
-    let want = fs::canonicalize(file).unwrap();
+    let want = dunce::canonicalize(file).unwrap();
     let rec = fileops::pending_recoveries(&fileops::recovery_dir().unwrap())
         .into_iter()
         .find(|r| r.original == want)
@@ -256,7 +256,7 @@ fn interrupted_prompt(app: &App) -> String {
 #[test]
 fn a_legacy_interrupted_save_is_restored_on_restart() {
     let (dir, file) = project("interrupted-legacy", "damaged");
-    let file = fs::canonicalize(&file).unwrap();
+    let file = dunce::canonicalize(&file).unwrap();
     let recovery = dir.join("recovery");
     fs::create_dir_all(&recovery).unwrap();
     fs::write(
@@ -284,7 +284,7 @@ fn a_legacy_interrupted_save_is_restored_on_restart() {
 #[test]
 fn closing_an_interrupted_save_diff_brings_the_prompt_back() {
     let (dir, file) = project("interrupted-diff-back", "damaged");
-    let file = fs::canonicalize(&file).unwrap();
+    let file = dunce::canonicalize(&file).unwrap();
     let recovery = dir.join("recovery");
     fs::create_dir_all(&recovery).unwrap();
     fs::write(
@@ -440,7 +440,7 @@ fn a_truncated_interrupted_save_record_is_not_offered() {
     let (dir, file) = project("interrupted-truncated", "now\n");
     let recovery = dir.join("recovery");
     fs::create_dir_all(&recovery).unwrap();
-    let path = fs::canonicalize(&file).unwrap().display().to_string();
+    let path = dunce::canonicalize(&file).unwrap().display().to_string();
     let whole = framed_record("unix", path.as_bytes(), b"old\n");
     fs::write(
         recovery.join("7-0-notes.txt.vixrecover"),

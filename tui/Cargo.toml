@@ -156,6 +156,7 @@ lang-yaml = ["vix-editor-core/lang-yaml"]
 # the two in step when bumping — a mismatched `version` here would publish
 # against the wrong dependency range even though local builds resolve by path.
 [dependencies]
+dunce = { workspace = true }
 # Bit-set types for `App`'s grouped bool state (T149) — the same crate the
 # other converted structs (`vix-editor-core`, `vix-find-panel`, …) use.
 bitflags = { workspace = true }

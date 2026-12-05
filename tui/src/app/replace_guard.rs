@@ -264,6 +264,8 @@ mod l1_replace_guard_tests {
     #[test]
     fn l1_replace_guard_canonical_and_write_error_edges() {
         // canonical_target on root path (no parent/file_name -> L135)
+        // On Windows `/` canonicalizes to the current drive's root.
+        #[cfg(unix)]
         assert_eq!(App::canonical_target(Path::new("/")), PathBuf::from("/"));
 
         let dir = temp("l1-rguard");

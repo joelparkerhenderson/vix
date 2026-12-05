@@ -206,7 +206,12 @@ fn run_builds_the_launch_target_then_starts_it() {
         first.starts_with("$ cmake --build out/dev --target app -j && cd "),
         "{first}"
     );
-    assert!(first.ends_with("/out/dev/app"), "{first}");
+    let app_end = if cfg!(windows) {
+        "/out/dev\\app\""
+    } else {
+        "/out/dev/app"
+    };
+    assert!(first.ends_with(app_end), "{first}");
     wait_done(&mut app);
     let _ = fs::remove_dir_all(&dir);
 }
@@ -227,9 +232,13 @@ fn tests_are_listed_and_the_case_at_the_cursor_runs() {
     app.run_action("cursor_down");
     app.run_action("project.cmake.test_at_point");
     let first = app.bottom_dock.lines.first().cloned().unwrap_or_default();
+    // `cmd.exe` quotes with `"`, a POSIX shell with `'`.
+    let quote = if cfg!(windows) { '"' } else { '\'' };
     assert_eq!(
         first,
-        "$ ctest --test-dir out/dev --output-on-failure -R 'Math\\.Adds(/[0-9]+)?$'"
+        format!(
+            "$ ctest --test-dir out/dev --output-on-failure -R {quote}Math\\.Adds(/[0-9]+)?${quote}"
+        )
     );
     wait_done(&mut app);
     let _ = fs::remove_dir_all(&dir);

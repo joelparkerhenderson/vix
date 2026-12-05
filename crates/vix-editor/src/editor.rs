@@ -2593,7 +2593,7 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("vix-editor-{tag}-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
-        dir.canonicalize().unwrap()
+        dunce::canonicalize(&dir).unwrap()
     }
 
     /// An editor with `path` open (clean) and `limit` as its open/reload cap.

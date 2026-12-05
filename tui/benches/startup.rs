@@ -693,7 +693,7 @@ fn lsp_report() {
     let runs = env_usize("VIX_BENCH_LSP_RUNS", 3).max(2);
     let modules = env_usize("VIX_BENCH_LSP_MODULES", 200);
     let scratch = fixture_dir("lsp");
-    let root = fs::canonicalize(&scratch)
+    let root = dunce::canonicalize(&scratch)
         .expect("canonical scratch")
         .join("crate");
     let lib = generate_lsp_crate(&root, modules);

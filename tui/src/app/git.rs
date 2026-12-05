@@ -1600,14 +1600,20 @@ impl App {
             self.status = t!("status.git_not_repo").into();
             return;
         };
-        let quoted_path = format!(
-            "'{}'",
-            tmp.path().display().to_string().replace('\'', "'\\''")
-        );
+        // Passed as environment, not as shell syntax, so it works under
+        // `cmd.exe` too; git runs the editor through its own `sh`.
+        let path = tmp.path().display().to_string();
+        let root = self.root.clone();
         self.git_panel = None;
-        self.run_command(&format!(
-            "VIX_BRANCH_DESC={quoted_path} GIT_EDITOR='cp -- \"$VIX_BRANCH_DESC\"' git branch --edit-description"
-        ));
+        self.run_argv_env_in(
+            &root,
+            &[
+                ("VIX_BRANCH_DESC", &path),
+                ("GIT_EDITOR", "cp -- \"$VIX_BRANCH_DESC\""),
+            ],
+            "git",
+            &["branch", "--edit-description"],
+        );
         // The running command owns the file, which goes when it finishes or
         // is cancelled; a command that did not start drops it here.
         if let Some(rc) = self.running_command.as_mut() {

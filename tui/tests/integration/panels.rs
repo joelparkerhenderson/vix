@@ -870,7 +870,7 @@ fn help_and_clock_panels_take_their_keys() {
 /// directory, Left walks back up to its parent.
 #[test]
 fn file_browser_jumps_pages_and_walks_the_directory_tree() {
-    let dir = unique_dir("file-browser-walk").canonicalize().unwrap();
+    let dir = dunce::canonicalize(unique_dir("file-browser-walk")).unwrap();
     for name in ["a.txt", "b.txt", "c.txt"] {
         fs::write(dir.join(name), "x\n").unwrap();
     }

@@ -39,7 +39,7 @@ fn rows(page: &Path) -> Vec<Row> {
                 .into_iter()
                 .map(|href| {
                     let path = dir.join(href.split('#').next().unwrap_or(href));
-                    fs::canonicalize(&path)
+                    dunce::canonicalize(&path)
                         .unwrap_or_else(|e| panic!("{}: owning spec {href}: {e}", cells[1]))
                 })
                 .collect();

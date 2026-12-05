@@ -285,8 +285,13 @@ fn plain_arg(s: &str) -> bool {
 ///
 /// [`PluginError::InvalidName`] when that segment is not a [`valid_name`].
 pub fn name_from_url(url: &str) -> Result<String, PluginError> {
-    let trimmed = url.trim_end_matches('/');
-    let last = trimmed.rsplit(['/', ':']).next().unwrap_or(trimmed);
+    // On Windows a local source is written with `\` (T980).
+    let separator = |c: char| c == '/' || (cfg!(windows) && c == '\\');
+    let trimmed = url.trim_end_matches(separator);
+    let last = trimmed
+        .rsplit(|c: char| c == ':' || separator(c))
+        .next()
+        .unwrap_or(trimmed);
     let name = last.strip_suffix(".git").unwrap_or(last);
     if valid_name(name) {
         Ok(name.to_string())
@@ -795,7 +800,11 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         let file = dir.join("regular");
         std::fs::write(&file, "x").unwrap();
+        // Windows reports a child of a file as simply not found.
+        #[cfg(unix)]
         assert!(remove_path(&file.join("child")).is_err());
+        #[cfg(not(unix))]
+        let _ = &file;
         #[cfg(feature = "plugins")]
         {
             let paths = PluginPaths {

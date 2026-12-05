@@ -206,7 +206,7 @@ fn a_process_spec_becomes_a_quoted_remote_script() {
     );
     let want = format!(
         "{}|a 'b' $c\nd|unset|it's \"$HOME\" `id`; rm -rf /",
-        std::fs::canonicalize(&cwd).unwrap().display()
+        dunce::canonicalize(&cwd).unwrap().display()
     );
     let got = String::from_utf8(out.stdout).unwrap();
     // `pwd` may report the logical path (macOS's /var vs /private/var).
@@ -254,7 +254,7 @@ fn the_terminal_is_a_login_shell_over_ssh_t_in_the_workspace() {
     assert!(!args[host + 1].contains("proj"), "the script is encoded");
 
     let got = run_terminal(&spec);
-    let want = std::fs::canonicalize(&cwd).unwrap();
+    let want = dunce::canonicalize(&cwd).unwrap();
     assert_eq!(got.trim_end(), want.display().to_string());
     // No directory: the remote home.
     let home = run_terminal(&auth.terminal("sh", None).unwrap());
@@ -388,7 +388,7 @@ fn a_save_does_not_follow_another_users_link_in_a_sticky_shared_directory() {
     // T857: the local writer refuses (T832); the shell save resolved the
     // link with `readlink` and replaced its target. Needs a shared sticky
     // `/tmp` this user does not own (so not root).
-    let Ok(tmp) = std::fs::canonicalize("/tmp") else {
+    let Ok(tmp) = dunce::canonicalize("/tmp") else {
         return;
     };
     let dir = scratch("sticky-save");

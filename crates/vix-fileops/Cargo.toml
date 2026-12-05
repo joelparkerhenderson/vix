@@ -17,6 +17,7 @@ isolated-user-dirs = []
 fault-injection = []
 
 [dependencies]
+dunce = { workspace = true }
 confy = { workspace = true }
 etcetera = { workspace = true }
 globset = { workspace = true }

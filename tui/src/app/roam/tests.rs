@@ -11,7 +11,7 @@ fn temp(tag: &str) -> PathBuf {
         vix_fileops::user_dirs::temp_dir().join(format!("vix-rt-{tag}-{}-{n}", std::process::id()));
     let _ = std::fs::remove_dir_all(&d);
     std::fs::create_dir_all(&d).unwrap();
-    d.canonicalize().unwrap()
+    dunce::canonicalize(&d).unwrap()
 }
 
 /// An app over a dir holding `files`; the first is opened.

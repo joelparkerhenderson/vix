@@ -3505,7 +3505,7 @@ pub fn uri_to_path(uri: &str) -> PathBuf {
         return PathBuf::from(uri.strip_prefix("file://").unwrap_or(uri));
     };
     if cfg!(windows) && path.has_root() && path.is_absolute() {
-        return std::fs::canonicalize(&path).unwrap_or(path);
+        return dunce::canonicalize(&path).unwrap_or(path);
     }
     path
 }
@@ -3524,7 +3524,7 @@ mod tests {
             .join(format!("vix-lsp-real-roots-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&base);
         std::fs::create_dir_all(base.join("real")).unwrap();
-        let base = base.canonicalize().unwrap();
+        let base = dunce::canonicalize(&base).unwrap();
         let (real, link) = (base.join("real"), base.join("link"));
         std::os::unix::fs::symlink(&real, &link).unwrap();
         assert_eq!(

@@ -795,7 +795,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&root);
         std::fs::create_dir_all(root.join("docs/deep")).unwrap();
         std::fs::write(root.join("docs/x.org"), "* a").unwrap();
-        let root = std::fs::canonicalize(&root).unwrap();
+        let root = dunce::canonicalize(&root).unwrap();
 
         let mut p = Panel::open(&root);
         for c in "docs/".chars() {

@@ -16,7 +16,7 @@ fn temp(tag: &str) -> PathBuf {
         .join(format!("vix-ott-{tag}-{}-{n}", std::process::id()));
     let _ = std::fs::remove_dir_all(&d);
     std::fs::create_dir_all(&d).unwrap();
-    d.canonicalize().unwrap()
+    dunce::canonicalize(&d).unwrap()
 }
 
 /// An app with `body` open as `t.org` (or `t.txt` when `org` is false).

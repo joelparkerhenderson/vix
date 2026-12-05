@@ -276,7 +276,7 @@ fn docker_passes_environment_values_by_name_never_on_argv() {
     );
     let want = format!(
         "{}|s3cr3t value|unset",
-        std::fs::canonicalize(&cwd).unwrap().display()
+        dunce::canonicalize(&cwd).unwrap().display()
     );
     assert_eq!(String::from_utf8(out.stdout).unwrap(), want);
     // kubectl has no `-e`: the script exports it instead.
@@ -323,7 +323,7 @@ fn the_terminal_is_a_login_shell_in_the_workspace() {
     let out = child.wait_with_output().unwrap();
     assert_eq!(
         String::from_utf8(out.stdout).unwrap().trim_end(),
-        std::fs::canonicalize(&cwd).unwrap().display().to_string()
+        dunce::canonicalize(&cwd).unwrap().display().to_string()
     );
     let _ = std::fs::remove_dir_all(&dir);
 }
@@ -546,7 +546,7 @@ fn environment_and_terminal_cross_both_hops() {
     );
     assert_eq!(
         String::from_utf8(out.stdout).unwrap(),
-        format!("{}|a b", std::fs::canonicalize(&cwd).unwrap().display())
+        format!("{}|a b", dunce::canonicalize(&cwd).unwrap().display())
     );
     // The terminal asks both hops for a terminal.
     let spec = auth.terminal("/local/zsh", Some(&cwd)).unwrap();

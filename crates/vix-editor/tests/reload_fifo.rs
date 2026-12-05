@@ -20,7 +20,7 @@ fn reload_refuses_a_fifo_without_blocking() {
     let dir = std::env::temp_dir().join(format!("vix-editor-reload-fifo-{}", std::process::id()));
     let _ = fs::remove_dir_all(&dir);
     fs::create_dir_all(&dir).unwrap();
-    let dir = dir.canonicalize().unwrap();
+    let dir = dunce::canonicalize(&dir).unwrap();
     let path = dir.join("a.txt");
     fs::write(&path, "text\n").unwrap();
     let mut e = Editor::new(Flags::LINE_NUMBERS, "    ".into());

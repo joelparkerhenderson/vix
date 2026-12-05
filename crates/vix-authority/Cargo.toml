@@ -19,6 +19,7 @@ process = []
 ssh = ["process", "dep:sha2"]
 
 [dependencies]
+dunce = { workspace = true }
 ignore = { workspace = true }
 vix-fileops = { workspace = true }
 sha2 = { workspace = true, optional = true }

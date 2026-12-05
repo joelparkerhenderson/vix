@@ -12190,6 +12190,7 @@ dependencies = [
 name = "vix-authority"
 version = "3.2.0"
 dependencies = [
+ "dunce",
  "ignore",
  "sha2 0.11.1",
  "vix-fileops",
@@ -12657,6 +12658,7 @@ name = "vix-fileops"
 version = "3.2.0"
 dependencies = [
  "confy",
+ "dunce",
  "etcetera 0.11.0",
  "globset",
  "jiff",
@@ -12907,6 +12909,7 @@ version = "3.2.0"
 name = "vix-lsp"
 version = "3.2.0"
 dependencies = [
+ "dunce",
  "serde_json",
  "vix-authority",
  "vix-lsp-core",
@@ -13287,6 +13290,7 @@ dependencies = [
  "clap",
  "confy",
  "crossterm",
+ "dunce",
  "getrandom 0.4.3",
  "image",
  "include_dir",

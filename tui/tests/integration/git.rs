@@ -17,7 +17,7 @@ use crate::integration::common::*;
 /// own `Cargo.toml`, which tied them to running inside a git work tree
 /// (T792).
 fn app_with_a_committed_file(tag: &str) -> (PathBuf, App) {
-    let dir = unique_dir(tag).canonicalize().unwrap();
+    let dir = dunce::canonicalize(unique_dir(tag)).unwrap();
     init_git_repo(&dir, "Test");
     fs::write(dir.join("a.txt"), "one\ntwo\n").unwrap();
     commit_all(&dir, "seed");
@@ -275,7 +275,7 @@ fn git_panel_generates_no_commit_message_with_ai_off() {
 fn git_stash_and_pop_round_trip() {
     let dir = unique_dir("gitstash");
     fs::create_dir_all(&dir).unwrap();
-    let dir = dir.canonicalize().unwrap();
+    let dir = dunce::canonicalize(&dir).unwrap();
     init_git_repo(&dir, "Test");
     let run = |args: &[&str]| fixture_git(&dir, args);
     let file = dir.join("a.txt");
@@ -358,7 +358,7 @@ fn git_blame_flags_an_uncommitted_line() {
 fn git_browse_log_lists_commits_and_enter_opens_the_diff_tab() {
     let dir = unique_dir("gitlog");
     fs::create_dir_all(&dir).unwrap();
-    let dir = dir.canonicalize().unwrap();
+    let dir = dunce::canonicalize(&dir).unwrap();
     init_git_repo(&dir, "Test");
     let run = |args: &[&str]| fixture_git(&dir, args);
     fs::write(dir.join("a.txt"), "one\n").unwrap();
@@ -404,7 +404,7 @@ fn git_browse_log_lists_commits_and_enter_opens_the_diff_tab() {
 fn git_file_history_lists_only_commits_touching_the_active_file() {
     let dir = unique_dir("gitfilehistory");
     fs::create_dir_all(&dir).unwrap();
-    let dir = dir.canonicalize().unwrap();
+    let dir = dunce::canonicalize(&dir).unwrap();
     init_git_repo(&dir, "Test");
     let run = |args: &[&str]| fixture_git(&dir, args);
     fs::write(dir.join("a.txt"), "a1\n").unwrap();
@@ -445,7 +445,7 @@ fn git_file_history_lists_only_commits_touching_the_active_file() {
 fn git_open_at_revision_shows_the_files_old_content_read_only() {
     let dir = unique_dir("gitrevision");
     fs::create_dir_all(&dir).unwrap();
-    let dir = dir.canonicalize().unwrap();
+    let dir = dunce::canonicalize(&dir).unwrap();
     init_git_repo(&dir, "Test");
     let run = |args: &[&str]| fixture_git(&dir, args);
     let file = dir.join("a.txt");
@@ -482,7 +482,7 @@ fn git_open_at_revision_shows_the_files_old_content_read_only() {
 fn git_open_at_revision_with_an_unknown_revision_reports_an_error() {
     let dir = unique_dir("gitrevisionbad");
     fs::create_dir_all(&dir).unwrap();
-    let dir = dir.canonicalize().unwrap();
+    let dir = dunce::canonicalize(&dir).unwrap();
     init_git_repo(&dir, "Test");
     let run = |args: &[&str]| fixture_git(&dir, args);
     let file = dir.join("a.txt");
@@ -626,7 +626,7 @@ fn app_in_repo_subdir(tag: &str) -> (PathBuf, App) {
     let dir = unique_dir(tag);
     let _ = fs::remove_dir_all(&dir);
     fs::create_dir_all(dir.join("sub")).unwrap();
-    let dir = dir.canonicalize().unwrap();
+    let dir = dunce::canonicalize(&dir).unwrap();
     init_git_repo(&dir, "Ada Lovelace");
     fs::write(dir.join("f"), "root one\nroot two\n").unwrap();
     fs::write(dir.join("sub/f"), "sub one\nsub two\n").unwrap();
@@ -712,7 +712,7 @@ fn git_panel_stage_selected_works_from_a_repo_subdirectory() {
 fn git_panel_opens_and_discards_changes() {
     let dir = unique_dir("gitpanel-open-changes");
     fs::create_dir_all(&dir).unwrap();
-    let dir = dir.canonicalize().unwrap();
+    let dir = dunce::canonicalize(&dir).unwrap();
     init_git_repo(&dir, "Test");
     fs::write(dir.join("a.txt"), "one\ntwo\n").unwrap();
     commit_all(&dir, "seed");
@@ -759,7 +759,7 @@ fn git_panel_opens_and_discards_changes() {
 fn blame_follows_unsaved_edits() {
     let dir = unique_dir("blame-unsaved");
     fs::create_dir_all(&dir).unwrap();
-    let dir = dir.canonicalize().unwrap();
+    let dir = dunce::canonicalize(&dir).unwrap();
     init_git_repo(&dir, "Test");
     fs::write(dir.join("a.txt"), "one\ntwo\n").unwrap();
     commit_all(&dir, "seed");
@@ -789,7 +789,7 @@ fn blame_follows_unsaved_edits() {
 fn graph_repo(tag: &str) -> PathBuf {
     let dir = unique_dir(tag);
     fs::create_dir_all(&dir).unwrap();
-    let dir = dir.canonicalize().unwrap();
+    let dir = dunce::canonicalize(&dir).unwrap();
     init_git_repo(&dir, "Test");
     let run = |args: &[&str]| fixture_git(&dir, args);
     fs::write(dir.join("a.txt"), "a\n").unwrap();
@@ -905,7 +905,7 @@ pub(crate) fn t634_repo(name: &str) -> PathBuf {
     let base = unique_dir(name);
     let dir = base.join("repo");
     fs::create_dir_all(&dir).unwrap();
-    let dir = dir.canonicalize().unwrap();
+    let dir = dunce::canonicalize(&dir).unwrap();
     init_git_repo(&dir, "Vix Test");
     fs::write(dir.join("a.txt"), "one\n").unwrap();
     commit_all(&dir, "init");
@@ -1026,8 +1026,8 @@ fn git_worktree_add_list_switch_and_remove() {
     app.on_key(keycode(KeyCode::Down));
     app.on_key(keycode(KeyCode::Enter));
     assert!(app.chooser.worktree().is_none());
-    let two = dir.parent().unwrap().join("wt-two").canonicalize().unwrap();
-    assert_eq!(app.root.canonicalize().unwrap(), two);
+    let two = dunce::canonicalize(dir.parent().unwrap().join("wt-two")).unwrap();
+    assert_eq!(dunce::canonicalize(&app.root).unwrap(), two);
     fs::remove_dir_all(dir.parent().unwrap()).ok();
 }
 
@@ -1219,7 +1219,7 @@ fn review_hunk_navigation_wraps_and_needs_a_review_tab() {
 /// both for an `a..b` range and for a single commit.
 #[test]
 fn review_range_and_single_commit_use_real_git_diffs() {
-    let dir = unique_dir("review-git").canonicalize().unwrap();
+    let dir = dunce::canonicalize(unique_dir("review-git")).unwrap();
     init_git_repo(&dir, "Ada Lovelace");
     let git = |args: &[&str]| fixture_git(&dir, args);
     fs::write(dir.join("f"), "one\ntwo\n").unwrap();
@@ -1269,7 +1269,7 @@ fn t820_comment(app: &mut App, row_text: &str, text: &str) {
 /// the code it was written on, at the top of the review and in the export.
 #[test]
 fn review_comments_stay_with_their_range_and_revision() {
-    let dir = unique_dir("review-t820").canonicalize().unwrap();
+    let dir = dunce::canonicalize(unique_dir("review-t820")).unwrap();
     let _ = fs::remove_dir_all(dir.join(".vix"));
     init_git_repo(&dir, "Ada Lovelace");
     let git = |args: &[&str]| fixture_git(&dir, args);
@@ -1842,7 +1842,7 @@ fn diff_goto_walks_hunks_and_wraps() {
 #[test]
 fn code_owners_name_the_nested_owner_of_the_active_file() {
     use crate::app::info_panel::InfoSlot as _;
-    let dir = unique_dir("code-owners").canonicalize().unwrap();
+    let dir = dunce::canonicalize(unique_dir("code-owners")).unwrap();
     init_git_repo(&dir, "Test");
     let src = dir.join("services/p2/src");
     fs::create_dir_all(&src).unwrap();
@@ -1912,7 +1912,7 @@ diff --git a/a.txt b/a.txt
 ";
     let dir = unique_dir("ux4-review-status");
     fs::create_dir_all(&dir).unwrap();
-    let dir = dir.canonicalize().unwrap();
+    let dir = dunce::canonicalize(&dir).unwrap();
     init_git_repo(&dir, "Test");
     fs::write(dir.join("a.txt"), "keep\nold\n").unwrap();
     commit_all(&dir, "init");
@@ -1969,7 +1969,7 @@ fn conflicted_merge(tag: &str) -> (PathBuf, App) {
     let dir = unique_dir(tag);
     let _ = fs::remove_dir_all(&dir);
     fs::create_dir_all(&dir).unwrap();
-    let dir = dir.canonicalize().unwrap();
+    let dir = dunce::canonicalize(&dir).unwrap();
     init_git_repo(&dir, "Test");
     fs::write(dir.join("f.txt"), MERGE_BASE).unwrap();
     commit_all(&dir, "base");
@@ -2109,7 +2109,7 @@ fn merge_editor_reads_markers_when_git_has_no_stages() {
     let dir = unique_dir("merge-editor-markers");
     let _ = fs::remove_dir_all(&dir);
     fs::create_dir_all(&dir).unwrap();
-    let dir = dir.canonicalize().unwrap();
+    let dir = dunce::canonicalize(&dir).unwrap();
     init_git_repo(&dir, "Test");
     fs::write(dir.join("plain.txt"), "nothing\n").unwrap();
     fs::write(dir.join("m.txt"), TWO_CONFLICTS).unwrap();
