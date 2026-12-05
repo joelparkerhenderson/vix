@@ -235,8 +235,9 @@ jobs:
           persist-credentials: false
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
+      # Every target's sources, not only this one's: post_quantum.rs reads them.
       - name: build tests
-        run: cargo test --workspace --no-run
+        run: cargo fetch --locked && cargo test --workspace --no-run
       - name: run tests in an empty network namespace
         run: |
           sudo unshare -n -- sh -c "ip link set lo up && exec sudo -u $USER env PATH=$PATH HOME=$HOME GIT_TERMINAL_PROMPT=0 cargo test --workspace --offline"
@@ -447,7 +448,8 @@ jobs:
       - name: cargo build --all-targets
         run: cargo build --workspace --all-targets
       - name: cargo test
-        run: cargo test --workspace --no-fail-fast
+        # fetch: post_quantum.rs reads every target's dependency tree offline.
+        run: cargo fetch --locked && cargo test --workspace --no-fail-fast
       # T505 (tasks.md): every example must keep running, not just compiling
       # (--all-targets above already builds them all, examples included).
       # Only the headless ones -- no real terminal, no external service, no

@@ -105,7 +105,8 @@ fn every_cryptography_package_is_in_the_inventory() {
 
 /// What `manifest`'s workspace actually builds, for every target and feature.
 /// Not the lock file: that also lists optional dependencies nothing enables.
-/// `None` when `cargo` cannot answer offline.
+/// `None` when `cargo` cannot answer offline. It needs every target's sources,
+/// which a build does not download: CI runs `cargo fetch` first.
 fn built(manifest: &str) -> Option<BTreeSet<String>> {
     let output = std::process::Command::new(env!("CARGO"))
         .args([
@@ -124,6 +125,10 @@ fn built(manifest: &str) -> Option<BTreeSet<String>> {
         )
         .output()
         .ok()?;
+    if !output.status.success() {
+        // Shown by the failing assertion's test output.
+        eprintln!("cargo tree: {}", String::from_utf8_lossy(&output.stderr));
+    }
     output.status.success().then(|| {
         String::from_utf8_lossy(&output.stdout)
             .lines()

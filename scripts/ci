@@ -90,6 +90,8 @@ job_fmt() { run cargo fmt --all --check; }
 job_clippy() { run cargo clippy --workspace --all-targets -- -D warnings; }
 job_build() { run cargo build --workspace --all-targets; }
 job_test() {
+	# tui/tests/post_quantum.rs reads every target's dependency tree offline.
+	run cargo fetch --locked
 	if command -v cargo-nextest >/dev/null 2>&1; then
 		run cargo nextest run --workspace --profile ci
 		run cargo test --workspace --doc # nextest does not run doctests
@@ -151,6 +153,8 @@ job_check() {
 	job_licenses
 }
 job_feature_combos() {
+	# tui/tests/post_quantum.rs reads every target's dependency tree offline.
+	run cargo fetch --locked
 	run cargo check --workspace --all-targets --no-default-features
 	run cargo clippy -p vix-tui --no-default-features --all-targets -- -D warnings
 	run cargo test -p vix-tui --no-default-features
