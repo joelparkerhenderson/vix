@@ -6,6 +6,7 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+- Fixed: words added to the personal spelling dictionary at the same moment (two Vix windows) could end up joined on one line, so neither was recognized (T973).
 - Fixed: **Replace in Files**, Structural Replace in Workspace and the editable search results no longer overwrite a file that is read-only on disk; it is skipped and named (T970). A file that cannot be read is reported as unreadable instead of as changed since the preview. And a file open in a tab that another program had since rewritten no longer conflicts on every try: it is planned from the file. [Find and replace](spec/find-and-replace/index.md).
 - Fixed: the desktop GUIs now offer to recover an interrupted save, as the terminal editor does (T969). Before, the pre-save copy stayed in the recovery directory and nothing mentioned it. [GUI spec](gui/spec/index.md).
 - Fixed, in the Large File Viewer: if the file was replaced while open, as log rotation does, a search read the new file and drew its hit on the old one; the view, line index and search now read the same open file. A newly typed search also looked only past the previous hit on the current line (T967). And on a file with very long lines, showing the cursor's line number could read most of the file on the interface thread (T968). [Large File Viewer](crates/vix-large-file/spec/index.md).
