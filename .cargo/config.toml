@@ -36,3 +36,11 @@ AR_x86_64-unknown-linux-musl = "x86_64-linux-musl-ar"
 CC_x86_64-pc-windows-gnu = "x86_64-w64-mingw32-gcc"
 CXX_x86_64-pc-windows-gnu = "x86_64-w64-mingw32-g++"
 AR_x86_64-pc-windows-gnu = "x86_64-w64-mingw32-ar"
+
+# T975 (spec/local-ci, "Publishing a crate"): a bare `cargo publish` from this
+# checkout is refused when cargo asks for the crates.io token. `scripts/publish`
+# overrides this after its checks. It also covers `cargo yank`, `owner` and
+# `login`; for those, set CARGO_REGISTRY_CREDENTIAL_PROVIDER=cargo:token.
+# Dry runs and every command that needs no token are unaffected.
+[registry]
+credential-provider = ["cargo:token-from-stdout", "sh", "-c", "echo 'publishing from this checkout goes through scripts/publish' >&2; exit 1"]

@@ -1,0 +1,50 @@
+#!/bin/sh
+# The desktop GUIs' part of the gate (T974; spec/local-ci, "The GUI workspace"):
+# fmt, clippy (pedantic, -D warnings, all features) and tests of gui/, the
+# separate Cargo workspace that the root commands never build. scripts/check
+# runs it in the full tier; gui.yml runs the same commands on the forges.
+#
+# Exit status: 0 every GUI was checked; 3 some or all were not (VIX_GUI=0, or a
+# system library is missing), so the gate records the check as skipped and the
+# run is not release-qualifying; anything else is a failure. The reason for a 3
+# is the last line of output.
+#
+# CARGO_TARGET_DIR, when set, gets ".gui" appended: the two workspaces never
+# share a target directory. Unset, cargo uses gui/target.
+set -eu
+
+top=$(cd "$(dirname "$0")/.." && pwd)
+cd "$top"
+
+skipped() {
+	echo "$*"
+	exit 3
+}
+
+[ "${VIX_GUI:-1}" != 0 ] || skipped "VIX_GUI=0"
+
+# The libraries the front ends link on Linux (scripts/gui-build-deps).
+if [ "$(uname -s)" = Linux ]; then
+	for lib in xkbcommon fontconfig alsa; do
+		pkg-config --exists "$lib" 2>/dev/null ||
+			skipped "the GUI system libraries are missing ($lib; see scripts/gui-build-deps)"
+	done
+fi
+# vix-gtk4 links the system GTK 4, and so does the umbrella crate vix.
+exclude=""
+if ! pkg-config --exists gtk4 2>/dev/null; then
+	exclude="--exclude vix-gtk4 --exclude vix"
+fi
+
+if [ -n "${CARGO_TARGET_DIR:-}" ]; then
+	CARGO_TARGET_DIR="$CARGO_TARGET_DIR.gui"
+	export CARGO_TARGET_DIR
+fi
+
+cargo fmt --manifest-path gui/Cargo.toml --all --check
+# shellcheck disable=SC2086 # $exclude is empty or a word list of flags
+cargo clippy --manifest-path gui/Cargo.toml --locked --workspace $exclude --all-targets --all-features -- -D warnings
+# shellcheck disable=SC2086
+cargo test --manifest-path gui/Cargo.toml --locked --workspace $exclude
+
+[ -z "$exclude" ] || skipped "GTK 4 not found: vix-gtk4 and vix were not checked"

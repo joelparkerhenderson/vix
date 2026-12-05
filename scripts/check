@@ -19,7 +19,8 @@
 #   push  clippy and tests on the whole workspace, plus build, doc, the generated
 #         reference docs and man page, check-docs
 #   full  push plus feature combinations, headless examples, chaos smoke,
-#         semver, packaging and license checks -- the bar a landing needs
+#         semver, packaging, the desktop GUIs and license checks -- the bar a
+#         landing needs
 #   --scope changed  (the default; push/full) runs `cargo doc` and semver only on
 #         the crates changed since the merge base with main plus the workspace
 #         crates that depend on them; everything else still runs on the whole
@@ -681,6 +682,10 @@ if in_tier push; then
 	sh "$(dirname "$0")/test-check-groups"
 	step_end
 
+	step_begin "scripts/test-check-gui (T974)" test-check-gui
+	sh "$(dirname "$0")/test-check-gui"
+	step_end
+
 	step_begin "scripts/test-publish (T971)" test-publish
 	sh "$(dirname "$0")/test-publish"
 	step_end
@@ -713,6 +718,26 @@ if in_tier push; then
 	# observer output; the capture itself (ten idle minutes) is opt-in.
 	step_begin "scripts/test-network-capture (T891)" test-network-capture
 	sh "$(dirname "$0")/test-network-capture"
+	step_end
+fi
+
+# T974 (spec/local-ci, "The GUI workspace"): gui/ is a separate workspace that
+# no command above builds. Exit 3 means it was not (all) checked.
+if in_tier full; then
+	step_begin "desktop GUIs: fmt, clippy, test (T974)" gui
+	gui_out=$(mktemp)
+	gui_status=0
+	sh "$(dirname "$0")/check-gui" >"$gui_out" 2>&1 || gui_status=$?
+	cat "$gui_out"
+	case $gui_status in
+	0) ;;
+	3) step_skip "$(tail -n 1 "$gui_out")" ;;
+	*)
+		rm -f "$gui_out"
+		exit 1
+		;;
+	esac
+	rm -f "$gui_out"
 	step_end
 fi
 

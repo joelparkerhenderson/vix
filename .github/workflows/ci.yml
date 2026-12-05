@@ -270,6 +270,7 @@ jobs:
             scripts/test-desktop-apps \
             scripts/test-clean-room \
             scripts/test-check-groups \
+            scripts/test-check-gui \
             scripts/test-publish \
             scripts/test-flaky-hunt \
             scripts/test-test-impact \

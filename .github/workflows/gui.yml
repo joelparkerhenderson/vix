@@ -1,9 +1,9 @@
 # The desktop GUIs (T641, T642, tasks.md; gui/spec/index.md): `gui/` is its own
 # Cargo workspace -- vix-gpui (GPUI), vix-egui (egui), vix-iced (iced), vix-gtk4
 # (GTK 4), vix-slint (Slint), vix-bui (BUI) and vix-zgui (zgui), each self-contained -- so no
-# GUI toolkit enters the terminal build, which also means the main CI gate
-# (ci.yml, scripts/check) never builds it. This workflow does, on all three
-# desktop platforms. Advisory for now (`continue-on-error`): both toolkits are
+# GUI toolkit enters the terminal build, which also means ci.yml never builds
+# it. The local gate does (scripts/check-gui, T974), on the machine it runs on;
+# this workflow does on all three desktop platforms. Advisory for now (`continue-on-error`): both toolkits are
 # pre-1.0 and their platform layers still move, so a GUI break should be visible
 # without blocking the terminal editor. GitHub only; see spec/ci/index.md.
 # The one exception is the `egui-qualification` job (T871): vix-egui is the

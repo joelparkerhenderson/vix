@@ -501,14 +501,42 @@ working tree is clean (untracked files count) and
 `--allow-dirty`, `--no-verify`, `--manifest-path` and `--config` cannot
 publish something other than what was checked.
 
-Limits: nothing stops `cargo publish` run directly; the script does not check
-the forges' CI, which `AI_STATEMENT.md` §3 also asks for; and the evidence is
-only as wide as `scripts/check`, which does not build or test the separate
-`gui/` workspace.
+**CI (T975).** Except with `--dry-run`, it also asks GitHub, with `gh`, for the
+latest run of `ci.yml` and of `security.yml` on HEAD, and refuses unless both
+completed with success. No run, a running, failed or cancelled one, and an
+unreachable GitHub all refuse. So push the release commit first, as the head of
+its push (a commit in the middle of a push gets no run).
+
+**A bare `cargo publish` (T975)** is refused: `.cargo/config.toml` gives
+crates.io a credential provider that fails, and `scripts/publish` replaces it,
+for its one run, with `cargo:token` (or `VIX_CARGO_CREDENTIAL_PROVIDER`). Cargo
+asks for the token only to publish, yank, change owners or log in, so `add`,
+`search`, `package` and dry runs work as before. For the other three, set
+`CARGO_REGISTRY_CREDENTIAL_PROVIDER=cargo:token`.
+
+Limits: this stops a mistake, not intent. Setting that variable, or running
+cargo from outside the checkout with `--manifest-path`, goes around the guard.
+Only GitHub's CI is asked, not the other forges'. The weekly workflows
+(`gui.yml`, the full CI matrix) are not required.
 
 `scripts/test-publish` (no network, no build; part of the `push` tier) checks
-this with a stub `cargo` and, for the missing record, the real
+this with a stub `cargo` and `gh` and, for the missing record, the real
 `scripts/attest`.
+
+## The GUI workspace (T974, implemented)
+
+`gui/` is a separate Cargo workspace, so the root commands never build it. In
+the `full` tier `scripts/check` runs `scripts/check-gui`: `cargo fmt --check`,
+pedantic Clippy with warnings denied over all features, and the tests, all with
+`--manifest-path gui/Cargo.toml` and `--locked`. It does not open a window
+(`gui.yml` does). It covers only the platform the gate runs on.
+
+It is recorded as `skipped`, so the run is not release-qualifying, with
+`VIX_GUI=0` (a quick gate), on Linux without the GUI libraries
+(`scripts/gui-build-deps`), and where GTK 4 is missing (then `vix-gtk4` and the
+umbrella crate `vix` are left out and the others are still checked). A cold
+build took about 4 minutes and 10 GB on an Apple silicon Mac.
+`scripts/test-check-gui` tests it with stub commands.
 
 ## One entrypoint (option 8, T767, implemented)
 

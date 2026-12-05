@@ -155,6 +155,7 @@ is not a reason), and only after the fixed version is on crates.io, so a plain
 `cargo install vix-tui` still resolves:
 
 ```sh
+export CARGO_REGISTRY_CREDENTIAL_PROVIDER=cargo:token   # .cargo/config.toml guards the token
 cargo yank --version X.Y.Z vix-tui
 cargo yank --version X.Y.Z <crate>      # each affected vix-* crate
 cargo yank --version X.Y.Z --undo vix-tui

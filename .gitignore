@@ -6,6 +6,8 @@ target.par-doc/
 # scripts/check's semver target (cargo-semver-checks baselines), private to the
 # worktree so concurrent gates never share it
 target.semver/
+# scripts/check-gui, when CARGO_TARGET_DIR is set (T974)
+target.gui/
 **/*.rs.bk
 *.pdb
 
