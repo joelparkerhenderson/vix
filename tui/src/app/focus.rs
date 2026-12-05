@@ -48,7 +48,7 @@ impl App {
             self.editor.active = i;
             // A failure (or a save conflict's question) stays on that tab,
             // next to its cause, with its own status message — as Save All.
-            if !self.write_active_to_disk() {
+            if !self.write_active_to_disk_automatically() {
                 return;
             }
         }

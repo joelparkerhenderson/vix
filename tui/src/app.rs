@@ -54,6 +54,8 @@ mod ghost;
 mod git_refresh;
 #[cfg(feature = "ai-agents")]
 mod native_agents;
+#[cfg(test)]
+mod save_buffer_tests;
 mod test_panel;
 #[cfg(test)]
 mod unsaved_tests;
@@ -5196,6 +5198,9 @@ impl App {
             Ok(p) => {
                 self.status = t!("status.saved", path = p.display()).to_string();
                 if self.lsp.handles(&p) {
+                    // The save may have trimmed the buffer: the server hears
+                    // of the change before the save (T966).
+                    self.lsp_sync_active();
                     let text = self.editor.active_tab().map_or_default(Tab::text);
                     self.lsp.did_save(&p, &text);
                 }
@@ -6500,9 +6505,22 @@ impl App {
             .editor
             .active_tab()
             .is_some_and(|t| t.dirty && t.path.is_some() && t.image.is_none() && !t.is_remote());
-        if savable && self.write_active_to_disk() {
+        if savable && self.write_active_to_disk_automatically() {
             self.status = t!("status.auto_saved").to_string();
         }
+    }
+
+    /// [`App::write_active_to_disk`] for a save the user did not ask for: the
+    /// line being typed keeps its trailing blanks (T966).
+    pub(super) fn write_active_to_disk_automatically(&mut self) -> bool {
+        self.editor
+            .flags
+            .insert(crate::editor::Flags::AUTOMATIC_SAVE);
+        let written = self.write_active_to_disk();
+        self.editor
+            .flags
+            .remove(crate::editor::Flags::AUTOMATIC_SAVE);
+        written
     }
 
     /// When "Highlight Word" is on, mark the occurrences of the identifier

@@ -1081,8 +1081,8 @@ fn save_options_normalize_the_written_text() {
             want,
             "{input:?} trim={trim} final_nl={final_nl}"
         );
-        // The buffer itself is not rewritten by the save.
-        assert_eq!(text(&e), input);
+        // The buffer becomes what was written (T966).
+        assert_eq!(text(&e), want);
     }
     fs::remove_dir_all(&dir).ok();
 }
