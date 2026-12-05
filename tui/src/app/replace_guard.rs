@@ -152,28 +152,6 @@ impl App {
         }
     }
 
-    /// The text a replace of `path` is planned from, which is the text
-    /// [`App::apply_reviewed`] compares it with: the buffer of a dirty or
-    /// locked tab, otherwise the file. A clean tab the file has moved on
-    /// from would conflict on every try (T970).
-    pub(super) fn replace_source(&self, path: &Path) -> Option<String> {
-        let canon = Self::canonical_target(path);
-        let tab = self
-            .editor
-            .tabs
-            .iter()
-            .find(|t| t.path.as_deref() == Some(canon.as_path()));
-        match tab {
-            Some(t) if t.dirty || t.read_only || t.is_image() => Some(t.text()),
-            Some(t) => Some(
-                crate::authority::current()
-                    .read_to_string_guarded(path)
-                    .unwrap_or_else(|_| t.text()),
-            ),
-            None => self.current_text(path),
-        }
-    }
-
     /// Apply a confirmed per-file `plan` bound to `review` (T653, T864).
     ///
     /// - A path open in a **read-only** tab (the View-only toggle, a lossy

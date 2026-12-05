@@ -228,7 +228,8 @@ impl App {
 
     /// The real key dispatch chain, wrapped by [`Self::on_key`] above.
     fn dispatch_key(&mut self, key: KeyEvent) {
-        if key.kind == KeyEventKind::Release {
+        // A replace still being planned takes every key (T972).
+        if key.kind == KeyEventKind::Release || self.replace_plan_key(key) {
             return;
         }
         // macOS: `Command` stands in for `Control` throughout.

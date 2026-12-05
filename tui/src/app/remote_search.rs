@@ -599,11 +599,10 @@ impl Scan<'_> {
     }
 }
 
+#[cfg(test)]
 impl App {
     /// The scan as it was before T830, one file at a time with no
-    /// prefilter: the oracle the batched scan is tested against, and the
-    /// complete scan a remote workspace's Replace in Files scope uses (its
-    /// search tool stops after [`MAX_TOOL_LINES`], T864).
+    /// prefilter: the oracle the batched scan is tested against.
     pub(super) fn scan_index_sequential(
         &self,
         source: Source,

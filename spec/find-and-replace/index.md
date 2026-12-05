@@ -243,9 +243,9 @@ synced. Files over 2 MB and binary files are skipped, and results are capped.
 The panel's hit list is a **presentation** limit: it stops at 5,000 rows.
 Replace All's **scope** is separate and complete: every file in the workspace
 file index that the panel's path filter allows and whose current text (an
-open buffer's, else the file's) has a line the pattern matches, found by a
-scan of its own (`App::text_replace_scope`; a remote workspace reads file by
-file, since its search tool stops after 50,000 lines). The same size (2 MB),
+unsaved or locked buffer's, else the file's) has a match, found by a
+scan of its own (`tui/src/app/replace_plan_job.rs`; a remote workspace reads
+every file, since its search tool stops after 50,000 lines). The same size (2 MB),
 encoding, binary, ignore and path-filter rules as the search apply. The
 preview lists every file with its own count and the title gives the total, so
 two files of 5,001 matching lines each preview as 10,002 replacements in 2
@@ -324,15 +324,26 @@ on its next tick (`App::poll_workspace_search`).
 - **Unsaved buffers.** The scan reads open buffers as they were at the
   keystroke that requested it; an edit made while it runs is searched by the
   next request, never half-read by this one.
-- **Actions that need the full list.** `Enter` (open a hit, or plan a
-  replace) and `Alt+E` (results as a buffer) first wait for the search in
-  flight, so they act on the hits of the pattern as typed — the choice
-  closest to Vim, where a command acts on what was typed, never on a stale
-  list.
+- **Actions that need the full list.** `Enter` on a hit and `Alt+E` (results as
+  a buffer) first wait for the search in flight, so they act on the hits of the
+  pattern as typed — the choice closest to Vim, where a command acts on what
+  was typed, never on a stale list.
+- **Planning a replace (T972).** A replace reads its files itself, so it does
+  not depend on the hits. A local workspace of at most 500 indexed files is
+  planned on the spot (after waiting for the search, as above). A larger or
+  remote one is planned on a worker thread, for Replace in Files and for
+  Structural Replace in Workspace (`tui/src/app/replace_plan_job.rs`): the
+  status line reads *Planning replacement…*, `Esc` cancels, and every other
+  key is ignored, so a key typed ahead cannot confirm a preview that has not
+  appeared. The preview opens when the reads finish. After a replace is
+  applied, such a workspace is searched again in the background too, and the
+  panel's status then shows the new search (the Messages panel keeps the
+  replaced count).
 - **Unchanged.** Result order, the 5,000-hit cap, the file count, the path
   filter, the 2-character minimum and the skipped files are the same as the
   one-thread search, which still runs on the spot for a one-off refresh (after
-  a replace is applied) or when no thread can be started.
+  a replace is applied to a small local workspace) or when no thread can be
+  started.
 
 `tui/tests/authority_search.rs` proves the property with a delayed fake
 authority whose reads wait until the test releases them: with a scan held

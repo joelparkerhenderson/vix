@@ -23,8 +23,7 @@ use vix_input::{KeyCode, KeyEvent};
 
 use vix_structural_replace::{Pattern, render_replacement};
 
-use super::replace_guard::{ReplaceReview, ReviewOrigin};
-use super::{App, Decision, Prompt, PromptKind, ReplaceConfirm, StructuralReplace};
+use super::{App, Decision, Prompt, PromptKind, StructuralReplace};
 use crate::editor::Tab;
 
 impl App {
@@ -82,9 +81,7 @@ impl App {
             return;
         };
         if workspace {
-            if !self.plan_structural_workspace(&pattern, input, None) {
-                self.status = t!("status.sr_no_matches").into();
-            }
+            self.plan_structural_workspace(&pattern, input, None);
         } else {
             self.begin_structural_replace_buffer(&pattern, input, label);
         }
@@ -217,61 +214,6 @@ impl App {
             self.structural_replace = None;
             self.status = t!("status.sr_replaced", count = replaced).to_string();
         }
-    }
-
-    /// **Edit → Structural Replace in Workspace…**: compute a per-file
-    /// replacement plan across every file in `self.file_index` (or only
-    /// `only`, a refreshed preview of files changed since the last one) and
-    /// reuse `ReplaceConfirm`'s existing preview-and-confirm step (the same
-    /// one `workspace_replace_all` uses, bound to the previewed versions the
-    /// same way, T864) rather than writing anything yet. Returns whether a
-    /// preview opened.
-    pub(super) fn plan_structural_workspace(
-        &mut self,
-        pattern: &Pattern,
-        template: &str,
-        only: Option<&[std::path::PathBuf]>,
-    ) -> bool {
-        let mut plan: Vec<(std::path::PathBuf, String)> = Vec::new();
-        let mut review = ReplaceReview::new(
-            ReviewOrigin::Structural {
-                pattern: pattern.clone(),
-                template: template.to_string(),
-            },
-            only.is_none() && self.file_index_incomplete(),
-        );
-        let mut lines: Vec<String> = Vec::new();
-        let mut replaced = 0usize;
-        let paths = only.map_or_else(|| self.file_index.clone(), <[_]>::to_vec);
-        for path in paths {
-            let Some(content) = self.replace_source(&path) else {
-                continue;
-            };
-            let hits = pattern.find_all(&content);
-            if hits.is_empty() {
-                continue;
-            }
-            let mut new_content = content.clone();
-            for m in hits.iter().rev() {
-                let rendered = render_replacement(template, &content, m);
-                new_content.replace_range(m.start..m.end, &rendered);
-            }
-            lines.push(format!("{} ({})", self.root_relative(&path), hits.len()));
-            replaced = replaced.plus(hits.len());
-            review.push(hits.len(), &content);
-            plan.push((path, new_content));
-        }
-        if plan.is_empty() {
-            return false;
-        }
-        self.replace_confirm = Some(ReplaceConfirm {
-            plan,
-            replaced,
-            lines,
-            scroll: 0,
-        });
-        self.replace_review = Some(review);
-        true
     }
 }
 

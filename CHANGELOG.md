@@ -6,6 +6,7 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+- Changed: in a large (over 500 files) or remote workspace, **Replace in Files** and Structural Replace in Workspace now read the files in the background, so the editor stays responsive (T972). The status line says it is planning, Esc cancels, other keys are ignored until the preview opens, and the search that follows a replace runs in the background too. [Find and replace](spec/find-and-replace/index.md#responsiveness-t869-pq-08).
 - Fixed: words added to the personal spelling dictionary at the same moment (two Vix windows) could end up joined on one line, so neither was recognized (T973).
 - Fixed: **Replace in Files**, Structural Replace in Workspace and the editable search results no longer overwrite a file that is read-only on disk; it is skipped and named (T970). A file that cannot be read is reported as unreadable instead of as changed since the preview. And a file open in a tab that another program had since rewritten no longer conflicts on every try: it is planned from the file. [Find and replace](spec/find-and-replace/index.md).
 - Fixed: the desktop GUIs now offer to recover an interrupted save, as the terminal editor does (T969). Before, the pre-save copy stayed in the recovery directory and nothing mentioned it. [GUI spec](gui/spec/index.md).

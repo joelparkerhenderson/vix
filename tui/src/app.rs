@@ -56,6 +56,7 @@ mod git_refresh;
 mod native_agents;
 #[cfg(test)]
 mod replace_message_tests;
+mod replace_plan_job;
 #[cfg(test)]
 mod save_buffer_tests;
 mod test_panel;
@@ -2967,6 +2968,8 @@ pub struct App {
     /// The workspace search scanning in the background, while one runs
     /// (T869).
     workspace_search_job: Option<workspace_search_job::SearchJob>,
+    /// A workspace replace being planned on a worker thread (T972).
+    replace_plan_job: Option<replace_plan_job::PlanJob>,
     /// The generation the next workspace search request takes (T869).
     workspace_search_generation: u64,
     /// How long the last completed background workspace search took (T869).
@@ -3558,6 +3561,7 @@ impl App {
             file_index_job: None,
             scan_memo: std::sync::Arc::default(),
             workspace_search_job: None,
+            replace_plan_job: None,
             workspace_search_generation: 0,
             workspace_search_timing: None,
             git_refresh_job: None,
@@ -13876,6 +13880,7 @@ impl App {
 
     /// The current text for a path: the open buffer if one points at it (so
     /// unsaved edits are searched), otherwise the file on disk.
+    #[cfg(test)]
     fn current_text(&self, path: &Path) -> Option<String> {
         let auth = crate::authority::current();
         let canon = auth
@@ -13965,120 +13970,6 @@ impl App {
         self.plan_text_replace(None);
     }
 
-    /// Plan a project-wide replace: compute the new text of each target but
-    /// write nothing, then open the confirmation overlay listing every file
-    /// with its count. Nothing touches disk until the user confirms (see
-    /// `apply_replace_confirm`). Returns whether a preview opened.
-    ///
-    /// The scope is every eligible file (T864, PQ-04): every indexed file
-    /// the panel's path filter allows and whose current text has a matching
-    /// line, found by a scan of its own, never the panel's hits, which stop
-    /// at their 5,000-row display cap. `only` narrows it to those paths
-    /// (a refreshed preview of targets that changed since the last one).
-    pub(super) fn plan_text_replace(&mut self, only: Option<&[PathBuf]>) -> bool {
-        let Some(ps) = self.workspace_search.as_mut() else {
-            return false;
-        };
-        if !ps.flags.contains(WorkspaceFlags::REPLACING) {
-            return false;
-        }
-        let Some(pat) = ps.pattern() else {
-            return false;
-        };
-        let re = match Regex::new(&pat) {
-            Ok(r) => r,
-            Err(e) => {
-                ps.status = t!("msg.bad_regex", error = e).to_string();
-                return false;
-            }
-        };
-        let use_regex = ps.flags.contains(WorkspaceFlags::REGEX);
-        let replacement = ps.replace.clone();
-        let paths = if let Some(only) = only {
-            only.to_vec()
-        } else {
-            let filter = ps.path_filter();
-            let query = remote_search::buffers_query(ToolQuery::search(
-                &ps.query,
-                use_regex,
-                ps.flags.contains(WorkspaceFlags::CASE_SENSITIVE),
-            ));
-            self.text_replace_scope(&filter, &query, &re)
-        };
-
-        // Compute (but do not yet write) the replacement for each file, so the
-        // user can preview and confirm before anything touches disk.
-        let mut plan: Vec<(PathBuf, String)> = Vec::new();
-        let mut review = ReplaceReview::new(
-            ReviewOrigin::Text,
-            only.is_none() && self.file_index_incomplete(),
-        );
-        let mut lines: Vec<String> = Vec::new();
-        let mut replaced = 0usize;
-        for path in &paths {
-            let Some(content) = self.replace_source(path) else {
-                continue;
-            };
-            let (new, count) =
-                crate::find_panel::replace_all(&content, &re, use_regex, &replacement);
-            if count == 0 || new == content {
-                continue;
-            }
-            lines.push(format!("{} ({count})", self.root_relative(path)));
-            review.push(count, &content);
-            plan.push((path.clone(), new));
-            replaced = replaced.plus(count);
-        }
-        if plan.is_empty() {
-            if only.is_none()
-                && let Some(p) = self.workspace_search.as_mut()
-            {
-                p.status = t!("status.replaced_in_files", replaced = 0, files = 0).to_string();
-            }
-            return false;
-        }
-        self.replace_confirm = Some(ReplaceConfirm {
-            plan,
-            replaced,
-            lines,
-            scroll: 0,
-        });
-        self.replace_review = Some(review);
-        true
-    }
-
-    /// Every indexed file the panel `ps`'s path filter allows with a line
-    /// `re` matches, in index order, from the files' current text (open
-    /// buffers included). The in-process scan reads the whole index; a
-    /// remote authority is read file by file, since its search tool stops
-    /// after a fixed number of lines.
-    fn text_replace_scope(
-        &self,
-        filter: &crate::find_panel::PathFilter,
-        query: &ToolQuery,
-        re: &Regex,
-    ) -> Vec<PathBuf> {
-        let allow = |rel: &str| filter.allows(&rel.replace('\\', "/"));
-        let mut seen: std::collections::HashSet<PathBuf> = std::collections::HashSet::new();
-        let mut paths: Vec<PathBuf> = Vec::new();
-        let mut visit = |line: &remote_search::IndexLine<'_>| {
-            if !seen.contains(line.path)
-                && crate::find_panel::next_match(line.text, re, 0).is_some()
-            {
-                seen.insert(line.path.to_path_buf());
-                paths.push(line.path.to_path_buf());
-            }
-            ControlFlow::Continue(())
-        };
-        if crate::authority::current().is_local() {
-            self.scan_index(query, remote_search::Source::Buffers, &allow, &mut visit);
-        } else {
-            self.scan_index_sequential(remote_search::Source::Buffers, &allow, &mut visit);
-        }
-        paths.sort();
-        paths
-    }
-
     /// Apply a confirmed project-wide replace: write every planned target
     /// that still holds the previewed text (see [`App::apply_reviewed`]),
     /// refresh the search, report what was really replaced, and offer the
@@ -14092,7 +13983,12 @@ impl App {
         };
         let applied = self.apply_reviewed(&rc.plan, &review);
         if self.workspace_search.is_some() {
-            self.run_workspace_search();
+            // The rescan stays off this thread where the plan did (T972).
+            if self.scan_inline() {
+                self.run_workspace_search();
+            } else {
+                self.request_workspace_search();
+            }
         }
         let note = t!(
             "status.replaced_in_files",
@@ -14252,8 +14148,9 @@ impl App {
         let mut review = ReplaceReview::new(ReviewOrigin::EditedResults, false);
         let mut edited = 0usize;
         let mut drifted = 0usize;
+        let source = self.plan_source();
         for (path, changes) in by_path {
-            let Some(content) = self.replace_source(&path) else {
+            let Some(content) = source.text(&path) else {
                 continue;
             };
             let rewrite = crate::workspace_search::rewrite_lines(&content, &changes);

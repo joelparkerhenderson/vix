@@ -82,6 +82,28 @@ pub(super) fn command_for(key: KeyEvent) -> Option<Command> {
 }
 
 impl App {
+    /// Enter in the panel: open the highlighted hit, or, with `alt` or on
+    /// the replace field of a replace, plan the replacement everywhere.
+    fn ps_enter(&mut self, alt: bool) {
+        let replacing = self
+            .workspace_search
+            .as_ref()
+            .is_some_and(|p| p.flags.contains(WorkspaceFlags::REPLACING));
+        let on_replace = self.workspace_search.as_ref().map(|p| p.field) == Some(Field::Replace);
+        let replace = replacing && (alt || on_replace);
+        // Act on the hits of the pattern as typed, not a stale list.
+        // A replace reads the files itself, so a large or remote
+        // workspace does not wait here for the search (T972).
+        if !replace || self.scan_inline() {
+            self.wait_for_workspace_search();
+        }
+        if replace {
+            self.workspace_replace_all();
+        } else {
+            self.open_selected_hit();
+        }
+    }
+
     /// Handle a key in the project-search panel.
     pub(super) fn ps_key(&mut self, key: KeyEvent) {
         let Some(command) = command_for(key) else {
@@ -109,21 +131,7 @@ impl App {
                     p.toggle_field();
                 }
             }
-            Command::Enter { alt } => {
-                // Act on the hits of the pattern as typed, not a stale list.
-                self.wait_for_workspace_search();
-                let replacing = self
-                    .workspace_search
-                    .as_ref()
-                    .is_some_and(|p| p.flags.contains(WorkspaceFlags::REPLACING));
-                let on_replace =
-                    self.workspace_search.as_ref().map(|p| p.field) == Some(Field::Replace);
-                if replacing && (alt || on_replace) {
-                    self.workspace_replace_all();
-                } else {
-                    self.open_selected_hit();
-                }
-            }
+            Command::Enter { alt } => self.ps_enter(alt),
             // The scope option continues here: the panel is the "Files" stage,
             // so `Alt+I` moves on to the workspace listing in the dock.
             Command::ContinueInDock => {

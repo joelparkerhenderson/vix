@@ -673,3 +673,88 @@ fn every_index_surface_says_when_the_index_is_still_loading() {
     vix_authority::install(previous);
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// T972: planning a replace in a large or remote workspace reads off the
+/// input thread, so Escape is handled while the reads wait, and a key typed
+/// ahead cannot confirm a preview that is not there yet.
+#[test]
+fn a_held_replace_plan_does_not_hold_up_escape() {
+    let _slot = SLOT
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let dir = held_tree("held-plan");
+    for i in 0..600 {
+        std::fs::write(dir.join(format!("src/g{i}.rs")), "filler\n").unwrap();
+    }
+    let auth = Arc::new(HeldAuthority::default());
+    let gate = Arc::clone(&auth.gate);
+    let previous = vix_authority::install(Arc::<HeldAuthority>::clone(&auth));
+    let mut app =
+        App::new(dir.clone(), Settings::default()).with_session_path(dir.join("session.toml"));
+    let enter = KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE);
+    let escape = KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE);
+    let settle = |app: &mut App| {
+        let start = std::time::Instant::now();
+        while app.busy() {
+            assert!(start.elapsed().as_secs() < 30, "never settled");
+            std::thread::sleep(std::time::Duration::from_millis(2));
+            app.tick();
+        }
+    };
+    app.run_action("search.workspace");
+    type_keys(&mut app, "needle");
+    app.on_key(KeyEvent::new(KeyCode::Char('h'), KeyModifiers::ALT));
+    type_keys(&mut app, "pin");
+    settle(&mut app);
+
+    gate.hold();
+    let watchdog = Arc::clone(&gate);
+    std::thread::spawn(move || {
+        std::thread::sleep(std::time::Duration::from_secs(20));
+        watchdog.release();
+    });
+    // The query changes and its search is still reading when Enter comes.
+    let tab = KeyEvent::new(KeyCode::Tab, KeyModifiers::NONE);
+    for _ in 0..3 {
+        app.on_key(tab);
+    }
+    type_keys(&mut app, "x");
+    app.on_key(KeyEvent::new(KeyCode::Backspace, KeyModifiers::NONE));
+    app.on_key(tab);
+    app.on_key(enter);
+    assert!(gate.is_held(), "Enter returned before the files were read");
+    assert!(app.busy());
+    let shown = screen(&mut app);
+    assert!(shown.contains("Planning"), "{shown}");
+    // Typed ahead: ignored, so it neither edits the panel nor confirms.
+    type_keys(&mut app, "y");
+    assert_eq!(panel_query(&app).as_deref(), Some("needle"));
+    app.on_key(escape);
+    assert!(gate.is_held());
+    assert!(
+        app.workspace_search_panel().is_some(),
+        "only the plan stops"
+    );
+    let shown = screen(&mut app);
+    assert!(shown.contains("cancelled"), "{shown}");
+    gate.release();
+    std::thread::sleep(std::time::Duration::from_millis(50));
+    settle(&mut app);
+    let shown = screen(&mut app);
+    assert!(!shown.contains("src/c.rs (2)"), "{shown}");
+
+    // Left alone, the plan arrives as the preview and applies.
+    app.on_key(enter);
+    settle(&mut app);
+    let shown = screen(&mut app);
+    assert!(shown.contains("src/c.rs (2)"), "{shown}");
+    app.on_key(KeyEvent::new(KeyCode::Char('y'), KeyModifiers::NONE));
+    settle(&mut app);
+    assert_eq!(
+        std::fs::read_to_string(dir.join("src/c.rs")).unwrap(),
+        "pin one\npin two\n"
+    );
+
+    vix_authority::install(previous);
+    let _ = std::fs::remove_dir_all(&dir);
+}
