@@ -361,9 +361,10 @@ impl App {
     /// dependency view).
     fn open_at_line(&mut self, path: &Path, line: usize) {
         self.with_jump(|s| {
-            s.open_path(path, false);
-            let area = s.editor_view();
-            s.editor.goto(line, Some(1), area);
+            if s.open_target(path) {
+                let area = s.editor_view();
+                s.editor.goto(line, Some(1), area);
+            }
             s.focus = Focus::Editor;
         });
     }

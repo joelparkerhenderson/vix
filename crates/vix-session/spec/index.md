@@ -22,6 +22,12 @@ every unsaved tab; see the tabs spec, "Asking before every tab closes"
   any first file opened does, `vix-editor`'s spec). A
   status line reports how many files were restored. Files that no longer exist on
   disk are silently skipped.
+- **Only what opened counts** (T965): a file that is gone, refused, or only
+  asking first (over the size limit) has no tab, is not counted, and its saved
+  cursor goes to no other file. The focused file is matched by path: if it did
+  not open, the next saved file that did takes the focus, else the one before.
+- **A workspace switch** restores the new workspace's session after dropping
+  the old project's task commands and breakpoints (T964).
 - Passing a file on the command line (`vix path…`) opens those files instead and
   does **not** restore the session.
 
@@ -107,7 +113,9 @@ any kind, for "repeat last task"). These are plain fields — not a
 (`tui/src/app.rs`) converts at the call site. `App` loads them lazily, only once a
 `project.*` action is first used in a run, and never overwrites them on exit
 without having loaded them first, so a run that never touches project features
-cannot silently wipe previously saved project state.
+cannot silently wipe previously saved project state. A workspace switch
+forgets them in memory, so the next use loads the new workspace's own and
+nothing is saved under another project's key (T964).
 
 ## Script trust (T132)
 
@@ -158,7 +166,9 @@ and the optional `condition`, `hit_condition`, `log_message`) and
 `condition`) hold the workspace's debugger breakpoints, so they survive a
 restart. The host writes them from its breakpoint table when it saves the
 session on exit and reads them back at startup, whether or not files were
-given on the command line (see `crates/vix-dap/spec`). An older file loads with
+given on the command line (see `crates/vix-dap/spec`). A workspace switch
+drops the old workspace's line and function breakpoints and reads the new
+one's (T964). An older file loads with
 none (`#[serde(default)]`). Data and instruction breakpoints are tied to one
 running program and are not saved.
 
@@ -191,6 +201,10 @@ leaves the saved ones alone. Tests:
 `tests::the_user_file_version_and_bookmarks_round_trip_in_the_isolated_config_dir`
 in `crates/vix-session/src/lib.rs`, and
 `tui/src/app/bookmarks/tests.rs::bookmarks_and_mnemonics_survive_a_session_save_and_restart`.
+
+Jumping to a bookmark whose file no longer opens reports the failure and moves
+no cursor (T965). The same holds for every other "open, then go to a line"
+command, through `App::open_target`.
 
 ## Changelists (T941)
 

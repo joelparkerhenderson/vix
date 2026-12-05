@@ -480,9 +480,10 @@ impl App {
         let p = PathBuf::from(path);
         if crate::authority::current().is_file(&p) {
             self.with_jump(|s| {
-                s.open_path(&p, false);
-                let area = s.editor_view();
-                s.editor.goto(line, None, area);
+                if s.open_target(&p) {
+                    let area = s.editor_view();
+                    s.editor.goto(line, None, area);
+                }
                 s.focus = Focus::Editor;
             });
         }
@@ -580,10 +581,12 @@ impl App {
     pub(super) fn lsp_jump(&mut self, path: &Path, line: u32, character: u32) {
         let path = path.to_path_buf();
         self.with_jump(|s| {
-            s.open_path(&path, false);
+            let opened = s.open_target(&path);
             s.focus = Focus::Editor;
-            let enc = s.lsp.encoding_for(&path);
-            s.goto_lsp_position(line, character, enc);
+            if opened {
+                let enc = s.lsp.encoding_for(&path);
+                s.goto_lsp_position(line, character, enc);
+            }
         });
     }
 

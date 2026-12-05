@@ -534,12 +534,13 @@ impl App {
             return;
         };
         self.with_jump(|s| {
-            s.open_path(&file, false);
-            s.im_threads_refresh_active();
-            let line = s.im.threads.get(id).map_or(1, |t| t.start_line);
-            let area = s.editor_view();
-            s.editor
-                .goto(usize::try_from(line).unwrap_or(usize::MAX), None, area);
+            if s.open_target(&file) {
+                s.im_threads_refresh_active();
+                let line = s.im.threads.get(id).map_or(1, |t| t.start_line);
+                let area = s.editor_view();
+                s.editor
+                    .goto(usize::try_from(line).unwrap_or(usize::MAX), None, area);
+            }
             s.focus = super::Focus::Editor;
         });
         if self.im.threads.outdated.contains(id) {

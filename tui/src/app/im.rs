@@ -738,9 +738,10 @@ impl App {
                 .map(|c| usize::try_from(c).unwrap_or(usize::MAX)),
         );
         self.with_jump(|s| {
-            s.open_path(&path, false);
-            let area = s.editor_view();
-            s.editor.goto(line, column, area);
+            if s.open_target(&path) {
+                let area = s.editor_view();
+                s.editor.goto(line, column, area);
+            }
             s.focus = Focus::Editor;
         });
     }

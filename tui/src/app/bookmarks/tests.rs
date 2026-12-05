@@ -319,3 +319,26 @@ fn the_intellij_keymaps_bind_the_bookmark_keys() {
         Some("edit.toggle_comment")
     );
 }
+
+/// T965: a bookmark whose file is gone leaves the cursor of the current file
+/// where it is, from both bookmark commands.
+#[test]
+fn a_bookmark_of_a_deleted_file_moves_no_cursor() {
+    let dir = temp("bm-gone");
+    let a = lines(&dir, "a.txt");
+    let gone = lines(&dir, "gone.txt");
+    let mut app = app_at(&dir);
+    at(&mut app, &gone, 3);
+    toggle_with(&mut app, 'g');
+    app.run_action("file.close");
+    assert!(app.active_path().is_none(), "the file is closed");
+    at(&mut app, &a, 1);
+    std::fs::remove_file(&gone).unwrap();
+    let before = app.active_path();
+    let cursor = |app: &mut App| app.editor.active_tab_mut().unwrap().editor.get_cursor();
+    for action in ["bookmark.goto:g", "bookmark.next"] {
+        app.run_action(action);
+        assert_eq!(app.active_path(), before, "{action}");
+        assert_eq!(cursor(&mut app), 0, "{action}");
+    }
+}

@@ -223,12 +223,16 @@ impl App {
         };
 
         let mut opened = 0usize;
+        // The saved files that opened, with their index in `ws.files`.
+        let mut reopened: Vec<(usize, PathBuf)> = Vec::new();
         for (i, file) in ws.files.iter().enumerate() {
             let path = PathBuf::from(file);
-            if !crate::authority::current().is_file(&path) {
+            // A file that is gone, refused or only asking first (over the
+            // size limit) has no tab, so its cursor goes nowhere (T965).
+            if !crate::authority::current().is_file(&path) || !self.open_target(&path) {
                 continue;
             }
-            self.open_path(&path, false);
+            reopened.push((i, Self::canonical_target(&path)));
             if let Some(t) = self.editor.active_tab_mut() {
                 let max = t.editor.code_ref().len_chars();
                 let pos = ws.cursors.get(i).copied().unwrap_or(0).min(max);
@@ -245,7 +249,22 @@ impl App {
             if had_blank && self.editor.tabs.first().is_some_and(|t| t.path.is_none()) {
                 self.editor.tabs.remove(0);
             }
-            self.editor.active = ws.active.min(self.editor.tabs.len().minus(1));
+            // The focused file by identity, not position: the next saved one
+            // that opened when it did not, else the one before.
+            let focus = reopened
+                .iter()
+                .find(|(i, _)| *i >= ws.active)
+                .or_else(|| reopened.last())
+                .and_then(|(_, path)| {
+                    self.editor.tabs.iter().position(|t| {
+                        t.path
+                            .as_deref()
+                            .is_some_and(|p| &Self::canonical_target(p) == path)
+                    })
+                });
+            if let Some(tab) = focus {
+                self.editor.active = tab;
+            }
             // Restore the split only when every file reopened cleanly, so the
             // recorded pane index still lines up with the tab order.
             if had_blank && opened == ws.files.len() {
@@ -510,8 +529,10 @@ impl App {
             self.apply_settings(&old, user);
         }
         // Another workspace is another context: forget the last FHIR
-        // result (T805).
+        // result (T805), and the old project's task commands and
+        // breakpoints (T964).
         self.fhir_forget();
+        self.forget_project_state();
         self.lsp.shutdown();
         self.lsp_synced.clear();
         self.root = new_root.to_path_buf();
@@ -536,7 +557,21 @@ impl App {
             self.apply_session(&ws);
         }
         self.restore_bookmarks();
+        self.restore_breakpoints();
         self.focus = Focus::Editor;
+    }
+
+    /// Drop what belongs to one project: its cached and recent task
+    /// commands and its breakpoints. The new project's own are read from its
+    /// session entry, so nothing carries over to be saved under it (T964).
+    fn forget_project_state(&mut self) {
+        self.flags.remove(AppFlags::PROJECT_SESSION_LOADED);
+        self.project_command_cache = crate::tasks::lifecycle::LifecycleCommands::default();
+        self.project_history = ProjectHistory::default();
+        self.project_last_command = None;
+        self.project_last_run = None;
+        self.breakpoints.clear();
+        self.dap.set_function_breakpoints(Vec::new());
     }
 
     /// Open the user's settings file in the editor. Saves the current settings
@@ -1127,6 +1162,118 @@ mod tests {
         let new = Settings::default();
         app2.apply_settings(&old, new);
 
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// T964: switching workspaces leaves the old project's task commands and
+    /// breakpoints behind, and brings back the new one's own.
+    #[test]
+    fn task_commands_and_breakpoints_stay_with_their_project() {
+        let dir = temp("sess-t964");
+        let (a, b) = (dir.join("a"), dir.join("b"));
+        std::fs::create_dir_all(&a).unwrap();
+        std::fs::create_dir_all(&b).unwrap();
+        let mut app = app_at(&a).with_session_path(dir.join("session.toml"));
+        let source = a.join("x.rs");
+        app.breakpoints
+            .entry(source.clone())
+            .or_default()
+            .insert(3, crate::dap::SourceBreakpoint::new(3));
+        app.dap
+            .set_function_breakpoints(vec![crate::dap::FunctionBreakpoint::new("main")]);
+        app.ensure_project_session_loaded();
+        app.project_command_cache.test = Some("make a".to_string());
+        app.project_history.test = vec!["make a".to_string()];
+        app.project_last_command = Some("make a".to_string());
+        let none_of_a = |app: &App| {
+            assert!(app.breakpoints.is_empty());
+            assert_eq!(app.dap.function_breakpoints(), []);
+            assert_eq!(app.project_command_cache.test, None);
+            assert_eq!(app.project_history.test, Vec::<String>::new());
+            assert_eq!(app.project_last_command, None);
+        };
+
+        app.switch_workspace(&b, &[]);
+        none_of_a(&app);
+        app.ensure_project_session_loaded();
+        none_of_a(&app);
+        app.save_session().unwrap();
+
+        app.switch_workspace(&a, &[]);
+        assert!(
+            app.breakpoints
+                .get(&source)
+                .is_some_and(|m| m.contains_key(&3))
+        );
+        assert_eq!(app.dap.function_breakpoints().len(), 1);
+        app.ensure_project_session_loaded();
+        assert_eq!(app.project_command_cache.test.as_deref(), Some("make a"));
+        assert_eq!(app.project_last_command.as_deref(), Some("make a"));
+
+        app.switch_workspace(&b, &[]);
+        none_of_a(&app);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// The name of the focused tab's file, and its cursor.
+    fn focused(app: &mut App) -> (String, usize) {
+        let tab = app.editor.active_tab_mut().expect("tab");
+        let name = tab
+            .path
+            .as_ref()
+            .and_then(|p| p.file_name())
+            .map_or_else(String::new, |n| n.to_string_lossy().into_owned());
+        (name, tab.editor.get_cursor())
+    }
+
+    /// T965: a session file that no longer opens shifts neither the focus
+    /// nor another file's cursor, and is not counted.
+    #[test]
+    fn restore_focuses_the_saved_file_when_another_is_gone() {
+        let dir = temp("sess-t965");
+        let paths: Vec<String> = ["a.txt", "b.txt", "c.txt"]
+            .iter()
+            .map(|n| file(&dir, n, "0123456789").to_string_lossy().into_owned())
+            .collect();
+        let ws = |active| crate::session::WorkspaceSession {
+            files: paths.clone(),
+            active,
+            cursors: vec![1, 2, 3],
+            scrolls: vec![0, 0, 0],
+            ..Default::default()
+        };
+        std::fs::remove_file(dir.join("a.txt")).unwrap();
+        let mut app = app_at(&dir);
+        assert_eq!(app.apply_session(&ws(1)), 2);
+        assert_eq!(focused(&mut app), ("b.txt".to_string(), 2));
+
+        // The focused file itself is gone: the next one that opened.
+        let mut app = app_at(&dir);
+        assert_eq!(app.apply_session(&ws(0)), 2);
+        assert_eq!(focused(&mut app), ("b.txt".to_string(), 2));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// T965: a file that only asks (over the size limit) is not counted as
+    /// opened, so cancelling leaves the blank tab, and its cursor goes to no
+    /// other file.
+    #[test]
+    fn restore_of_a_file_that_asks_first_keeps_a_tab() {
+        let dir = temp("sess-t965-large");
+        let big = file(&dir, "big.txt", &"x".repeat(2 * 1024 * 1024));
+        let mut settings = crate::settings::Settings::default();
+        settings.editor_behavior.large_file_mb = 1;
+        let mut app = app_with(&dir, settings);
+        let ws = crate::session::WorkspaceSession {
+            files: vec![big.to_string_lossy().into_owned()],
+            cursors: vec![5],
+            ..Default::default()
+        };
+        assert_eq!(app.apply_session(&ws), 0);
+        assert!(app.confirm.is_some());
+        app.on_key(key('n'));
+        assert_eq!(app.editor.tabs.len(), 1);
+        assert_eq!(focused(&mut app), (String::new(), 0));
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

@@ -115,8 +115,9 @@ impl App {
     fn jump_to_bookmark(&mut self, loc: &Location) {
         let area = self.editor_view();
         self.with_jump(|s| {
-            s.open_path(&loc.path, false);
-            s.editor.goto(loc.line, Some(loc.col), area);
+            if s.open_target(&loc.path) {
+                s.editor.goto(loc.line, Some(loc.col), area);
+            }
             s.focus = Focus::Editor;
         });
     }
