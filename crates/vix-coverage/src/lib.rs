@@ -439,7 +439,8 @@ mod tests {
             recorded.display()
         ));
 
-        let canonical = file.canonicalize().unwrap();
+        // Without Windows' `\\?\` prefix, as the editor's paths are (T978).
+        let canonical = dunce::canonicalize(&file).unwrap();
         assert!(
             report.lines_for(&canonical).is_some(),
             "canonicalize-based fallback should resolve the `..` alias"

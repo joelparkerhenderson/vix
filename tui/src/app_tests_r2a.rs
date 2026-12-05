@@ -1028,8 +1028,7 @@ fn request_document_symbols_without_a_server_reports_inactive() {
 fn root_relative_strips_the_root_even_through_a_symlinked_prefix() {
     let dir = tmp("relroot");
     let a = app_in(&dir);
-    let want = Path::new("x").join("y.rs");
-    assert_eq!(a.root_relative(&dir.join("x/y.rs")), want.to_string_lossy());
+    assert_eq!(a.root_relative(&dir.join("x/y.rs")), "x/y.rs");
     let other = PathBuf::from("/definitely/elsewhere/z.rs");
     assert_eq!(a.root_relative(&other), "/definitely/elsewhere/z.rs");
     let _ = std::fs::remove_dir_all(&dir);

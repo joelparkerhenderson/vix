@@ -334,7 +334,7 @@ pub fn write_atomic(path: &Path, data: &[u8]) -> io::Result<()> {
 /// at the write), `InvalidInput` when the name is not a regular file, or
 /// the write's own error, as [`write_atomic`].
 pub fn write_atomic_within(root: &Path, path: &Path, data: &[u8]) -> io::Result<()> {
-    let real_root = fs::canonicalize(root)?;
+    let real_root = dunce::canonicalize(root)?;
     let target = resolve_within(&real_root, path)?;
     fault::before_pinned_write();
     #[cfg(unix)]
@@ -365,7 +365,7 @@ fn fallback_within(real_root: &Path, target: &Path, path: &Path, data: &[u8]) ->
 /// (a dangling link, a loop) is refused, since where a write through it
 /// would land cannot be checked.
 fn resolve_within(real_root: &Path, path: &Path) -> io::Result<PathBuf> {
-    let target = match fs::canonicalize(path) {
+    let target = match dunce::canonicalize(path) {
         Ok(real) => real,
         Err(e) => {
             if fs::symlink_metadata(path).is_ok() {
@@ -374,7 +374,7 @@ fn resolve_within(real_root: &Path, path: &Path) -> io::Result<PathBuf> {
             let (Some(parent), Some(name)) = (path.parent(), path.file_name()) else {
                 return Err(e);
             };
-            fs::canonicalize(parent)?.join(name)
+            dunce::canonicalize(parent)?.join(name)
         }
     };
     if target.starts_with(real_root) && target != real_root {
@@ -541,7 +541,7 @@ fn write_with_fallback(
             // permission only on the file (not its directory). The original is
             // copied to the recovery directory first (T663), and that copy is
             // required (T865).
-            let target = fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
+            let target = dunce::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
             write_in_place(
                 &target,
                 fill,
@@ -1176,7 +1176,7 @@ fn write_atomic_inner_with(
 ) -> Result<(), AtomicFailure> {
     use std::io::Write as _;
 
-    let target = fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
+    let target = dunce::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
     let dir = target.parent().unwrap_or_else(|| Path::new("."));
     let base = target.file_name().and_then(|s| s.to_str()).unwrap_or("out");
     let seq = TMP_SEQ.fetch_add(1, Ordering::Relaxed);
@@ -1788,7 +1788,7 @@ mod tests {
 
     /// Records in the (test-isolated) recovery directory for `f`.
     fn records_for(f: &Path) -> Vec<Recovery> {
-        let want = fs::canonicalize(f).unwrap();
+        let want = dunce::canonicalize(f).unwrap();
         pending_recoveries(&recovery_dir().unwrap())
             .into_iter()
             .filter(|r| r.original == want)
@@ -2007,7 +2007,7 @@ mod tests {
     #[cfg_attr(not(unix), ignore = "needs a newline in a file name")]
     #[test]
     fn legacy_records_restore_only_when_their_file_is_established() {
-        let dir = fs::canonicalize(scratch("legacy")).unwrap();
+        let dir = dunce::canonicalize(scratch("legacy")).unwrap();
         let rec = dir.join("rec");
         fs::create_dir_all(&rec).unwrap();
         let f = dir.join("notes.txt");
@@ -2607,7 +2607,7 @@ mod tests {
     fn a_symlink_another_user_owns_in_a_sticky_shared_directory_is_not_followed() {
         use std::os::unix::fs::{MetadataExt as _, symlink};
         // Needs a shared sticky `/tmp` that this user does not own (not root).
-        let Ok(tmp) = fs::canonicalize("/tmp") else {
+        let Ok(tmp) = dunce::canonicalize("/tmp") else {
             return;
         };
         let me = nix::unistd::geteuid().as_raw();

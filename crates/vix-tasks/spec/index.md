@@ -390,7 +390,10 @@ the output dock shows, as `vix: <name> failed (<status>): <command>`, and the
 stage fails when any member did. On `cmd.exe` (no job control) the members run
 in order; a failed member prints `vix: <name> failed` (metacharacters in the
 name become `_`) and ends the line with status 1, so the rest of its stage and
-every later stage are skipped (T817). `cwd` and `env` are applied with
+every later stage are skipped (T817). `cmd.exe` binds `&&` tighter than `||`,
+so each member's `||` handler, and each stage of a longer plan, is
+parenthesized: without that a member that succeeded skipped the rest of the
+line and the run reported success (T979). `cwd` and `env` are applied with
 quoting, and a step's `cwd` is scoped to that step (a POSIX subshell,
 `pushd`/`popd` on `cmd.exe`), so later steps still start in the project
 root. Acceptance (`crates/vix-tasks/tests/run_config_exec.rs`, under `sh` and

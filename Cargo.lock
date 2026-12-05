@@ -6566,6 +6566,7 @@ dependencies = [
 name = "vix-coverage"
 version = "3.1.0"
 dependencies = [
+ "dunce",
  "regex",
  "vix-authority",
 ]
@@ -6822,6 +6823,7 @@ name = "vix-fileops"
 version = "3.1.0"
 dependencies = [
  "confy",
+ "dunce",
  "etcetera 0.11.0",
  "globset",
  "jiff",

@@ -1059,7 +1059,7 @@ mod tests {
         // A path filter applies before either scan reads a file.
         let tool = super::buffers_query(ToolQuery::search("needle", false, false));
         let re = Regex::new(&tool.regex).unwrap();
-        let only = |rel: &str| rel.starts_with("d1/");
+        let only = |rel: &str| rel.replace('\\', "/").starts_with("d1/");
         let mut new = Vec::new();
         app.scan_index(&tool, Source::Buffers, &only, |l| {
             if re.is_match(l.text) {
