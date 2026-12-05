@@ -89,6 +89,10 @@ member, as `App::start` / `App::tick` / `App::poll_interval` do.
    [`crates/vix-input/spec/index.md`](../../crates/vix-input/spec/index.md).
    Startup and the loop's background work are `App::start`, `App::tick`,
    `App::poll_interval` (`tui/src/app/event_loop.rs`), shared by every front end.
+   Every front end also offers back what an interrupted save left, as the
+   terminal does: `App::notice_interrupted_saves` is called from its
+   `startup::start`, not from `App::new`, so tests never read the real home
+   (T969).
 2. **Phase 1 — the whole App in a window** (T641 GPUI, T642 egui; T646
    made each front end self-contained). The unchanged `ui::draw` renders
    each frame into a cell grid, which each front end paints with a monospace font. Every panel,
@@ -225,6 +229,7 @@ and recorded on it.
 | IME | the same test: an `Ime(Commit("日本"))` event lands as typed text | not checked: needs a person with an input method (no scripted IME). No preedit in any build |
 | Open, edit, save, reopen | the same test: the file on disk, then a fresh App on the file | edit, Ctrl+S, file read back, reopened in a second window |
 | Recovery after a crash | `qualification::after_a_crash_the_next_start_offers_the_report`: the next start says a report is waiting, once; Help → Report a Crash… shows it read-only | a synthetic crash, then the next window's status line and message drawer say a report was saved |
+| Interrupted save | `qualification::an_interrupted_save_is_offered_at_startup`: a seeded recovery record is offered | not checked |
 | Crash report | `tests/crash_report.rs` runs the real binary in a subprocess with synthetic data and a temporary home and data folder | (the same subprocess) |
 
 The qualification tests run their bodies in a child process (the test
