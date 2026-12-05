@@ -85,6 +85,9 @@ pub fn start(cli: &Cli, loaded: Loaded, dark: bool) -> io::Result<(App, String)>
     let cli = &cli.without_workspace_dir();
     let title = window_title(&root);
     let mut app = App::new(root, loaded.settings);
+    // Offer back what an interrupted save left, as the terminal does (T969).
+    // Here, not in `App::new`, so tests never read the real home.
+    app.notice_interrupted_saves();
     if let Some(e) = &loaded.error {
         app.warn_settings_load_failed(e);
     }

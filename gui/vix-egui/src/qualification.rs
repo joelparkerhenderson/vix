@@ -181,3 +181,32 @@ fn after_a_crash_the_next_start_offers_the_report() {
     let app = start(&[&ws]);
     assert_ne!(app.status, t!("status.crash_report_waiting").to_string());
 }
+
+/// T969: a start offers to recover an interrupted save, as the terminal does.
+#[test]
+fn an_interrupted_save_is_offered_at_startup() {
+    if std::env::var_os(CHILD).is_none() {
+        let root = fresh_root("interrupted");
+        let (ok, out) = run_child(
+            "qualification::an_interrupted_save_is_offered_at_startup",
+            &root,
+        );
+        let _ = fs::remove_dir_all(&root);
+        assert!(ok, "child failed:\n{out}");
+        return;
+    }
+    let root = PathBuf::from(std::env::var_os(ROOT).unwrap());
+    let file = root.join("ws").join("notes.txt");
+    fs::write(&file, "damaged").unwrap();
+    let file = fs::canonicalize(&file).unwrap();
+    let recovery = root.join("state").join("vix").join("recovery");
+    fs::create_dir_all(&recovery).unwrap();
+    fs::write(
+        recovery.join("7-0-notes.txt.vixrecover"),
+        format!("VIXRECOVER\n{}\nold\n", file.display()),
+    )
+    .unwrap();
+
+    let app = start(&[&root.join("ws")]);
+    assert!(app.recovery_pending(), "{}", app.status);
+}
