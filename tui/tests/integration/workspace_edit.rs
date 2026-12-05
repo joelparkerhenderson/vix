@@ -165,6 +165,14 @@ fn set_read_only(path: &Path, read_only: bool) {
     fs::set_permissions(path, fs::Permissions::from_mode(mode)).unwrap();
 }
 
+/// Windows has only the read-only attribute.
+#[cfg(not(unix))]
+fn set_read_only(path: &Path, read_only: bool) {
+    let mut permissions = fs::metadata(path).unwrap().permissions();
+    permissions.set_readonly(read_only);
+    fs::set_permissions(path, permissions).unwrap();
+}
+
 /// The app, the two files and the server's reply log.
 struct Fx {
     app: App,
