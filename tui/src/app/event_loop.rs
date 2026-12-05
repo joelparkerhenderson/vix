@@ -175,6 +175,8 @@ impl App {
         self.poll_git_fetch();
         // Hits of the background workspace search (T869).
         self.poll_workspace_search();
+        // A workspace replace planned on a worker (T972).
+        self.poll_replace_plan();
         // Screen-reader mode: keep the status message just shown.
         self.keep_status_message();
     }
@@ -216,6 +218,7 @@ impl App {
             || self.inline_blame_busy()
             || self.git_fetch_busy()
             || self.workspace_search_busy()
+            || self.replace_plan_job.is_some()
     }
 
     /// How long the loop may wait for input before ticking again: short
