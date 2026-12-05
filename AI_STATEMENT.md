@@ -86,16 +86,17 @@ A crates.io release of a workspace crate is ready when:
 3. **The gate is green and recorded** — for the commit being published,
    `scripts/attest --verify --release` passes: a signed record that every
    release check of `scripts/check` ran and none was skipped
-   (`scripts/attest` makes it). A plain `scripts/check` pass is not enough,
+   (`scripts/attest` makes it; it includes the `gui/` workspace). A plain `scripts/check` pass is not enough,
    since it passes with checks skipped. *And* CI is confirmed actually green
    (not assumed from a local pass) on the forge(s) the release depends on.
 4. **Publish order is respected** — for the crate(s) being published, every
    `path` dependency already has a matching version live on crates.io first;
    nothing publishes ahead of what it depends on.
 5. **Publish** — `scripts/publish -p <crate>`, for each crate in that order.
-   It runs `cargo publish` only from a clean tree that meets §3's record; an
-   agent does not run `cargo publish` directly, except as a `--dry-run`
-   (spec/local-ci, "Publishing a crate").
+   It runs `cargo publish` only from a clean tree that meets §3's record and
+   whose CI and Security workflows succeeded on GitHub. An agent does not run
+   `cargo publish` directly, except as a `--dry-run`, and does not override the
+   token guard in `.cargo/config.toml` (spec/local-ci, "Publishing a crate").
 
 An agent working in this repository may work through §§1–4 above, decide
 the release meets them, and carry out §5 itself — the maintainer no longer

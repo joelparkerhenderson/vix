@@ -1,0 +1,86 @@
+#!/bin/sh
+# Tests for scripts/check-gui (T974).
+#
+#     scripts/test-check-gui
+#
+# No network, no build. Stub `cargo`, `pkg-config` and `uname` stand in for the
+# tools and a machine with or without the GUI libraries.
+set -u
+
+src=$(cd "$(dirname "$0")" && pwd)
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+export HOME="$work/home"
+mkdir -p "$HOME" "$work/bin"
+unset VIX_GUI CARGO_TARGET_DIR
+
+fails=0
+checks=0
+ok() {
+	checks=$((checks + 1))
+	echo "  ok   $1"
+}
+bad() {
+	checks=$((checks + 1))
+	fails=$((fails + 1))
+	echo "  FAIL $1"
+	sed 's/^/       /' "$work/out" "$work/cargo.log"
+}
+
+cat >"$work/bin/cargo" <<'E'
+#!/bin/sh
+echo "${CARGO_TARGET_DIR-unset}|$*" >>"$STUB_LOG"
+[ "$1" != "${STUB_FAIL:-}" ]
+E
+cat >"$work/bin/pkg-config" <<'E'
+#!/bin/sh
+case " ${STUB_MISSING:-} " in *" $2 "*) exit 1 ;; esac
+E
+cat >"$work/bin/uname" <<'E'
+#!/bin/sh
+echo "${STUB_OS:-Darwin}"
+E
+chmod +x "$work/bin/cargo" "$work/bin/pkg-config" "$work/bin/uname"
+export PATH="$work/bin:$PATH" STUB_LOG="$work/cargo.log"
+
+# gate WANT-STATUS NAME ENV...
+gate() {
+	want=$1
+	name=$2
+	shift 2
+	: >"$STUB_LOG"
+	env "$@" sh "$src/check-gui" >"$work/out" 2>&1
+	got=$?
+	if [ "$got" = "$want" ]; then ok "$name (exit $got)"; else bad "$name (exit $got, want $want)"; fi
+}
+has() { if grep -q -- "$2" "$3"; then ok "$1"; else bad "$1"; fi; }
+hasnt() { if grep -q -- "$2" "$3"; then bad "$1"; else ok "$1"; fi; }
+
+gate 0 "every GUI checked" STUB_OS=Darwin
+has "fmt" "|fmt --manifest-path gui/Cargo.toml --all --check$" "$STUB_LOG"
+has "pedantic clippy, locked, all features" "|clippy --manifest-path gui/Cargo.toml --locked --workspace --all-targets --all-features -- -D warnings$" "$STUB_LOG"
+has "tests" "|test --manifest-path gui/Cargo.toml --locked --workspace$" "$STUB_LOG"
+has "cargo's own target by default" "^unset|" "$STUB_LOG"
+gate 0 "a set target directory" CARGO_TARGET_DIR=/x/target
+has "is not shared with the root workspace" "^/x/target.gui|clippy" "$STUB_LOG"
+
+gate 3 "without GTK 4 the run is partial" STUB_MISSING=gtk4
+has "the others are still tested" "|test .*--exclude vix-gtk4 --exclude vix$" "$STUB_LOG"
+has "and it says what was left out" "GTK 4 not found" "$work/out"
+gate 3 "Linux without the libraries" STUB_OS=Linux STUB_MISSING=alsa
+has "names the missing one" "missing (alsa" "$work/out"
+hasnt "and builds nothing" "|" "$STUB_LOG"
+gate 0 "Linux with them" STUB_OS=Linux
+gate 3 "VIX_GUI=0 skips" VIX_GUI=0
+hasnt "and builds nothing" "|" "$STUB_LOG"
+
+for step in fmt clippy test; do
+	gate 1 "a failing $step fails" STUB_FAIL=$step
+done
+gate 1 "a failure outranks a missing GTK 4" STUB_FAIL=test STUB_MISSING=gtk4
+
+if [ "$fails" -gt 0 ]; then
+	echo "test-check-gui: $fails of $checks check(s) failed"
+	exit 1
+fi
+echo "test-check-gui: all $checks checks passed"

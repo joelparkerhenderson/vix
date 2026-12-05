@@ -246,7 +246,7 @@ does and exists on GitHub only; GitLab and Codeberg can call the same job.
   `test-secret-scan-history`, `test-identifier-scan`, `test-ci`, `test-check-linux`,
   `test-check-alpine`, `test-build-linux-packages`,
   `test-build-package-repos`, `test-release-local`, `test-verify-release`,
-  `test-desktop-apps`, `test-clean-room`, `test-check-groups`, `test-publish`,
+  `test-desktop-apps`, `test-clean-room`, `test-check-groups`, `test-check-gui`, `test-publish`,
   `test-flaky-hunt`, `test-test-impact`, `test-bench-editors`,
   `test-bench-compare`, `test-bench-budgets`, `test-network-capture`; the
   bench ones run the benchmark harnesses on fixture programs and the budget
@@ -453,7 +453,8 @@ invariants, so a failure is a real bug. The job fails and uploads the crashing i
 ### Desktop GUIs (T641, T642, T647)
 
 `.github/workflows/gui.yml` (GitHub only) builds the desktop GUIs — `gui/`, a separate Cargo
-workspace the main gate never builds: `vix-gpui` (GPUI), `vix-egui`
+workspace the forges' main CI never builds (the local gate does,
+[`spec/local-ci`](../local-ci/index.md), "The GUI workspace"): `vix-gpui` (GPUI), `vix-egui`
 (egui), `vix-iced` (iced), `vix-gtk4` (GTK 4), `vix-slint` (Slint), `vix-bui` (BUI) and `vix-zgui` (zgui) — on macOS, Windows and Linux: `cargo fmt --check`, pedantic clippy with warnings
 denied over all features, and the unit tests, all via `--manifest-path gui/Cargo.toml
 --locked`. On macOS it also runs each front end's real render (the `screenshot` feature:

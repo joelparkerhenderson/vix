@@ -9,8 +9,14 @@
 # `scripts/attest --verify --release HEAD` passes: a signed record that every
 # release check ran and none was skipped (`scripts/attest` makes it). Other
 # cargo flags are refused, so none can publish something else than what was
-# checked (--allow-dirty, --no-verify, --manifest-path, --config). It does not
-# check the forges' CI; AI_STATEMENT.md §3 asks for that too.
+# checked (--allow-dirty, --no-verify, --manifest-path, --config).
+#
+# Except with --dry-run, which publishes nothing, it also asks GitHub (with
+# `gh`) that the CI and Security workflows succeeded for HEAD (T975).
+#
+# .cargo/config.toml refuses a bare `cargo publish` its token; this script
+# overrides that for the one run, with cargo's own token provider, or with
+# VIX_CARGO_CREDENTIAL_PROVIDER (for example cargo:macos-keychain).
 set -eu
 
 die() {
@@ -19,6 +25,7 @@ die() {
 }
 
 name=0
+dry_run=0
 for arg in "$@"; do
 	if [ "$name" = 1 ]; then
 		case "$arg" in -*) die "-p needs a crate name, not '$arg'" ;; esac
@@ -27,7 +34,8 @@ for arg in "$@"; do
 	fi
 	case "$arg" in
 	-p | --package) name=1 ;;
-	--package=?* | --workspace | --dry-run | --locked) ;;
+	--dry-run) dry_run=1 ;;
+	--package=?* | --workspace | --locked) ;;
 	*) die "'$arg' is not accepted; only -p/--package, --workspace, --dry-run and --locked" ;;
 	esac
 done
@@ -44,4 +52,17 @@ head=$(git rev-parse HEAD)
 sh "$src/scripts/attest" --verify --release "$head" ||
 	die "no release-qualifying evidence for $head; run scripts/attest first"
 
+if [ "$dry_run" = 0 ]; then
+	command -v gh >/dev/null 2>&1 || die "gh is needed to check CI for $head"
+	for workflow in ci.yml security.yml; do
+		state=$(gh run list --repo vixide/vix --workflow "$workflow" --commit "$head" \
+			--limit 1 --json status,conclusion --jq '.[] | .status + " " + .conclusion') ||
+			die "cannot ask GitHub about $workflow for $head"
+		[ "$state" = "completed success" ] ||
+			die "GitHub $workflow is '${state:-not run}' for $head; push it and wait for success"
+	done
+fi
+
+CARGO_REGISTRY_CREDENTIAL_PROVIDER=${VIX_CARGO_CREDENTIAL_PROVIDER:-cargo:token}
+export CARGO_REGISTRY_CREDENTIAL_PROVIDER
 exec cargo publish "$@"
