@@ -101,7 +101,8 @@ the full pass line. Run all of it right before
 - **AI-assisted commits** end with a `Co-Authored-By:` trailer naming the
   model; the git author and committer stay human. See
   [`AI_STATEMENT.md`](../AI_STATEMENT.md) for what an agent may do without
-  asking (it may run `cargo publish`; it may not tag or cut a release).
+  asking (it may publish crates, with `scripts/publish`; it may not tag or cut a
+  release).
 
 ## Briefing a worktree agent
 

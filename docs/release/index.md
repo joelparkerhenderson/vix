@@ -36,10 +36,12 @@ GitHub Release is always the maintainer's decision** ([`AI_STATEMENT.md`](../../
    see [`spec/brew`](../../spec/brew/index.md)) and publishes `@vixide/vix` to npm; the `linux-packages`
    workflow then builds and tests the `.deb`, `.rpm` and Arch packages. A
    failed publish job can be re-run on its own once its cause is fixed.
-5. Publish the crates: `cargo publish` for every workspace crate, in
-   dependency order, after the checklist in `AI_STATEMENT.md` §1–§5. Then,
-   from `gui/`, the seven GUI crates (`cargo publish -p vix-egui`, …), and
-   last the umbrella crate `vix` (`cargo publish -p vix`), which depends on
+5. Publish the crates: run `scripts/attest` on the release commit, then
+   `scripts/publish -p <crate>` for every workspace crate, in dependency order,
+   after the checklist in `AI_STATEMENT.md` §1–§5
+   ([`spec/local-ci`](../../spec/local-ci/index.md), "Publishing a crate").
+   Then, from `gui/`, the seven GUI crates (`../scripts/publish -p vix-egui`,
+   …), and last the umbrella crate `vix` (`../scripts/publish -p vix`), which depends on
    `vix-tui` and every GUI at this version
    ([`gui/vix/spec`](../../gui/vix/spec/index.md), "Publishing").
    crates.io rate-limits new versions (about 30 crates at once, then about one

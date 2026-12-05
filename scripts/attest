@@ -50,7 +50,7 @@ ns=vix-gate
 # The checks a release needs passing evidence for (T866; spec/local-ci, "Check
 # report"): each must be in the record as "run". Every id is a step of
 # scripts/check --tier full.
-release_checks="fmt build clippy test feature-combos each-feature examples reference-docs man-page doc semver packaging check-docs spelling test-attest test-secret-scan-history test-ci test-check-linux test-check-alpine test-build-linux-packages test-build-package-repos test-release-local test-verify-release test-desktop-apps test-clean-room test-check-groups test-flaky-hunt licenses"
+release_checks="fmt build clippy test feature-combos each-feature examples reference-docs man-page doc semver packaging check-docs spelling test-attest test-secret-scan-history test-ci test-check-linux test-check-alpine test-build-linux-packages test-build-package-repos test-release-local test-verify-release test-desktop-apps test-clean-room test-check-groups test-publish test-flaky-hunt licenses"
 die() {
 	echo "scripts/attest: $*" >&2
 	exit 1

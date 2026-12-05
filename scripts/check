@@ -681,6 +681,10 @@ if in_tier push; then
 	sh "$(dirname "$0")/test-check-groups"
 	step_end
 
+	step_begin "scripts/test-publish (T971)" test-publish
+	sh "$(dirname "$0")/test-publish"
+	step_end
+
 	step_begin "scripts/test-flaky-hunt (T831)" test-flaky-hunt
 	sh "$(dirname "$0")/test-flaky-hunt"
 	step_end
