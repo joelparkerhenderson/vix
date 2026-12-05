@@ -1046,7 +1046,7 @@ fn replace_in_files_changes_a_dirty_open_tab_in_its_buffer_only() {
 
     // Disk is untouched: writing would also have saved "unsaved work".
     assert_eq!(fs::read_to_string(dir.join("a.txt")).unwrap(), "beta\n");
-    let canon = dir.join("a.txt").canonicalize().unwrap();
+    let canon = dunce::canonicalize(dir.join("a.txt")).unwrap();
     let tab = app
         .editor
         .tabs
@@ -1241,7 +1241,7 @@ fn preview_replace_in_files(app: &mut App, find: &str, with: &str) {
 
 /// The open tab on `path`, by canonical path.
 fn tab_text(app: &App, path: &Path) -> (String, bool) {
-    let canon = path.canonicalize().unwrap();
+    let canon = dunce::canonicalize(path).unwrap();
     let tab = app
         .editor
         .tabs
@@ -1319,7 +1319,7 @@ fn replace_in_files_skips_a_dirty_buffer_changed_after_the_preview() {
     }
     preview_replace_in_files(&mut app, "beta", "Z");
     {
-        let canon = dir.join("a.txt").canonicalize().unwrap();
+        let canon = dunce::canonicalize(dir.join("a.txt")).unwrap();
         let tab = app
             .editor
             .tabs

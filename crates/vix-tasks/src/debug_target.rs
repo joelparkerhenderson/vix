@@ -258,13 +258,11 @@ mod tests {
         assert_eq!(t[0].program_path(root), Path::new("/w/target/debug/server"));
         assert_eq!(t[1].program_path(root), Path::new("/abs/main.py"));
         assert_eq!(t[0].cwd_path(root), Path::new("/w/services/api"));
+        let cwd = root.join("services/api").to_string_lossy().into_owned();
         assert_eq!(t[1].cwd_path(root), Path::new("/w"));
         let a = t[0].launch_arguments(root);
         assert_eq!(a["args"], serde_json::json!(["--port", "8080"]));
-        assert_eq!(
-            a["cwd"],
-            Value::String(Path::new("/w/services/api").to_string_lossy().into_owned())
-        );
+        assert_eq!(a["cwd"], Value::String(cwd));
         assert_eq!(a["env"], serde_json::json!({"RUST_LOG": "debug"}));
         assert!(!t[1].launch_arguments(root).contains_key("env"));
     }

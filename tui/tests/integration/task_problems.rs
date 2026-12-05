@@ -195,7 +195,7 @@ fn ex(app: &mut App, cmd: &str) {
 #[test]
 fn quickfix_ex_commands_walk_a_failing_subproject_build() {
     // Canonical, as the tabs' paths are (macOS's temp dir is a symlink).
-    let dir = unique_dir("t841-quickfix").canonicalize().unwrap();
+    let dir = dunce::canonicalize(unique_dir("t841-quickfix")).unwrap();
     let sub = dir.join("crates/app");
     fs::create_dir_all(sub.join("src")).unwrap();
     fs::write(

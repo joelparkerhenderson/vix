@@ -113,7 +113,7 @@ fn the_remote_agent_is_uploaded_verified_and_used() {
         vix_fileops::user_dirs::temp_dir().join(format!("vix-remote-agent-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&scratch);
     std::fs::create_dir_all(&scratch).unwrap();
-    let scratch = scratch.canonicalize().unwrap();
+    let scratch = dunce::canonicalize(&scratch).unwrap();
     let cached = scratch
         .join("cache/vix/agent")
         .join(vix_authority::agent::VERSION)

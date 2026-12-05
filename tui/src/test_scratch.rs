@@ -27,10 +27,7 @@ impl Scratch {
             .join(format!("vix-{tag}-{}-{n}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).expect("create a scratch directory");
-        Self(
-            dir.canonicalize()
-                .expect("canonicalize a scratch directory"),
-        )
+        Self(dunce::canonicalize(&dir).expect("canonicalize a scratch directory"))
     }
 
     /// The directory.
@@ -116,7 +113,7 @@ mod tests {
         let path = s.to_path_buf();
         assert!(path.is_dir());
         assert_eq!(std::fs::read_dir(&path).unwrap().count(), 0);
-        assert!(path.starts_with(vix_fileops::user_dirs::temp_dir().canonicalize().unwrap()));
+        assert!(path.starts_with(dunce::canonicalize(vix_fileops::user_dirs::temp_dir()).unwrap()));
         std::fs::write(path.join("f"), "x").unwrap();
         drop(s);
         assert!(!path.exists());

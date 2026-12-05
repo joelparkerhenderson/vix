@@ -131,7 +131,9 @@ fn commenting_on_a_comment_row_edits_that_comment() {
             "status.git_review_exported",
             count = 1,
             path = d
-                .join(format!(".vix/review/{}.md", vix_review::store_name("a..b")))
+                .join(".vix")
+                .join("review")
+                .join(format!("{}.md", vix_review::store_name("a..b")))
                 .display()
                 .to_string()
         )

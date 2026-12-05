@@ -73,8 +73,8 @@ fn open_remote_connects_saves_survives_a_lost_connection_and_reconnects() {
     let _ = std::fs::remove_dir_all(&scratch);
     let proj = scratch.join("proj");
     std::fs::create_dir_all(&proj).unwrap();
-    let scratch = scratch.canonicalize().unwrap();
-    let proj = proj.canonicalize().unwrap();
+    let scratch = dunce::canonicalize(&scratch).unwrap();
+    let proj = dunce::canonicalize(&proj).unwrap();
     let main = proj.join("main.rs");
     std::fs::write(&main, "fn main() {}\n").unwrap();
 

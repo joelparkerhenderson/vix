@@ -13,3 +13,6 @@ vix-authority.workspace = true
 
 [lints]
 workspace = true
+
+[dev-dependencies]
+dunce = { workspace = true }

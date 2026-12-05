@@ -15023,6 +15023,13 @@ impl App {
     /// [`App::run_argv`] in `dir`.
     #[cfg(any(feature = "git", feature = "jj", feature = "oc"))]
     fn run_argv_in(&mut self, dir: &Path, program: &str, args: &[&str]) {
+        self.run_argv_env_in(dir, &[], program, args);
+    }
+
+    /// [`App::run_argv_in`] with extra environment variables, for what would
+    /// otherwise need a shell's `NAME=value command` form (T981).
+    #[cfg(any(feature = "git", feature = "jj", feature = "oc"))]
+    fn run_argv_env_in(&mut self, dir: &Path, env: &[(&str, &str)], program: &str, args: &[&str]) {
         if self.running_command.is_some() {
             self.status = t!("status.command_busy").to_string();
             return;
@@ -15034,7 +15041,7 @@ impl App {
         self.visible.set(Visible::BOTTOM_DOCK, true);
         self.settings.panels.show_bottom_dock = true;
         self.bottom_dock.push(format!("$ {label}"));
-        let spawned = spawn_argv(program, args, dir);
+        let spawned = spawn_argv(program, args, env, dir);
         self.attach_command(&label, spawned);
     }
 
@@ -15578,6 +15585,7 @@ fn run_shell_filter(
 fn spawn_argv(
     program: &str,
     args: &[&str],
+    env: &[(&str, &str)],
     dir: &Path,
 ) -> std::io::Result<(std::process::Child, std::io::PipeReader)> {
     let (reader, writer) = std::io::pipe()?;
@@ -15586,9 +15594,12 @@ fn spawn_argv(
         || std::ffi::OsString::from(program),
         std::path::PathBuf::into_os_string,
     );
-    let spec = crate::authority::ProcessSpec::new(resolved)
+    let mut spec = crate::authority::ProcessSpec::new(resolved)
         .args(args)
         .current_dir(dir);
+    for (name, value) in env {
+        spec = spec.env(name, value);
+    }
     let mut command = auth.command(&no_tty_prompts(spec))?;
     detach_from_tty(&mut command);
     command

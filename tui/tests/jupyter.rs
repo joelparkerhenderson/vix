@@ -938,7 +938,7 @@ fn project_kernelspecs_need_a_trusted_workspace() {
     app.on_key(KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE));
 
     // Trust the workspace (T132's decision) and both project specs appear.
-    let key = std::fs::canonicalize(&root)
+    let key = dunce::canonicalize(&root)
         .unwrap()
         .to_string_lossy()
         .into_owned();

@@ -52,7 +52,10 @@ fn committed_folder(root: &Path) -> bool {
 
 #[cfg(feature = "git")]
 fn git_path(dir: &Path, option: &str) -> io::Result<PathBuf> {
-    Path::new(&git(dir, &["rev-parse", "--path-format=absolute", option])?).canonicalize()
+    dunce::canonicalize(Path::new(&git(
+        dir,
+        &["rev-parse", "--path-format=absolute", option],
+    )?))
 }
 
 /// Only a conversation that has never run a turn can create a checkout, and
@@ -64,13 +67,13 @@ pub(super) fn directory(root: &Path, checkout: &Path, create: &mut bool) -> io::
         return Err(fail());
     }
     let repo = git_path(root, "--show-toplevel")?;
-    let root = root.canonicalize()?;
+    let root = dunce::canonicalize(root)?;
     let prefix = root.strip_prefix(&repo).map_err(|_| fail())?;
     let branch = checkout
         .file_name()
         .and_then(|s| s.to_str())
         .ok_or_else(fail)?;
-    let parent = checkout.parent().ok_or_else(fail)?.canonicalize()?;
+    let parent = dunce::canonicalize(checkout.parent().ok_or_else(fail)?)?;
     if parent.starts_with(&repo) {
         return Err(fail());
     }
@@ -102,7 +105,7 @@ pub(super) fn directory(root: &Path, checkout: &Path, create: &mut bool) -> io::
     }
     verify(&root, &path, branch).map_err(|_| fail())?;
     let cwd = path.join(prefix);
-    if cwd.is_dir() && cwd.canonicalize()? == cwd {
+    if cwd.is_dir() && dunce::canonicalize(&cwd)? == cwd {
         Ok(cwd)
     } else {
         Err(fail())
@@ -127,7 +130,7 @@ fn verify(root: &Path, path: &Path, branch: &str) -> io::Result<()> {
             return false;
         };
         fields.any(|s| s.strip_prefix("branch refs/heads/") == Some(branch))
-            && Path::new(location).canonicalize().is_ok_and(|p| p == path)
+            && dunce::canonicalize(Path::new(location)).is_ok_and(|p| p == path)
     });
     if registered {
         Ok(())
@@ -154,7 +157,7 @@ mod tests {
     /// `/private/var/…`.
     fn alias(path: &Path) -> PathBuf {
         let tmp = vix_fileops::user_dirs::temp_dir();
-        tmp.canonicalize()
+        dunce::canonicalize(&tmp)
             .ok()
             .and_then(|canonical| path.strip_prefix(canonical).ok().map(|rest| tmp.join(rest)))
             .unwrap_or_else(|| path.to_owned())

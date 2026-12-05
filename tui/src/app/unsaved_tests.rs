@@ -145,6 +145,7 @@ fn quit_cancelled_after_a_discard_leaves_that_tab_dirty() {
     assert!(!app.flags.contains(crate::app::AppFlags::SHOULD_QUIT));
 }
 
+#[cfg_attr(not(unix), ignore = "an ssh target cannot spell a Windows path")]
 #[test]
 fn text_typed_while_a_remote_connects_is_asked_about() {
     use crate::app::AfterUnsaved;

@@ -605,7 +605,7 @@ impl App {
         let Some(config) = self.settings_file_path() else {
             return false;
         };
-        let canon = |p: &Path| p.canonicalize().unwrap_or_else(|_| p.to_path_buf());
+        let canon = |p: &Path| dunce::canonicalize(p).unwrap_or_else(|_| p.to_path_buf());
         canon(path) == canon(&config)
     }
 
@@ -830,7 +830,7 @@ mod tests {
         let app = app_at(&dir);
         assert_eq!(
             app.session_key(),
-            dir.canonicalize().unwrap().to_string_lossy()
+            dunce::canonicalize(&dir).unwrap().to_string_lossy()
         );
     }
 
@@ -988,7 +988,12 @@ mod tests {
         let chooser = app.chooser.workspace().expect("chooser opens");
         assert_eq!(
             chooser.roots,
-            vec![other.canonicalize().unwrap().to_string_lossy().into_owned()]
+            vec![
+                dunce::canonicalize(&other)
+                    .unwrap()
+                    .to_string_lossy()
+                    .into_owned()
+            ]
         );
 
         app.on_key(code(KeyCode::Down));
@@ -1004,12 +1009,12 @@ mod tests {
         assert!(app.chooser.workspace().is_some());
         app.on_mouse(click(1, 0));
         assert!(app.chooser.workspace().is_none());
-        assert_eq!(app.root, other.canonicalize().unwrap());
+        assert_eq!(app.root, dunce::canonicalize(&other).unwrap());
         assert_eq!(
             app.status,
             t!(
                 "status.project_switched",
-                path = other.canonicalize().unwrap().display()
+                path = dunce::canonicalize(&other).unwrap().display()
             )
             .to_string()
         );

@@ -966,7 +966,7 @@ mod tests {
             .join(format!("vix-remote-ui-{tag}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
-        let dir = dir.canonicalize().unwrap();
+        let dir = dunce::canonicalize(&dir).unwrap();
         let app =
             App::new(dir.clone(), Settings::default()).with_session_path(dir.join("session.toml"));
         (app, dir)

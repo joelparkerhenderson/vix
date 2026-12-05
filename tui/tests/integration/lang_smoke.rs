@@ -405,7 +405,7 @@ fn copy_fixture(app_dir: &str, part: &str) -> PathBuf {
     let dir = unique_dir(&format!("lang-smoke-{app_dir}-{part}"));
     std::fs::remove_dir_all(&dir).unwrap();
     copy_tree(&Path::new(DEMO).join(app_dir), &dir);
-    dir.canonicalize().unwrap()
+    dunce::canonicalize(&dir).unwrap()
 }
 
 fn copy_tree(from: &Path, to: &Path) {

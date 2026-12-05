@@ -36,7 +36,9 @@ GitHub Release is always the maintainer's decision** ([`AI_STATEMENT.md`](../../
    see [`spec/brew`](../../spec/brew/index.md)) and publishes `@vixide/vix` to npm; the `linux-packages`
    workflow then builds and tests the `.deb`, `.rpm` and Arch packages. A
    failed publish job can be re-run on its own once its cause is fixed.
-5. Publish the crates: run `scripts/attest` on the release commit, then
+5. Publish the crates: run `scripts/attest` on the release commit, push it,
+   wait for CI, run `gh workflow run ci.yml --ref main` and wait for that full
+   run to succeed, then
    `scripts/publish -p <crate>` for every workspace crate, in dependency order,
    after the checklist in `AI_STATEMENT.md` §1–§5
    ([`spec/local-ci`](../../spec/local-ci/index.md), "Publishing a crate").

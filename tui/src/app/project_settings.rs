@@ -58,7 +58,7 @@ impl App {
 
     /// Whether `path` is this workspace's project settings file.
     pub(super) fn is_project_settings_file(&self, path: &Path) -> bool {
-        let canon = |p: &Path| p.canonicalize().unwrap_or_else(|_| p.to_path_buf());
+        let canon = |p: &Path| dunce::canonicalize(p).unwrap_or_else(|_| p.to_path_buf());
         canon(path) == canon(&vix_settings::project_settings_path(&self.root))
     }
 

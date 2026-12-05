@@ -1613,7 +1613,7 @@ fn wave_c_modal_git_search_terminal_picker_and_ui_branches() {
     app.x11_panel = None;
 
     // 3. `ui/terminal.rs`: `ui.terminal_capture_off` + `ui.terminal_scrolled` (via scrollback).
-    #[cfg(feature = "terminal")]
+    #[cfg(all(unix, feature = "terminal"))]
     {
         let mut t1 = crate::terminal::Terminal::open_command(
             std::path::Path::new("/bin/sh"),

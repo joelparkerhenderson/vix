@@ -777,7 +777,7 @@ mod tests {
         let dir = vix_fileops::user_dirs::temp_dir()
             .join(format!("vix-main-{tag}-{}-{n}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
-        dir.canonicalize().unwrap()
+        dunce::canonicalize(&dir).unwrap()
     }
 
     fn app_in(dir: &std::path::Path) -> App {

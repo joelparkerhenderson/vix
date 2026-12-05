@@ -94,7 +94,9 @@ A crates.io release of a workspace crate is ready when:
    nothing publishes ahead of what it depends on.
 5. **Publish** — `scripts/publish -p <crate>`, for each crate in that order.
    It runs `cargo publish` only from a clean tree that meets §3's record and
-   whose CI and Security workflows succeeded on GitHub. An agent does not run
+   whose CI and Security workflows succeeded on GitHub, including a full CI
+   run (`gh workflow run ci.yml --ref main`; a push run skips Windows and
+   macOS). An agent does not run
    `cargo publish` directly, except as a `--dry-run`, and does not override the
    token guard in `.cargo/config.toml` (spec/local-ci, "Publishing a crate").
 

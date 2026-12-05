@@ -699,7 +699,7 @@ fn the_server_reads_and_writes_files() {
 #[test]
 fn the_server_organizes_directories() {
     let dir = scratch("server-dirs");
-    let canonical = std::fs::canonicalize(&dir).unwrap();
+    let canonical = dunce::canonicalize(&dir).unwrap();
     let f = dir.join("f.txt");
     let sub = dir.join("sub");
     std::fs::write(&f, b"x").unwrap();
@@ -861,7 +861,7 @@ fn home_is_expanded_by_the_agent() {
     let Some(home) = std::env::var_os("HOME") else {
         return;
     };
-    let home = std::fs::canonicalize(home).unwrap();
+    let home = dunce::canonicalize(home).unwrap();
     let replies = run(vec![
         Op::Canonicalize {
             path: b"~".to_vec(),

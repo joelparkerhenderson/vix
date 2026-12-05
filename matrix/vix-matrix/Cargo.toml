@@ -16,7 +16,7 @@ include = ["/src", "/spec"]
 [dependencies]
 # The protocol (types and JSON-lines codec) Vix speaks; never redefined here.
 # Without `net`: the helper needs no process-spawning code.
-vix-matrix-protocol = { path = "../../crates/vix-matrix-protocol", version = "3.1.0" }
+vix-matrix-protocol = { path = "../../crates/vix-matrix-protocol", version = "3.2.0" }
 # Default features off. `matrix-sdk` turns on `reqwest/rustls-no-provider`
 # itself, and the helper installs `aws-lc-rs` as the process's rustls provider
 # (`main`).

@@ -672,7 +672,7 @@ fn mock_server_crash_respawns_then_gives_up_after_max_attempts() {
                     // Paths come back from the server's URIs; on Windows
                     // those are canonicalized to match open tabs (T772).
                     let want = if cfg!(windows) {
-                        file.canonicalize().unwrap()
+                        dunce::canonicalize(&file).unwrap()
                     } else {
                         file.clone()
                     };
@@ -1163,7 +1163,7 @@ fn formatting_app(tag: &str, tweak: impl FnOnce(&mut Settings)) -> Option<(App, 
         .join(format!("vix-lsp-fmt-{tag}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&root);
     std::fs::create_dir_all(&root).ok()?;
-    let root = root.canonicalize().ok()?;
+    let root = dunce::canonicalize(&root).ok()?;
     let mock = root.join("mock_lsp.py");
     std::fs::write(&mock, MOCK_SERVER_FORMATTING).ok()?;
     std::fs::write(root.join("a.rs"), "a\n").ok()?;
@@ -1647,7 +1647,7 @@ fn document_colors_and_links_are_drawn_and_opened_in_a_live_app() {
         vix_fileops::user_dirs::temp_dir().join(format!("vix-lsp-docx-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&root);
     std::fs::create_dir_all(&root).unwrap();
-    let root = root.canonicalize().unwrap();
+    let root = dunce::canonicalize(&root).unwrap();
     let mock = root.join("mock_lsp.py");
     std::fs::write(&mock, MOCK_SERVER_DOC_EXTRAS).unwrap();
     let log = root.join("requests.log");
@@ -1748,7 +1748,7 @@ fn edit_color_applies_the_picked_color_presentation() {
         vix_fileops::user_dirs::temp_dir().join(format!("vix-lsp-colpres-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&root);
     std::fs::create_dir_all(&root).unwrap();
-    let root = root.canonicalize().unwrap();
+    let root = dunce::canonicalize(&root).unwrap();
     let mock = root.join("mock_lsp.py");
     std::fs::write(&mock, MOCK_SERVER_DOC_EXTRAS).unwrap();
     let log = root.join("requests.log");
@@ -1966,7 +1966,7 @@ fn inline_diagnostics_follow_the_setting_the_cursor_and_goto() {
         vix_fileops::user_dirs::temp_dir().join(format!("vix-lsp-inline-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&root);
     std::fs::create_dir_all(&root).unwrap();
-    let root = root.canonicalize().unwrap();
+    let root = dunce::canonicalize(&root).unwrap();
     let mock = root.join("mock_lsp.py");
     std::fs::write(&mock, MOCK_SERVER_TWO_DIAGNOSTICS).unwrap();
     let file = root.join("a.rs");
@@ -2187,7 +2187,7 @@ fn sync_fixture(tag: &str, text: &str, sync: u8, range: &str) -> Option<(PathBuf
         .join(format!("vix-lsp-sync-{tag}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&root);
     std::fs::create_dir_all(&root).ok()?;
-    let root = root.canonicalize().ok()?;
+    let root = dunce::canonicalize(&root).ok()?;
     let mock = root.join("mock_lsp.py");
     std::fs::write(&mock, MOCK_SERVER_SYNC).ok()?;
     std::fs::write(root.join("a.rs"), text).ok()?;
@@ -2518,7 +2518,7 @@ fn lsp_ghost_text_is_drawn_dropped_when_stale_and_accepted() {
         vix_fileops::user_dirs::temp_dir().join(format!("vix-lsp-ghost-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&root);
     std::fs::create_dir_all(&root).unwrap();
-    let root = root.canonicalize().unwrap();
+    let root = dunce::canonicalize(&root).unwrap();
     let mock = root.join("mock_lsp.py");
     std::fs::write(&mock, MOCK_SERVER_INLINE).unwrap();
     let marker = root.join("requests");

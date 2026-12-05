@@ -20,7 +20,7 @@ fn workspace(dir: &Path, user: &Settings, project: &str, trusted: bool) -> App {
         let mut s = vix_session::Session::default();
         // The session keys a workspace by its canonical path (on macOS the
         // temp dir is a /var -> /private/var symlink).
-        let key = dir.canonicalize().unwrap_or_else(|_| dir.to_path_buf());
+        let key = dunce::canonicalize(dir).unwrap_or_else(|_| dir.to_path_buf());
         s.set_scripts_trusted(&key.to_string_lossy(), Some(true));
         s.save_to(&session).unwrap();
     }

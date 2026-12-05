@@ -12,7 +12,9 @@
 # checked (--allow-dirty, --no-verify, --manifest-path, --config).
 #
 # Except with --dry-run, which publishes nothing, it also asks GitHub (with
-# `gh`) that the CI and Security workflows succeeded for HEAD (T975).
+# `gh`) that the CI and Security workflows succeeded for HEAD (T975), and
+# that a full CI run did (T982): a push run skips Windows, macOS and more, so
+# run `gh workflow run ci.yml --ref main` and wait for it.
 #
 # .cargo/config.toml refuses a bare `cargo publish` its token; this script
 # overrides that for the one run, with cargo's own token provider, or with
@@ -54,13 +56,22 @@ sh "$src/scripts/attest" --verify --release "$head" ||
 
 if [ "$dry_run" = 0 ]; then
 	command -v gh >/dev/null 2>&1 || die "gh is needed to check CI for $head"
-	for workflow in ci.yml security.yml; do
+	# succeeded WORKFLOW WHAT HINT [gh run list filters...]
+	succeeded() {
+		workflow=$1
+		what=$2
+		hint=$3
+		shift 3
 		state=$(gh run list --repo vixide/vix --workflow "$workflow" --commit "$head" \
-			--limit 1 --json status,conclusion --jq '.[] | .status + " " + .conclusion') ||
+			"$@" --limit 1 --json status,conclusion --jq '.[] | .status + " " + .conclusion') ||
 			die "cannot ask GitHub about $workflow for $head"
 		[ "$state" = "completed success" ] ||
-			die "GitHub $workflow is '${state:-not run}' for $head; push it and wait for success"
-	done
+			die "GitHub $what is '${state:-not run}' for $head; $hint"
+	}
+	succeeded ci.yml ci.yml "push it and wait for success"
+	succeeded security.yml security.yml "push it and wait for success"
+	succeeded ci.yml "full CI" "run 'gh workflow run ci.yml --ref main' and wait for success" \
+		--event workflow_dispatch
 fi
 
 CARGO_REGISTRY_CREDENTIAL_PROVIDER=${VIX_CARGO_CREDENTIAL_PROVIDER:-cargo:token}

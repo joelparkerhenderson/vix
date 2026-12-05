@@ -12,7 +12,7 @@ fn sparse_repo(tag: &str, sparse: &[&str]) -> PathBuf {
     let dir = unique_dir(tag);
     let _ = fs::remove_dir_all(&dir);
     fs::create_dir_all(&dir).unwrap();
-    let dir = dir.canonicalize().unwrap();
+    let dir = dunce::canonicalize(&dir).unwrap();
     init_git_repo(&dir, "Sparse Test");
     fs::write(dir.join("Cargo.toml"), "[workspace]\n").unwrap();
     for p in ["p20", "p21"] {

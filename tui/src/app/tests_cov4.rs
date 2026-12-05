@@ -17,8 +17,9 @@ pub(crate) fn temp(tag: &str) -> PathBuf {
         .join(format!("vix-cov4-{tag}-{}-{n}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     // Canonical, so paths compare equal to what the app reports (macOS
-    // temp dirs sit behind the `/var` -> `/private/var` symlink).
-    dir.canonicalize().unwrap()
+    // temp dirs sit behind the `/var` -> `/private/var` symlink), and without
+    // Windows' `\\?\` prefix, which the app does not use either.
+    dunce::canonicalize(&dir).unwrap()
 }
 
 /// An [`App`] rooted at `root` with default settings and a private session

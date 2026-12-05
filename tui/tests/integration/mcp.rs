@@ -11,7 +11,7 @@ fn scratch(name: &str) -> PathBuf {
         .join(format!("vix-mcp-host-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
-    dir.canonicalize().unwrap()
+    dunce::canonicalize(&dir).unwrap()
 }
 
 #[test]

@@ -928,7 +928,7 @@ fn paste_into_the_same_directory_and_failures() {
     std::fs::create_dir_all(&deep).unwrap();
     std::fs::write(deep.join("x.txt"), "x").unwrap();
     a.open_path(&deep.join("x.txt"), false);
-    let canon_deep = deep.canonicalize().unwrap();
+    let canon_deep = dunce::canonicalize(&deep).unwrap();
     a.relocate_buffers(&canon_deep, &dir.join("moved"));
     assert_eq!(
         a.active_path().as_deref(),
