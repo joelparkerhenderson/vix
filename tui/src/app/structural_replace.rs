@@ -244,7 +244,7 @@ impl App {
         let mut replaced = 0usize;
         let paths = only.map_or_else(|| self.file_index.clone(), <[_]>::to_vec);
         for path in paths {
-            let Some(content) = self.current_text(&path) else {
+            let Some(content) = self.replace_source(&path) else {
                 continue;
             };
             let hits = pattern.find_all(&content);

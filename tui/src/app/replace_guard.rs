@@ -152,6 +152,28 @@ impl App {
         }
     }
 
+    /// The text a replace of `path` is planned from, which is the text
+    /// [`App::apply_reviewed`] compares it with: the buffer of a dirty or
+    /// locked tab, otherwise the file. A clean tab the file has moved on
+    /// from would conflict on every try (T970).
+    pub(super) fn replace_source(&self, path: &Path) -> Option<String> {
+        let canon = Self::canonical_target(path);
+        let tab = self
+            .editor
+            .tabs
+            .iter()
+            .find(|t| t.path.as_deref() == Some(canon.as_path()));
+        match tab {
+            Some(t) if t.dirty || t.read_only || t.is_image() => Some(t.text()),
+            Some(t) => Some(
+                crate::authority::current()
+                    .read_to_string_guarded(path)
+                    .unwrap_or_else(|_| t.text()),
+            ),
+            None => self.current_text(path),
+        }
+    }
+
     /// Apply a confirmed per-file `plan` bound to `review` (T653, T864).
     ///
     /// - A path open in a **read-only** tab (the View-only toggle, a lossy
@@ -165,6 +187,8 @@ impl App {
     /// - A target whose text changed is skipped and listed in
     ///   [`Applied::conflicted`]; a file deleted since the preview is
     ///   reported and not recreated.
+    /// - A file that cannot be read is reported as that, and one this user
+    ///   may not write is refused like a read-only tab.
     ///
     /// The on-save normalizations (trim trailing whitespace, final newline)
     /// are deliberately not applied: the preview showed exactly these
@@ -197,6 +221,11 @@ impl App {
                 FileOutcome::Skipped(Skip::Missing) => self
                     .messages
                     .warn(t!("msg.replace_target_deleted", path = path.display()).to_string()),
+                // Not a change since the preview, and planning it again
+                // would not read it either, so it is not offered again (T970).
+                FileOutcome::Skipped(Skip::Unreadable(e)) => self.messages.error(
+                    t!("msg.replace_unreadable", path = path.display(), error = e).to_string(),
+                ),
                 FileOutcome::Skipped(Skip::Failed(e)) => self
                     .messages
                     .error(t!("msg.write_failed", path = path.display(), error = e).to_string()),
@@ -265,18 +294,14 @@ mod l1_replace_guard_tests {
         let mut app = app_at(&dir);
 
         // apply_reviewed against a target that is now a directory: it cannot
-        // be read back as the previewed text, so it is reported as changed,
-        // listed as a conflict, and left alone.
+        // be read, so it is reported and left alone.
         let plan = vec![(as_dir.clone(), "new content".to_string())];
         let mut review = ReplaceReview::new(ReviewOrigin::Text, false);
         review.push(1, "old content");
         let before = app.messages.items.len();
         let applied = app.apply_reviewed(&plan, &review);
-        assert!(
-            app.messages.items.len() > before,
-            "the conflict is reported"
-        );
-        assert_eq!(applied.conflicted, vec![as_dir.clone()]);
+        assert!(app.messages.items.len() > before, "the failure is reported");
+        assert_eq!(applied.conflicted, [] as [PathBuf; 0]);
         assert_eq!(applied.files.len(), 0);
         assert!(as_dir.is_dir());
         // A review with no targets applies nothing.
