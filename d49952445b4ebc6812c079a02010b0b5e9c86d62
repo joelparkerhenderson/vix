@@ -1,0 +1,58 @@
+vix-gate-attestation v2
+tree=d49952445b4ebc6812c079a02010b0b5e9c86d62
+tier=full
+scope=all
+gate-version=5cc2f2c8a645fc342fd71ebf9e7ad53d79e3173f
+toolchain=rustc 1.100.0 (0ef1bc386 2026-11-09)
+cargo=cargo 1.100.0 (3acc79c0c 2026-11-05)
+os=Darwin arm64
+result=pass
+check=identifiers run
+check=fmt run
+check=build run
+check=clippy run
+check=test run cargo test
+check=doc run
+check=semver run cargo-semver-checks 0.51.0, scope all
+check=each-feature run cargo-hack 0.6.45
+check=feature-combos run
+check=examples run
+check=reference-docs run
+check=man-page run
+check=packaging run
+check=spelling run cspell 10.4.0
+check=check-docs run
+check=test-attest run
+check=test-secret-scan-history run
+check=test-identifier-scan run
+check=test-ci run
+check=test-check-linux run
+check=test-check-alpine run
+check=test-build-linux-packages run
+check=test-build-package-repos run
+check=test-release-local run
+check=test-verify-release run
+check=test-desktop-apps run
+check=test-clean-room run
+check=test-check-groups run
+check=test-check-gui run
+check=test-publish run
+check=test-flaky-hunt run
+check=test-test-impact run
+check=test-bench-editors run
+check=test-bench-compare run
+check=test-bench-budgets run
+check=test-network-capture run
+check=gui run
+check=licenses run
+check=docs-links delegated forge job: scripts/ci docs-links (lychee)
+check=deny delegated forge job: security.yml (cargo-deny)
+check=secret-history delegated forge job: security.yml (scripts/ci secret-history)
+duration-secs=2142
+finished=2026-12-05T12:09:40Z
+-----BEGIN SSH SIGNATURE-----
+U1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAg8kIaihDnlwuhVNe6ImMQ5Cp+R2
+KK2rnhiho2Vl1ggbcAAAAIdml4LWdhdGUAAAAAAAAABnNoYTUxMgAAAFMAAAALc3NoLWVk
+MjU1MTkAAABAoAQbNLpV+zLYI2pTWT87/s2v7l6YG3URtUpuqdVKQsR0yRk5qSarwGDDMm
+4pDkytj9txw8TdWZiZOSwyJJKGCA==
+-----END SSH SIGNATURE-----
