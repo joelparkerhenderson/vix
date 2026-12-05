@@ -49,14 +49,14 @@ zgui = ["dep:vix-zgui"]
 [dependencies]
 # Renamed: `vix-tui`'s library is named `vix`, this package's name; the
 # binaries reach it as `vix_tui`.
-vix-tui = { package = "vix-tui", path = "../../tui", version = "3.1.0", optional = true }
-vix-gpui = { path = "../vix-gpui", version = "3.1.0", optional = true }
-vix-egui = { path = "../vix-egui", version = "3.1.0", optional = true }
-vix-iced = { path = "../vix-iced", version = "3.1.0", optional = true }
-vix-gtk4 = { path = "../vix-gtk4", version = "3.1.0", optional = true }
-vix-slint = { path = "../vix-slint", version = "3.1.0", optional = true }
-vix-bui = { path = "../vix-bui", version = "3.1.0", optional = true }
-vix-zgui = { path = "../vix-zgui", version = "3.1.0", optional = true }
+vix-tui = { package = "vix-tui", path = "../../tui", version = "3.2.0", optional = true }
+vix-gpui = { path = "../vix-gpui", version = "3.2.0", optional = true }
+vix-egui = { path = "../vix-egui", version = "3.2.0", optional = true }
+vix-iced = { path = "../vix-iced", version = "3.2.0", optional = true }
+vix-gtk4 = { path = "../vix-gtk4", version = "3.2.0", optional = true }
+vix-slint = { path = "../vix-slint", version = "3.2.0", optional = true }
+vix-bui = { path = "../vix-bui", version = "3.2.0", optional = true }
+vix-zgui = { path = "../vix-zgui", version = "3.2.0", optional = true }
 
 # The static MUSL build of `vix` uses mimalloc, as `vix-tui`'s own binary
 # does (spec/main-rs-and-lib-rs-boilerplate).

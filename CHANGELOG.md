@@ -6,6 +6,8 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [3.2.0] - 2026-12-05
+
 - Process: the local gate now formats, lints and tests the desktop GUIs (`gui/`), so release evidence covers them (T974). `VIX_GUI=0` skips them, which, like a missing GTK 4, leaves the run not release-qualifying. And `scripts/publish` now requires successful CI and Security runs on GitHub for the commit, while a bare `cargo publish` is refused its crates.io token (T975); `cargo yank` needs `CARGO_REGISTRY_CREDENTIAL_PROVIDER=cargo:token`. [Local CI](spec/local-ci/index.md#publishing-a-crate-t971-implemented).
 - Process: a crate is published to crates.io only from a commit with release-qualifying gate evidence (T971). The new `scripts/publish` runs `cargo publish` only from a clean tree for which `scripts/attest --verify --release` passes, so a gate that skipped a check no longer qualifies. `AI_STATEMENT.md` §3 and §5 require it. [Publishing a crate](spec/local-ci/index.md#publishing-a-crate-t971-implemented).
 - Changed: in a large (over 500 files) or remote workspace, **Replace in Files** and Structural Replace in Workspace now read the files in the background, so the editor stays responsive (T972). The status line says it is planning, Esc cancels, other keys are ignored until the preview opens, and the search that follows a replace runs in the background too. [Find and replace](spec/find-and-replace/index.md#responsiveness-t869-pq-08).
