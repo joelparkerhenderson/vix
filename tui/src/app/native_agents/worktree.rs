@@ -52,7 +52,7 @@ fn committed_folder(root: &Path) -> bool {
 
 #[cfg(feature = "git")]
 fn git_path(dir: &Path, option: &str) -> io::Result<PathBuf> {
-    dunce::canonicalize(&Path::new(&git(
+    dunce::canonicalize(Path::new(&git(
         dir,
         &["rev-parse", "--path-format=absolute", option],
     )?))
@@ -67,7 +67,7 @@ pub(super) fn directory(root: &Path, checkout: &Path, create: &mut bool) -> io::
         return Err(fail());
     }
     let repo = git_path(root, "--show-toplevel")?;
-    let root = dunce::canonicalize(&root)?;
+    let root = dunce::canonicalize(root)?;
     let prefix = root.strip_prefix(&repo).map_err(|_| fail())?;
     let branch = checkout
         .file_name()
@@ -130,7 +130,7 @@ fn verify(root: &Path, path: &Path, branch: &str) -> io::Result<()> {
             return false;
         };
         fields.any(|s| s.strip_prefix("branch refs/heads/") == Some(branch))
-            && dunce::canonicalize(&Path::new(location)).is_ok_and(|p| p == path)
+            && dunce::canonicalize(Path::new(location)).is_ok_and(|p| p == path)
     });
     if registered {
         Ok(())
