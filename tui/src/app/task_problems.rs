@@ -150,9 +150,10 @@ impl App {
             return;
         }
         self.with_jump(|s| {
-            s.open_path(&path, false);
-            let area = s.editor_view();
-            s.editor.goto(problem.line, problem.column, area);
+            if s.open_target(&path) {
+                let area = s.editor_view();
+                s.editor.goto(problem.line, problem.column, area);
+            }
             s.focus = Focus::Editor;
         });
         let text = severity_text(problem.severity, &problem.message);

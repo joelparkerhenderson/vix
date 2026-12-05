@@ -154,9 +154,10 @@ impl App {
             .unwrap_or(1);
         }
         self.with_jump(|s| {
-            s.open_path(&path, false);
-            let area = s.editor_view();
-            s.editor.goto(line, None, area);
+            if s.open_target(&path) {
+                let area = s.editor_view();
+                s.editor.goto(line, None, area);
+            }
             s.focus = Focus::Editor;
         });
     }

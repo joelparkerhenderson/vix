@@ -9575,6 +9575,19 @@ impl App {
         self.open_path_with(path, preview, false);
     }
 
+    /// [`App::open_path`] for a caller that then moves the cursor: whether
+    /// the focused tab is now `path`. `false` when the file is gone, was
+    /// refused, or is only asking first or shown in the Large File Viewer, so
+    /// the cursor of the file still focused is left alone (T965).
+    fn open_target(&mut self, path: &Path) -> bool {
+        self.open_path(path, false);
+        let target = Self::canonical_target(path);
+        self.editor
+            .active_tab()
+            .and_then(|t| t.path.as_deref())
+            .is_some_and(|p| p == path || Self::canonical_target(p) == target)
+    }
+
     /// The size above which opening a file asks first: `large_file_mb` megabytes
     /// (T571), never more than the warning threshold (T830, 500 MiB), so a
     /// file past that always asks with a memory warning, even when
@@ -10108,7 +10121,9 @@ impl App {
 
     /// Go to a recorded location without itself recording a new jump.
     fn navigate_to(&mut self, loc: &Location) {
-        self.open_path(&loc.path, false);
+        if !self.open_target(&loc.path) {
+            return;
+        }
         self.editor
             .goto(loc.line, Some(loc.col), self.editor_view());
         self.focus = Focus::Editor;
@@ -10755,9 +10770,10 @@ impl App {
         // Python frame, ...), resolved against the last run's cwd (T632).
         if let Some((path, line_no, col)) = self.dock_line_location(&line) {
             self.with_jump(|s| {
-                s.open_path(&path, false);
-                let area = s.editor_view();
-                s.editor.goto(line_no, col, area);
+                if s.open_target(&path) {
+                    let area = s.editor_view();
+                    s.editor.goto(line_no, col, area);
+                }
                 s.focus = Focus::Editor;
             });
             return;
@@ -10771,9 +10787,10 @@ impl App {
         let path = self.resolve(&path);
         if crate::authority::current().is_file(&path) {
             self.with_jump(|s| {
-                s.open_path(&path, false);
-                let area = s.editor_view();
-                s.editor.goto(line_no, Some(col), area);
+                if s.open_target(&path) {
+                    let area = s.editor_view();
+                    s.editor.goto(line_no, Some(col), area);
+                }
                 s.focus = Focus::Editor;
             });
         }
@@ -11687,8 +11704,9 @@ impl App {
         if let Some(path) = typed.or_else(|| fb.activate()) {
             self.file_browser = None;
             self.with_jump(|s| {
-                s.open_path(&path, false);
-                if let Some((line, col)) = target {
+                if s.open_target(&path)
+                    && let Some((line, col)) = target
+                {
                     let area = s.editor_view();
                     s.editor.goto(line, Some(col), area);
                 }
@@ -13686,9 +13704,10 @@ impl App {
             [first] => {
                 let (path, line, col) = (first.path.clone(), first.line, first.col);
                 self.with_jump(|s| {
-                    s.open_path(&path, false);
-                    let area = s.editor_view();
-                    s.editor.goto(line, Some(col), area);
+                    if s.open_target(&path) {
+                        let area = s.editor_view();
+                        s.editor.goto(line, Some(col), area);
+                    }
                     s.focus = Focus::Editor;
                 });
                 self.status = t!("status.definition_of", symbol = symbol).to_string();
@@ -14321,8 +14340,11 @@ impl App {
             self.workspace_search = None;
             self.lsp_row_origins.clear();
             self.with_jump(|s| {
-                s.open_path(&path, false);
+                let opened = s.open_target(&path);
                 s.focus = Focus::Editor;
+                if !opened {
+                    return;
+                }
                 // T795: a protocol position converts against the buffer
                 // just opened, in the encoding of the server that sent it.
                 if let Some(o) = origin {
@@ -14784,8 +14806,9 @@ impl App {
                 }
                 let path = self.resolve(&path);
                 self.with_jump(|s| {
-                    s.open_path(&path, false);
-                    if let Some((line, col)) = target {
+                    if s.open_target(&path)
+                        && let Some((line, col)) = target
+                    {
                         let area = s.editor_view();
                         s.editor.goto(line, Some(col), area);
                     }

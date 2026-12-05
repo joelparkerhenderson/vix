@@ -720,8 +720,9 @@ impl App {
             };
             if let Some(line) = crate::org::id_location(&content, id) {
                 self.with_jump(|s| {
-                    s.open_path(&path, false);
-                    if let Some(tab) = s.editor.active_tab_mut() {
+                    if s.open_target(&path)
+                        && let Some(tab) = s.editor.active_tab_mut()
+                    {
                         tab.editor.set_cursor_line(line);
                     }
                     s.focus = Focus::Editor;
@@ -1057,8 +1058,9 @@ impl App {
                 .map_or((rest, None), |(p, n)| (p, n.parse::<usize>().ok()));
             let path = self.resolve(path);
             self.with_jump(|s| {
-                s.open_path(&path, false);
-                if let Some(n) = line_no {
+                if s.open_target(&path)
+                    && let Some(n) = line_no
+                {
                     let area = s.editor_view();
                     s.editor.goto(n, None, area);
                 }

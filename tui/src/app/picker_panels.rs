@@ -654,9 +654,10 @@ impl App {
         let (line, col) = (item.line, item.col);
         self.todo_tree = None;
         self.with_jump(|s| {
-            s.open_path(&path, false);
-            let area = s.editor_view();
-            s.editor.goto(line, Some(col), area);
+            if s.open_target(&path) {
+                let area = s.editor_view();
+                s.editor.goto(line, Some(col), area);
+            }
             s.focus = super::Focus::Editor;
         });
     }

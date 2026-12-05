@@ -300,8 +300,9 @@ impl App {
         };
         self.terminals.set_shown(false);
         self.with_jump(|s| {
-            s.open_path(&path, false);
-            if let Some((line, col)) = target {
+            if s.open_target(&path)
+                && let Some((line, col)) = target
+            {
                 let area = s.editor_view();
                 s.editor.goto(line, Some(col), area);
             }
