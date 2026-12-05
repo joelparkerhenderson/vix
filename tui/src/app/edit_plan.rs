@@ -41,7 +41,8 @@ pub(crate) enum PlanMode {
     /// on it refreshed.
     Review,
     /// A language server's workspace edit: an open tab is changed in its
-    /// buffer and marked dirty; a closed file is rewritten. Each change is
+    /// buffer and marked dirty; a closed file is rewritten; a read-only tab,
+    /// or a closed file under `read_only_paths`, is refused. Each change is
     /// recorded so `lsp.revert_workspace_edit` can undo it.
     Lsp,
     /// A coding agent's write: only the open tab it was proposed for, changed
@@ -113,7 +114,18 @@ impl Target for AppTarget<'_> {
                 }
             }
             PlanMode::Lsp => match tab {
+                // A locked tab, or a closed file that would open locked, is
+                // not the server's to change (T963).
+                Some(tab) if tab.read_only || tab.is_image() => Current::ReadOnly,
                 Some(tab) => Current::Text(tab.editor.get_content()),
+                None if self
+                    .app
+                    .editor
+                    .read_only_paths
+                    .matches(&App::canonical_target(path)) =>
+                {
+                    Current::ReadOnly
+                }
                 // Decoded as the editor decodes it: a byte-order mark is
                 // not column 0, and UTF-16 can be edited (T959).
                 None => match self.auth.read_to_string_guarded(path) {

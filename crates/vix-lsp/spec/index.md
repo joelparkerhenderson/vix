@@ -765,6 +765,15 @@ any changed, nothing is applied and the status line names the changed files,
 so the user previews again. Either way the preview tab closes. A new preview
 replaces a pending one.
 
+The preview reads each file once, so the diff and that check are of the same
+text. A file it cannot read is named in the diff, is never applied from the
+preview, and counts as skipped (T962).
+
+**Locked files.** A tab that is read-only (View → Read Only, or opened locked)
+and a closed file matching `read_only_paths` are not changed: each is skipped
+as read-only, so `applied` is false. A revert likewise leaves a file locked
+since the edit (T963).
+
 **A server's `workspace/applyEdit`.** The client no longer answers
 `applied: true` as soon as the request arrives. `Lsp::poll` surfaces it as
 `LspEvent::ApplyEditRequest { ticket, label, edits }`; the host applies the
