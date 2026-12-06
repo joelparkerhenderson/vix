@@ -177,7 +177,7 @@
       {/each}
     </ul>
     <p class="small-print">
-      The current release is 2.0.2.
+      The current release is 3.2.0.
       <a href="/whats-new/">What’s new in 2.0</a>, or
       <a href="/features/#new">the complete list</a>.
     </p>

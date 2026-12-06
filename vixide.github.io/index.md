@@ -29,7 +29,7 @@ comparison, the desktop GUIs, and the open-source/licensing facts.
 `/whats-new/` is the 2.0 launch page (T745): highlights, upgrading notes and
 an honest "not in 2.0 yet" list, drawn only from `CHANGELOG.md` and `tasks.md`.
 A version is labelled as not released until it is; 2.0 shipped on
-2026-11-06 and 2.0.2 is the current release. `/features/` is the grouped feature list with an on-page contents nav, a
+2026-11-06 and 3.2.0 is the current release. `/features/` is the grouped feature list with an on-page contents nav, a
 "New in 2.0" section, a theme gallery, six demos beside the features they
 show (command palette, find and replace, language server, Git hunk staging,
 database workbench, IM share) and the rest in a Demos section; `/demos/`
