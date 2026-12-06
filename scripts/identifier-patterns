@@ -57,6 +57,8 @@ allow-home	ci	a CI account in coverage-path fixtures
 allow-home	shared	macOS /Users/Shared, not a person
 allow-home	linuxbrew	Homebrew on Linux's own account (/home/linuxbrew/.linuxbrew)
 
+allow	docs/demos/menu-view.gif	email	chance bytes in the compressed image data, not an address
+allow	vixide.github.io/static/assets/demos/menu-view.gif	email	the site's copy of docs/demos/menu-view.gif
 allow	crates/vix-db/src/tunnel.rs	home-path	a made-up key path in an ssh-argument test
 allow	crates/vix-hl7/src/tls.rs	private-ip	a test that a private address is not loopback
 allow	crates/vix-im/src/mention.rs	email	a made-up address the mention test must not read as a mention

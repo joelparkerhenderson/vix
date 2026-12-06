@@ -90,14 +90,29 @@ quit. Other ways to install, including Windows, Linux packages and
 
 ## See it work
 
-| | |
-| --- | --- |
-| ![Command palette: fuzzy-find files, then switch to command mode](docs/demos/palette.gif) | ![Multiple cursors: select every occurrence of a word and edit them at once](docs/demos/multi-cursor.gif) |
-| **Command palette.** Fuzzy-find files, then type `>` for commands. | **Multiple cursors.** Edit every occurrence of a word at once. |
-| ![Git hunk staging: stage two changes in one file, one hunk at a time](docs/demos/git-hunks.gif) | ![Database workbench: connect to SQLite, run a join, read the result grid](docs/demos/db-workbench.gif) |
-| **Git hunk staging.** Stage one change at a time. | **Database workbench.** Run a query, read the grid. |
-| ![Find: matches in the buffer, replace every match, then search the whole workspace](docs/demos/find.gif) | ![LSP with clangd: hover, go to definition and back, and a live error in Diagnostics](docs/demos/lsp.gif) |
-| **Find and replace.** In the buffer or the whole workspace. | **Language servers.** Hover, definitions, live diagnostics. |
+![Command palette: fuzzy-find files, then switch to command mode](docs/demos/palette.gif)
+
+**Command palette.** Fuzzy-find files, then type `>` for commands.
+
+![Multiple cursors: select every occurrence of a word and edit them at once](docs/demos/multi-cursor.gif)
+
+**Multiple cursors.** Edit every occurrence of a word at once.
+
+![Git hunk staging: stage two changes in one file, one hunk at a time](docs/demos/git-hunks.gif)
+
+**Git hunk staging.** Stage one change at a time.
+
+![Database workbench: connect to SQLite, run a join, read the result grid](docs/demos/db-workbench.gif)
+
+**Database workbench.** Run a query, read the grid.
+
+![Find: matches in the buffer, replace every match, then search the whole workspace](docs/demos/find.gif)
+
+**Find and replace.** In the buffer or the whole workspace.
+
+![LSP with clangd: hover, go to definition and back, and a live error in Diagnostics](docs/demos/lsp.gif)
+
+**Language servers.** Hover, definitions, live diagnostics.
 
 ![Native coding agents: ask Claude Code about the code, then Codex asks before it edits the file and Vix reloads it](docs/demos/ai-agents.gif)
 
@@ -108,6 +123,76 @@ opt-in build feature, not released yet).
 
 More recordings — Org-roam, edit surfaces and themes — are in
 [`docs/demos/`](docs/demos/).
+
+## Every menu
+
+One recording for each menu in the menu bar. The AI recording uses a stand-in
+assistant and the OC recording a stand-in container engine with sample data, so
+neither needs an account or a daemon.
+
+### Vix menu: Application and settings capabilities
+
+![Vix menu: Application and settings capabilities](docs/demos/menu-vix.gif)
+
+### File menu: File management capabilities
+
+![File menu: File management capabilities](docs/demos/menu-file.gif)
+
+### Edit menu: Editing capabilities
+
+![Edit menu: Editing capabilities](docs/demos/menu-edit.gif)
+
+### View menu: Theme and layout capabilities
+
+![View menu: Theme and layout capabilities](docs/demos/menu-view.gif)
+
+### Go menu: Navigation capabilities
+
+![Go menu: Navigation capabilities](docs/demos/menu-go.gif)
+
+### Run menu: Debugger capabilities
+
+![Run menu: Debugger capabilities](docs/demos/menu-run.gif)
+
+### AI menu: Artificial Intelligence capabilities
+
+![AI menu: Artificial Intelligence capabilities](docs/demos/menu-ai.gif)
+
+### DB menu: Database workbench capabilities
+
+![DB menu: Database workbench capabilities](docs/demos/menu-db.gif)
+
+### JJ menu: Jujutsu version control capabilities
+
+![JJ menu: Jujutsu version control capabilities](docs/demos/menu-jj.gif)
+
+### Git menu: Git version control capabilities
+
+![Git menu: Git version control capabilities](docs/demos/menu-git.gif)
+
+### IM menu: Instant messaging capabilities
+
+![IM menu: Instant messaging capabilities](docs/demos/menu-im.gif)
+
+### Org menu: Org mode capabilities
+
+![Org menu: Org mode capabilities](docs/demos/menu-org.gif)
+
+### Project menu: Build, test and task capabilities
+
+![Project menu: Build, test and task capabilities](docs/demos/menu-project.gif)
+
+### OC menu: Open Container capabilities
+
+![OC menu: Open Container capabilities](docs/demos/menu-oc.gif)
+
+### Tools menu: Utility capabilities
+
+![Tools menu: Utility capabilities](docs/demos/menu-tools.gif)
+
+### Help menu: Help capabilities
+
+![Help menu: Help capabilities](docs/demos/menu-help.gif)
 
 ## How Vix compares
 

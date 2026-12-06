@@ -382,11 +382,16 @@ kbd {
 }
 .screenshot figcaption { text-align: center; }
 
+/* One recording per row at every width: a terminal recording is unreadable
+   at half the page. */
 .demo-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 24rem), 1fr));
-  gap: 2rem;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 2.5rem;
+  max-width: 60rem;
+  margin-inline: auto;
 }
+.demo-grid .site-demo-figure { margin: 0; }
 .section-more .button + .button { margin-inline-start: 0.75rem; }
 
 /* A recording beside its feature (src/lib/DemoFigure.svelte), inside a
@@ -670,7 +675,6 @@ kbd {
   .site-hero { padding: 2rem 1rem 1rem; }
   .copy-command { flex-direction: column; }
   .clipboard-copy-button { padding: 0.5rem 1rem; }
-  .demo-grid { grid-template-columns: 1fr; }
   .key-table td:first-child { white-space: normal; }
 }
 

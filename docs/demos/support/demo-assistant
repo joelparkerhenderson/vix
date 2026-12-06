@@ -1,0 +1,7 @@
+#!/bin/sh
+# A stand-in AI assistant, used only to record docs/demos/menu-ai.tape. It
+# prints a fixed reply so the recording needs no account or network. Point
+# ai_command at Claude, Codex, Mistral or any other CLI for real answers.
+cat >/dev/null
+sleep 1
+printf '%s\n' "(Reply from a stand-in assistant, for this recording.)" "" "word_counts splits the text on whitespace and counts each word in a HashMap." "Its FIXME: words are not lowercased, so \"The\" and \"the\" are counted apart."

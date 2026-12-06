@@ -6,6 +6,8 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+- Docs: one recording for each of the sixteen menus (`docs/demos/menu-*.tape`), shown one per row in the README and on the website home page (T984). The AI and OC recordings use stand-ins from `docs/demos/support/`, so no account or container engine is needed.
+
 ## [3.2.0] - 2026-12-05
 
 - Fixed, on Windows: opening a folder with `vix <folder>` no longer gives paths the `\\?\` prefix, which broke worktree detection, typed paths in the file browser, CMake preset build folders and other features (T978). Folder trust and per-folder settings saved under the old form may be asked for again.

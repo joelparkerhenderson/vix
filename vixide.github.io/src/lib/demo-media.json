@@ -41,6 +41,102 @@
     "poster": true,
     "cast": true
   },
+  "menu-ai": {
+    "width": 1200,
+    "height": 700,
+    "poster": true,
+    "cast": true
+  },
+  "menu-db": {
+    "width": 1220,
+    "height": 700,
+    "poster": true,
+    "cast": true
+  },
+  "menu-edit": {
+    "width": 1200,
+    "height": 700,
+    "poster": true,
+    "cast": true
+  },
+  "menu-file": {
+    "width": 1200,
+    "height": 700,
+    "poster": true,
+    "cast": true
+  },
+  "menu-git": {
+    "width": 1200,
+    "height": 700,
+    "poster": true,
+    "cast": true
+  },
+  "menu-go": {
+    "width": 1200,
+    "height": 700,
+    "poster": true,
+    "cast": true
+  },
+  "menu-help": {
+    "width": 1200,
+    "height": 700,
+    "poster": true,
+    "cast": true
+  },
+  "menu-im": {
+    "width": 1200,
+    "height": 700,
+    "poster": true,
+    "cast": true
+  },
+  "menu-jj": {
+    "width": 1200,
+    "height": 700,
+    "poster": true,
+    "cast": true
+  },
+  "menu-oc": {
+    "width": 1200,
+    "height": 700,
+    "poster": true,
+    "cast": true
+  },
+  "menu-org": {
+    "width": 1200,
+    "height": 700,
+    "poster": true,
+    "cast": true
+  },
+  "menu-project": {
+    "width": 1200,
+    "height": 700,
+    "poster": true,
+    "cast": true
+  },
+  "menu-run": {
+    "width": 1200,
+    "height": 700,
+    "poster": true,
+    "cast": true
+  },
+  "menu-tools": {
+    "width": 1200,
+    "height": 700,
+    "poster": true,
+    "cast": true
+  },
+  "menu-view": {
+    "width": 1200,
+    "height": 700,
+    "poster": true,
+    "cast": true
+  },
+  "menu-vix": {
+    "width": 1200,
+    "height": 700,
+    "poster": true,
+    "cast": true
+  },
   "multi-cursor": {
     "width": 1200,
     "height": 700,

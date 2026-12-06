@@ -38,7 +38,7 @@ pyte, matches; for tapes that drive a real network service, such as
 `Set` (parsed only for Width/Height/FontSize, to size the pty), `Hide`,
 `Show`, `Sleep`, `Type "..."`, `Enter`, `Escape`, `Tab`, `Backspace [N]`,
 `Down [N]`, `Up [N]`, `Left [N]`, `Right [N]`, and `Ctrl+<key>` /
-`Ctrl+Shift+<arrow>` / `Alt+Left` / `Alt+Right` / `Shift+Up` / `Shift+Down` /
+`Ctrl+Shift+<arrow>` / `Alt+<letter>` / `Alt+Left` / `Alt+Right` / `Shift+Up` / `Shift+Down` /
 `Ctrl+Enter` combos, `F1`, `F2`, `F10`, `F12`, `Home` and `End`. Extend `key_bytes` if a new
 tape needs another key.
 
@@ -108,6 +108,9 @@ def key_bytes(name: str) -> bytes:
         return b"\x1b[1;6D"
     if base == "Right" and mods == {"Ctrl", "Shift"}:
         return b"\x1b[1;6C"
+    # Alt+letter (a menu-bar mnemonic): ESC followed by the letter.
+    if mods == {"Alt"} and len(base) == 1 and base.isalpha():
+        return b"\x1b" + base.lower().encode()
     raise ValueError(f"unknown combo: {name}")
 
 
@@ -379,7 +382,7 @@ def run_tape(tape_path: str, out_cast: str):
             continue
         if cmd == "Type":
             text = rest.strip()
-            if text.startswith('"') and text.endswith('"'):
+            if len(text) > 1 and text[0] == text[-1] and text[0] in '"`':
                 text = text[1:-1]
             queue(text.encode())
             continue
