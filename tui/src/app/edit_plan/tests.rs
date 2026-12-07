@@ -310,3 +310,62 @@ fn a_language_server_edit_leaves_locked_files_alone() {
     assert!(app.status.contains("open.txt"), "{}", app.status);
     fs::remove_dir_all(&dir).ok();
 }
+
+/// T988: opening a file after a closed-file LSP edit must not block
+/// `lsp.revert_workspace_edit` while the buffer and disk stay unchanged,
+/// whereas later buffer or disk edits must be left untouched.
+#[test]
+fn t988_revert_restores_file_opened_after_closed_lsp_edit() {
+    // Case 1: open cleanly and revert.
+    let dir = temp("t988-revert-open");
+    let closed = dir.join("closed.txt");
+    fs::write(&closed, "abc\n").unwrap();
+    let mut app = app_at(&dir);
+    let out = app.apply_workspace_edit(&[(closed.clone(), first_line(0, 1, "X"))]);
+    assert_eq!(out.changed_paths().len(), 1);
+    assert_eq!(fs::read_to_string(&closed).unwrap(), "Xbc\n");
+
+    app.open_path(&closed, false);
+    assert_eq!(app.editor.active_tab().unwrap().text(), "Xbc\n");
+    app.revert_workspace_edit();
+    assert_eq!(fs::read_to_string(&closed).unwrap(), "abc\n");
+    assert_eq!(app.editor.active_tab().unwrap().text(), "abc\n");
+    assert!(!app.editor.active_tab().unwrap().dirty);
+    type_str(&mut app, "!");
+    app.run_action("file.save");
+    assert!(!app.editor.active_tab().unwrap().dirty);
+    assert_eq!(fs::read_to_string(&closed).unwrap(), "!abc\n");
+
+    // Case 2: buffer edited after opening -> leave both untouched.
+    let dir2 = temp("t988-revert-buf-dirty");
+    let closed2 = dir2.join("closed2.txt");
+    fs::write(&closed2, "abc\n").unwrap();
+    let mut app2 = app_at(&dir2);
+    app2.apply_workspace_edit(&[(closed2.clone(), first_line(0, 1, "X"))]);
+    app2.open_path(&closed2, false);
+    app2.editor
+        .active_tab_mut()
+        .unwrap()
+        .editor
+        .set_content("Xbcy\n");
+    app2.editor.active_tab_mut().unwrap().dirty = true;
+    app2.revert_workspace_edit();
+    assert_eq!(app2.editor.active_tab().unwrap().text(), "Xbcy\n");
+    assert_eq!(fs::read_to_string(&closed2).unwrap(), "Xbc\n");
+
+    // Case 3: disk edited after opening -> leave both untouched.
+    let dir3 = temp("t988-revert-disk-changed");
+    let closed3 = dir3.join("closed3.txt");
+    fs::write(&closed3, "abc\n").unwrap();
+    let mut app3 = app_at(&dir3);
+    app3.apply_workspace_edit(&[(closed3.clone(), first_line(0, 1, "X"))]);
+    app3.open_path(&closed3, false);
+    fs::write(&closed3, "Zbc\n").unwrap();
+    app3.revert_workspace_edit();
+    assert_eq!(fs::read_to_string(&closed3).unwrap(), "Zbc\n");
+    assert_eq!(app3.editor.active_tab().unwrap().text(), "Xbc\n");
+
+    fs::remove_dir_all(&dir).ok();
+    fs::remove_dir_all(&dir2).ok();
+    fs::remove_dir_all(&dir3).ok();
+}

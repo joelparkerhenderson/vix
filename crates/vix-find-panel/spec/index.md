@@ -49,10 +49,14 @@ to close one dialog and retype the query into another.
 
 ## Engine
 
-The matching itself is pure and testable: `matches` (regex → char ranges),
-`replace_all` (capture groups, `$1` / `${name}`), `unescape` (`\n`, `\t`, `\\`),
-and `PathFilter` (include/exclude path regexes for workspace search). The host
-owns the state (`SearchBar`), the keys, and the rendering.
+The matching itself is pure and testable (`crates/vix-find-panel/src/lib.rs`):
+`matches` (regex → char ranges), `next_match` (first match at or after
+`from_char`, returning `None` when `from_char` is strictly past the end of the
+text so repeated zero-width searches terminate once EOF has been visited),
+`replace_one` (single match at `at_char`, returning `None` past the end),
+`replace_all` (capture groups, `$1` / `${name}`), `unescape` (`\n`, `\t`,
+`\r`, `\\`), and `PathFilter` (include/exclude path regexes for workspace
+search). The host owns the state (`SearchBar`), the keys, and the rendering.
 
 The `substitute` module is the pure half of the Vi command line's literal
 `:s` / `:%s` (T841): `parse` (grammar and refusals, `SubstituteError`), `plan`

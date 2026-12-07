@@ -178,6 +178,8 @@ struct Reader<'a> {
     tabs: &'a HashSet<PathBuf>,
     /// The caller's prefilter; `None` keeps every readable file.
     prefilter: Option<&'a regex::Regex>,
+    /// Test `prefilter` against the whole file string instead of line by line.
+    whole_text: bool,
     /// The last scan's misses, when they hold for this query.
     memo: Option<&'a HashMap<PathBuf, Stamp>>,
     /// When this scan started, for [`RACY`].
@@ -229,7 +231,12 @@ impl Reader<'_> {
         let Some(re) = self.prefilter else {
             return Text::Read(text);
         };
-        if text.lines().any(|line| re.is_match(line)) {
+        let matched = if self.whole_text {
+            re.is_match(&text)
+        } else {
+            text.lines().any(|line| re.is_match(line))
+        };
+        if matched {
             return Text::Read(text);
         }
         let settled = |(_, modified): &Stamp| {
@@ -425,6 +432,28 @@ impl App {
         }
     }
 
+    /// [`Self::scan_snapshot`] for Replace in Files: only authoritative tabs
+    /// (`dirty || read_only || is_image()`) override disk, matching
+    /// [`super::replace_plan_job::PlanSource`].
+    pub(super) fn replace_scan_snapshot(&self) -> ScanSnapshot {
+        let buffers = self
+            .editor
+            .tabs
+            .iter()
+            .filter(|t| t.dirty || t.read_only || t.is_image())
+            .filter_map(|t| Some((t.path.clone()?, t.text())))
+            .collect();
+        ScanSnapshot {
+            auth: crate::authority::current(),
+            files: self.file_index.clone(),
+            root: self.root.clone(),
+            folders: self.workspace_folders.clone(),
+            buffers,
+            memo: Arc::clone(&self.scan_memo),
+            cancel: Arc::new(AtomicBool::new(false)),
+        }
+    }
+
     /// A snapshot of the index, the workspace and, for
     /// [`Source::Buffers`], the text of every named tab, for a scan on
     /// another thread (T869).
@@ -541,6 +570,7 @@ impl Scan<'_> {
             source,
             tabs: &tabs,
             prefilter: prefilter.as_ref(),
+            whole_text: false,
             parallel: auth.is_local(),
             memo: reuse.then_some(&*old.misses),
             started: SystemTime::now(),
@@ -596,6 +626,71 @@ impl Scan<'_> {
                 misses: Arc::new(misses),
             };
         }
+    }
+
+    /// Indexed files whose current text (authoritative buffers in
+    /// `self.buffers`, otherwise disk) matches `re` as a whole string.
+    /// Reads `ScanMemo` only when `memo_query` is covered and never
+    /// overwrites `ScanMemo` (so whole-file replace scans never poison
+    /// line-oriented search memos).
+    pub(super) fn matching_files(
+        &self,
+        re: &regex::Regex,
+        memo_query: Option<&ToolQuery>,
+        allow: &dyn Fn(&str) -> bool,
+    ) -> Vec<PathBuf> {
+        let tabs: HashSet<PathBuf> = self
+            .buffers
+            .paths()
+            .into_iter()
+            .map(Path::to_path_buf)
+            .collect();
+        let old = self
+            .memo
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone();
+        let reuse = memo_query.is_some_and(|q| old.covers(q));
+        let reader = Reader {
+            auth: self.auth,
+            source: Source::Buffers,
+            tabs: &tabs,
+            prefilter: Some(re),
+            whole_text: true,
+            parallel: self.auth.is_local(),
+            memo: reuse.then_some(&*old.misses),
+            started: SystemTime::now(),
+            cancel: self.cancel,
+        };
+        let mut found = Vec::new();
+        for batch in self.files.chunks(SCAN_BATCH) {
+            if self.cancelled() {
+                return found;
+            }
+            let wanted: Vec<(&Path, String)> = batch
+                .iter()
+                .map(|p| (p.as_path(), root_rel(self.root, p)))
+                .filter(|(_, rel)| allow(rel))
+                .collect();
+            let texts = reader.read_all(&wanted);
+            if self.cancelled() {
+                return found;
+            }
+            for ((path, _), text) in wanted.iter().zip(texts) {
+                let matched = match text {
+                    Text::Read(_) => true,
+                    Text::Buffer(canon) => self
+                        .buffers
+                        .text(&canon)
+                        .is_some_and(|buf| re.is_match(&buf)),
+                    Text::Skip | Text::Miss(_) | Text::Unchanged(_) => false,
+                };
+                if matched {
+                    found.push((*path).to_path_buf());
+                }
+            }
+        }
+        found
     }
 }
 

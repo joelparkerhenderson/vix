@@ -21,7 +21,6 @@
 )]
 
 use std::collections::HashMap;
-use std::ops::ControlFlow;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -31,7 +30,7 @@ use regex::Regex;
 use vix_input::{KeyCode, KeyEvent};
 use vix_structural_replace::{Pattern, render_replacement};
 
-use super::remote_search::{self, IndexLine, ScanSnapshot};
+use super::remote_search::{self, ScanSnapshot};
 use super::{App, ReplaceConfirm, ReplaceReview, ReviewOrigin};
 use crate::geo::Geo;
 use crate::workspace_search::tool::ToolQuery;
@@ -145,9 +144,10 @@ struct Request {
     only: Option<Vec<PathBuf>>,
     /// The indexed files, in index order.
     files: Vec<PathBuf>,
-    /// For Replace in Files on a local workspace: the batched search that
-    /// finds the candidate files, with its query and path filter.
-    scan: Option<(ScanSnapshot, ToolQuery)>,
+    /// For Replace in Files on a local workspace: the snapshot of
+    /// authoritative open tabs and the optional single-line literal query
+    /// for safe `ScanMemo` reuse.
+    scan: Option<(ScanSnapshot, Option<ToolQuery>)>,
     /// Replace in Files' include and exclude paths.
     filter: Option<crate::find_panel::PathFilter>,
     /// The workspace root the filter is relative to.
@@ -164,33 +164,22 @@ impl Request {
             return std::mem::take(&mut self.files);
         };
         let allow = |rel: &str| filter.allows(&rel.replace('\\', "/"));
-        let mut paths: Vec<PathBuf> = if let (Some((snapshot, query)), Rewrite::Text { re, .. }) =
-            (&self.scan, &self.rewrite)
-        {
-            let mut seen = std::collections::HashSet::new();
-            snapshot.scan().run(
-                query,
-                remote_search::Source::Buffers,
-                &allow,
-                &mut |line: &IndexLine<'_>| {
-                    if !seen.contains(line.path)
-                        && crate::find_panel::next_match(line.text, re, 0).is_some()
-                    {
-                        seen.insert(line.path.to_path_buf());
-                    }
-                    ControlFlow::Continue(())
-                },
-            );
-            seen.into_iter().collect()
-        } else {
-            // A remote search tool stops after a fixed number of lines, so
-            // every file is read (T864).
-            let root = &self.root;
-            std::mem::take(&mut self.files)
-                .into_iter()
-                .filter(|p| allow(&p.strip_prefix(root).unwrap_or(p).to_string_lossy()))
-                .collect()
-        };
+        let mut paths: Vec<PathBuf> =
+            if let (Some((snapshot, memo_query)), Rewrite::Text { re, .. }) =
+                (&self.scan, &self.rewrite)
+            {
+                snapshot
+                    .scan()
+                    .matching_files(re, memo_query.as_ref(), &allow)
+            } else {
+                // A remote search tool stops after a fixed number of lines, so
+                // every file is read (T864).
+                let root = &self.root;
+                std::mem::take(&mut self.files)
+                    .into_iter()
+                    .filter(|p| allow(&p.strip_prefix(root).unwrap_or(p).to_string_lossy()))
+                    .collect()
+            };
         paths.sort();
         paths
     }
@@ -296,13 +285,15 @@ impl App {
         let use_regex = ps.flags.contains(super::WorkspaceFlags::REGEX);
         let replacement = ps.replace.clone();
         let filter = ps.path_filter();
-        let query = remote_search::buffers_query(ToolQuery::search(
-            &ps.query,
-            use_regex,
-            ps.flags.contains(super::WorkspaceFlags::CASE_SENSITIVE),
-        ));
+        let memo_query = (!use_regex && !ps.query.contains(['\n', '\r'])).then(|| {
+            remote_search::buffers_query(ToolQuery::search(
+                &ps.query,
+                false,
+                ps.flags.contains(super::WorkspaceFlags::CASE_SENSITIVE),
+            ))
+        });
         let scan = (only.is_none() && crate::authority::current().is_local())
-            .then(|| (self.scan_snapshot(remote_search::Source::Buffers), query));
+            .then(|| (self.replace_scan_snapshot(), memo_query));
         let rewrite = Rewrite::Text {
             re,
             use_regex,
@@ -335,7 +326,7 @@ impl App {
         origin: ReviewOrigin,
         rewrite: Rewrite,
         only: Option<&[PathBuf]>,
-        scan: Option<(ScanSnapshot, ToolQuery)>,
+        scan: Option<(ScanSnapshot, Option<ToolQuery>)>,
         filter: Option<crate::find_panel::PathFilter>,
     ) -> bool {
         self.replace_plan_job = None;

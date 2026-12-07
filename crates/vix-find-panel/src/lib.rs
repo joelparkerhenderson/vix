@@ -40,11 +40,19 @@ pub mod substitute;
 
 use regex::Regex;
 
-/// Byte offset of character index `ch` in `text` (or `text.len()` if past the end).
+/// Byte offset of character index `ch` in `text`, or `None` when `ch` is
+/// strictly past `text.chars().count()`. Passing `ch == text.chars().count()`
+/// yields `Some(text.len())` so an end-of-text anchor such as `$` matches at
+/// the final boundary, while any larger offset is exhausted.
 /// O(n) in `ch`; callers needing many conversions build a table instead (see
 /// [`matches()`]).
-fn char_to_byte(text: &str, ch: usize) -> usize {
-    text.char_indices().nth(ch).map_or(text.len(), |(b, _)| b)
+fn char_to_byte_checked(text: &str, ch: usize) -> Option<usize> {
+    if ch == 0 {
+        return Some(0);
+    }
+    let prev = ch.checked_sub(1)?;
+    let (b, c) = text.char_indices().nth(prev)?;
+    b.checked_add(c.len_utf8())
 }
 
 /// All matches of `re` in `text`, as `(char_start, char_end)` ranges in
@@ -70,7 +78,8 @@ pub fn matches(text: &str, re: &Regex) -> Vec<(usize, usize)> {
 }
 
 /// The first match of `re` at or after character offset `from_char`, as a
-/// `(char_start, char_end)` range, or `None` if there is none.
+/// `(char_start, char_end)` range, or `None` if there is none (including when
+/// `from_char` is past the end of `text`).
 ///
 /// "At or after" compares the match *start*: a match straddling `from_char` is
 /// skipped. No wrap-around; the host retries from 0 for wrapping search.
@@ -84,7 +93,7 @@ pub fn matches(text: &str, re: &Regex) -> Vec<(usize, usize)> {
 /// ```
 #[must_use]
 pub fn next_match(text: &str, re: &Regex, from_char: usize) -> Option<(usize, usize)> {
-    let from_byte = char_to_byte(text, from_char);
+    let from_byte = char_to_byte_checked(text, from_char)?;
     let m = re.find_iter(text).find(|m| m.start() >= from_byte)?;
     #[expect(
         clippy::string_slice,
@@ -127,7 +136,8 @@ pub fn replace_all(text: &str, re: &Regex, regex_mode: bool, replacement: &str) 
 /// `at_char`. `template` is assumed already [`unescape`]d; in `regex_mode`
 /// `$group` references expand, otherwise it is inserted literally. Returns the
 /// new text and the char offset just past the inserted text (where searching
-/// should resume), or `None` if no match starts at `at_char`.
+/// should resume), or `None` if no match starts at `at_char` or `at_char` is
+/// past the end of `text`.
 ///
 /// The resume offset is measured in the *new* text and lands after the
 /// replacement, so replacing with text that itself contains the pattern does
@@ -149,7 +159,7 @@ pub fn replace_one(
     template: &str,
     at_char: usize,
 ) -> Option<(String, usize)> {
-    let at_byte = char_to_byte(text, at_char);
+    let at_byte = char_to_byte_checked(text, at_char)?;
     for caps in re.captures_iter(text) {
         let m = caps.get(0)?;
         if m.start() == at_byte {
@@ -574,6 +584,18 @@ mod tests {
         assert_eq!(next_match(text, &re("foo"), 1), Some((4, 7)));
         assert_eq!(next_match(text, &re("foo"), 8), Some((8, 11)));
         assert_eq!(next_match(text, &re("foo"), 9), None);
+    }
+
+    #[test]
+    fn zero_width_search_and_replace_return_none_past_the_end() {
+        let text = "abc";
+        let end_anchor = re("$");
+        assert_eq!(next_match(text, &end_anchor, 3), Some((3, 3)));
+        assert_eq!(next_match(text, &end_anchor, 4), None);
+        assert_eq!(next_match("", &end_anchor, 0), Some((0, 0)));
+        assert_eq!(next_match("", &end_anchor, 1), None);
+        assert!(replace_one(text, &end_anchor, true, "X", 3).is_some());
+        assert_eq!(replace_one(text, &end_anchor, true, "X", 4), None);
     }
 
     #[test]

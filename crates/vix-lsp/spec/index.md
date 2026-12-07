@@ -746,13 +746,16 @@ byte-order mark and encoding are kept, and the mark is not column 0 (T959). The 
   permission) or written is skipped. The status line names the files that
   changed and the files skipped; the Messages panel gets one line per skipped
   file with the reason. Nothing is rolled back automatically.
-- **Recovery:** LSP → Revert Last Multi-File Edit (`lsp.revert_workspace_edit`)
+- **Recovery:** LSP → Revert Last Multi-File Edit (`lsp.revert_workspace_edit`,
+  `tui/src/app/workspace_edit.rs::revert_workspace_edit`)
   undoes the last multi-file edit that changed anything: each buffer gets back
   its text from just before the edit (so unsaved work that was there
   survives) and is unsaved exactly when that text differs from the file now,
   which it does if the edit was saved in between (T961); each closed file
-  gets its old contents. A file changed again
-  since the edit is left alone and named.
+  gets its old contents, including when that file was opened in a clean,
+  writable tab after the edit while both disk and buffer still hold the
+  post-edit text (the file is restored in its encoding and the tab updated
+  cleanly). A file changed again or locked since the edit is left alone and named.
 
 **Preview before applying.** `p` in the code-action chooser opens the
 highlighted action's edit as a unified diff in a read-only tab and keeps the

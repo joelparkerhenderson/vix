@@ -70,8 +70,13 @@ row). `Tab` toggles focus back and forth between the two fields; in find-only mo
 
 With focus on the **Find** field, `Enter` runs Find Next. With focus on the
 **Replace** field, `Enter` runs **Replace All**; `Alt+Enter` runs Replace All from
-either field. Replace All rewrites every match in the buffer in one pass, marks the
-buffer dirty, and reports the count (e.g. `Replaced 7`).
+either field. Replace All (`tui/src/app.rs::replace_all`) rewrites every match
+in the buffer in one pass, skips modifying the buffer when the output equals
+the input (preserving `dirty`, `preview`, and undo history, tested by
+`find::replace_all_preserves_clean_state_on_noop_and_respects_read_only`), and
+reports the count (e.g. `Replaced 7`). Opening Find on a read-only tab and
+switching to Replace with `Alt+H` refuses Replace All, Replace Once, and Query
+Replace with `status.read_only_blocked`.
 
 ## Clickable buttons
 
@@ -145,9 +150,13 @@ prompts: `Query replace — y replace  n skip  ! rest  q quit`.
 | `q` / `Q` / Esc / Enter | Quit                                     |
 
 Replacements honor the Regex toggle (capture groups and escapes expand exactly as
-in Replace All). When the matches run out, the status line reports how many were
-replaced (e.g. `Query replace: replaced 5`); if there were none to begin with it
-reports `Query replace: no matches`.
+in Replace All). When a zero-width match (`$`, `^`, `\b`, `z*`) is encountered
+(`tui/src/app.rs::qr_apply`), a match at the original end of the buffer is
+consumed once on both `n` (skip) and `y`/`!` (replace), while elsewhere the
+search advances past one original character (`find::query_replace_zero_width_matches_do_not_repeat_or_loop`).
+When the matches run out, the status line reports how many were replaced (e.g.
+`Query replace: replaced 5`); if there were none to begin with it reports
+`Query replace: no matches`.
 
 ## Ex substitute (`:s` / `:%s`)
 
@@ -243,11 +252,14 @@ synced. Files over 2 MB and binary files are skipped, and results are capped.
 The panel's hit list is a **presentation** limit: it stops at 5,000 rows.
 Replace All's **scope** is separate and complete: every file in the workspace
 file index that the panel's path filter allows and whose current text (an
-unsaved or locked buffer's, else the file's) has a match, found by a
-scan of its own (`tui/src/app/replace_plan_job.rs`; a remote workspace reads
-every file, since its search tool stops after 50,000 lines). The same size (2 MB),
-encoding, binary, ignore and path-filter rules as the search apply. The
-preview lists every file with its own count and the title gives the total, so
+unsaved, read-only, or image buffer's, otherwise the file on disk — matching
+`tui/src/app/replace_plan_job.rs::PlanSource` during both candidate discovery
+and apply) matches the pattern as a whole string, found by a scan of its own
+(`tui/src/app/replace_plan_job.rs` and `tui/src/app/remote_search.rs::replace_scan_snapshot`;
+a remote workspace reads every file, since its search tool stops after 50,000
+lines). The same size (2 MB), encoding, binary, ignore and path-filter rules as
+the search apply. The preview lists every file with its own count and the title
+gives the total, so
 two files of 5,001 matching lines each preview as 10,002 replacements in 2
 files even though the panel shows 5,000 hits.
 

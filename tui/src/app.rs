@@ -13168,6 +13168,14 @@ impl App {
     /// Replace the next match at or after the cursor once, then highlight the
     /// following match (the find box stays open).
     fn replace_once(&mut self) {
+        if self.active_read_only() {
+            let blocked = t!("status.read_only_blocked").to_string();
+            if let Some(sb) = self.search.as_mut() {
+                sb.status.clone_from(&blocked);
+            }
+            self.status = blocked;
+            return;
+        }
         let area = self.editor_view();
         let Some(sb) = self.search.as_mut() else {
             return;
@@ -13194,10 +13202,10 @@ impl App {
         let from = t.editor.get_cursor();
         let replaced = match next_match_from(t, &re, from) {
             Some(current) => {
-                let resume = do_replace(t, &re, regex, &template, current);
+                let next_from = replace_and_next_offset(t, &re, regex, &template, current);
                 t.dirty = true;
                 t.preview = false;
-                if let Some(next) = next_match_from(t, &re, resume) {
+                if let Some(next) = next_from.and_then(|pos| next_match_from(t, &re, pos)) {
                     highlight_match(t, next.0, next.1, area);
                 }
                 true
@@ -13320,6 +13328,14 @@ impl App {
     /// replacement may use capture groups when regex mode is on) and report the count in the
     /// Find box. A bad regex is reported there instead.
     fn replace_all(&mut self) {
+        if self.active_read_only() {
+            let blocked = t!("status.read_only_blocked").to_string();
+            if let Some(sb) = self.search.as_mut() {
+                sb.status.clone_from(&blocked);
+            }
+            self.status = blocked;
+            return;
+        }
         let Some(sb) = self.search.as_mut() else {
             return;
         };
@@ -13340,10 +13356,12 @@ impl App {
         };
         let text = tab.text();
         let (new_text, count) = crate::find_panel::replace_all(&text, &re, use_regex, &replacement);
-        tab.editor.set_content(&new_text);
-        tab.editor.remove_marks();
-        tab.dirty = true;
-        tab.preview = false;
+        if new_text != text {
+            tab.editor.set_content(&new_text);
+            tab.editor.remove_marks();
+            tab.dirty = true;
+            tab.preview = false;
+        }
         sb.status = t!("status.replaced", count = count).to_string();
     }
 
@@ -14284,6 +14302,14 @@ impl App {
     /// the Find box and highlight the first match at or after the cursor, or report that there
     /// is none.
     fn begin_query_replace(&mut self) {
+        if self.active_read_only() {
+            let blocked = t!("status.read_only_blocked").to_string();
+            if let Some(sb) = self.search.as_mut() {
+                sb.status.clone_from(&blocked);
+            }
+            self.status = blocked;
+            return;
+        }
         let Some(sb) = self.search.as_mut() else {
             return;
         };
@@ -14357,6 +14383,11 @@ impl App {
         if self.ex_confirm_apply(decision) {
             return;
         }
+        if matches!(decision, Decision::Replace | Decision::ReplaceRest) && self.active_read_only()
+        {
+            self.status = t!("status.read_only_blocked").to_string();
+            return;
+        }
         let area = self.editor_view();
         let Some(qr) = self.query_replace.as_mut() else {
             return;
@@ -14374,33 +14405,33 @@ impl App {
             }
             Decision::Skip => {
                 t.editor.remove_marks();
-                next_match_from(t, &qr.re, ce)
+                // Zero-width match: advance past the current position (past buffer
+                // end returns `None` from `next_match_from`).
+                let from = if cs == ce { ce.plus(1) } else { ce };
+                next_match_from(t, &qr.re, from)
             }
             Decision::Replace => {
-                let resume = do_replace(t, &qr.re, qr.regex, &qr.template, (cs, ce));
+                let next_from =
+                    replace_and_next_offset(t, &qr.re, qr.regex, &qr.template, (cs, ce));
                 replaced = replaced.plus(1);
                 t.dirty = true;
                 t.preview = false;
                 t.editor.remove_marks();
-                next_match_from(t, &qr.re, resume)
+                next_from.and_then(|pos| next_match_from(t, &qr.re, pos))
             }
             Decision::ReplaceRest => {
                 let mut cur = (cs, ce);
-                // Safety valve: a pattern that matches the empty string must not loop
-                // forever; real buffers never come near a million replacements.
-                let mut guard = 0usize;
                 loop {
-                    let resume = do_replace(t, &qr.re, qr.regex, &qr.template, cur);
+                    let next_from = replace_and_next_offset(t, &qr.re, qr.regex, &qr.template, cur);
                     replaced = replaced.plus(1);
-                    guard = guard.plus(1);
-                    if guard > 1_000_000 {
+                    let Some(pos) = next_from else {
                         break;
-                    }
-                    match next_match_from(t, &qr.re, resume) {
+                    };
+                    match next_match_from(t, &qr.re, pos) {
                         // Only continue when the next match starts at or after where the
                         // previous replacement ended; otherwise (an overlapping or
                         // backwards match) stop rather than replace the same text twice.
-                        Some(m) if m.0 >= resume => cur = m,
+                        Some(m) if m.0 >= pos => cur = m,
                         _ => break,
                     }
                 }
@@ -15860,6 +15891,29 @@ fn do_replace(
             resume
         }
         None => current.1,
+    }
+}
+
+/// Replace `current` (`(cs, ce)`) in `t` and return the character offset in
+/// the updated buffer where the search for the next match should start, or
+/// `None` when a zero-width match at the original end of the buffer was just
+/// consumed. Outside the end of the buffer, a zero-width match advances past
+/// one original character after the inserted replacement.
+fn replace_and_next_offset(
+    t: &mut Tab,
+    re: &Regex,
+    regex: bool,
+    template: &str,
+    current: (usize, usize),
+) -> Option<usize> {
+    let old_len = t.text().chars().count();
+    let resume = do_replace(t, re, regex, template, current);
+    if current.0 < current.1 {
+        Some(resume)
+    } else if current.1 >= old_len {
+        None
+    } else {
+        Some(resume.plus(1))
     }
 }
 

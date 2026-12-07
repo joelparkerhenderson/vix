@@ -12480,6 +12480,72 @@ Advised order: T957 and T958 (typed text is discarded), then T959–T961
   as does the refreshed preview of changed targets and the editable search
   results.)
 
+## Run AUDIT-2: the 2026-12-07 audits
+
+Findings from the two Codex audit reports on `audit/codex-2026-12-07`
+(`0169ccb7`), covering five editing-correctness bugs and four test-automation
+speedups. Start each bug fix with the failing test.
+
+- [x] **T985 — Query Replace can loop or stall on zero-width matches (high).**
+  `vix_find_panel::char_to_byte_checked` now returns `None` past the end of the
+  text (`next_match` / `replace_one`), and `tui/src/app.rs::qr_apply` /
+  `replace_once` consume an end-of-buffer zero-width match once and advance by
+  one original scalar elsewhere via `replace_and_next_offset`. Fail-first
+  tests: `vix-find-panel` `zero_width_search_and_replace_return_none_past_the_end`
+  and `integration::find::query_replace_zero_width_matches_do_not_repeat_or_loop`.
+  Spec: [`spec/find-and-replace`](spec/find-and-replace/index.md#interactive-query-replace).
+- [x] **T986 — Replace in Files candidate scan omits a match added on disk for an open clean tab (medium).**
+  `App::replace_scan_snapshot` (`tui/src/app/remote_search.rs`) now puts only
+  authoritative tabs (`dirty || read_only || is_image()`) in `ScanSnapshot`,
+  matching `PlanSource` (T970) so clean tabs read from disk in both candidate
+  discovery and planning. Fail-first test:
+  `app::replace_message_tests::t986_replace_in_files_finds_match_added_on_disk_for_clean_tab`.
+  Spec: [`spec/find-and-replace`](spec/find-and-replace/index.md#scope-and-display-cap-t864-pq-04).
+- [x] **T987 — Replace in Files filters multiline regex candidates line by line (medium).**
+  `Scan::matching_files` (`tui/src/app/remote_search.rs`) and
+  `Request::candidates` (`tui/src/app/replace_plan_job.rs`) now match candidate
+  files against whole file text without reading or overwriting `ScanMemo` on
+  regex or multiline queries. Fail-first test:
+  `app::replace_message_tests::t987_replace_in_files_matches_multiline_regex_across_files`.
+  Spec: [`spec/find-and-replace`](spec/find-and-replace/index.md#workspace-wide-search--replace).
+- [x] **T988 — Opening an edited file prevents LSP Revert and drops recovery state (medium).**
+  `App::revert_workspace_edit` (`tui/src/app/workspace_edit.rs`) now handles
+  `(Before::Disk(text), Some(tab))` via `App::lsp_tab_index` when the tab is
+  clean, writable and unchanged on both buffer and disk (`disk_stamp` updated
+  too), leaving modified buffers or disk files untouched. Fail-first test:
+  `app::edit_plan::tests::t988_revert_restores_file_opened_after_closed_lsp_edit`.
+  Spec: [`crates/vix-lsp/spec`](crates/vix-lsp/spec/index.md).
+- [x] **T989 — Buffer Replace All dirties a clean tab on no-op and bypasses Read Only (low).**
+  `App::replace_all` (`tui/src/app.rs`) skips `set_content`, `dirty = true`
+  and `preview = false` when `new_text == text`, and `replace_all`,
+  `replace_once`, `begin_query_replace` and `qr_apply` honor
+  `active_read_only()` with `status.read_only_blocked`. Fail-first test:
+  `integration::find::replace_all_preserves_clean_state_on_noop_and_respects_read_only`.
+  Spec: [`spec/find-and-replace`](spec/find-and-replace/index.md).
+- [ ] **T990 — Batch-build the smoke examples once in `scripts/check` and `scripts/ci` (medium).**
+  Extract the 20 ordered smoke runs (19 example executables) into a shared
+  helper (`scripts/run-examples`) that builds all 19 `--example` targets once
+  via `cargo build --message-format=json` and executes each artifact in order
+  (with `CARGO_TARGET_*_RUNNER` fallback and a self-test). Compare warm and
+  cold timing against separate `cargo run` calls. Spec:
+  [`spec/ci`](spec/ci/index.md#the-gate).
+- [ ] **T991 — Divide the modal motion corpus test across up to four scoped workers (medium).**
+  Split the 2,281-input loop in
+  `crates/vix-modal/src/motion.rs::line_local_motions_agree_with_the_whole_text_originals`
+  round-robin across up to four `std::thread::scope` workers while keeping
+  the exact test name and failure reporting, with before/after timings on the
+  complete `vix-modal` unit suite. Spec: [`spec/test`](spec/test/index.md).
+- [ ] **T992 — Trial `cargo hack --each-feature` as a parallel gate group (low).**
+  Give `cargo hack check -p vix-tui --each-feature --all-targets` its own
+  target directory beside the other feature checks in `scripts/check`, and
+  compare full-gate wall clock, all 42 configurations, peak disk and failure
+  propagation before keeping it. Spec: [`spec/local-ci`](spec/local-ci/index.md).
+- [ ] **T993 — Trial overlapping `scripts/check-gui` with the shell self-tests (low).**
+  Start `scripts/check-gui` concurrently with the sequential `scripts/test-*`
+  runs in `scripts/check`, test all three exit outcomes (0, non-zero, 3), and
+  measure the full-gate impact separately from T992. Spec:
+  [`spec/local-ci`](spec/local-ci/index.md).
+
 ## Ideas backlog (unscoped)
 
 Bigger or more speculative than the tasks above — not yet sized, not yet
@@ -12580,7 +12646,7 @@ scratch each time they come up.
 
 Generated by `cargo run --example list_commands -p vix-tui -- --write` (T888) from the checkboxes in this file, subtasks included: `- [x]` ticked, `- [~]` partial (started, some of it done), `- [ ]` open. A test fails when this block is stale.
 
-**555 tasks: 520 ticked, 3 partial, 32 open.**
+**564 tasks: 525 ticked, 3 partial, 36 open.**
 
 | Heading | Ticked | Partial | Open | Partial and open tasks |
 |---|---:|---:|---:|---|
@@ -12621,7 +12687,8 @@ Generated by `cargo run --example list_commands -p vix-tui -- --write` (T888) fr
 | Run DEC: maintainer decisions (2026-12-04) | 0 | 0 | 10 | T944, T945, T946, T947, T948, T949, T950, T951, T952, T953 |
 | Run PQC: post-quantum key exchange (2026-12-04) | 1 | 0 | 2 | T955, T956 |
 | Run AUDIT: the 2026-11-25 and 2026-12-03 audits | 25 | 0 | 1 | T977 |
-| **All** | 520 | 3 | 32 | |
+| Run AUDIT-2: the 2026-12-07 audits | 5 | 0 | 4 | T990, T991, T992, T993 |
+| **All** | 525 | 3 | 36 | |
 
 <!-- status:end -->
 
@@ -12844,3 +12911,7 @@ and record anything learned that changes later tasks.
 33. **Run PQC and Run AUDIT (2026-12-04):** T954 is done. Next T957 and
     T958, then T959–T961 (all can lose or corrupt work), then T962–T969,
     then T970–T972. T971 is done (2026-12-05); T955 waits for the maintainer.
+
+34. **Run AUDIT-2 (2026-12-07 audits):** T985–T989 first (editing correctness
+    bugs on `0169ccb7`), then T990–T991 (gate speedups), then T992–T993
+    (gate parallelism A/B trials).
