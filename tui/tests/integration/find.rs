@@ -461,3 +461,130 @@ fn find_bar_buttons_toggle_and_replace_one_match() {
     assert!(app.search.is_some(), "the find bar stays open");
     draw_frame(&mut app, 50, 16);
 }
+
+fn start_query_replace_regex(app: &mut vix::app::App, query: &str, replace: &str) {
+    app.run_action("edit.query_replace");
+    let sb = app.search.as_mut().expect("query-replace opens search bar");
+    sb.flags
+        .insert(SearchFlags::REGEX | SearchFlags::INTERACTIVE);
+    sb.query = query.to_string();
+    sb.replace = replace.to_string();
+    app.on_key(keycode(KeyCode::Enter));
+}
+
+#[test]
+fn query_replace_zero_width_matches_do_not_repeat_or_loop() {
+    // End-of-buffer `$` with Skip (`n`), Replace (`y`), and ReplaceRest (`!`),
+    // for both non-empty and empty replacements.
+    for rep in ["X", ""] {
+        let mut app = app_at(Path::new("."));
+        buffer_with(&mut app, "abc", 0);
+        start_query_replace_regex(&mut app, "$", rep);
+        assert!(app.query_replace.is_some());
+        app.on_key(key('n'));
+        assert!(
+            app.query_replace.is_none(),
+            "Skip on `$` must finish instead of repeating (rep={rep:?})"
+        );
+        assert_eq!(app.editor.active_tab().unwrap().text(), "abc");
+
+        let mut app = app_at(Path::new("."));
+        buffer_with(&mut app, "abc", 0);
+        start_query_replace_regex(&mut app, "$", rep);
+        app.on_key(key('y'));
+        assert!(
+            app.query_replace.is_none(),
+            "Replace on `$` must finish after one replacement (rep={rep:?})"
+        );
+        assert_eq!(app.editor.active_tab().unwrap().text(), format!("abc{rep}"));
+
+        let mut app = app_at(Path::new("."));
+        buffer_with(&mut app, "abc", 0);
+        start_query_replace_regex(&mut app, "$", rep);
+        app.on_key(key('!'));
+        assert!(app.query_replace.is_none());
+        assert_eq!(app.editor.active_tab().unwrap().text(), format!("abc{rep}"));
+        let expected_status = t!("status.qr_replaced", count = 1).to_string();
+        assert_eq!(app.status, expected_status);
+    }
+
+    // Multi-position zero-width pattern `(?m)^` agrees with replace_all.
+    let mut app = app_at(Path::new("."));
+    buffer_with(&mut app, "a\n\nb", 0);
+    start_query_replace_regex(&mut app, "(?m)^", ">");
+    app.on_key(key('!'));
+    assert!(app.query_replace.is_none());
+    assert_eq!(app.editor.active_tab().unwrap().text(), ">a\n>\n>b");
+
+    // Non-end Skip then Replace across `(?m)^`.
+    let mut app = app_at(Path::new("."));
+    buffer_with(&mut app, "a\nb", 0);
+    start_query_replace_regex(&mut app, "(?m)^", ">");
+    app.on_key(key('n')); // skip col 0 of line 1
+    app.on_key(key('y')); // replace col 0 of line 2
+    assert!(app.query_replace.is_none());
+    assert_eq!(app.editor.active_tab().unwrap().text(), "a\n>b");
+}
+
+#[test]
+fn replace_all_preserves_clean_state_on_noop_and_respects_read_only() {
+    let dir = unique_dir("t989-find");
+    let file = dir.join("a.txt");
+    fs::write(&file, "abc").unwrap();
+
+    // Missing pattern keeps clean tab clean and preserves preview/undo.
+    let mut app = app_at(&dir);
+    app.editor.open(&file, true).unwrap();
+    assert!(!app.editor.active_tab().unwrap().dirty);
+    assert!(app.editor.active_tab().unwrap().preview);
+    app.run_action("edit.replace");
+    app.search.as_mut().unwrap().query = "zzz".to_string();
+    app.search.as_mut().unwrap().replace = "X".to_string();
+    app.on_key(alt(KeyCode::Enter));
+    let tab = app.editor.active_tab().unwrap();
+    assert_eq!(tab.text(), "abc");
+    assert!(!tab.dirty, "0 replacements must not mark clean tab dirty");
+    assert!(tab.preview, "0 replacements must keep preview flag");
+
+    // Identical replacement also skips buffer mutation.
+    app.search.as_mut().unwrap().query = "abc".to_string();
+    app.search.as_mut().unwrap().replace = "abc".to_string();
+    app.on_key(alt(KeyCode::Enter));
+    assert!(!app.editor.active_tab().unwrap().dirty);
+
+    // Already-dirty tab keeps its real undo step after a no-op Replace All.
+    app.on_key(keycode(KeyCode::Esc));
+    app.on_key(key('d'));
+    assert_eq!(app.editor.active_tab().unwrap().text(), "dabc");
+    app.run_action("edit.replace");
+    app.search.as_mut().unwrap().query = "zzz".to_string();
+    app.search.as_mut().unwrap().replace = "X".to_string();
+    app.on_key(alt(KeyCode::Enter));
+    app.on_key(keycode(KeyCode::Esc));
+    app.run_action("edit.undo");
+    assert_eq!(app.editor.active_tab().unwrap().text(), "abc");
+
+    // Opening Find on a View -> Read Only tab and toggling Replace with Alt+H
+    // must still block Replace All and Query Replace.
+    app.run_action("view.read_only");
+    app.run_action("edit.find");
+    app.on_key(alt(KeyCode::Char('h')));
+    app.search.as_mut().unwrap().query = "abc".to_string();
+    app.search.as_mut().unwrap().replace = "XYZ".to_string();
+    app.on_key(alt(KeyCode::Enter));
+    assert_eq!(app.editor.active_tab().unwrap().text(), "abc");
+    let blocked = t!("status.read_only_blocked").to_string();
+    assert_eq!(app.status, blocked);
+
+    app.search
+        .as_mut()
+        .unwrap()
+        .flags
+        .insert(SearchFlags::INTERACTIVE);
+    app.on_key(keycode(KeyCode::Enter));
+    assert!(app.query_replace.is_none());
+    assert_eq!(app.editor.active_tab().unwrap().text(), "abc");
+    assert_eq!(app.status, blocked);
+
+    let _ = fs::remove_dir_all(&dir);
+}

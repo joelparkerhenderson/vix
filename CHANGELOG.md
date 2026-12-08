@@ -6,6 +6,9 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+- Fixed: interactive Query Replace and Replace Once no longer loop or repeat on zero-width matches such as `$` or `(?m)^` (T985); buffer Replace All no longer marks a clean tab dirty or clears its preview/undo state on zero or no-op replacements, and switching Find to Replace with `Alt+H` respects **View → Read Only** (T989). [Find and replace](spec/find-and-replace/index.md).
+- Fixed: **Replace in Files** now discovers matches added on disk for an open clean tab (T986) and matches multiline regular expressions consistently across files during candidate discovery (T987). [Find and replace](spec/find-and-replace/index.md#workspace-wide-search--replace).
+- Fixed: **LSP → Revert Last Multi-File Edit** now restores a closed-edited file even after opening it in a clean writable tab, as long as neither the tab nor the file changed afterward (T988). [LSP spec](crates/vix-lsp/spec/index.md).
 - Docs: one recording for each of the sixteen menus (`docs/demos/menu-*.tape`), shown one per row in the README and on the website home page (T984). The AI and OC recordings use stand-ins from `docs/demos/support/`, so no account or container engine is needed.
 
 ## [3.2.0] - 2026-12-05

@@ -23,10 +23,10 @@ Every other number (crates, tests, keys, allowlist entries) is exact.
 |---|---|
 | Workspace crates (`tui/` and `crates/`) | 150 |
 | Desktop GUI crates (`gui/`) | 7 |
-| Lines of Rust in `src/` | 397,000 |
+| Lines of Rust in `src/` | 398,000 |
 | Lines of Rust in `tests/` | 79,000 |
 | Lines of Rust elsewhere (`benches/`, `examples/`, `build.rs`) | 7,000 |
-| Test functions (`#[test]`, `#[tokio::test]`) | 8,036 |
+| Test functions (`#[test]`, `#[tokio::test]`) | 8,042 |
 | Property tests (`#[test]` in `proptest!`) | 137 in 62 blocks |
 | Fuzz targets (`fuzz/fuzz_targets/`) | 29 |
 | Criterion benchmark files (`benches/`) | 15 |
@@ -169,7 +169,7 @@ file of the crate, property tests included.
 | `vix-file-browser-panel` | 900 | 0 | 13 | 0 | 0 |
 | `vix-file-information-panel` | 500 | 0 | 6 | 0 | 0 |
 | `vix-fileops` | 5,200 | 0 | 97 | 0 | 0 |
-| `vix-find-panel` | 1,200 | 100 | 28 | 4 | 0 |
+| `vix-find-panel` | 1,200 | 100 | 29 | 4 | 0 |
 | `vix-format-tool` | 600 | 0 | 14 | 0 | 0 |
 | `vix-git` | 5,500 | 1,500 | 126 | 0 | 0 |
 | `vix-git-graph` | 1,100 | 200 | 16 | 2 | 0 |
@@ -241,7 +241,7 @@ file of the crate, property tests included.
 | `vix-theme-model` | 1,200 | 0 | 13 | 0 | 0 |
 | `vix-time-zone-model` | 2,700 | 0 | 4 | 0 | 0 |
 | `vix-todo-tree` | 500 | 0 | 8 | 0 | 0 |
-| `vix-tui` | 142,000 | 56,400 | 3,129 | 0 | 9 |
+| `vix-tui` | 142,300 | 56,500 | 3,134 | 0 | 9 |
 | `vix-tutor` | 500 | 0 | 14 | 0 | 0 |
 | `vix-undo-store` | 1,100 | 0 | 17 | 0 | 0 |
 | `vix-undo-tree-panel` | 500 | 0 | 7 | 0 | 0 |

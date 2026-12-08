@@ -208,14 +208,25 @@ impl App {
             .join(", ")
     }
 
+    /// The index of the open tab showing `path`, matching either the raw path
+    /// or its canonicalized form when `path` is absolute (since `Editor::open`
+    /// stores canonical paths while language-server URIs may not be).
+    pub(super) fn lsp_tab_index(&self, path: &Path) -> Option<usize> {
+        let canon = path.is_absolute().then(|| Self::canonical_target(path));
+        self.editor.tabs.iter().position(|t| {
+            t.path.as_deref() == Some(path)
+                || canon
+                    .as_ref()
+                    .is_some_and(|c| t.path.as_deref() == Some(c.as_path()))
+        })
+    }
+
     /// The text of `path` as Vix sees it now: the open tab's buffer, or the
     /// file on disk.
     fn current_text_of(&self, path: &Path) -> Result<String, String> {
         if let Some(tab) = self
-            .editor
-            .tabs
-            .iter()
-            .find(|t| t.path.as_deref() == Some(path))
+            .lsp_tab_index(path)
+            .and_then(|i| self.editor.tabs.get(i))
         {
             return Ok(tab.text());
         }
@@ -345,12 +356,8 @@ impl App {
         let mut left: Vec<PathBuf> = Vec::new();
         let protected = self.editor.read_only_paths.clone();
         for c in changed {
-            let tab = self
-                .editor
-                .tabs
-                .iter_mut()
-                .find(|t| t.path.as_deref() == Some(c.path.as_path()));
-            let done = match (&c.before, tab) {
+            let tab_idx = self.lsp_tab_index(&c.path);
+            let done = match (&c.before, tab_idx.and_then(|i| self.editor.tabs.get_mut(i))) {
                 // A tab locked since the edit is left alone (T963).
                 (Before::Buffer { text }, Some(tab)) if !tab.read_only && tab.text() == c.after => {
                     let caret = tab.editor.get_cursor().min(text.chars().count());
@@ -362,6 +369,31 @@ impl App {
                     tab.dirty = !auth
                         .read_to_string_guarded(&c.path)
                         .is_ok_and(|disk| disk == *text);
+                    true
+                }
+                (Before::Disk(text), Some(tab))
+                    if !tab.read_only
+                        && !tab.is_image()
+                        && !tab.dirty
+                        && tab.text() == c.after
+                        && !protected.matches(&App::canonical_target(&c.path))
+                        && auth
+                            .read_to_string_guarded(&c.path)
+                            .is_ok_and(|now| now == c.after)
+                        && super::edit_plan::write_in_file_encoding(
+                            auth.as_ref(),
+                            &c.path,
+                            text,
+                        )
+                        .is_ok() =>
+                {
+                    let caret = tab.editor.get_cursor().min(text.chars().count());
+                    tab.editor.set_content(text);
+                    tab.editor.set_cursor(caret);
+                    tab.dirty = false;
+                    if !matches!(tab.disk_stamp, crate::editor::DiskStamp::Unknown) {
+                        tab.disk_stamp = crate::editor::DiskStamp::capture(&c.path);
+                    }
                     true
                 }
                 (Before::Disk(text), None) => {

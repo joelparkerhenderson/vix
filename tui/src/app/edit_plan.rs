@@ -77,18 +77,19 @@ struct AppTarget<'a> {
 
 impl AppTarget<'_> {
     /// The tab open on `path`: by its canonical path in [`PlanMode::Review`]
-    /// (as tabs store it), as written otherwise.
+    /// (as tabs store it), and matching either raw or canonical path
+    /// otherwise.
     fn tab_index(&self, path: &Path) -> Option<usize> {
-        let key = if self.mode == PlanMode::Review {
-            App::canonical_target(path)
+        if self.mode == PlanMode::Review {
+            let key = App::canonical_target(path);
+            self.app
+                .editor
+                .tabs
+                .iter()
+                .position(|t| t.path.as_deref() == Some(key.as_path()))
         } else {
-            path.to_path_buf()
-        };
-        self.app
-            .editor
-            .tabs
-            .iter()
-            .position(|t| t.path.as_deref() == Some(key.as_path()))
+            self.app.lsp_tab_index(path)
+        }
     }
 }
 
