@@ -12546,6 +12546,126 @@ speedups. Start each bug fix with the failing test.
   measure the full-gate impact separately from T992. Spec:
   [`spec/local-ci`](spec/local-ci/index.md).
 
+## Run RX — lessons from Romacs (2026-12-09)
+
+Source: [`spec/lessons/romacs`](spec/lessons/romacs/index.md), a read-only
+study of romacs-org/romacs at `54196e4`. Ideas only: copy no Romacs code,
+Lisp, test or text (GPL-3.0-or-later and partly GNU Emacs code). Order: T994
+and T995 first, then T997 and T1000, then T996, T998 and T999; T1001 needs
+the maintainer.
+
+- [ ] **T994 — Hints name actions, not keys.** Romacs's rule: UI text names
+  commands, and the key is resolved live from the active keymaps. Vix has 27
+  English catalog strings that spell a modified key (`msg.yml` "AI query
+  ready — F5 run · Ctrl+O optimize", `status.yml` "%{n} results · Alt+D
+  flips the direction", "C-u universal argument") and about 150 that name
+  Esc, Enter or Tab; under another keymap some are wrong. Acceptance: one
+  helper resolves an action id to its key under the active keymap (the label
+  the F1 help overlay already shows), or to "M-x/palette: <action name>" when
+  the action has no key; catalog strings take the key as a `%{key}`
+  argument filled by that helper; a repository test reads the `en` value of
+  every key in `crates/vix-i18n/locales/*.yml` and fails on a spelled
+  modified key (`Ctrl+`, `Alt+`, `Shift+`, `Cmd+`, `C-x`, `M-x`, `F1`–`F24`)
+  outside a written allowlist with a reason per entry (keys an overlay
+  itself owns, such as a list's Esc, may stay if the overlay's own map binds
+  them); a planted string fails the test; an integration test switches to
+  two keymaps and sees two different keys in one hint; all locales updated;
+  [`crates/vix-keymap-model/spec`](crates/vix-keymap-model/spec/index.md) and
+  [`spec/accessibility`](spec/accessibility/index.md) state the rule.
+- [ ] **T995 — A merge-base ratchet on code smells.** Romacs counts smells in
+  the branch and in its merge-base with the trunk, both from the trees, and
+  fails when a total grows; nothing is stored, and a deliberate new instance
+  is declared where it occurs. Vix has 115 non-test Rust files over 800 lines
+  (`tui/src/app.rs` is 18,252) and nothing stops them growing. Acceptance: a
+  check in `scripts/check` (beside `scripts/test-impact`, which already finds
+  the merge-base) counts, for non-test Rust: lines of each file over 800
+  (none may grow; a new file over 800 fails), `unwrap()` and `expect(`
+  calls, `#[expect(` and `#[allow(` attributes, and TODO/FIXME without a task
+  id; a total above the merge-base's fails with the files that grew; an
+  instance marked `SMELL(reason)` on its line is not counted; a drop needs no
+  record; a self-test plants growth in a scratch repository and sees the
+  failure; [`spec/test`](spec/test/index.md) documents it and
+  `docs/reference/quality-metrics.md` reports the totals.
+- [ ] **T996 — Pinned upstream editors as behavior oracles.** Romacs holds
+  itself to GNU's own test suite at a pinned commit and lists each deliberate
+  difference in one file. Vix checks keymap bindings against upstream
+  (T904), not what the commands do. Acceptance: a recorder (opt-in, not in
+  `scripts/check`) runs a corpus of at least 200 keystroke cases through a
+  pinned `nvim --clean --headless` (vi operators, motions, text objects,
+  counts, registers) and a pinned `emacs -Q --batch` (`execute-kbd-macro`
+  for kill, yank, transpose, case, fill, mark and region commands) and writes
+  the resulting text and cursor as recordings committed beside it, with the
+  versions; a gate test replays each case through Vix's vi and Emacs keymaps
+  and compares; each deliberate difference is a row with a reason in a
+  divergence table in the owning spec (`crates/vix-modal/spec`,
+  [`spec/emacs-menus`](spec/emacs-menus/index.md) or the keymap spec), and a row no
+  case uses fails; [`spec/ide-parity`](spec/ide-parity/index.md) cites the test.
+- [ ] **T997 — One contract for every outside program.** Romacs's
+  `CONTRACT.md` gives every outside program the same rules: optional and
+  found at run time in a stated order, a clear message naming what is missing
+  and how to get it, bounded frames, errors as data, and a hang or crash
+  never stalls the editor. Vix has 34 `Command::new` call sites in 23 non-test
+  files. Acceptance: a cross-cutting spec (`spec/external-programs`) states
+  the rules and holds one table row per program family (language servers,
+  DAP adapters, ACP agents, database clients, git, formatters, converters,
+  keyring helpers): how it is found, the message key when it is missing, its
+  timeout and how Esc cancels it, its largest accepted line or frame; a
+  repository test fails when a non-test `Command::new` is in a file no row
+  names, or a row's message key is missing from the catalog; a test per
+  family runs with `PATH` emptied and sees the message, not a hang or a
+  panic; gaps found become tasks.
+- [ ] **T998 — The freeze while typing during bulk work.** Romacs measures
+  "UI freeze", the longest gap between ticks of a 5 ms timer while a command
+  runs, and types during `keep-lines` on 6.5 MB. Vix's outside-in benchmarks
+  (T744, T900) cover startup, memory and idle CPU. Acceptance:
+  `scripts/bench-editors` (or `scripts/bench-large-file`) gains scenarios that
+  type one key every 16 ms during a bulk operation (Replace All on a 20 MB
+  file, sort lines, open a 15 MB file, workspace search over a large
+  checkout) and report the longest key-to-screen gap and the total time, for
+  Vix and every installed editor that can do the same; on Linux each figure
+  also reports user-space instructions (`perf stat -e instructions:u`) when
+  `perf` is present; budgets in `scripts/bench-editors-budgets.json` with the
+  T886 noise rules; [`docs/performance`](docs/performance/index.md) publishes
+  the table with the losses. Timing stays out of `scripts/check`.
+- [ ] **T999 — Slope probes: cost that grows with size or history fails.**
+  Romacs runs scaling probes in its gate, and "a pause whose cost grows with
+  the session's history" is a defect. Vix measured caches over a long session
+  once (T830). Acceptance: a gate test runs each probe at a size N and 8N
+  (file size, open tabs, undo history, messages, completion candidates,
+  session length in edits) and fails when the ratio exceeds a stated bound
+  for the probe's expected class (constant, logarithmic, linear); probes
+  count work where they can (bytes copied, nodes visited, lines laid out)
+  and use time only with T886's loaded-machine refusal; each probe is one
+  small file; a planted quadratic probe fails; [`spec/test`](spec/test/index.md)
+  documents how to add one.
+- [ ] **T1000 — Traps and decisions beside the code, printed for a branch.**
+  Romacs gives each subsystem a short guide with Boundary, Contracts, Tests,
+  Traps and Decisions, and a tool prints the guides over the paths a branch
+  touches. Vix's crate specs describe behavior; what has bitten lives in
+  private agent memory. Acceptance: crate specs may have a `## Traps` section
+  (at most 20 lines, each trap with the task or commit that found it);
+  `scripts/notes` prints the Traps and Tests sections of the specs that own
+  the files changed since the merge-base (reusing `scripts/test-impact`'s
+  path-to-crate map); the worktree agent brief in
+  [`agents/workflow.md`](agents/workflow.md#briefing-a-worktree-agent) includes
+  its output; seed the traps already known (shared target directories and
+  stale compile-time paths, PTY tests under load, the minimum publish age,
+  `kache` and C builds) into their owning specs; T894's check covers the
+  paths a trap cites.
+- [ ] **T1001 — Branches do not edit shared files (maintainer decision).**
+  Romacs's rule: branches never edit shared counters, ledgers or baselines;
+  they add fragments, and generated files are made where they are used.
+  Every Vix branch edits `tasks.md` (the tick and the generated status
+  block), and most edit `CHANGELOG.md` and `docs/reference/`. Acceptance:
+  measure, over the last 300 merges, how many conflicted in each of these
+  files; present the maintainer two options with the measured cost: (a)
+  task notes and changelog lines as fragments (`changes/T994.md`) folded by
+  a generator at release, the status block made by the check rather than
+  committed; (b) keep the files and add a merge driver for the status block
+  and the changelog's Unreleased list; record the decision in
+  [`agents/workflow.md`](agents/workflow.md) and do the chosen one as its
+  own task.
+
 ## Ideas backlog (unscoped)
 
 Bigger or more speculative than the tasks above — not yet sized, not yet
@@ -12555,6 +12675,11 @@ file) when someone actually wants to build it; don't start from this list
 directly. Recorded here so they aren't re-discovered and re-argued from
 scratch each time they come up.
 
+- **Terminals and agent sessions that outlive a restart.** From
+  [`spec/lessons/romacs`](spec/lessons/romacs/index.md): a small keeper
+  process holds the PTYs and agent harness processes, so quitting, upgrading
+  or a crash of Vix reattaches to them. Large (process supervision, a
+  protocol, security of the socket); wait for a user to ask.
 - ~~**Remote/SSH editing.**~~ Promoted to **T710–T719** 2026-10-28 (Run Q; [`spec/remote-editing`](spec/remote-editing/index.md)). Original note: open a directory over SSH the way VS Code's
   Remote-SSH does — a remote filesystem + remote process (LSP servers,
   `Project → Compile`, terminal) with a thin local UI. Large: a real
@@ -12646,7 +12771,7 @@ scratch each time they come up.
 
 Generated by `cargo run --example list_commands -p vix-tui -- --write` (T888) from the checkboxes in this file, subtasks included: `- [x]` ticked, `- [~]` partial (started, some of it done), `- [ ]` open. A test fails when this block is stale.
 
-**564 tasks: 525 ticked, 3 partial, 36 open.**
+**572 tasks: 525 ticked, 3 partial, 44 open.**
 
 | Heading | Ticked | Partial | Open | Partial and open tasks |
 |---|---:|---:|---:|---|
@@ -12688,7 +12813,8 @@ Generated by `cargo run --example list_commands -p vix-tui -- --write` (T888) fr
 | Run PQC: post-quantum key exchange (2026-12-04) | 1 | 0 | 2 | T955, T956 |
 | Run AUDIT: the 2026-11-25 and 2026-12-03 audits | 25 | 0 | 1 | T977 |
 | Run AUDIT-2: the 2026-12-07 audits | 5 | 0 | 4 | T990, T991, T992, T993 |
-| **All** | 525 | 3 | 36 | |
+| Run RX — lessons from Romacs (2026-12-09) | 0 | 0 | 8 | T994, T995, T996, T997, T998, T999, T1000, T1001 |
+| **All** | 525 | 3 | 44 | |
 
 <!-- status:end -->
 

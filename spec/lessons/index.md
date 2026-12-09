@@ -14,3 +14,4 @@ For feature-by-feature comparisons of one Vix area with one product, see
 | [VSRustium](https://github.com/rokartur/vsrustium) (VS Code rebuilt in Rust on GPUI, agent-written) | 2026-12-02 | [vsrustium](vsrustium/index.md) | Run AA, T886–T895 |
 | [OpenIDEA](https://github.com/l0ng-ai/openidea) (IntelliJ-style IDE, Tauri over a Rust core) | 2026-12-02 | [openidea](openidea/index.md) | Run AB, T900–T907 |
 | [IntelliJ Community](https://github.com/JetBrains/intellij-community) (the IntelliJ Platform; ideas only, no code) | 2026-12-02 | [intellij](intellij/index.md) | Run IJ, T920–T929 |
+| [Romacs](https://github.com/romacs-org/romacs) (GNU Emacs rebuilt as a Lisp machine in Rust; ideas only, no code) | 2026-12-09 | [romacs](romacs/index.md) | Run RX, T994–T1001 |
