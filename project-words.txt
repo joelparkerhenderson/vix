@@ -1122,3 +1122,6 @@ tlsmlkem
 tlssecpmlkem
 Atwo
 reroot
+# spec/lessons/romacs (Romacs research, T994–T1001)
+romacs
+Romacs

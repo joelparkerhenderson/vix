@@ -774,6 +774,33 @@ lock, per-language indexes, a hidden-flag registry, telemetry and settings
 sync. Copy ideas only: IntelliJ's Apache-2.0 code cannot join Vix's
 `GPL-2.0-only` licence option.
 
+## Lessons from Romacs (assessed 2026-12-09)
+
+[Romacs](https://github.com/romacs-org/romacs) rebuilds GNU Emacs as a Lisp
+machine in Rust with a GPU display, runs GNU's Lisp and test suite, and is
+eight weeks old (0.1.1, one author, 9,512 commits). Its product is not a
+model for Vix: it is GUI-only, Linux-only, and its largest cost is an Emacs
+Lisp runtime. Its rules are: each names the check that enforces it. Full
+study, evidence and ranking: [`spec/lessons/romacs`](spec/lessons/romacs/index.md).
+
+| Takeaway | Where it fits | Tasks |
+| --- | --- | --- |
+| UI text names actions; keys are resolved from the active keymap | First-hour UX: a hint that names the wrong key is a broken first hour for every non-default keymap user | T994 |
+| Hold code smells to the merge-base, nothing stored | Phase 0 safety net beside clippy pedantic; stops `app.rs`-sized files from growing | T995 |
+| Upstream editors as pinned behavior oracles, divergences listed | IDE parity and the keymap ledgers (T904, T905): from bindings to behavior | T996 |
+| One contract for every outside program | First-hour gaps (missing language server, DAP adapter, database client) and the security audit | T997 |
+| Measure the freeze while typing during bulk work; slope probes in the gate | The performance work of T744, T830, T900 and T921 | T998, T999 |
+| Traps and decisions beside the code; branches do not edit shared files | The landing workflow and parallel worktree agents ([`agents/workflow.md`](agents/workflow.md)) | T1000, T1001 |
+
+Order: T994 and T995 first (most value, smallest), then T997 and T1000,
+then T996, T998 and T999; T1001 waits for the maintainer's decision.
+
+Not adopted, with reasons in the study: a Lisp runtime, a GPU-only front
+end, libffi and unsafe annotations, an embedded browser, mail and PDF engine,
+Lean proofs, and headline speedups ahead of the full table. A live image that
+keeps terminals and agent sessions across a restart is recorded as an idea,
+not a task. Romacs is GPL-3.0-or-later and partly GNU code: ideas only.
+
 ## Sequencing & dependencies
 
 - Phase 0 first, in full — it is cheap (~days) and everything else leans on
