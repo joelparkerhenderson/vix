@@ -6,6 +6,7 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+- Security: `serde_json` 1.0.154 → 1.0.157 for RUSTSEC-2026-0649, RUSTSEC-2026-0650 and RUSTSEC-2026-0659, and `serde`, `serde_core` and `serde_derive` 1.0.229 (yanked) → 1.0.230, in the root, `gui/`, `fuzz/` and `matrix/` lockfiles.
 - Process: the gate's GUI step (`scripts/check-gui`) no longer fails on a machine without `cmake`; like a missing GTK 4, it leaves out `vix-bui` (whose C library builds with CMake) and the umbrella `vix`, checks the rest and records the run as partial, naming each reason. [Local CI](spec/local-ci/index.md#the-gui-workspace-t974-implemented).
 - Fixed: interactive Query Replace and Replace Once no longer loop or repeat on zero-width matches such as `$` or `(?m)^` (T985); buffer Replace All no longer marks a clean tab dirty or clears its preview/undo state on zero or no-op replacements, and switching Find to Replace with `Alt+H` respects **View → Read Only** (T989). [Find and replace](spec/find-and-replace/index.md).
 - Fixed: **Replace in Files** now discovers matches added on disk for an open clean tab (T986) and matches multiline regular expressions consistently across files during candidate discovery (T987). [Find and replace](spec/find-and-replace/index.md#workspace-wide-search--replace).
