@@ -55,6 +55,18 @@ small diff and `cargo test -p vix-tui --lib integration::<area>::` targets
 just that slice. The split is by rough topic, not a strict taxonomy; a test that doesn't
 obviously belong anywhere lands in `editing.rs`, the catch-all.
 
+### A long corpus test splits its loop across scoped workers (T991)
+
+A unit test that checks a fixed corpus one case at a time, and dominates its
+crate's suite, may divide the corpus round-robin across up to four
+`std::thread::scope` workers (capped at `available_parallelism`). It keeps
+its one test name and its assertion messages: a failing case panics inside its
+worker with the same message, and the scope re-raises the panic on the test's
+thread. `vix-modal`'s
+`motion::tests::line_local_motions_agree_with_the_whole_text_originals`
+(2,281 texts) does this; the crate's unit suite went from 13.4 s to 4.5 s
+warm on a 4-plus-core machine.
+
 ### End-to-end tests wait on a signal (T928)
 
 An end-to-end test never sleeps and never polls the screen on a timer. With
