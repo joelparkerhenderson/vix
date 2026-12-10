@@ -540,8 +540,11 @@ pedantic Clippy with warnings denied over all features, and the tests, all with
 
 It is recorded as `skipped`, so the run is not release-qualifying, with
 `VIX_GUI=0` (a quick gate), on Linux without the GUI libraries
-(`scripts/gui-build-deps`), and where GTK 4 is missing (then `vix-gtk4` and the
-umbrella crate `vix` are left out and the others are still checked). A cold
+(`scripts/gui-build-deps`), where GTK 4 is missing (then `vix-gtk4` and the
+umbrella crate `vix` are left out and the others are still checked), and
+where `cmake` (or `$CMAKE`) is not found (then `vix-bui`, whose
+`blenderui-sys` builds C with CMake, and `vix` are left out). The last line
+of its output names each reason and each crate left out. A cold
 build took about 4 minutes and 10 GB on an Apple silicon Mac.
 `scripts/test-check-gui` tests it with stub commands.
 

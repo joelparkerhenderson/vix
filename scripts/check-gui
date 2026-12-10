@@ -4,8 +4,8 @@
 # separate Cargo workspace that the root commands never build. scripts/check
 # runs it in the full tier; gui.yml runs the same commands on the forges.
 #
-# Exit status: 0 every GUI was checked; 3 some or all were not (VIX_GUI=0, or a
-# system library is missing), so the gate records the check as skipped and the
+# Exit status: 0 every GUI was checked; 3 some or all were not (VIX_GUI=0, a
+# system library is missing, or cmake is missing), so the gate records the check as skipped and the
 # run is not release-qualifying; anything else is a failure. The reason for a 3
 # is the last line of output.
 #
@@ -30,10 +30,24 @@ if [ "$(uname -s)" = Linux ]; then
 			skipped "the GUI system libraries are missing ($lib; see scripts/gui-build-deps)"
 	done
 fi
-# vix-gtk4 links the system GTK 4, and so does the umbrella crate vix.
-exclude=""
+# vix-gtk4 links the system GTK 4, and vix-bui builds its C library with
+# CMake (blenderui-sys, which runs ${CMAKE:-cmake}); the umbrella crate vix
+# needs both. Without one, the others are still checked and the run is partial.
+left_out=""
+reasons=""
 if ! pkg-config --exists gtk4 2>/dev/null; then
-	exclude="--exclude vix-gtk4 --exclude vix"
+	left_out="vix-gtk4"
+	reasons="GTK 4 not found"
+fi
+if ! command -v "${CMAKE:-cmake}" >/dev/null 2>&1; then
+	left_out="${left_out:+$left_out, }vix-bui"
+	reasons="${reasons:+$reasons; }cmake not found"
+fi
+exclude=""
+if [ -n "$left_out" ]; then
+	for crate in $(echo "$left_out" | tr ',' ' ') vix; do
+		exclude="${exclude:+$exclude }--exclude $crate"
+	done
 fi
 
 if [ -n "${CARGO_TARGET_DIR:-}" ]; then
@@ -47,4 +61,4 @@ cargo clippy --manifest-path gui/Cargo.toml --locked --workspace $exclude --all-
 # shellcheck disable=SC2086
 cargo test --manifest-path gui/Cargo.toml --locked --workspace $exclude
 
-[ -z "$exclude" ] || skipped "GTK 4 not found: vix-gtk4 and vix were not checked"
+[ -z "$exclude" ] || skipped "$reasons: $left_out and vix were not checked"
