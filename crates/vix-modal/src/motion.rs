@@ -1099,9 +1099,24 @@ mod tests {
 
     #[test]
     fn line_local_motions_agree_with_the_whole_text_originals() {
-        for s in texts() {
-            agree_on(&s);
-        }
+        // T991: the corpus is split round-robin across up to four scoped
+        // workers. A disagreement panics inside its worker with the same
+        // message as before, and the scope re-raises it on this thread, so
+        // the test still fails under its own name.
+        let texts = texts();
+        let workers = std::thread::available_parallelism()
+            .map_or(1, std::num::NonZeroUsize::get)
+            .clamp(1, 4);
+        std::thread::scope(|scope| {
+            for w in 0..workers {
+                let texts = &texts;
+                scope.spawn(move || {
+                    for s in texts.iter().skip(w).step_by(workers) {
+                        agree_on(s);
+                    }
+                });
+            }
+        });
     }
 
     proptest::proptest! {
