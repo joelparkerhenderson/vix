@@ -250,6 +250,9 @@ cd "$repo" || exit 1
 git config user.email t@example.com
 git config user.name Tester
 git config commit.gpgsign false
+# A developer's global tag.gpgsign=true would turn the plain tags below into
+# signed ones, which fail with no message.
+git config tag.gpgsign false
 mkdir -p scripts
 cp "$src/attest" scripts/attest
 cp "$src/ci" scripts/ci
