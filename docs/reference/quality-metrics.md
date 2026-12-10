@@ -172,7 +172,7 @@ file of the crate, property tests included.
 | `vix-find-panel` | 1,200 | 100 | 29 | 4 | 0 |
 | `vix-format-tool` | 600 | 0 | 14 | 0 | 0 |
 | `vix-git` | 5,500 | 1,500 | 126 | 0 | 0 |
-| `vix-git-graph` | 1,100 | 200 | 16 | 2 | 0 |
+| `vix-git-graph` | 1,100 | 300 | 16 | 2 | 0 |
 | `vix-greedy-wrap` | 100 | 0 | 7 | 0 | 0 |
 | `vix-hex-rgb` | 100 | 0 | 2 | 0 | 0 |
 | `vix-hl7` | 3,300 | 800 | 86 | 9 | 0 |
