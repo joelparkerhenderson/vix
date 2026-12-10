@@ -93,7 +93,7 @@ zeroize = "1"
 # bump without replacing the calculator's evaluator — `cargo deny` fails on it.
 evalexpr = "11"
 getrandom = "0.4"
-htmd = "0.6"
+htmd = "0.7"
 jiff = "1.0"
 # XML for the REST Client's `{{name.response.body.//xpath}}` (MIT OR Apache-2.0,
 # no unsafe, no DTD/entity expansion by default).
