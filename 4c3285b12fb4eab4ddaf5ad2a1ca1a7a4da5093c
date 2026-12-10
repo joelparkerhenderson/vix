@@ -1,0 +1,58 @@
+vix-gate-attestation v2
+tree=4c3285b12fb4eab4ddaf5ad2a1ca1a7a4da5093c
+tier=full
+scope=all
+gate-version=5cc2f2c8a645fc342fd71ebf9e7ad53d79e3173f
+toolchain=rustc 1.100.0 (0ef1bc386 2026-11-09)
+cargo=cargo 1.100.0 (3acc79c0c 2026-11-05)
+os=Darwin arm64
+result=pass
+check=identifiers run
+check=fmt run
+check=build run
+check=clippy run
+check=test run cargo test
+check=semver skipped needs cargo-semver-checks >= 0.51.0 (found: none)
+check=doc run
+check=each-feature skipped cargo-hack is not installed
+check=feature-combos run
+check=examples run
+check=reference-docs run
+check=man-page run
+check=packaging run
+check=spelling skipped CSpell is not installed
+check=check-docs run
+check=test-attest run
+check=test-secret-scan-history run
+check=test-identifier-scan run
+check=test-ci run
+check=test-check-linux run
+check=test-check-alpine run
+check=test-build-linux-packages run
+check=test-build-package-repos run
+check=test-release-local run
+check=test-verify-release run
+check=test-desktop-apps run
+check=test-clean-room run
+check=test-check-groups run
+check=test-check-gui run
+check=test-publish run
+check=test-flaky-hunt run
+check=test-test-impact run
+check=test-bench-editors run
+check=test-bench-compare run
+check=test-bench-budgets run
+check=test-network-capture run
+check=gui skipped GTK 4 not found; cmake not found: vix-gtk4, vix-bui and vix were not checked
+check=licenses run
+check=docs-links delegated forge job: scripts/ci docs-links (lychee)
+check=deny delegated forge job: security.yml (cargo-deny)
+check=secret-history delegated forge job: security.yml (scripts/ci secret-history)
+duration-secs=871
+finished=2026-12-10T23:03:48Z
+-----BEGIN SSH SIGNATURE-----
+U1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAg1786WOT3o2uRw0TKWFo8G2MA3m
+TzlonZwOXgWrlMkhIAAAAIdml4LWdhdGUAAAAAAAAABnNoYTUxMgAAAFMAAAALc3NoLWVk
+MjU1MTkAAABAq++Yey2qtfwPMP9v5YoLgjZDgGms01h6ARM/euyE3V0+Mp/zF2TgYWM/sr
+yW/fnTufmg2id2usap2jPXC7ThAg==
+-----END SSH SIGNATURE-----
