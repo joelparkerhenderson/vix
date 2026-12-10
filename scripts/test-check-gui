@@ -40,7 +40,10 @@ cat >"$work/bin/uname" <<'E'
 #!/bin/sh
 echo "${STUB_OS:-Darwin}"
 E
-chmod +x "$work/bin/cargo" "$work/bin/pkg-config" "$work/bin/uname"
+cat >"$work/bin/cmake" <<'E'
+#!/bin/sh
+E
+chmod +x "$work/bin/cargo" "$work/bin/pkg-config" "$work/bin/uname" "$work/bin/cmake"
 export PATH="$work/bin:$PATH" STUB_LOG="$work/cargo.log"
 
 # gate WANT-STATUS NAME ENV...
@@ -66,7 +69,13 @@ has "is not shared with the root workspace" "^/x/target.gui|clippy" "$STUB_LOG"
 
 gate 3 "without GTK 4 the run is partial" STUB_MISSING=gtk4
 has "the others are still tested" "|test .*--exclude vix-gtk4 --exclude vix$" "$STUB_LOG"
-has "and it says what was left out" "GTK 4 not found" "$work/out"
+has "and it says what was left out" "GTK 4 not found: vix-gtk4 and vix were not checked" "$work/out"
+gate 3 "without cmake the run is partial" CMAKE=/nonexistent/cmake
+has "vix-bui is left out" "|test .*--exclude vix-bui --exclude vix$" "$STUB_LOG"
+has "and it says why" "cmake not found: vix-bui and vix were not checked" "$work/out"
+gate 3 "without either" CMAKE=/nonexistent/cmake STUB_MISSING=gtk4
+has "both are left out" "|test .*--exclude vix-gtk4 --exclude vix-bui --exclude vix$" "$STUB_LOG"
+has "with both reasons" "GTK 4 not found; cmake not found: vix-gtk4, vix-bui and vix were not checked" "$work/out"
 gate 3 "Linux without the libraries" STUB_OS=Linux STUB_MISSING=alsa
 has "names the missing one" "missing (alsa" "$work/out"
 hasnt "and builds nothing" "|" "$STUB_LOG"
