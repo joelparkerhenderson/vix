@@ -1,0 +1,47 @@
+vix-gate-attestation v2
+tree=98d95380cdfe3a8d8f56ec8cd36a50ac754d538c
+tier=full
+scope=all
+gate-version=5116ff8f0e8bb23961e3c3d7ee6601223dd8bab0
+toolchain=rustc 1.100.0 (0ef1bc386 2026-11-09)
+cargo=cargo 1.100.0 (3acc79c0c 2026-11-05)
+os=Darwin arm64
+result=pass
+check=fmt run
+check=build run
+check=clippy run
+check=test run cargo test
+check=doc run
+check=semver run cargo-semver-checks 0.51.0, scope all
+check=each-feature run cargo-hack 0.6.45
+check=feature-combos run
+check=examples run
+check=reference-docs run
+check=man-page run
+check=packaging run
+check=spelling run cspell 10.4.0
+check=check-docs run
+check=test-attest run
+check=test-secret-scan-history run
+check=test-ci run
+check=test-check-linux run
+check=test-check-alpine run
+check=test-build-linux-packages run
+check=test-build-package-repos run
+check=test-release-local run
+check=test-verify-release run
+check=test-desktop-apps run
+check=test-clean-room run
+check=test-check-groups run
+check=test-flaky-hunt run
+check=licenses run
+check=docs-links delegated forge job: scripts/ci docs-links (lychee)
+check=deny delegated forge job: security.yml (cargo-deny)
+duration-secs=1089
+finished=2026-11-30T06:33:08Z
+-----BEGIN SSH SIGNATURE-----
+U1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAg8kIaihDnlwuhVNe6ImMQ5Cp+R2
+KK2rnhiho2Vl1ggbcAAAAIdml4LWdhdGUAAAAAAAAABnNoYTUxMgAAAFMAAAALc3NoLWVk
+MjU1MTkAAABAe239NYv7LuklhfI7zMRjb3cFoglOncVMaasXX4GMU4fwlwOh6dFrL7dto5
+HBXx+5j1L8kbyynAeK0zG03QbQDw==
+-----END SSH SIGNATURE-----

@@ -1,0 +1,15 @@
+vix-gate-attestation v1
+tree=c4452b0660fb8871dbb1c185e1888c87104843ff
+tier=full
+gate-version=8a09be06926ae36036a4f89ae7015ff7a39046e2
+toolchain=rustc 1.99.1 (58cf8f9c3 2026-10-13)
+os=Darwin arm64
+result=pass
+duration-secs=866
+finished=2026-11-06T10:49:59Z
+-----BEGIN SSH SIGNATURE-----
+U1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAg8kIaihDnlwuhVNe6ImMQ5Cp+R2
+KK2rnhiho2Vl1ggbcAAAAIdml4LWdhdGUAAAAAAAAABnNoYTUxMgAAAFMAAAALc3NoLWVk
+MjU1MTkAAABAXLCbsDIqNzmpJ/bNgZ84kU3/5pA5SFMjJhy7AoRCW0wPmTIktx/CSsnaMq
+HUEUu8S21e0uPFT3j5CNPIUTa0DQ==
+-----END SSH SIGNATURE-----
