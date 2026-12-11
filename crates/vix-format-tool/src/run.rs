@@ -23,6 +23,47 @@ pub fn format(
     input: &str,
     timeout: Duration,
 ) -> Result<String, PrettierError> {
+    // T1004: formatted text tracks its input, so twice the input, and never
+    // less than 64 MiB; the error text is only ever shown, so 64 KiB.
+    let out_cap = u64::try_from(input.len())
+        .ok()
+        .and_then(|n| n.checked_mul(2))
+        .map_or(u64::MAX, |n| n.max(MIN_OUTPUT_CAP));
+    format_capped(binary, file, input, timeout, out_cap, STDERR_CAP)
+}
+
+/// The least [`format`] reads of Prettier's output (T1004).
+const MIN_OUTPUT_CAP: u64 = 64 << 20;
+
+/// What [`format`] keeps of Prettier's error text (T1004).
+const STDERR_CAP: u64 = 64 << 10;
+
+/// Read `pipe` up to `cap` bytes, then read and drop the rest so the writer
+/// is never blocked on a full pipe. Whether there was more is returned
+/// beside the bytes kept.
+fn read_capped(pipe: Option<impl Read>, cap: u64) -> (Vec<u8>, bool) {
+    let mut buf = Vec::new();
+    let Some(mut pipe) = pipe else {
+        return (buf, false);
+    };
+    let _ = (&mut pipe).take(cap).read_to_end(&mut buf);
+    let mut one = [0u8; 1];
+    let more = pipe.read(&mut one).is_ok_and(|n| n > 0);
+    if more {
+        let _ = std::io::copy(&mut pipe, &mut std::io::sink());
+    }
+    (buf, more)
+}
+
+/// [`format`] with the caps on Prettier's output and error text.
+pub(crate) fn format_capped(
+    binary: &Path,
+    file: &Path,
+    input: &str,
+    timeout: Duration,
+    out_cap: u64,
+    err_cap: u64,
+) -> Result<String, PrettierError> {
     // Built by the workspace authority (T710): Prettier runs where the
     // file is.
     // An unrepresentable timeout is an invalid input: refuse it before anything
@@ -52,22 +93,10 @@ pub fn format(
         }
         drop(stdin);
     });
-    let mut out_pipe = child.stdout.take();
-    let mut err_pipe = child.stderr.take();
-    let out = std::thread::spawn(move || {
-        let mut buf = Vec::new();
-        if let Some(p) = out_pipe.as_mut() {
-            let _ = p.read_to_end(&mut buf);
-        }
-        buf
-    });
-    let err = std::thread::spawn(move || {
-        let mut buf = Vec::new();
-        if let Some(p) = err_pipe.as_mut() {
-            let _ = p.read_to_end(&mut buf);
-        }
-        buf
-    });
+    let out_pipe = child.stdout.take();
+    let err_pipe = child.stderr.take();
+    let out = std::thread::spawn(move || read_capped(out_pipe, out_cap));
+    let err = std::thread::spawn(move || read_capped(err_pipe, err_cap).0);
     let status = loop {
         match child.try_wait().map_err(PrettierError::Io)? {
             Some(s) => break s,
@@ -80,11 +109,14 @@ pub fn format(
         }
     };
     let _ = writer.join();
-    let stdout = out.join().unwrap_or_default();
+    let (stdout, too_much) = out.join().unwrap_or_default();
     let stderr = err.join().unwrap_or_default();
     if !status.success() {
         let msg = String::from_utf8_lossy(&stderr).trim().to_owned();
         return Err(PrettierError::Failed(msg));
+    }
+    if too_much {
+        return Err(PrettierError::TooMuchOutput(out_cap));
     }
     String::from_utf8(stdout).map_err(|_| PrettierError::BadOutput)
 }

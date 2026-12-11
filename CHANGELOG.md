@@ -6,6 +6,7 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+- Changed: Prettier output larger than twice the file (and over 64 MiB) is refused instead of read whole into memory, and only the first 64 KiB of its error text is kept (T1004, in part). `vix-format-tool` gains `PrettierError::TooMuchOutput`.
 - Changed: a `direnv`, `mise` or project-environment detector that prints more than 4 MiB is treated as failed instead of being read whole into memory (T1004, in part).
 - Changed: a language server you set in `lsp_servers` whose program is not installed is now named in Messages when its first file opens (for the languages Vix also knows built-in servers for, in a trusted local workspace), instead of only in the LSP status panel (T1002, in part).
 - Changed: on Linux and macOS, opening a terminal when the shell in `SHELL` (or `/bin/sh`) does not exist now says which shell is missing and opens no empty tab (T1002, in part).

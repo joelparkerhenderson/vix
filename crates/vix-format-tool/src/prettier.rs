@@ -50,6 +50,9 @@ pub enum PrettierError {
     BadOutput,
     /// The timeout is too long to become a deadline; nothing was started.
     BadTimeout,
+    /// Prettier printed more than the cap, in bytes; the output is not used
+    /// (T1004).
+    TooMuchOutput(u64),
 }
 
 /// Short lowercase messages, suitable for the status line.
@@ -62,6 +65,9 @@ impl fmt::Display for PrettierError {
             PrettierError::Failed(m) => write!(f, "prettier failed: {m}"),
             PrettierError::BadOutput => f.write_str("prettier output was not UTF-8"),
             PrettierError::BadTimeout => f.write_str("prettier timeout is too long"),
+            PrettierError::TooMuchOutput(cap) => {
+                write!(f, "prettier printed more than {cap} bytes")
+            }
         }
     }
 }
@@ -264,6 +270,47 @@ mod tests {
         assert!(matches!(r, Err(PrettierError::Io(_))));
     }
 
+    /// T1004: output over the cap is refused, not read whole, and the error
+    /// text is cut to its cap.
+    #[test]
+    fn output_and_error_text_are_capped() {
+        let dir = tmp("caps").unwrap();
+        let file = dir.join("a.ts");
+        let capped = |body: &str, out_cap, err_cap| {
+            let bin = script(&dir, &format!("bin/p{out_cap}-{err_cap}"), body).unwrap();
+            for _ in 0..50 {
+                match crate::run::format_capped(&bin, &file, "x", TIMEOUT, out_cap, err_cap) {
+                    Err(PrettierError::Io(e))
+                        if e.kind() == std::io::ErrorKind::ExecutableFileBusy =>
+                    {
+                        std::thread::sleep(Duration::from_millis(20));
+                    }
+                    other => return other,
+                }
+            }
+            panic!("the script stayed busy")
+        };
+        assert_eq!(capped("printf 0123456789", 10, 10).unwrap(), "0123456789");
+        assert!(matches!(
+            capped("printf 0123456789x", 10, 10),
+            Err(PrettierError::TooMuchOutput(10))
+        ));
+        let start = std::time::Instant::now();
+        assert!(matches!(
+            capped("head -c 2000000 /dev/zero", 1000, 10),
+            Err(PrettierError::TooMuchOutput(1000))
+        ));
+        assert!(
+            start.elapsed() < Duration::from_secs(5),
+            "drained, not timed out"
+        );
+        match capped("printf 'abcdefghijklmnop' >&2; exit 2", 100, 5) {
+            Err(PrettierError::Failed(msg)) => assert_eq!(msg, "abcde"),
+            other => panic!("{other:?}"),
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     #[test]
     fn error_display_and_source_cover_every_variant() {
         use std::error::Error as _;
@@ -276,6 +323,7 @@ mod tests {
             PrettierError::Failed("syntax".into()),
             PrettierError::BadOutput,
             PrettierError::BadTimeout,
+            PrettierError::TooMuchOutput(10),
         ] {
             assert_ne!(e.to_string(), "");
             assert!(e.source().is_none());

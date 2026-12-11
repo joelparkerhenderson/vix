@@ -12751,7 +12751,10 @@ the maintainer.
   more is cut and says so, and the spec's *Size* cells updated. (Started:
   direnv, mise and project-env detectors, 4 MiB (`run::MAX_OUTPUT_BYTES`),
   past which the output is drained and not used,
-  `output_past_the_cap_is_not_used`. Left: the rest of the list.)
+  `output_past_the_cap_is_not_used`. Prettier: output up to twice the
+  input (at least 64 MiB), else `PrettierError::TooMuchOutput`, and 64 KiB
+  of error text, `output_and_error_text_are_capped`. Left: the rest of the
+  list.)
 
 ## Run OMZ — lessons from Org Mode Zero (2026-12-11)
 
