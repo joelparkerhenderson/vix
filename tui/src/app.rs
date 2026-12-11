@@ -13,6 +13,10 @@
 )]
 
 mod accessibility;
+#[cfg(any(feature = "git", feature = "jj", feature = "oc"))]
+mod argv;
+#[cfg(any(feature = "git", feature = "jj", feature = "oc"))]
+use argv::{ProgramNotFound, missing_program_message, spawn_argv};
 #[cfg(feature = "ai")]
 mod acp;
 #[cfg(feature = "ai")]
@@ -15073,6 +15077,18 @@ impl App {
         self.settings.panels.show_bottom_dock = true;
         self.bottom_dock.push(format!("$ {label}"));
         let spawned = spawn_argv(program, args, env, dir);
+        // T1002: a program that is not installed is named, with how to get
+        // it, rather than reported as "No such file or directory".
+        if let Err(e) = &spawned
+            && e.get_ref()
+                .and_then(|inner| inner.downcast_ref::<ProgramNotFound>())
+                .is_some()
+        {
+            let text = missing_program_message(program);
+            self.bottom_dock.push(format!("[error: {text}]"));
+            self.messages.error(text);
+            return;
+        }
         self.attach_command(&label, spawned);
     }
 
@@ -15607,41 +15623,6 @@ fn run_shell_filter(
     Err(std::io::Error::other(
         t!("msg.capability_missing", name = "tasks").to_string(),
     ))
-}
-
-/// Start `program` with `args` directly (no shell) in `dir`, its stdout and
-/// stderr both feeding the returned pipe. The program is resolved against
-/// `PATH` only. Used by [`App::run_argv_in`].
-#[cfg(any(feature = "git", feature = "jj", feature = "oc"))]
-fn spawn_argv(
-    program: &str,
-    args: &[&str],
-    env: &[(&str, &str)],
-    dir: &Path,
-) -> std::io::Result<(std::process::Child, std::io::PipeReader)> {
-    let (reader, writer) = std::io::pipe()?;
-    let auth = crate::authority::current();
-    let resolved = auth.which(program).map_or_else(
-        || std::ffi::OsString::from(program),
-        std::path::PathBuf::into_os_string,
-    );
-    let mut spec = crate::authority::ProcessSpec::new(resolved)
-        .args(args)
-        .current_dir(dir);
-    for (name, value) in env {
-        spec = spec.env(name, value);
-    }
-    let mut command = auth.command(&no_tty_prompts(spec))?;
-    detach_from_tty(&mut command);
-    command
-        .stdin(std::process::Stdio::null())
-        .stdout(writer.try_clone()?)
-        .stderr(writer);
-    let child = command.spawn()?;
-    // `command` still owns the write ends; drop it so the reader sees EOF when
-    // the child exits.
-    drop(command);
-    Ok((child, reader))
 }
 
 /// Without `tasks` Vix never starts a shell.
