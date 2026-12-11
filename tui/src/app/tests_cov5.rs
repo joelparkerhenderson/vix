@@ -1431,9 +1431,9 @@ fn wave_a_closed_handlers_and_tiny_viewport_guards() {
     // Non-POSIX `shell_command_for` branch (`cmd /C <script>`).
     #[cfg(feature = "tasks")]
     {
-        let win = super::shell_command_for(false, "echo hi");
+        let win = super::shell::shell_command_for(false, "echo hi");
         assert_eq!(win.program(), "cmd");
-        let posix = super::shell_command_for(true, "echo hi");
+        let posix = super::shell::shell_command_for(true, "echo hi");
         assert_eq!(posix.program(), "sh");
     }
 }

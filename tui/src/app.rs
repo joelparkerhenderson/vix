@@ -13,6 +13,9 @@
 )]
 
 mod accessibility;
+mod shell;
+#[cfg(feature = "tasks")]
+use shell::shell_command;
 #[cfg(any(feature = "git", feature = "jj", feature = "oc"))]
 mod argv;
 #[cfg(any(feature = "git", feature = "jj", feature = "oc"))]
@@ -15194,7 +15197,9 @@ impl App {
                         .running_command
                         .as_ref()
                         .map_or_default(|rc| rc.label.clone());
-                    let note = t!("msg.command_finished", command = label, code = code).to_string();
+                    let note = shell::missing_program_hint(code, &label).unwrap_or_else(|| {
+                        t!("msg.command_finished", command = label, code = code).to_string()
+                    });
                     if code == 0 {
                         self.messages.info(note);
                     } else {
@@ -15431,55 +15436,6 @@ fn display_key(k: &str) -> String {
     } else {
         k.to_string()
     }
-}
-
-/// Build a `Command` that runs `script` as one shell command line where
-/// `auth` runs it: `sh -c script` on a POSIX side, `cmd /C script` on
-/// Windows (T547). The side is the authority's, not this machine's (T716):
-/// a Windows client's SSH workspace runs `sh` on its POSIX remote.
-/// Mirrors `toggle_terminal`'s own interactive-shell choice, but for the
-/// "run one command line, capture its output" shape `run_command_in`/
-/// `spawn_ai_cli` both need instead of an interactive PTY session.
-///
-/// On Windows this is `.raw_arg(script)`, deliberately not the ordinary
-/// `.arg(script)` used on every other platform: `script` already carries
-/// its own `cmd.exe`-flavored quoting (`cmd_double_quote`'s `"…"` around a
-/// redirected file path, `run_command_in`'s `( … )` grouping), and `.arg`'s
-/// automatic Windows argument escaping — designed for a called program
-/// that parses its own argv the standard (MSVC CRT / `CommandLineToArgvW`)
-/// way — re-escapes embedded `"` characters as `\"` in the literal command
-/// line text on the way in. `cmd.exe`'s own `/C` handling does not use
-/// that parsing at all (it strips a pair of outer quotes only when there
-/// is no *other* quote character anywhere inside them), so the `\"` that
-/// `.arg` had just introduced left `cmd.exe` seeing extra literal quotes
-/// it didn't expect and never successfully running the command. Found via
-/// a real Windows CI run: three tests whose `script` contains an embedded
-/// `"…"` (everything through `spawn_ai_cli`, which always quotes its
-/// stdin-redirect target) still hung even once T547's earlier
-/// stdin-inheritance fix landed, while every test whose `script` has no
-/// embedded quotes had already been passing. `raw_arg` appends `script`
-/// to the command line completely unescaped — safe here because it is
-/// already exactly the text `cmd.exe` itself should parse, not user input
-/// reaching this function unquoted.
-#[cfg(feature = "tasks")]
-fn shell_command_for(posix: bool, script: &str) -> crate::authority::ProcessSpec {
-    if posix {
-        crate::authority::ProcessSpec::new("sh")
-            .arg("-c")
-            .arg(script)
-    } else {
-        crate::authority::ProcessSpec::new("cmd")
-            .arg("/C")
-            .raw_arg(script)
-    }
-}
-
-#[cfg(feature = "tasks")]
-fn shell_command(
-    auth: &dyn crate::authority::Authority,
-    script: &str,
-) -> crate::authority::ProcessSpec {
-    shell_command_for(auth.shell_is_posix(), script)
 }
 
 /// Apply the workspace's activated project environment (venv/direnv/mise;

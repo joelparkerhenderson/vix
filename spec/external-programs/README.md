@@ -44,7 +44,7 @@ the program missing. "None" means none was found in the code on 2026-12-11.
 | Family | Spawn sites | Found | Missing | Time | Size | Tested |
 | ------ | ----------- | ----- | ------- | ---- | ---- | ------ |
 | git | `crates/vix-git/src/lib.rs`, `crates/vix-doctor/src/lib.rs` | `git_program`: `git` on `PATH`, empty entries skipped; remote: the remote `PATH` | `msg.git_not_installed`; doctor: `doctor.not_found_on_path` | None in the runners; a dock command stops with `tools.cancel_command` | None | The error mapping only (`a_missing_git_is_not_installed_rather_than_a_failure`) |
-| jj, tasks and shell commands | `tui/src/app.rs`, `tui/src/app/argv.rs` | jj and menu commands: the authority's `which`, else the bare name; tasks: `sh -c` or `cmd /C` | jj and the git and container commands of the menus (`run_argv`): `msg.jj_not_installed`, `msg.git_not_installed`, `msg.oc_not_installed`, else `msg.program_not_installed`; a found program that cannot start: `msg.command_failed`; tasks: the shell's own text and `msg.command_finished` | None; `tools.cancel_command`; a pipe filter times out with `msg.pipe_timed_out` | Dock scrollback and 512 messages a tick; no line cap | None |
+| jj, tasks and shell commands | `tui/src/app.rs`, `tui/src/app/argv.rs` | jj and menu commands: the authority's `which`, else the bare name; tasks: `sh -c` or `cmd /C` | jj and the git and container commands of the menus (`run_argv`): `msg.jj_not_installed`, `msg.git_not_installed`, `msg.oc_not_installed`, else `msg.program_not_installed`; a found program that cannot start: `msg.command_failed`; tasks: the shell's own text, then `msg.command_not_found_exit` for exit 127 (POSIX) or 9009 (`cmd.exe`) | None; `tools.cancel_command`; a pipe filter times out with `msg.pipe_timed_out` | Dock scrollback and 512 messages a tick; no line cap | None |
 | Language servers | `crates/vix-lsp/src/lib.rs` | `lsp_servers` setting, then the built-in list with `lsp_preferred` first; remote: `can_run` | `msg.lsp_builtin_missing`; configured: `ui.lsp_error_spawn_failed` (status panel only); rustup proxy: `msg.lsp_server_not_installed` | No request deadline; 3 restarts; `lsp.restart` | 64 MiB frame, 8 KiB header, 2,000 stderr lines | `a_missing_builtin_server_says_how_to_install_it` |
 | Debug adapters | `crates/vix-dap/src/lib.rs` | `debug_adapters` setting, first word on `PATH`; remote: `can_run` | `status.debug_failed_command`, `status.debug_no_adapter` | No request deadline; `run.stop` kills it | 64 MiB frame; stderr dropped | `starting_the_debugger_reports_what_is_missing` |
 | ACP agents and their terminal commands | `crates/vix-acp/src/process.rs`, `crates/vix-acp/src/terminal.rs` | The configured command's first word on `PATH`; native `codex` or `claude`; terminals: the agent's argv | `status.acp_spawn_failed`, `status.agent_not_installed`; a terminal's failure goes to the agent only | No request deadline; `ai.agent_stop`, Esc twice for a native turn | 16 MiB line, 8 KiB stderr tail, 1 to 8 MiB terminal output | `a_missing_provider_is_named` |
@@ -69,8 +69,8 @@ the program missing. "None" means none was found in the code on 2026-12-11.
 
 The table's "None" cells are the work left, each a task:
 
-- **Silent or generic when the program is missing** (rule 3), T1002: shell
-  tasks (the shell's own "not found"), the remote workspace's ssh, the integrated terminal, remote
+- **Silent or generic when the program is missing** (rule 3), T1002: the
+  remote workspace's ssh, the integrated terminal, remote
   search, direnv and mise, Hunspell, the database keyring, an ACP terminal
   command, and a configured language server (named only in the status panel).
 - **No deadline and no way to stop it** (rule 4), T1003: the git runners,

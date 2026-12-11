@@ -12722,7 +12722,10 @@ the maintainer.
   Tests: `run_argv_names_a_missing_program_but_not_a_missing_directory`,
   `a_missing_menu_program_gets_its_install_hint`, in the new
   `tui/src/app/argv.rs`, where `spawn_argv` moved out of `app.rs` so the
-  T995 ratchet holds. Left: the rest of the list.)
+  T995 ratchet holds. A task or command line that ends with exit 127
+  (POSIX shell) or 9009 (`cmd.exe`) says a program it runs is not installed
+  (`msg.command_not_found_exit`, `tui/src/app/shell.rs`, with the shell
+  helpers moved out of `app.rs`). Left: the rest of the list.)
 - [ ] **T1003 — A deadline or a stop for every outside program (rule 4).**
   No deadline and no stop today: the git runners, language-server and
   debug-adapter requests, ACP requests and terminals, container-engine runs

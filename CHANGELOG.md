@@ -6,6 +6,7 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+- Changed: a task or command line that fails because a program it runs is not installed (the shell's exit code 127, or 9009 on Windows) now says so in its message, instead of only "exit 127" (T1002, in part).
 - Changed: when a menu command needs a program that is not installed (jj, git, or a container engine), the message names it and says where to get it, instead of "Command failed: No such file or directory" (T1002, in part). [Outside programs](spec/external-programs/index.md).
 - Contributors: [Outside programs](spec/external-programs/index.md) is the one contract for every program Vix starts (found in a stated order, a named message when missing, bounded in time and size, errors as data), with a row per family saying how far each follows it; `tui/tests/spawn_sites.rs` fails when a spawn site has no row or a row cites a message key that does not exist (T997, in part). The shortfalls it found are T1002–T1004.
 - Contributors: a spec page may end with a `## Traps` section, what has bitten someone changing that code, each with the task or commit that found it; `scripts/notes` prints the traps and tests of the specs that own the files a branch touches, and `scripts/check-docs` keeps each section short and sourced (T1000). Eleven traps are seeded. [Testing](spec/test/index.md#traps-beside-the-code-t1000).
