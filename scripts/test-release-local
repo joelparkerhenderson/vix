@@ -279,8 +279,9 @@ expect_fail "--publish with no tag on the forges is refused" sh $rl 2.0.0 --publ
 expect_msg "does not exist on github"
 expect_log_empty "...and ran no gh" "$GH_LOG"
 head=$(git rev-parse HEAD)
-git -C "$work/github.git" tag 2.0.0 "$head"
-git -C "$work/codeberg.git" tag 2.0.0 "$head"
+# Plain tags whatever the developer's global tag.gpgsign says.
+git -C "$work/github.git" -c tag.gpgsign=false tag 2.0.0 "$head"
+git -C "$work/codeberg.git" -c tag.gpgsign=false tag 2.0.0 "$head"
 printf 'nope\n' >"$work/confirm"
 export VIX_RELEASE_CONFIRM_FILE="$work/confirm"
 expect_fail "a wrong confirmation does nothing" sh $rl 2.0.0 --publish

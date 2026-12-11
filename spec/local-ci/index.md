@@ -540,8 +540,11 @@ pedantic Clippy with warnings denied over all features, and the tests, all with
 
 It is recorded as `skipped`, so the run is not release-qualifying, with
 `VIX_GUI=0` (a quick gate), on Linux without the GUI libraries
-(`scripts/gui-build-deps`), and where GTK 4 is missing (then `vix-gtk4` and the
-umbrella crate `vix` are left out and the others are still checked). A cold
+(`scripts/gui-build-deps`), where GTK 4 is missing (then `vix-gtk4` and the
+umbrella crate `vix` are left out and the others are still checked), and
+where `cmake` (or `$CMAKE`) is not found (then `vix-bui`, whose
+`blenderui-sys` builds C with CMake, and `vix` are left out). The last line
+of its output names each reason and each crate left out. A cold
 build took about 4 minutes and 10 GB on an Apple silicon Mac.
 `scripts/test-check-gui` tests it with stub commands.
 
@@ -736,6 +739,27 @@ workflow itself adds little.
 - **Woodpecker**: not tried. It is a separate server to operate, and a Forgejo
   runner (T763) reuses the existing `.forgejo/workflows/` files. Verdict: no;
   T763 is the better self-hosted path.
+
+## Traps
+
+- One `CARGO_TARGET_DIR` per checkout path, never moved or shared. Cargo
+  reused artifacts built from another worktree, with that path compiled in
+  (`env!("CARGO_MANIFEST_DIR")`): `vix-acp`'s `fake_agent` tests waited 10 s
+  for a script in a removed worktree and said only "timed out" (landing T991).
+- The gate needs `python3` 3.11 or newer first on `PATH`. macOS's
+  `/usr/bin/python3` is 3.9, has no `tomllib`, and fails
+  `scripts/test-build-linux-packages` 44 times over (landing T991).
+- `scripts/attest` refuses an unclean tree, and an untracked
+  `.claude/worktrees/` in the main checkout is unclean. Keep worktrees and
+  gate logs outside the checkout, or remove them first (landing T991).
+- Leave the compiler-cache wrappers to the gate. `kache` and `sccache` gave
+  bogus linker and rustdoc failures, also in C builds through `HOST_CC`;
+  `scripts/check` strips them itself (T764).
+- A machine without `cmake` or GTK 4 checks only some GUIs and records the
+  step as skipped, so its attestation never qualifies a release (0a96819c).
+- Without CSpell the gate skips spelling and CI's `docs` job fails instead.
+  Run `npx -y cspell@10.4.0 --config cspell.json '**/*.md'` before pushing
+  prose (`tomllib`, after T1000).
 
 ## Non-goals
 

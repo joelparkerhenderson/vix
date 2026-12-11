@@ -49,6 +49,11 @@ development — so they are checked like code. This script fails on:
    4096 bytes, a `name` equal to its directory, and an entry (a link to its
    `SKILL.md`) in the skills index `agents/skills.md`; the index lists no
    skill that is gone. A self-test with an oversize description runs first.
+10. **Traps sections (T1000).** A spec's `## Traps` section (what has bitten
+   before, printed for a branch by `scripts/notes`) is a list of at most 20
+   lines, blank ones aside, and each trap names the task (`T123`) or the
+   commit that found it, so it can be checked and retired. A self-test runs
+   first.
 9. **Spelling.** CSpell (`cspell.json`, words in `project-words.txt`) finds no
    unknown word in any markdown file. A genuine term goes in
    `project-words.txt`; don't reword around it. When CSpell isn't installed the
@@ -669,6 +674,81 @@ def check_spelling():
     return "ok", []
 
 
+TRAP_SOURCE = re.compile(r"\bT\d+\b|\b[0-9a-f]{7,40}\b")
+TRAPS_MAX_LINES = 20
+
+
+def trap_problems(text):
+    """What is wrong with the `## Traps` sections of the markdown TEXT."""
+    problems = []
+    section, fenced = None, False
+    sections = []
+    for line in text.splitlines():
+        if line.lstrip().startswith(("```", "~~~")):
+            fenced = not fenced
+        if not fenced and line.startswith(("# ", "## ")):
+            section = [] if line.startswith("## Traps") else None
+            if section is not None:
+                sections.append(section)
+            continue
+        if section is not None and line.strip():
+            section.append(line)
+    for lines in sections:
+        if len(lines) > TRAPS_MAX_LINES:
+            problems.append(f"a Traps section has {len(lines)} lines, over {TRAPS_MAX_LINES}")
+        items = []
+        for line in lines:
+            if line.startswith("- "):
+                items.append(line)
+            elif items and line.startswith(" "):
+                items[-1] += " " + line.strip()
+            else:
+                problems.append(f"a Traps section holds a line that is not a list item: {line.strip()[:60]}")
+        if not items:
+            problems.append("a Traps section lists no trap")
+        for item in items:
+            if not TRAP_SOURCE.search(item):
+                problems.append(f"a trap names no task or commit: {item[:60]}")
+    return problems
+
+
+def spec_markdown_files():
+    """markdown_files() plus the specs of tui/ and gui/."""
+    yield from markdown_files()
+    for top in ("tui/spec", "gui/spec"):
+        for dirpath, _, filenames in os.walk(os.path.join(ROOT, top)):
+            for name in filenames:
+                if name.endswith(".md"):
+                    yield os.path.join(dirpath, name)
+
+
+def check_traps():
+    bad = []
+    for path in sorted(set(spec_markdown_files())):
+        with open(path, encoding="utf-8") as handle:
+            for msg in trap_problems(handle.read()):
+                bad.append((os.path.relpath(path, ROOT), msg))
+    return bad
+
+
+def self_test_traps():
+    """Problems with the Traps check itself (none when it works)."""
+    good = "## Traps\n\n- One thing bit\n  twice (T12).\n- Another (commit 0a96819c).\n\n## Next\n\n- free text\n"
+    cases = [
+        (good, 0),
+        ("## Traps\n\n- No source here.\n", 1),
+        ("## Traps\n\nA paragraph (T1).\n", 2),
+        ("## Traps\n\n" + "".join(f"- trap {i} (T{i})\n" for i in range(21)), 1),
+        ("```\n## Traps\n- in a fence\n```\n", 0),
+    ]
+    out = []
+    for text, want in cases:
+        got = trap_problems(text)
+        if len(got) != want:
+            out.append(f"expected {want} problem(s), got {got!r} for {text[:40]!r}")
+    return out
+
+
 def check_conflict_markers():
     """Every tracked text file free of merge-conflict markers.
 
@@ -804,6 +884,21 @@ def main():
             print(f"  {msg}")
     else:
         print("OK: llms.txt and llms.json agree and are within budget")
+
+    traps_self_test = self_test_traps()
+    bad_traps = check_traps()
+    if traps_self_test:
+        failures += 1
+        print("FAIL: the Traps check failed its self-test")
+        for msg in traps_self_test:
+            print(f"  {msg}")
+    elif bad_traps:
+        failures += 1
+        print(f"FAIL: {len(bad_traps)} problem(s) in Traps sections")
+        for path, msg in bad_traps:
+            print(f"  {path}: {msg}")
+    else:
+        print(f"OK: every Traps section is a list of at most {TRAPS_MAX_LINES} lines, each trap with its source")
 
     markers = check_conflict_markers()
     if markers:

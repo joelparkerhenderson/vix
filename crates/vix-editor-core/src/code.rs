@@ -400,6 +400,57 @@ enum BatchReparse {
 /// How many content changes [`Code::changed_since`] can look back over.
 const RECENT_CHANGES_KEPT: usize = 256;
 
+/// An injected node at least this long is not parsed whole on each highlight
+/// (T977): see [`injection_window`].
+const INJECTION_WINDOW_MIN_BYTES: usize = 16 << 10;
+
+/// What [`injection_window`] keeps on each side of the wanted range.
+const INJECTION_WINDOW_MARGIN_BYTES: usize = 1 << 10;
+
+/// The byte range of an injected node to parse for a highlight of `want`
+/// (T977). The injected parser starts from nothing each time, so a node is
+/// parsed whole only while it is short: a Markdown paragraph of thousands of
+/// lines is one `inline` node, and parsing all of it cost hundreds of
+/// milliseconds a frame. A node of [`INJECTION_WINDOW_MIN_BYTES`] or more is
+/// cut to `want` plus [`INJECTION_WINDOW_MARGIN_BYTES`] on each side, widened
+/// to whole lines and kept inside the node. A construct that opens before the
+/// window and closes inside it may then be styled differently near the
+/// window's edge, which is off screen. An empty range means nothing to parse.
+fn injection_window(
+    text: RopeSlice<'_>,
+    node: (usize, usize),
+    want: (usize, usize),
+) -> (usize, usize) {
+    let (start, end) = node;
+    if end.saturating_sub(start) < INJECTION_WINDOW_MIN_BYTES {
+        return node;
+    }
+    let total = text.len_bytes();
+    let lo = want
+        .0
+        .saturating_sub(INJECTION_WINDOW_MARGIN_BYTES)
+        .clamp(start, end);
+    let hi = want
+        .1
+        .saturating_add(INJECTION_WINDOW_MARGIN_BYTES)
+        .clamp(start, end);
+    if lo >= hi {
+        return (start, start);
+    }
+    let lo = text
+        .line_to_byte(text.byte_to_line(lo.min(total)))
+        .max(start);
+    // The line holding the window's last byte, to its end.
+    let last_line = text.byte_to_line(hi.saturating_sub(1).min(total));
+    let hi = if last_line.saturating_add(1) <= text.len_lines() {
+        text.line_to_byte(last_line.saturating_add(1))
+    } else {
+        total
+    }
+    .clamp(hi, end);
+    (lo, hi)
+}
+
 /// The longest run of changed lines [`Code::widest_line_after`] measures
 /// before it leaves the answer to a whole-buffer pass (T858): typing in a
 /// single 64 MiB line must not rescan it on every key.
@@ -1562,8 +1613,14 @@ impl Code {
                         continue;
                     };
 
-                    let start = capture.node.start_byte();
-                    let end = capture.node.end_byte();
+                    let (start, end) = injection_window(
+                        text,
+                        (capture.node.start_byte(), capture.node.end_byte()),
+                        (start_byte, end_byte),
+                    );
+                    if start >= end {
+                        continue;
+                    }
                     let slice = text.byte_slice(start..end);
 
                     let mut parser = parser.borrow_mut();
@@ -2877,6 +2934,73 @@ mod tests {
         // A theme without the capture styles nothing, injected or not.
         let empty: HashMap<String, u8> = HashMap::new();
         assert_eq!(code.highlight_interval(0, md.len(), &empty).len(), 0);
+    }
+
+    /// T977: a short injected node is parsed whole; a long one only around
+    /// the wanted range, on whole lines, inside the node.
+    #[test]
+    fn injection_window_cuts_only_a_long_node_and_to_whole_lines() {
+        let line = "word **bold** word\n";
+        let text = line.repeat(4000);
+        let rope = Rope::from_str(&text);
+        let slice = rope.slice(..);
+        let total = text.len();
+        assert!(total >= INJECTION_WINDOW_MIN_BYTES);
+
+        // Short: unchanged, wherever the wanted range is.
+        assert_eq!(injection_window(slice, (0, 100), (40, 60)), (0, 100));
+        assert_eq!(
+            injection_window(slice, (7, INJECTION_WINDOW_MIN_BYTES - 1), (0, 5)),
+            (7, INJECTION_WINDOW_MIN_BYTES - 1)
+        );
+
+        // Long: the wanted range plus a margin, on line boundaries.
+        let want = (line.len() * 2000 + 3, line.len() * 2010 + 3);
+        let (lo, hi) = injection_window(slice, (0, total), want);
+        assert!(lo <= want.0 && want.1 <= hi, "{lo}..{hi} holds {want:?}");
+        assert_eq!(lo % line.len(), 0, "starts a line");
+        assert_eq!(hi % line.len(), 0, "ends a line");
+        let most = want.1 - want.0 + 2 * INJECTION_WINDOW_MARGIN_BYTES + 2 * line.len();
+        assert!(hi - lo <= most, "{} bytes parsed, at most {most}", hi - lo);
+
+        // Kept inside a node that starts and ends in the middle of a line.
+        let node = (5, total - 5);
+        assert_eq!(injection_window(slice, node, (0, 30)).0, 5);
+        assert_eq!(
+            injection_window(slice, node, (total - 30, total)).1,
+            total - 5
+        );
+        // A wanted range that misses the node leaves nothing to parse.
+        let (lo, hi) = injection_window(slice, (0, total / 2), (total - 10, total));
+        assert!(lo >= hi || hi <= total / 2);
+    }
+
+    /// T977: inline Markdown in a paragraph of thousands of lines is still
+    /// highlighted where the highlight is asked for, with buffer offsets.
+    #[test]
+    fn a_huge_markdown_paragraph_is_highlighted_in_the_wanted_window() {
+        let line = "word **bold** word\n";
+        // Under `ASYNC_PARSE_THRESHOLD`, so the tree is there at once.
+        let md = line.repeat(2000);
+        assert!(md.len() >= INJECTION_WINDOW_MIN_BYTES);
+        let code = Code::new(&md, "markdown", None).unwrap();
+        let mut theme: HashMap<String, u8> = HashMap::new();
+        theme.insert("string".to_string(), 1);
+        for first in [0, 990, 1990] {
+            let from = line.len() * first;
+            let to = from + line.len() * 10;
+            let spans = code.highlight_interval(from, to, &theme);
+            for row in first..first + 10 {
+                let bold = line.len() * row + 5;
+                assert!(
+                    spans
+                        .iter()
+                        .any(|&(s, e, v)| v == 1 && s == bold && e == bold + 8),
+                    "row {row}: no span at {bold}..{} in {spans:?}",
+                    bold + 8
+                );
+            }
+        }
     }
 
     #[test]

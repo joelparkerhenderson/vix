@@ -1,0 +1,205 @@
+#!/usr/bin/env python3
+"""Traps and tests of the specs that own what a branch touches (T1000).
+
+    scripts/notes [--base REV] [--all] [PATH...]
+
+Prints the "## Traps" and "## Tests..." sections of every spec page that owns
+a file changed since the merge base of HEAD and main (committed, staged,
+unstaged and untracked files all count), so what has bitten before is read
+before the same code is changed again. With PATH arguments it prints for
+those files instead; --all prints every Traps section in the repository.
+
+Which spec owns a file:
+
+  * a file in a package (the nearest Cargo.toml above it): that package's
+    spec/ directory, every page of it. crates/vix-git/src/lib.rs is owned by
+    crates/vix-git/spec/, tui/src/app.rs by tui/spec/, gui/vix-egui/... by
+    gui/spec/ (the GUIs share one);
+  * scripts/, .github/, .forgejo/, .gitlab-ci.yml, Makefile and the root
+    Cargo and toolchain files: spec/local-ci and spec/ci;
+  * a test (a path with a tests/ directory, or scripts/test-*): spec/test
+    as well.
+
+A Traps section is short by rule (scripts/check-docs: at most 20 lines, each
+trap naming the task or commit that found it). The merge base and the list
+of changed files come from scripts/test-impact. Exit status: 0, also when
+nothing was found; 2 on a usage error; 1 when git fails.
+"""
+
+import importlib.machinery
+import importlib.util
+import os
+import sys
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+GATE_SPECS = ["spec/local-ci", "spec/ci"]
+GATE_PREFIXES = ("scripts/", ".github/", ".forgejo/", ".cargo/")
+GATE_FILES = {
+    ".gitlab-ci.yml",
+    "Makefile",
+    "Cargo.toml",
+    "Cargo.lock",
+    "clippy.toml",
+    "deny.toml",
+    "rust-toolchain.toml",
+}
+
+
+def test_impact():
+    """scripts/test-impact as a module (it has no .py suffix)."""
+    path = os.path.join(HERE, "test-impact")
+    sys.dont_write_bytecode = True  # no scripts/__pycache__ left in the checkout
+    loader = importlib.machinery.SourceFileLoader("vix_test_impact", path)
+    spec = importlib.util.spec_from_loader(loader.name, loader)
+    module = importlib.util.module_from_spec(spec)
+    loader.exec_module(module)
+    return module
+
+
+def package_dir(path):
+    """The directory of the nearest Cargo.toml above PATH, or None."""
+    directory = os.path.dirname(path)
+    while directory:
+        if os.path.isfile(os.path.join(directory, "Cargo.toml")):
+            return directory
+        directory = os.path.dirname(directory)
+    return None
+
+
+def owners(path):
+    """The spec directories that own PATH, in the order to print them."""
+    found = []
+    package = package_dir(path)
+    if package is not None:
+        own = os.path.join(package, "spec")
+        if os.path.isdir(own):
+            found.append(own)
+        elif package.startswith("gui/") and os.path.isdir("gui/spec"):
+            found.append("gui/spec")
+    if path.startswith(GATE_PREFIXES) or path in GATE_FILES:
+        found.extend(GATE_SPECS)
+    parts = path.split("/")
+    if "tests" in parts[:-1] or path.startswith("scripts/test-"):
+        found.append("spec/test")
+    return found
+
+
+def pages(spec_dir):
+    """The markdown pages under SPEC_DIR, README.md twins left out."""
+    out = []
+    for dirpath, dirnames, filenames in os.walk(spec_dir):
+        dirnames.sort()
+        for name in sorted(filenames):
+            if name.endswith(".md") and name != "README.md":
+                out.append(os.path.join(dirpath, name).replace(os.sep, "/"))
+    return out
+
+
+def sections(page, wanted):
+    """The "## " sections of PAGE whose heading starts with a WANTED word."""
+    try:
+        with open(page, encoding="utf-8") as handle:
+            lines = handle.read().splitlines()
+    except OSError:
+        return []
+    out, current, fenced = [], None, False
+    for line in lines:
+        if line.lstrip().startswith(("```", "~~~")):
+            fenced = not fenced
+        if not fenced and line.startswith("## "):
+            title = line[3:].strip()
+            current = [line] if title.startswith(wanted) else None
+            if current is not None:
+                out.append(current)
+            continue
+        if not fenced and line.startswith("# "):
+            current = None
+            continue
+        if current is not None:
+            current.append(line)
+    return ["\n".join(s).rstrip() for s in out]
+
+
+def main(argv):
+    base, show_all, paths = None, False, []
+    i = 0
+    while i < len(argv):
+        arg = argv[i]
+        if arg in ("-h", "--help"):
+            print(__doc__.strip())
+            return 0
+        if arg == "--all":
+            show_all = True
+        elif arg == "--base" and i + 1 < len(argv):
+            i += 1
+            base = argv[i]
+        elif arg.startswith("--base="):
+            base = arg.split("=", 1)[1]
+        elif arg.startswith("-"):
+            sys.stderr.write("usage: scripts/notes [--base REV] [--all] [PATH...]\n")
+            return 2
+        else:
+            paths.append(arg)
+        i += 1
+
+    impact = test_impact()
+    top = impact.git("rev-parse", "--show-toplevel")
+    if top.returncode != 0:
+        sys.stderr.write("notes: not in a git checkout\n")
+        return 1
+    here = os.getcwd()
+    root = top.stdout.strip()
+    paths = [os.path.relpath(os.path.join(here, p), root).replace(os.sep, "/") for p in paths]
+    os.chdir(root)
+
+    wanted = ("Traps",) if show_all else ("Traps", "Tests", "Testing")
+    owned = {}
+    if show_all:
+        listed = impact.git("ls-files", "-z", "--", "*.md")
+        for page in sorted(p for p in listed.stdout.split("\0") if p):
+            if "/spec/" in "/" + page and not page.endswith("README.md"):
+                owned.setdefault(os.path.dirname(page), [])
+        described = "every spec"
+    else:
+        if paths:
+            described = "the paths given"
+        else:
+            commit, described = impact.resolve_base(base)
+            if commit is None:
+                print("notes: nothing to compare with: " + described)
+                return 0
+            paths = impact.changed_files(commit)
+            described = "files changed since " + described
+        for path in paths:
+            for spec_dir in owners(path):
+                owned.setdefault(spec_dir, []).append(path)
+
+    printed = 0
+    seen_pages = set()
+    for spec_dir in sorted(owned):
+        for page in pages(spec_dir):
+            if page in seen_pages:
+                continue
+            seen_pages.add(page)
+            found = sections(page, wanted)
+            if not found:
+                continue
+            files = owned[spec_dir]
+            why = ""
+            if files:
+                why = " (" + files[0]
+                if len(files) > 1:
+                    why += ", +%d more" % (len(files) - 1)
+                why += ")"
+            print("== " + page + why)
+            for text in found:
+                print(text)
+                print()
+            printed += 1
+    if printed == 0:
+        print("notes: no Traps or Tests section in the specs that own " + described)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

@@ -1,0 +1,202 @@
+#!/usr/bin/env python3
+"""The merge-base ratchet on code smells (T995; spec/test, "The smell ratchet").
+
+    scripts/smell-ratchet [--base REV]
+
+Counts the smells of the non-test Rust in this checkout and in its merge base
+with main (or REV), both from the trees, and fails when the branch has more:
+
+  * a file over 800 lines grew, or a file is newly over 800 lines;
+  * the total of .unwrap() and .expect( calls grew;
+  * the total of #[allow(...)] and #[expect(...)] attributes grew;
+  * the total of TODO and FIXME comments without a task id grew.
+
+Nothing is stored: the base's counts are read from its tree each time. A drop
+needs no record. A deliberate new instance says so where it is, with
+SMELL(reason) on its line (in the first ten lines of a file that may be long);
+such a line is not counted.
+
+The counter is `cargo run --example list_commands -- --smells ROOT`
+(tui/tests/support/quality_metrics.rs), the one that writes the totals in
+docs/reference/quality-metrics.md. VIX_SMELL_COUNTER names another command to
+run with ROOT as its argument (scripts/test-smell-ratchet uses one).
+
+Exit status: 0 no total grew (or there is no main to compare with), 1 one
+did, 2 the comparison could not be made.
+"""
+
+import os
+import shlex
+import subprocess
+import sys
+import tempfile
+
+KINDS = [
+    ("unwraps", ".unwrap() and .expect( calls"),
+    ("suppressions", "#[allow(...)] and #[expect(...)] attributes"),
+    ("todos", "TODO and FIXME comments without a task id"),
+]
+
+
+def die(message):
+    sys.stderr.write("smell-ratchet: " + message + "\n")
+    sys.exit(2)
+
+
+def git(*args):
+    return subprocess.run(["git", *args], capture_output=True, text=True, check=False)
+
+
+def resolve_base(base):
+    """The commit to compare with and its description, or (None, reason)."""
+    if base is None:
+        out = git("merge-base", "HEAD", "main")
+        if out.returncode != 0 or not out.stdout.strip():
+            return None, "there is no main branch to compare with"
+        return out.stdout.strip(), "the merge base with main"
+    out = git("rev-parse", "--verify", "--quiet", base + "^{commit}")
+    if out.returncode != 0 or not out.stdout.strip():
+        die(base + " is not a commit in this checkout")
+    return out.stdout.strip(), base
+
+
+def extract(commit, into):
+    """Write the Rust files and manifests of COMMIT's tree under INTO."""
+    listed = subprocess.run(
+        ["git", "ls-tree", "-r", "-z", "--name-only", commit],
+        capture_output=True,
+        check=False,
+    )
+    if listed.returncode != 0:
+        die("git ls-tree failed: " + listed.stderr.decode(errors="replace").strip())
+    paths = [
+        p
+        for p in listed.stdout.split(b"\0")
+        if p.endswith(b".rs") or p == b"Cargo.toml" or p.endswith(b"/Cargo.toml")
+    ]
+    request = b"".join(commit.encode() + b":" + p + b"\n" for p in paths)
+    batch = subprocess.run(
+        ["git", "cat-file", "--batch"], input=request, capture_output=True, check=False
+    )
+    if batch.returncode != 0:
+        die("git cat-file failed: " + batch.stderr.decode(errors="replace").strip())
+    data, at = batch.stdout, 0
+    for path in paths:
+        end = data.index(b"\n", at)
+        header = data[at:end].split()
+        if len(header) != 3 or header[1] != b"blob":
+            die("cannot read " + path.decode(errors="replace") + " at " + commit)
+        size = int(header[2])
+        target = os.path.join(into.encode(), path)
+        os.makedirs(os.path.dirname(target), exist_ok=True)
+        with open(target, "wb") as out:
+            out.write(data[end + 1 : end + 1 + size])
+        at = end + 1 + size + 1
+
+
+def count(root):
+    """{path: {kind: n}} for the tree at ROOT."""
+    custom = os.environ.get("VIX_SMELL_COUNTER")
+    if custom:
+        command = shlex.split(custom) + [root]
+    else:
+        command = ["cargo", "run", "--quiet", "--example", "list_commands", "--", "--smells", root]
+    done = subprocess.run(command, capture_output=True, text=True, check=False)
+    if done.returncode != 0:
+        die("the counter failed for " + root + ": " + done.stderr.strip())
+    table = {}
+    for line in done.stdout.splitlines():
+        fields = line.split("\t")
+        if len(fields) != 5:
+            die("the counter printed an unexpected line: " + line)
+        try:
+            long, unwraps, suppressions, todos = (int(f) for f in fields[1:])
+        except ValueError:
+            die("the counter printed an unexpected line: " + line)
+        table[fields[0]] = {
+            "long": long,
+            "unwraps": unwraps,
+            "suppressions": suppressions,
+            "todos": todos,
+        }
+    return table
+
+
+def total(table, kind):
+    return sum(row[kind] for row in table.values())
+
+
+def main(argv):
+    base = None
+    i = 0
+    while i < len(argv):
+        arg = argv[i]
+        if arg == "--base" and i + 1 < len(argv):
+            i += 1
+            base = argv[i]
+        elif arg.startswith("--base="):
+            base = arg.split("=", 1)[1]
+        elif arg in ("-h", "--help"):
+            print(__doc__.strip())
+            return 0
+        else:
+            sys.stderr.write("usage: scripts/smell-ratchet [--base REV]\n")
+            return 64
+        i += 1
+
+    top = git("rev-parse", "--show-toplevel")
+    if top.returncode != 0:
+        die("not in a git checkout")
+    os.chdir(top.stdout.strip())
+
+    commit, described = resolve_base(base)
+    if commit is None:
+        print("smell-ratchet: skipped, " + described)
+        return 0
+
+    with tempfile.TemporaryDirectory(prefix="vix-smell-base.") as scratch:
+        extract(commit, scratch)
+        before = count(scratch)
+    after = count(".")
+
+    problems = []
+    grown = sorted(
+        (path, before.get(path, {}).get("long", 0), row["long"])
+        for path, row in after.items()
+        if row["long"] > before.get(path, {}).get("long", 0)
+    )
+    if grown:
+        problems.append("files over 800 lines that grew, or are newly over 800:")
+        for path, was, now in grown:
+            was_text = str(was) if was else "800 or fewer, or new"
+            problems.append("    %s: %s -> %d lines" % (path, was_text, now))
+    for kind, label in KINDS:
+        was, now = total(before, kind), total(after, kind)
+        if now <= was:
+            continue
+        problems.append("%s: %d -> %d; more in:" % (label, was, now))
+        for path, row in sorted(after.items()):
+            old = before.get(path, {}).get(kind, 0)
+            if row[kind] > old:
+                problems.append("    %s: %d -> %d" % (path, old, row[kind]))
+
+    long_before = sum(1 for row in before.values() if row["long"])
+    long_after = sum(1 for row in after.values() if row["long"])
+    summary = "files over 800 lines %d -> %d" % (long_before, long_after)
+    for kind, _ in KINDS:
+        summary += ", %s %d -> %d" % (kind, total(before, kind), total(after, kind))
+    if problems:
+        sys.stderr.write("smell-ratchet: FAIL against %s (%s)\n" % (described, commit[:12]))
+        for line in problems:
+            sys.stderr.write("  " + line + "\n")
+        sys.stderr.write(
+            "  Remove the new instance, or declare it where it is: SMELL(reason) on\n"
+            "  its line (for a file's length, in the file's first ten lines).\n"
+        )
+        return 1
+    print("smell-ratchet: OK against %s: %s" % (described, summary))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

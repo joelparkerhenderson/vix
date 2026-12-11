@@ -1,0 +1,117 @@
+#!/bin/sh
+# Tests for scripts/run-examples (T990).
+#
+#     scripts/test-run-examples
+#
+# No build. A stub `cargo` answers `cargo build` with the JSON messages cargo
+# would print and a stub executable for each example.
+set -u
+
+src=$(cd "$(dirname "$0")" && pwd)
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+mkdir -p "$work/bin" "$work/exe"
+unset CARGO_BUILD_TARGET
+for v in $(env | sed -n 's/^\(CARGO_TARGET_[A-Za-z0-9_]*_RUNNER\)=.*/\1/p'); do unset "$v"; done
+
+fails=0
+checks=0
+ok() {
+	checks=$((checks + 1))
+	echo "  ok   $1"
+}
+bad() {
+	checks=$((checks + 1))
+	fails=$((fails + 1))
+	echo "  FAIL $1"
+	sed 's/^/       /' "$work/out" "$work/cargo.log" "$work/run.log" 2>/dev/null
+}
+
+# The stub: `build` makes an executable per --example and reports it, with
+# other messages around it; `run` only logs.
+cat >"$work/bin/cargo" <<'E'
+#!/bin/sh
+echo "$*" >>"$CARGO_LOG"
+[ "$1" = build ] || exit "${STUB_RUN_STATUS:-0}"
+shift
+echo '{"reason":"compiler-artifact","target":{"kind":["lib"],"name":"vix"},"executable":null,"fresh":true}'
+while [ $# -gt 0 ]; do
+	if [ "$1" = --example ]; then
+		shift
+		name=$1
+		if [ "$name" != "${STUB_OMIT:-}" ]; then
+			exe="$EXE_DIR/$name"
+			printf '#!/bin/sh\necho "%s $*" >>"$RUN_LOG"\n[ "%s" != "${STUB_FAIL:-}" ]\n' "$name" "$name" >"$exe"
+			chmod +x "$exe"
+			echo "{\"reason\":\"compiler-artifact\",\"target\":{\"kind\":[\"example\"],\"crate_types\":[\"bin\"],\"name\":\"$name\"},\"filenames\":[\"$exe\"],\"executable\":\"$exe\",\"fresh\":false}"
+		fi
+	fi
+	shift
+done
+echo '{"reason":"build-finished","success":true}'
+E
+chmod +x "$work/bin/cargo"
+export PATH="$work/bin:$PATH" CARGO_LOG="$work/cargo.log" RUN_LOG="$work/run.log" EXE_DIR="$work/exe"
+
+# run WANT-STATUS NAME [ENV...] [-- ARGS...]
+run() {
+	want=$1
+	name=$2
+	shift 2
+	: >"$CARGO_LOG"
+	: >"$RUN_LOG"
+	env "$@" sh "$src/run-examples" >"$work/out" 2>&1
+	got=$?
+	if [ "$got" = "$want" ]; then ok "$name (exit $got)"; else bad "$name (exit $got, want $want)"; fi
+}
+has() { if grep -q -- "$2" "$3"; then ok "$1"; else bad "$1"; fi; }
+hasnt() { if grep -q -- "$2" "$3"; then bad "$1"; else ok "$1"; fi; }
+is() { if [ "$2" = "$3" ]; then ok "$1"; else bad "$1 (got $2, want $3)"; fi; }
+
+echo "== the list"
+sh "$src/run-examples" --list >"$work/list"
+is "20 runs" "$(wc -l <"$work/list" | tr -d ' ')" 20
+is "19 examples" "$(awk '{ print $1 }' "$work/list" | sort -u | wc -l | tr -d ' ')" 19
+missing=""
+for e in $(awk '{ print $1 }' "$work/list" | sort -u); do
+	[ -f "$src/../tui/examples/$e.rs" ] || missing="$missing $e"
+done
+is "every listed example has a source file" "$missing" ""
+
+echo "== one build, then each executable in order"
+run 0 "all pass" STUB_OMIT=
+is "one cargo call" "$(wc -l <"$CARGO_LOG" | tr -d ' ')" 1
+has "it is a build" "^build " "$CARGO_LOG"
+is "of 19 examples" "$(tr ' ' '\n' <"$CARGO_LOG" | grep -c '^--example$')" 19
+has "with rendered diagnostics" "--message-format=json-render-diagnostics" "$CARGO_LOG"
+sed 's/ *$//' "$RUN_LOG" >"$work/ran"
+if cmp -s "$work/ran" "$work/list"; then ok "the runs match the list, arguments and order"; else bad "the runs match the list, arguments and order"; fi
+
+echo "== failures"
+run 1 "a failing example fails the run" STUB_FAIL=keymap_lookup
+has "the ones before it ran" "^action_catalog" "$RUN_LOG"
+hasnt "the ones after it did not" "^syntax_highlight" "$RUN_LOG"
+run 1 "an example cargo did not report" STUB_OMIT=theme_catalog
+has "is named" "no executable for the example theme_catalog" "$work/out"
+hasnt "and nothing after it runs" "^structural_replace" "$RUN_LOG"
+: >"$CARGO_LOG"
+sh "$src/run-examples" --nope >"$work/out" 2>&1
+is "an unknown argument is a usage error" "$?" 64
+
+echo "== a target runner: cargo run for each"
+run 0 "with a runner" CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_RUNNER=qemu-aarch64
+hasnt "no build" "^build " "$CARGO_LOG"
+is "20 cargo runs" "$(grep -c '^run --example ' "$CARGO_LOG")" 20
+has "arguments after --" "^run --example query_search -- tui/examples/demo-workspace TODO$" "$CARGO_LOG"
+run 0 "with a build target" CARGO_BUILD_TARGET=x86_64-unknown-linux-musl
+is "20 cargo runs" "$(grep -c '^run --example ' "$CARGO_LOG")" 20
+run 1 "a failing cargo run fails" CARGO_BUILD_TARGET=x86_64-unknown-linux-musl STUB_RUN_STATUS=1
+is "at the first run" "$(grep -c '^run --example ' "$CARGO_LOG")" 1
+
+echo
+if [ "$fails" = 0 ]; then
+	echo "test-run-examples: all $checks checks passed"
+else
+	echo "test-run-examples: $fails of $checks failed"
+	exit 1
+fi

@@ -55,6 +55,18 @@ small diff and `cargo test -p vix-tui --lib integration::<area>::` targets
 just that slice. The split is by rough topic, not a strict taxonomy; a test that doesn't
 obviously belong anywhere lands in `editing.rs`, the catch-all.
 
+### A long corpus test splits its loop across scoped workers (T991)
+
+A unit test that checks a fixed corpus one case at a time, and dominates its
+crate's suite, may divide the corpus round-robin across up to four
+`std::thread::scope` workers (capped at `available_parallelism`). It keeps
+its one test name and its assertion messages: a failing case panics inside its
+worker with the same message, and the scope re-raises the panic on the test's
+thread. `vix-modal`'s
+`motion::tests::line_local_motions_agree_with_the_whole_text_originals`
+(2,281 texts) does this; the crate's unit suite went from 13.4 s to 4.5 s
+warm on a 4-plus-core machine.
+
 ### End-to-end tests wait on a signal (T928)
 
 An end-to-end test never sleeps and never polls the screen on a timer. With
@@ -602,6 +614,84 @@ the same size.
 | `tui/src/app/acp.rs` | `.output()` | 3 | Nothing: an ACP terminal's captured output, already in memory | — | Not a process call; listed because the scan matches the name. |
 | `tui/src/app/oc/workspace.rs` | `.output()` | 1 | `devcontainer up`, inside `start_remote_job` | — | Already on a worker thread, not this one. |
 
+### The smell ratchet (T995)
+
+A branch may not add code smells. `scripts/smell-ratchet`, a step of
+`scripts/check` (push and full tiers, after the generated-docs checks), counts
+four things in this checkout and in its merge base with `main`, both from the
+trees, and fails when the branch has more (lesson from
+[Romacs](../lessons/romacs/index.md)):
+
+| Smell | Rule |
+| ----- | ---- |
+| A file over 800 lines | No such file may grow, and no file may newly pass 800 lines |
+| `.unwrap()` and `.expect(` calls | The total may not grow |
+| `#[allow(…)]` and `#[expect(…)]` attributes (inner ones too) | The total may not grow |
+| `TODO` and `FIXME` line comments with no task id (`T123`) on the line | The total may not grow |
+
+Nothing is stored: the base's counts are read from its tree on every run, so
+there is no baseline file to update or to merge. A drop needs no record. A
+total, not a per-file count, is compared for the last three, so moving code
+between files passes. A deliberate new instance is declared where it is:
+`SMELL(reason)` on its line takes the line out of the count, and
+`SMELL(reason)` in a file's first ten lines lets a long file grow. The failure
+names each file that grew, with the count before and after. Without a `main`
+branch the step is skipped, and on `main` itself only uncommitted changes are
+compared; `--base REV` compares with another commit.
+
+What is counted is the non-test Rust under `src/` of `tui/`, `crates/vix-*`
+and `gui/vix-*`:
+
+- not a file in a `tests` directory or named `tests.rs`, `*_tests.rs`,
+  `tests_*.rs` or `test_*.rs`;
+- not a file with a `#[test]` outside a test module (a test module of its
+  own, such as `cov_r3.rs`);
+- in any other file, only the code before the first `#[cfg(test)]` at the
+  start of a line, since the test module comes last (code after it is not
+  counted). A file's length is the whole file's.
+
+Calls and attributes are found with comments and string literals blanked, so
+one in a doc example or a string is not counted. A note is a line comment
+whose text starts with `TODO` or `FIXME`, or that has `TODO:`, `TODO(`,
+`FIXME:` or `FIXME(`; the bare word in a sentence (Org's `TODO` keyword) is
+not one.
+
+There is one counter: `count_smells` and `smells` in
+`tui/tests/support/quality_metrics.rs`, printed by `cargo run --example
+list_commands -- --smells [ROOT]` as one tab-separated line per file, and
+totalled in the "Code smells" section of
+[`docs/reference/quality-metrics.md`](../../docs/reference/quality-metrics.md).
+Its tests are in `tui/tests/quality_metrics.rs`
+(`smells_count_code_outside_tests_and_skip_declared_lines`,
+`a_long_file_reports_its_length_unless_declared`,
+`the_smell_table_covers_non_test_source_files_only`).
+`scripts/test-smell-ratchet` tests the comparison in a scratch repository with
+a stand-in counter: planted growth of each kind fails, and a declared line, a
+moved smell and a drop pass.
+
+### Traps beside the code (T1000)
+
+A crate spec says what the crate does; what has bitten someone changing it
+used to live only in an agent's private memory. A spec page may now end with a
+`## Traps` section (lesson from [Romacs](../lessons/romacs/index.md)): a list
+of at most 20 lines, each trap one item that says what goes wrong, what to do
+instead, and the task or commit that found it. `scripts/check-docs` fails a
+Traps section that is longer, holds anything but list items, or has a trap
+with no task id or commit (it runs a self-test first). A trap that no longer
+applies is deleted, not kept as history.
+
+`scripts/notes` prints the Traps and the `## Tests…` sections of the specs
+that own the files changed since the merge base with `main` (the base and the
+changed files come from `scripts/test-impact`), or of the paths given;
+`--all` prints every trap. A file in a package is owned by that package's
+`spec/` directory (the GUIs share `gui/spec`); `scripts/`, the forge
+workflows and the root Cargo and toolchain files by
+[`spec/local-ci`](../local-ci/index.md) and [`spec/ci`](../ci/index.md); a
+test file by this page as well. Run it before changing code and put its output
+in a worktree agent's brief
+([`agents/workflow.md`](../../agents/workflow.md#briefing-a-worktree-agent)).
+`scripts/test-notes` tests it in a scratch repository.
+
 ### Every test a spec names exists (T920)
 
 A spec that names a test promises the test exists; a renamed or deleted test
@@ -1056,6 +1146,23 @@ lint above enforces the form and that the task is still open; a quarantined
 test still runs with `--ignored` and under `scripts/flaky-hunt`
 (`-- --ignored`). Fixing it removes the attribute in the same change that
 ticks the task. Quarantine is the exception: no test is in it today.
+
+## Traps
+
+- A git fixture turns off `commit.gpgsign` and `tag.gpgsign`, or isolates the
+  global config. With a developer's `tag.gpgsign=true`, a plain `git tag v1`
+  fails with "no tag message?" (61699474).
+- A PTY test does not assert on the output of a command that exits at once:
+  on macOS under load the line can be lost, and a fixed sleep before reading
+  a child's output is a race (T884).
+- `post_quantum::nothing_builds_a_library_without_the_hybrid` runs
+  `cargo tree --offline` for every target, so a fresh machine needs
+  `cargo fetch` first (landing T991).
+- A comment added to a test file can move a rounded count in
+  `docs/reference/quality-metrics.md`; regenerate it before the gate
+  (13135f8a).
+- A chaos-monkey "HANG" can be slowness. Replay with the report's whole
+  command, `--events` included, and `--slow 100` to see which events (T977).
 
 ## Test impact
 

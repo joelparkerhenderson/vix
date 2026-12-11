@@ -18,7 +18,7 @@ fn git(dir: &Path, args: &[&str]) {
         .arg("-C")
         .arg(dir)
         .args(["-c", "user.name=T", "-c", "user.email=t@example.com"])
-        .args(["-c", "commit.gpgsign=false"])
+        .args(["-c", "commit.gpgsign=false", "-c", "tag.gpgsign=false"])
         .args(args)
         .output()
         .expect("git runs");
@@ -44,6 +44,8 @@ fn repo() -> tempfile_dir::Dir {
     // identity in the repository: CI runners have no global one. It must also
     // not sign with a developer's global key, which may need a passphrase.
     // (`commit.gpgsign` is set here, not only in `git()`, for the same reason.)
+    // A global `tag.gpgsign=true` would make the plain `git tag v1` below a
+    // signed tag, which fails with no message; `git()` turns that off too.
     git(p, &["config", "user.name", "T"]);
     git(p, &["config", "commit.gpgsign", "false"]);
     git(p, &["config", "user.email", "t@example.com"]);

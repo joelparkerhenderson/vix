@@ -7,7 +7,11 @@ implements it. Cross-cutting / app-level specs live at the repo-root `spec/`.
 ## The loop
 
 1. **Read the spec.** Find the owning crate's `spec/index.md` (or the relevant
-   root `spec/` topic — see the map below). If the change alters intended
+   root `spec/` topic — see the map below). `scripts/notes <paths>` prints the
+   `## Traps` and `## Tests` sections of the specs that own the paths you
+   mean to change, and with no argument those of the files the branch has
+   changed (T1000). When something bites you that the spec did not warn of,
+   add it to that spec's `## Traps`: one list item with the task or commit. If the change alters intended
    behavior, edit the spec first so it stays authoritative.
 2. **Check for an existing owner** (T927) before you add a new crate, a new
    module or a new responsibility to an existing one. Search for code that
@@ -40,7 +44,10 @@ implements it. Cross-cutting / app-level specs live at the repo-root `spec/`.
 7. **Verify**: run the whole `scripts/check` gate (fmt, build, clippy at
    pedantic with `-D warnings`, tests, feature combinations, headless
    examples, `cargo doc` with warnings denied, generated reference docs and
-   man page current, semver, `scripts/check-docs` with CSpell, per-binary
+   man page current, the code-smell ratchet (T995: no long file grows, no
+   new `unwrap()`, `#[allow]` or untracked `TODO` outside tests, or a
+   `SMELL(reason)` on the line; [`spec/test`](../spec/test/index.md#the-smell-ratchet-t995)),
+   semver, `scripts/check-docs` with CSpell, per-binary
    licenses). It ends with `OK (scope changed, …)` by default, because locally
    `cargo doc` and semver cover only the crates changed since `main` plus their
    dependents (a root, toolchain or lint file change widens this to the whole
@@ -110,8 +117,10 @@ When one session hands a task to another agent in its own worktree, the
 brief is the task, then a fixed contract (T889, after the "port crew" brief of
 [VSRustium](../spec/lessons/vsrustium/index.md)). The task part names each
 task id with its acceptance criteria as `tasks.md` gives them, the owning
-specs, the narrowest checks that prove the work, and the files or crates
-other agents are changing at the same time. Then the contract, verbatim, with
+specs, the narrowest checks that prove the work, the files or crates
+other agents are changing at the same time, and the traps of the code it
+will touch: the output of `scripts/notes <paths>` (T1000), which prints the
+`## Traps` and `## Tests` sections of the specs that own those paths. Then the contract, verbatim, with
 every placeholder filled:
 
 ```text
@@ -246,6 +255,7 @@ the repo-root `spec/`. Notable ones:
 | `spec/dependabot`                       | Dependabot: security updates + scheduled PRs  |
 | `spec/comparisons`, `spec/emacs-menus`  | Editor comparisons; Emacs menu parity         |
 | `spec/cargo-features`                   | Capability features (`full`, `net`, opt-in `cowork`) |
+| `spec/external-programs`               | The contract for every outside program Vix starts, one row per family (T997) |
 | `spec/remote-editing`, `crates/vix-authority/spec` | Remote editing over SSH; the authority slot |
 | `spec/cowork`, `spec/instant-message`   | Real-time co-editing; the IM menu             |
 | `spec/mcp-server`, `spec/jupyter`       | `vix --mcp`; the Jupyter design (spike only)  |

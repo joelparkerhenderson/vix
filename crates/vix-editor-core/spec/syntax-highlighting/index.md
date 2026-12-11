@@ -16,6 +16,19 @@ buffer is created and reused for every highlight pass. An injection language
 that is not compiled into the binary is skipped silently: the TUI owns the
 screen, so nothing may write to stderr.
 
+**A long injected region is parsed in a window (T977).** The injected parser
+starts from nothing on every highlight pass, so its cost is the length of the
+region. That is small for a code block or a paragraph, but a Markdown paragraph
+of thousands of lines (a file with no blank line) is one `inline` region, and
+parsing all of it took about 440 ms a frame for 46 KB. A region of 16 KiB or
+more is therefore parsed only around the rows being highlighted: the wanted
+byte range plus 1 KiB on each side, widened to whole lines and kept inside the
+region (`code::injection_window`). The same file then draws in about 13 ms. A
+shorter region is parsed whole, as before. The cost: a construct that opens
+before the window and closes inside it (a code span or emphasis running over
+more than a dozen lines) may be styled differently near the window's edge,
+which is off screen.
+
 ## Compiled queries are cached
 
 **A compiled query is built once per (language, query source) and shared for the
@@ -141,3 +154,12 @@ outcome without first spending the time, and the same result every run.
 See [`crates/vix-editor-core/spec/index.md`](../index.md) for the action catalog
 and [`spec/test/index.md`](../../../../spec/test/index.md) for how the benchmark
 that found the query cost is run.
+
+## Traps
+
+- An injected parser starts from nothing on every highlight pass, so a
+  region's cost is its whole length each frame. Anything that can make one
+  region huge needs the window in `code::injection_window` (T977).
+- A buffer over `ASYNC_PARSE_THRESHOLD` (50,000 bytes) has no tree right
+  after `Code::new`; a test that highlights a larger text at once gets no
+  spans and must stay under it or wait for the parse (T977).

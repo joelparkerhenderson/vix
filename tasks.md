@@ -12465,7 +12465,13 @@ Advised order: T957 and T958 (typed text is discarded), then T959–T961
   written in POSIX shell syntax. (Done: environment variables, no shell.)
 - [x] **T982 — `scripts/publish` accepted a slim CI run (medium).** The push run
   skips Windows and macOS. (Done: it also requires a successful full run.)
-- [ ] **T977 — A very long Markdown paragraph is slow to redraw (medium).** A
+- [x] **T977 — A very long Markdown paragraph is slow to redraw (medium).**
+  (Done: the highlighter parsed the paragraph's whole `inline` injection from
+  nothing on each pass; a region of 16 KiB or more is now parsed only around
+  the rows drawn, `code::injection_window`. Seed 48619359914, `--events 600
+  --churn 1`: about 440 ms a frame before, 13 ms after; the iteration 17 s
+  before, under 2 s after. The chaos monkey gained `--slow MS` and its replay
+  line now includes `--events`.) A
   4,745-line file with no blank line takes about 160 ms per redraw after a
   keystroke in a release build (a `.txt` copy, or the same lines with blank
   lines, under 1 ms), and 400 to 900 ms in the chaos monkey's session. The
@@ -12522,14 +12528,20 @@ speedups. Start each bug fix with the failing test.
   `active_read_only()` with `status.read_only_blocked`. Fail-first test:
   `integration::find::replace_all_preserves_clean_state_on_noop_and_respects_read_only`.
   Spec: [`spec/find-and-replace`](spec/find-and-replace/index.md).
-- [ ] **T990 — Batch-build the smoke examples once in `scripts/check` and `scripts/ci` (medium).**
+- [x] **T990 — Batch-build the smoke examples once in `scripts/check` and `scripts/ci` (medium).**
+  (Done: `scripts/run-examples` with `scripts/test-run-examples`. Warm, 21 s
+  to 13 s; after a change to `vix-tui`, 37 s to 26 s. It uses
+  `--message-format=json-render-diagnostics`, so build errors stay readable.)
   Extract the 20 ordered smoke runs (19 example executables) into a shared
   helper (`scripts/run-examples`) that builds all 19 `--example` targets once
   via `cargo build --message-format=json` and executes each artifact in order
   (with `CARGO_TARGET_*_RUNNER` fallback and a self-test). Compare warm and
   cold timing against separate `cargo run` calls. Spec:
   [`spec/ci`](spec/ci/index.md#the-gate).
-- [ ] **T991 — Divide the modal motion corpus test across up to four scoped workers (medium).**
+- [x] **T991 — Divide the modal motion corpus test across up to four scoped workers (medium).**
+  (Done: four scoped workers, round-robin; the `vix-modal` unit suite went
+  from 13.4 s to 4.5 s warm, the one test from 13.3 s to about 4.2 s; a
+  planted disagreement still fails the test under its name with its message.)
   Split the 2,281-input loop in
   `crates/vix-modal/src/motion.rs::line_local_motions_agree_with_the_whole_text_originals`
   round-robin across up to four `std::thread::scope` workers while keeping
@@ -12572,7 +12584,13 @@ the maintainer.
   two keymaps and sees two different keys in one hint; all locales updated;
   [`crates/vix-keymap-model/spec`](crates/vix-keymap-model/spec/index.md) and
   [`spec/accessibility`](spec/accessibility/index.md) state the rule.
-- [ ] **T995 — A merge-base ratchet on code smells.** Romacs counts smells in
+- [x] **T995 — A merge-base ratchet on code smells.** (Done:
+  `scripts/smell-ratchet` with `scripts/test-smell-ratchet`, a step of
+  `scripts/check`; the counter is `list_commands --smells`, which also
+  writes the "Code smells" totals in `docs/reference/quality-metrics.md`: 113
+  files over 800 lines, 30 `unwrap()`/`expect(` calls, 158 attributes, 5
+  notes without a task id. Test modules of their own (`cov_r3.rs`) and Org's
+  `TODO` keyword in a sentence are not counted.) Romacs counts smells in
   the branch and in its merge-base with the trunk, both from the trees, and
   fails when a total grows; nothing is stored, and a deliberate new instance
   is declared where it occurs. Vix has 115 non-test Rust files over 800 lines
@@ -12600,7 +12618,16 @@ the maintainer.
   divergence table in the owning spec (`crates/vix-modal/spec`,
   [`spec/emacs-menus`](spec/emacs-menus/index.md) or the keymap spec), and a row no
   case uses fails; [`spec/ide-parity`](spec/ide-parity/index.md) cites the test.
-- [ ] **T997 — One contract for every outside program.** Romacs's
+- [~] **T997 — One contract for every outside program.** (Partly done:
+  [`spec/external-programs`](spec/external-programs/index.md) states the
+  six rules and has 21 rows, one per family plus plumbing and test
+  harnesses, each with how the program is found, its missing-program key, its
+  time and size bounds and its test; `tui/tests/spawn_sites.rs` fails when an
+  allowlisted spawn file is in no row or a cited key is not in the catalog,
+  with a planted-table test of its parser; gaps are T1002–T1004. Left: one
+  test per family that runs with `PATH` emptied and checks the message; only
+  language servers, debug adapters, native agents and dev containers have
+  one today.) Romacs's
   `CONTRACT.md` gives every outside program the same rules: optional and
   found at run time in a stated order, a clear message naming what is missing
   and how to get it, bounded frames, errors as data, and a hang or crash
@@ -12638,7 +12665,16 @@ the maintainer.
   and use time only with T886's loaded-machine refusal; each probe is one
   small file; a planted quadratic probe fails; [`spec/test`](spec/test/index.md)
   documents how to add one.
-- [ ] **T1000 — Traps and decisions beside the code, printed for a branch.**
+- [x] **T1000 — Traps and decisions beside the code, printed for a branch.**
+  (Done: `scripts/notes` with `scripts/test-notes`; `scripts/check-docs`
+  check 10 holds a `## Traps` section to 20 lines of list items, each with a
+  task or commit; the brief and step 1 of `agents/workflow.md` use it. Seeded
+  in `spec/local-ci`, `spec/test` and `vix-editor-core`'s syntax-highlighting
+  spec: shared target directories and stale compile-time paths, PTY tests
+  under load, `kache` and C builds, and seven found on 2026-12-10. Not
+  seeded: the minimum publish age, which no file in the repository records.
+  Check 7 (T894) covers a trap's `path.rs::symbol` citations as it does any
+  page's.)
   Romacs gives each subsystem a short guide with Boundary, Contracts, Tests,
   Traps and Decisions, and a tool prints the guides over the paths a branch
   touches. Vix's crate specs describe behavior; what has bitten lives in
@@ -12665,6 +12701,43 @@ the maintainer.
   and the changelog's Unreleased list; record the decision in
   [`agents/workflow.md`](agents/workflow.md) and do the chosen one as its
   own task.
+
+- [~] **T1002 — Name a missing program everywhere (rule 3 of
+  [`spec/external-programs`](spec/external-programs/index.md)).** These
+  families are silent or show a generic or raw error when their program is
+  not installed: jj and tasks (`msg.command_failed`), the remote
+  workspace's ssh (`msg.remote_connect_failed` with the OS error), the
+  integrated terminal, remote search (falls back without a word), direnv and
+  mise, Hunspell, the database keyring (asks for the password instead), an ACP
+  terminal command (only the agent is told) and a configured language server
+  (named only in the status panel). Acceptance: each shows a catalog message
+  naming the program and how to get it when the user asked for something that
+  needs it (a silent fallback stays silent when nothing was asked), with a
+  test per family, and the spec's *Missing* cells updated. (Started: jj
+  and every command the menus run through `run_argv` (git, jj, the
+  container engines) name a program that is not on the local `PATH`, with
+  its install hint (`msg.jj_not_installed`, `msg.git_not_installed`,
+  `msg.oc_not_installed`, else the new `msg.program_not_installed`); a
+  found program in a missing directory is still `msg.command_failed`.
+  Tests: `run_argv_names_a_missing_program_but_not_a_missing_directory`,
+  `a_missing_menu_program_gets_its_install_hint`, in the new
+  `tui/src/app/argv.rs`, where `spawn_argv` moved out of `app.rs` so the
+  T995 ratchet holds. Left: the rest of the list.)
+- [ ] **T1003 — A deadline or a stop for every outside program (rule 4).**
+  No deadline and no stop today: the git runners, language-server and
+  debug-adapter requests, ACP requests and terminals, container-engine runs
+  and `devcontainer up`, the keyring helpers, `az`, Hunspell's `-D`, the
+  Matrix helper's requests, remote search (its cancel is seen only when a line
+  arrives) and ssh commands after the connection. Acceptance: each has a
+  deadline suited to it, or a stop the user can reach, and a test with a
+  program that never answers sees the deadline or the stop work; the spec's
+  *Time* cells updated.
+- [ ] **T1004 — Cap what Vix reads from outside programs (rule 5).** No cap
+  on what is read from git, pipe filters, Prettier, container-engine runs and
+  the remote pickers, direnv and mise, `az`, Hunspell, the keyring helpers,
+  `devcontainer` and ssh scripts, nor on one line in the bottom dock or in
+  remote search. Acceptance: a cap on each, a test that a program printing
+  more is cut and says so, and the spec's *Size* cells updated.
 
 ## Run OMZ — lessons from Org Mode Zero (2026-12-11)
 
@@ -12935,7 +13008,7 @@ scratch each time they come up.
 
 Generated by `cargo run --example list_commands -p vix-tui -- --write` (T888) from the checkboxes in this file, subtasks included: `- [x]` ticked, `- [~]` partial (started, some of it done), `- [ ]` open. A test fails when this block is stale.
 
-**585 tasks: 525 ticked, 3 partial, 57 open.**
+**588 tasks: 530 ticked, 5 partial, 53 open.**
 
 | Heading | Ticked | Partial | Open | Partial and open tasks |
 |---|---:|---:|---:|---|
@@ -12975,11 +13048,11 @@ Generated by `cargo run --example list_commands -p vix-tui -- --write` (T888) fr
 | Run DOCS: bugs found while writing docs (T828) | 2 | 0 | 0 | — |
 | Run DEC: maintainer decisions (2026-12-04) | 0 | 0 | 10 | T944, T945, T946, T947, T948, T949, T950, T951, T952, T953 |
 | Run PQC: post-quantum key exchange (2026-12-04) | 1 | 0 | 2 | T955, T956 |
-| Run AUDIT: the 2026-11-25 and 2026-12-03 audits | 25 | 0 | 1 | T977 |
-| Run AUDIT-2: the 2026-12-07 audits | 5 | 0 | 4 | T990, T991, T992, T993 |
-| Run RX — lessons from Romacs (2026-12-09) | 0 | 0 | 8 | T994, T995, T996, T997, T998, T999, T1000, T1001 |
+| Run AUDIT: the 2026-11-25 and 2026-12-03 audits | 26 | 0 | 0 | — |
+| Run AUDIT-2: the 2026-12-07 audits | 7 | 0 | 2 | T992, T993 |
+| Run RX — lessons from Romacs (2026-12-09) | 2 | 2 | 7 | T994, T996, T997 (partial), T998, T999, T1001, T1002 (partial), T1003, T1004 |
 | Run OMZ — lessons from Org Mode Zero (2026-12-11) | 0 | 0 | 13 | T1007, T1008, T1009, T1010, T1011, T1012, T1013, T1014, T1015, T1016, T1017, T1018, T1019 |
-| **All** | 525 | 3 | 57 | |
+| **All** | 530 | 5 | 53 | |
 
 <!-- status:end -->
 

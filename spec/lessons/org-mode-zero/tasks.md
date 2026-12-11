@@ -2,8 +2,8 @@
 
 Source: [`index.md`](index.md), a read-only study of ezjones/org-mode-zero at
 `ce8c770`; strategy in [`plan.md`](plan.md). Ideas only: copy no Org Mode
-Zero code, test, golden file or Emacs Lisp (GPL-3.0-or-later). IDs continue
-after T1006 (Run UPD). The canonical queue is the repository-root
+Zero code, test, golden file or Emacs Lisp (GPL-3.0-or-later). IDs start at
+T1007 because T1002–T1006 are already taken. The canonical queue is the repository-root
 [`tasks.md`](../../../tasks.md); copy this run there when it is scheduled.
 
 Order: T1007, T1008, T1009 and T1013 first (parallel); then T1010, T1011,

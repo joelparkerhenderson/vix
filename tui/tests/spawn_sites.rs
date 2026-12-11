@@ -3,6 +3,11 @@
 //! capability feature or a Cargo feature that `--no-default-features` drops.
 //! A new spawn site fails this test until it is added with a reason, which is the
 //! moment to ask whether it belongs behind a feature.
+//!
+//! T997: every allowlisted file is also named by a row of the family table in
+//! `spec/external-programs/index.md`, which says how that program is found,
+//! what the user sees when it is missing, and how it is bounded; and every
+//! message key a row cites is in the catalog.
 
 use std::path::{Path, PathBuf};
 
@@ -12,6 +17,11 @@ const ALLOWED: &[(&str, &str, &str)] = &[
         "tui/src/app.rs",
         "shell/argv runner for tasks, git and jj",
         "`tasks` / `git` / `jj` features (runtime-filtered by `src/capability.rs`)",
+    ),
+    (
+        "tui/src/app/argv.rs",
+        "`spawn_argv`: the menus' git, jj and container-engine commands, run without a shell (T569), naming a program that is not installed (T1002)",
+        "`git` / `jj` / `oc` features (runtime-filtered by `src/capability.rs`)",
     ),
     (
         "tui/src/app/doc_links.rs",
@@ -275,4 +285,152 @@ fn every_allowlisted_file_still_spawns() {
             "{rel} no longer spawns; drop it from ALLOWED so the list stays honest"
         );
     }
+}
+
+/// The family table of `spec/external-programs/index.md`: for each row, the
+/// paths in its "Spawn sites" cell and the catalog keys in its "Missing" cell
+/// (T997). Rows are the `|` lines after the `## Families` heading.
+fn family_rows(spec: &str) -> Vec<(Vec<String>, Vec<String>)> {
+    let mut rows = Vec::new();
+    let mut in_families = false;
+    for line in spec.lines() {
+        if line.starts_with("## ") {
+            in_families = line == "## Families";
+            continue;
+        }
+        if !in_families || !line.starts_with('|') || line.starts_with("| ---") {
+            continue;
+        }
+        let cells: Vec<&str> = line.split('|').map(str::trim).collect();
+        // cells[0] is empty (before the first `|`); then Family, Spawn
+        // sites, Found, Missing, Time, Size, Tested.
+        let (Some(sites), Some(missing)) = (cells.get(2), cells.get(4)) else {
+            continue;
+        };
+        if *sites == "Spawn sites" {
+            continue;
+        }
+        let spans = |cell: &str| -> Vec<String> {
+            cell.split('`')
+                .skip(1)
+                .step_by(2)
+                .map(str::to_owned)
+                .collect()
+        };
+        let paths = spans(sites)
+            .into_iter()
+            .filter(|s| Path::new(s).extension().is_some_and(|x| x == "rs"))
+            .collect();
+        let keys = spans(missing)
+            .into_iter()
+            .filter(|s| {
+                s.split_once('.').is_some_and(|(ns, name)| {
+                    ["msg", "status", "ui", "doctor"].contains(&ns)
+                        && !name.is_empty()
+                        && name
+                            .chars()
+                            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_')
+                })
+            })
+            .collect();
+        rows.push((paths, keys));
+    }
+    rows
+}
+
+/// The top-level keys of every `crates/vix-i18n/locales/*.yml` file.
+fn catalog_keys(root: &Path) -> std::collections::BTreeSet<String> {
+    let mut keys = std::collections::BTreeSet::new();
+    for e in std::fs::read_dir(root.join("crates/vix-i18n/locales"))
+        .unwrap()
+        .flatten()
+    {
+        if e.path().extension().is_some_and(|x| x == "yml") {
+            let text = std::fs::read_to_string(e.path()).unwrap();
+            for line in text.lines() {
+                if let Some(key) = line.strip_suffix(':')
+                    && !key.starts_with([' ', '#', '_'])
+                {
+                    keys.insert(key.to_owned());
+                }
+            }
+        }
+    }
+    keys
+}
+
+#[test]
+fn every_spawn_site_has_a_row_in_the_external_programs_table() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .parent()
+        .unwrap_or_else(|| Path::new("."));
+    let spec = std::fs::read_to_string(root.join("spec/external-programs/index.md")).unwrap();
+    let rows = family_rows(&spec);
+    assert!(
+        rows.len() >= 10,
+        "the family table was not found: {} rows",
+        rows.len()
+    );
+    let named: Vec<&String> = rows.iter().flat_map(|(paths, _)| paths).collect();
+    let unnamed: Vec<&str> = ALLOWED
+        .iter()
+        .map(|(rel, _, _)| *rel)
+        .filter(|rel| !named.iter().any(|n| n.as_str() == *rel))
+        .collect();
+    assert!(
+        unnamed.is_empty(),
+        "spawn site(s) {unnamed:?} have no row in spec/external-programs/index.md: add the \
+         program's family there (how it is found, its missing-program message, its time \
+         and size bounds, its test), or name the file in an existing row"
+    );
+    let keys = catalog_keys(root);
+    let missing: Vec<&String> = rows
+        .iter()
+        .flat_map(|(_, k)| k)
+        .filter(|k| !keys.contains(k.as_str()))
+        .collect();
+    assert!(
+        missing.is_empty(),
+        "spec/external-programs/index.md cites message key(s) {missing:?} that are not in \
+         crates/vix-i18n/locales/"
+    );
+    assert!(
+        rows.iter().map(|(_, k)| k.len()).sum::<usize>() >= 10,
+        "the Missing column yielded almost no keys; has its position changed?"
+    );
+}
+
+/// The parser above on a planted table: a row's paths and keys are read, a
+/// path or key in another column is not, and a table under another heading is
+/// ignored.
+#[test]
+fn the_family_table_parser_reads_sites_and_missing_keys_only() {
+    let spec = "\
+## Other
+
+| Family | Spawn sites | Found | Missing |
+| a | `x/ignored.rs` | f | `msg.ignored` |
+
+## Families
+
+| Family | Spawn sites | Found | Missing | Time |
+| ------ | ----------- | ----- | ------- | ---- |
+| git | `a/lib.rs`, `b/main.rs` and `notes.md` | `c/found.rs` | `msg.git_x`; doctor: `doctor.y_1`; not a key: `git`, `Msg.Upper` | `status.in_time` |
+| none | none | none | None | None |
+
+## After
+
+| z | `z/after.rs` | z | `msg.after` |
+";
+    let rows = family_rows(spec);
+    assert_eq!(
+        rows,
+        vec![
+            (
+                vec!["a/lib.rs".to_owned(), "b/main.rs".to_owned()],
+                vec!["msg.git_x".to_owned(), "doctor.y_1".to_owned()]
+            ),
+            (vec![], vec![]),
+        ]
+    );
 }

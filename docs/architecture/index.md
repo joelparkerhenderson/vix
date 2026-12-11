@@ -106,7 +106,6 @@ flowchart TD
     core --> input
     fileops --> encoding
     theme --> theme_model
-    menu --> keymap_model
     menu --> i18n
     palette --> i18n
 ```

@@ -17,19 +17,28 @@ cargo fmt --all --check                                  # spec/rust-cargo-fmt
 cargo build --workspace --all-targets
 cargo clippy --workspace --all-targets -- -D warnings    # spec/rust-clippy-pedantic
 cargo test --workspace
-# T505: the headless examples must keep running, not just compiling
-cargo run --example list_commands && cargo run --example headless_edit \
-  && cargo run --example render_frame -- <file> && cargo run --example textops_pipeline -- <file> \
-  && cargo run --example query_search -- <dir> <pattern>
-# T828: the library-API examples, each asserting its own output (list in tui/examples/index.md)
-for e in scratch_undo action_catalog keymap_lookup syntax_highlight edit_plan_apply \
-  dependency_scan idle_frames theme_catalog structural_replace snippet_library \
-  editorconfig_resolve textops_transforms i18n_lookup; do cargo run --example "$e"; done
+# T505: the headless examples must keep running, not just compiling; T828: the
+# library-API examples each assert their own output (tui/examples/index.md).
+# T990: one build of all of them, then each executable in order.
+scripts/run-examples
 cargo doc --workspace --no-deps                          # RUSTDOCFLAGS=-D warnings
 cargo run --example list_commands -- --write && git diff --exit-code -- docs/reference/  # T305: generated reference current?
 cargo run --example generate_man && git diff --exit-code -- tui/man/          # T307: man page current?
 python3 scripts/check-docs                               # documentation integrity
 ```
+
+**The examples build once (T990).** `scripts/run-examples` holds the one list
+of example runs (`--list` prints it) for `scripts/check` and `scripts/ci
+examples`. It builds every example with one `cargo build`, reads each
+executable's path from cargo's JSON messages and runs them from the repository
+root in order, stopping at the first failure; a `cargo run --example` per run
+paid a cargo start-up and a workspace freshness check 20 times. Measured on
+an Apple silicon Mac, debug profile: 21 s to 13 s with nothing to rebuild, 37 s
+to 26 s after a change to `vix-tui`. With `CARGO_BUILD_TARGET` or a
+`CARGO_TARGET_<TRIPLE>_RUNNER` set it falls back to `cargo run` for each run,
+which applies the runner. `scripts/test-run-examples` tests it with a stub
+`cargo`. The macOS and Windows job in `ci.yml` keeps its own shorter list
+(no chaos monkey).
 
 `scripts/check` also takes `--tier fast|push|full` (T760, see
 [`spec/local-ci`](../local-ci/index.md)); the forges and a landing always mean
@@ -246,7 +255,7 @@ does and exists on GitHub only; GitLab and Codeberg can call the same job.
   `test-secret-scan-history`, `test-identifier-scan`, `test-ci`, `test-check-linux`,
   `test-check-alpine`, `test-build-linux-packages`,
   `test-build-package-repos`, `test-release-local`, `test-verify-release`,
-  `test-desktop-apps`, `test-clean-room`, `test-check-groups`, `test-check-gui`, `test-publish`,
+  `test-desktop-apps`, `test-clean-room`, `test-check-groups`, `test-check-gui`, `test-run-examples`, `test-smell-ratchet`, `test-notes`, `test-publish`,
   `test-flaky-hunt`, `test-test-impact`, `test-bench-editors`,
   `test-bench-compare`, `test-bench-budgets`, `test-network-capture`; the
   bench ones run the benchmark harnesses on fixture programs and the budget
@@ -497,8 +506,11 @@ replaces a file with a directory, deletes a directory; each write with a new mod
 time), then calls `App::check_file_changes` so clean buffers reload and dirty ones warn at
 once. The churn has its own generator, so a seed's input stream is the same with or without
 it. It also asserts, after every event, that the cursor, selections and extra
-carets lie inside the text. A failure prints the seed, Vix's own stack frames and the
-last events; `--seed N --iterations 1` replays it. It is not in the per-push gate;
+carets lie inside the text. A failure prints the seed, Vix's own stack frames, the
+last events and the command that replays it (`--seed N --iterations 1`, the same
+`--events` and the pass's flag). `--slow MS` prints each event that took MS
+milliseconds or more with its input and draw times, which finds the cause of a
+watchdog timeout that is slowness and not a hang (T977). It is not in the per-push gate;
 `scripts/check` (and `scripts/ci examples`) runs only a three-iteration fixed-seed smoke, and
 a two-iteration one with `--churn 1`, so the driver cannot rot.
 

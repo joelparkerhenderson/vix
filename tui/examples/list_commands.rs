@@ -25,6 +25,8 @@
 //!
 //! Run with: `cargo run --example list_commands`            (print, as before)
 //!       or: `cargo run --example list_commands -- --write` (regenerate docs/reference/)
+//!       or: `cargo run --example list_commands -- --smells [ROOT]` (T995: the
+//!           code-smell table `scripts/smell-ratchet` compares)
 //!
 //! CI (T305): regenerate with `--write`, then `git diff --exit-code` — a
 //! non-empty diff means a generated page drifted from its source.
@@ -67,7 +69,15 @@ fn main() {
     // (`git diff --exit-code` against a regenerated copy) depends on it.
     vix_i18n::set_locale("en");
 
-    if std::env::args().any(|a| a == "--write") {
+    let args: Vec<String> = std::env::args().collect();
+    if let Some(i) = args.iter().position(|a| a == "--smells") {
+        // T995: the table scripts/smell-ratchet compares, for the tree at
+        // the next argument (this checkout when there is none).
+        let root = args
+            .get(i.saturating_add(1))
+            .map_or_else(workspace_root, PathBuf::from);
+        print!("{}", quality_metrics::smells_tsv(&root));
+    } else if args.iter().any(|a| a == "--write") {
         write_reference_docs(&workspace_root());
     } else {
         print_commands();
