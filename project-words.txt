@@ -23,6 +23,7 @@ mimalloc
 serde
 jiff
 toml
+tomllib
 rustfmt
 musl
 axodotdev
