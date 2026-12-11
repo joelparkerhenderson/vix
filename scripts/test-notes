@@ -1,0 +1,161 @@
+#!/bin/sh
+# Tests for scripts/notes (T1000).
+#
+#     scripts/test-notes
+#
+# A scratch repository with two crates, a GUI, a gate script and specs; no
+# cargo and no network.
+set -u
+
+src=$(cd "$(dirname "$0")" && pwd)
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+export HOME="$work/home"
+mkdir -p "$HOME"
+unset GIT_DIR GIT_WORK_TREE
+
+fails=0
+checks=0
+ok() {
+	checks=$((checks + 1))
+	echo "  ok   $1"
+}
+bad() {
+	checks=$((checks + 1))
+	fails=$((fails + 1))
+	echo "  FAIL $1"
+	sed 's/^/       /' "$work/out"
+}
+
+repo="$work/repo"
+mkdir -p "$repo/scripts" "$repo/crates/vix-a/src" "$repo/crates/vix-a/spec/deep" "$repo/crates/vix-a/tests" \
+	"$repo/crates/vix-b/src" "$repo/crates/vix-b/spec" "$repo/gui/vix-g/src" "$repo/gui/spec" \
+	"$repo/spec/local-ci" "$repo/spec/ci" "$repo/spec/test" "$repo/docs"
+cp "$src/notes" "$src/test-impact" "$repo/scripts/"
+cd "$repo" || exit 2
+for c in crates/vix-a crates/vix-b gui/vix-g; do printf '[package]\nname = "%s"\n' "${c##*/}" >"$c/Cargo.toml"; done
+echo 'fn a() {}' >crates/vix-a/src/lib.rs
+echo 'fn t() {}' >crates/vix-a/tests/it.rs
+echo 'fn b() {}' >crates/vix-b/src/lib.rs
+echo 'fn g() {}' >gui/vix-g/src/main.rs
+echo '# doc' >docs/guide.md
+cat >crates/vix-a/spec/index.md <<'E'
+# vix-a
+
+## Behavior
+
+Not printed.
+
+## Traps
+
+- The A trap (T1).
+
+## Tests on every OS
+
+The A tests.
+
+## After
+
+Not printed either.
+E
+cp crates/vix-a/spec/index.md crates/vix-a/spec/README.md
+cat >crates/vix-a/spec/deep/index.md <<'E'
+# deep
+
+```text
+## Traps
+- a fenced line, not a section
+```
+
+## Traps
+
+- The deep trap (T2).
+E
+printf '# vix-b\n\n## Behavior\n\nNothing to print.\n' >crates/vix-b/spec/index.md
+printf '# gui\n\n## Traps\n\n- The GUI trap (T3).\n' >gui/spec/index.md
+printf '# local ci\n\n## Traps\n\n- The gate trap (T4).\n' >spec/local-ci/index.md
+printf '# ci\n\n## Testing\n\nThe CI tests.\n' >spec/ci/index.md
+printf '# test\n\n## Traps\n\n- The test trap (T5).\n' >spec/test/index.md
+git init -q -b main
+git config user.email t@example.com
+git config user.name Tester
+git config commit.gpgsign false
+git add -A
+git commit -q -m base
+git checkout -q -b topic
+
+# notes WANT-STATUS NAME [ARGS...]
+notes() {
+	want=$1
+	name=$2
+	shift 2
+	python3 scripts/notes "$@" >"$work/out" 2>&1
+	got=$?
+	if [ "$got" = "$want" ]; then ok "$name (exit $got)"; else bad "$name (exit $got, want $want)"; fi
+}
+has() { if grep -q -- "$2" "$work/out"; then ok "$1"; else bad "$1"; fi; }
+hasnt() { if grep -q -- "$2" "$work/out"; then bad "$1"; else ok "$1"; fi; }
+
+echo "== nothing changed"
+notes 0 "an unchanged branch"
+has "says there is nothing" "no Traps or Tests section in the specs that own files changed since the merge base with main"
+
+echo "== a changed crate file"
+echo 'fn a2() {}' >>crates/vix-a/src/lib.rs
+notes 0 "an unstaged change"
+has "names the owning spec and the file" "^== crates/vix-a/spec/index.md (crates/vix-a/src/lib.rs)$"
+has "prints its traps" "The A trap (T1)"
+has "and its tests section" "The A tests"
+hasnt "but no other section" "Not printed"
+has "a sub-spec page too" "^== crates/vix-a/spec/deep/index.md"
+has "with its trap" "The deep trap (T2)"
+hasnt "a fenced heading is not a section" "a fenced line"
+hasnt "the README twin is not printed twice" "spec/README.md"
+hasnt "nor another crate's spec" "vix-b"
+hasnt "nor the gate's" "The gate trap"
+git commit -q -am change
+notes 0 "the same once committed"
+has "still printed" "The A trap (T1)"
+
+echo "== other owners"
+echo 'fn t2() {}' >crates/vix-a/tests/new.rs
+notes 0 "an untracked test file"
+has "adds the testing spec" "The test trap (T5)"
+has "and counts both files" "(crates/vix-a/src/lib.rs, +1 more)"
+notes 0 "a GUI file by path" gui/vix-g/src/main.rs
+has "is owned by the shared GUI spec" "The GUI trap (T3)"
+hasnt "and nothing else" "The A trap"
+notes 0 "a gate script by path" scripts/notes
+has "is owned by local-ci" "The gate trap (T4)"
+has "and ci" "The CI tests"
+notes 0 "a gate self-test by path" scripts/test-x
+has "is a test as well" "The test trap (T5)"
+notes 0 "a crate with no such section" crates/vix-b/src/lib.rs
+has "says so" "no Traps or Tests section in the specs that own the paths given"
+notes 0 "a file no spec owns" docs/guide.md
+has "says so" "no Traps or Tests section"
+(cd crates/vix-a && python3 ../../scripts/notes src/lib.rs >"$work/out" 2>&1)
+has "a path is taken from the current directory" "The A trap (T1)"
+
+echo "== every trap"
+notes 0 "--all" --all
+for t in T1 T2 T3 T4 T5; do has "has $t" "($t)"; done
+hasnt "and no Tests sections" "The A tests"
+
+echo "== arguments"
+notes 0 "--base REV" --base HEAD
+has "compares with it" "The test trap (T5)"
+hasnt "so the committed change is not listed" "crates/vix-a/src/lib.rs"
+[ -e scripts/__pycache__ ] && bad "no bytecode cache is left behind" || ok "no bytecode cache is left behind"
+notes 2 "an unknown option" --nope
+has "prints the usage" "usage: scripts/notes"
+notes 0 "--help" --help
+has "prints the description" "Traps and tests of the specs"
+
+echo
+if [ "$fails" = 0 ]; then
+	echo "test-notes: all $checks checks passed"
+else
+	echo "test-notes: $fails of $checks failed"
+	exit 1
+fi
