@@ -12725,7 +12725,10 @@ the maintainer.
   T995 ratchet holds. A task or command line that ends with exit 127
   (POSIX shell) or 9009 (`cmd.exe`) says a program it runs is not installed
   (`msg.command_not_found_exit`, `tui/src/app/shell.rs`, with the shell
-  helpers moved out of `app.rs`). Left: the rest of the list.)
+  helpers moved out of `app.rs`). Opening a remote workspace whose `ssh`,
+  container engine, `kubectl` or `wsl.exe` is not on `PATH` names it
+  (`msg.remote_program_missing`, `RemoteTarget::local_program`). Left: the
+  rest of the list.)
 - [ ] **T1003 — A deadline or a stop for every outside program (rule 4).**
   No deadline and no stop today: the git runners, language-server and
   debug-adapter requests, ACP requests and terminals, container-engine runs

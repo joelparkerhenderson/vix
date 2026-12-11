@@ -134,7 +134,16 @@ fn resolve_connected(
         |e: std::io::Error| t!("msg.remote_connect_failed", host = host, error = e).to_string();
     let remote_path = PathBuf::from(target.path());
     let options = ConnectOptions::default().with_agent(AgentMode::from_setting(remote_agent));
-    let (auth, agent) = open(target, &options).map_err(failed)?;
+    // T1002: the program that reaches the target, named when it is missing.
+    let program = target.local_program();
+    let (auth, agent) = open(target, &options).map_err(|e| {
+        if e.kind() == std::io::ErrorKind::NotFound && vix_fileops::which_on_path(program).is_none()
+        {
+            t!("msg.remote_program_missing", host = host, program = program).to_string()
+        } else {
+            failed(e)
+        }
+    })?;
     let path = auth.canonicalize(&remote_path).map_err(failed)?;
     let (root, file) = if auth.is_dir(&path) {
         (path, None)
@@ -304,6 +313,34 @@ mod tests {
         })
         .unwrap_err();
         assert!(err.contains("box"), "{err}");
+
+        // T1002: a NotFound from connecting names the program when it is not
+        // on PATH, and stays the plain failure when it is (the remote side
+        // then lacked something).
+        let missing = RemoteTarget::parse("nerdctl://vix-t1002-ctr/srv").unwrap();
+        let err = resolve_connected(&missing, "off", |_, _| {
+            Err(std::io::Error::from(std::io::ErrorKind::NotFound))
+        })
+        .unwrap_err();
+        if vix_fileops::which_on_path("nerdctl").is_none() {
+            assert_eq!(
+                err,
+                t!(
+                    "msg.remote_program_missing",
+                    host = missing.host(),
+                    program = "nerdctl"
+                )
+                .to_string()
+            );
+        }
+        let present = RemoteTarget::parse(&format!("ssh://box{}", dir.display())).unwrap();
+        if vix_fileops::which_on_path("ssh").is_some() {
+            let err = resolve_connected(&present, "off", |_, _| {
+                Err(std::io::Error::from(std::io::ErrorKind::NotFound))
+            })
+            .unwrap_err();
+            assert!(!err.contains(" PATH"), "ssh is installed: {err}");
+        }
 
         let mut files = vec![PathBuf::from("ssh://box/srv/app.rs")];
         let (rewritten, note) = connect_cli_with(&mut files, "off", |_, _| {
