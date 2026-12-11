@@ -6,6 +6,7 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+- Changed: on Linux and macOS, opening a terminal when the shell in `SHELL` (or `/bin/sh`) does not exist now says which shell is missing and opens no empty tab (T1002, in part).
 - Changed: opening a remote workspace when `ssh`, the container engine, `kubectl` or `wsl.exe` is not installed now says which program is missing, instead of "Could not open …: No such file or directory" (T1002, in part). `vix-authority` gains `RemoteTarget::local_program`.
 - Changed: a task or command line that fails because a program it runs is not installed (the shell's exit code 127, or 9009 on Windows) now says so in its message, instead of only "exit 127" (T1002, in part).
 - Changed: when a menu command needs a program that is not installed (jj, git, or a container engine), the message names it and says where to get it, instead of "Command failed: No such file or directory" (T1002, in part). [Outside programs](spec/external-programs/index.md).

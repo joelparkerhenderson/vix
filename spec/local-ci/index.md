@@ -743,9 +743,11 @@ workflow itself adds little.
 ## Traps
 
 - One `CARGO_TARGET_DIR` per checkout path, never moved or shared. Cargo
-  reused artifacts built from another worktree, with that path compiled in
-  (`env!("CARGO_MANIFEST_DIR")`): `vix-acp`'s `fake_agent` tests waited 10 s
-  for a script in a removed worktree and said only "timed out" (landing T991).
+  reuses artifacts built in another worktree with that path compiled in
+  (`env!("CARGO_MANIFEST_DIR")`), so tests look for a removed worktree's
+  files: `vix-acp`'s `fake_agent` timed out, `vix-editor`'s PDF tests found
+  no fixture. `cargo clean -p` one crate is not enough; delete the whole
+  directory (landing T991, again 155ab4fc).
 - The gate needs `python3` 3.11 or newer first on `PATH`. macOS's
   `/usr/bin/python3` is 3.9, has no `tomllib`, and fails
   `scripts/test-build-linux-packages` 44 times over (landing T991).

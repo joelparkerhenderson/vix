@@ -73,6 +73,12 @@ impl App {
         // untrusted remote workspace (T714) gets a shell in the remote home
         // directory, so nothing the workspace defines (a `cd` hook, an
         // `.envrc`) runs by itself.
+        // T1002: a local shell that is not there is named, rather than left
+        // to fail inside the PTY with a generic error or an empty tab.
+        if let Some(text) = missing_local_shell(&shell) {
+            self.messages.error(text);
+            return;
+        }
         let untrusted = self.remote_untrusted();
         let cwd = (!untrusted).then_some(self.root.as_path());
         let scrollback = self.settings.terminal_scrollback;
@@ -460,8 +466,59 @@ fn open_terminal(
     Terminal::open_command(spec.program(), &args, &dir, rows, cols, scrollback)
 }
 
+/// The message for a terminal whose `shell` cannot start on this machine
+/// (T1002, rule 3 of `spec/external-programs`), or `None` when the shell is
+/// there or runs elsewhere (a remote workspace's own shell is the remote
+/// side's to report).
+fn missing_local_shell(shell: &str) -> Option<String> {
+    // On Windows, SHELL can be a POSIX path of an MSYS shell (Git Bash),
+    // which is not a Windows path, so only Unix is checked.
+    if cfg!(not(unix)) || !crate::authority::current().is_local() {
+        return None;
+    }
+    let path = std::path::Path::new(shell);
+    let found = if path.components().count() > 1 {
+        path.is_file()
+    } else {
+        vix_fileops::which_on_path(shell).is_some()
+    };
+    (!found).then(|| t!("msg.terminal_shell_missing", shell = shell).to_string())
+}
+
 #[cfg(test)]
 mod tests;
+
+#[cfg(all(test, unix))]
+mod shell_missing_tests {
+    use super::missing_local_shell;
+    use crate::app::cov4::{app_at, temp};
+
+    /// T1002: a shell that is not on this machine is named, and no terminal
+    /// tab is opened for it; one that is there opens no message.
+    #[test]
+    fn a_missing_shell_is_named_and_opens_no_terminal() {
+        let dir = temp("t1002-shell");
+        let mut app = app_at(&dir);
+        app.terminal_shell = Some("vix-no-such-shell-t1002".into());
+        let before = app.terminals.len();
+        app.open_new_terminal();
+        assert_eq!(app.terminals.len(), before, "no tab for a missing shell");
+        let want = missing_local_shell("vix-no-such-shell-t1002").unwrap();
+        assert!(want.contains("vix-no-such-shell-t1002"), "{want}");
+        let texts: Vec<&str> = app.messages.items.iter().map(|m| m.text.as_str()).collect();
+        assert!(texts.contains(&want.as_str()), "{texts:?}");
+
+        let gone = dir.join("no-such-dir").join("sh");
+        assert!(missing_local_shell(&gone.to_string_lossy()).is_some());
+        let exe = std::env::current_exe().unwrap();
+        assert_eq!(
+            missing_local_shell(&exe.to_string_lossy()),
+            None,
+            "a path that exists"
+        );
+        assert_eq!(missing_local_shell("sh"), None, "a name on PATH");
+    }
+}
 
 #[cfg(test)]
 mod k4_terminal_tests {
