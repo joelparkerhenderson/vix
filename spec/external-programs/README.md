@@ -60,7 +60,7 @@ the program missing. "None" means none was found in the code on 2026-12-11.
 | Jupyter kernels | `crates/vix-jupyter/src/kernel.rs`, `crates/vix-jupyter/src/worker.rs` | The kernelspec's `argv[0]` on `PATH` | `msg.jupyter_start_failed`, `msg.jupyter_kernel_died` | 30 s to start, 2 s to shut down; `jupyter.interrupt`, `jupyter.restart` | 64 frames, 64 MiB | `a_missing_kernel_program_is_reported_not_run` (counts the message, not its text) |
 | Matrix helper | `crates/vix-matrix-protocol/src/net.rs` | `im.matrix_helper`, then `vix-matrix` beside `vix`, then `PATH` | `msg.im_matrix_error_helper_missing`, `msg.im_matrix_error_helper_exited` | No request deadline; 3 s to close | 1 MiB line; longer ones skipped | `a_missing_helper_says_so_and_the_link_ends` (counts lines) |
 | Opening a link | `tui/src/app/doc_links.rs` | `open` (macOS), `rundll32 url.dll` (Windows), else `xdg-open` | `status.link_open_failed` | Not waited for | Output dropped | The argv only |
-| Integrated terminal | `crates/vix-terminal/src/lib.rs` | `$SHELL`, else `/bin/sh` (`cmd.exe` on Windows); `ssh -t` for a remote workspace | Generic `msg.command_failed` | Interactive; closing the tab ends it | 50,000 lines of scrollback | None |
+| Integrated terminal | `crates/vix-terminal/src/lib.rs` | `$SHELL`, else `/bin/sh` (`cmd.exe` on Windows); `ssh -t` for a remote workspace | Unix, local: `msg.terminal_shell_missing` before the PTY is opened; otherwise generic `msg.command_failed` | Interactive; closing the tab ends it | 50,000 lines of scrollback | None |
 | Dev containers | `tui/src/app/oc/workspace.rs` (through `vix-oci`) | `devcontainer` on `PATH`; on an ssh host, checked with `can_run` | `msg.devcontainer_cli_missing`, `msg.devcontainer_cli_missing_host`, `msg.devcontainer_engine_missing_host` | None; Esc only at the question before it starts | None; the message is cut to 300 characters | `building_the_dev_container_reports_every_kind_of_failure` |
 | Plumbing (starts no program of its own) | `crates/vix-authority/src/lib.rs`, `crates/vix-authority/src/process.rs`, `crates/vix-authority/src/local.rs`, `crates/vix-authority/src/fake.rs`, `crates/vix-authority/src/ssh/transport.rs` | The caller's | The caller's | The caller's | The caller's | Not applicable |
 | Tests and harnesses (never in a built `vix`) | `crates/vix-lsp/src/rig_tests.rs`, `gui/vix-egui/src/qualification.rs` | Not applicable | Not applicable | Not applicable | Not applicable | Not applicable |
@@ -69,8 +69,7 @@ the program missing. "None" means none was found in the code on 2026-12-11.
 
 The table's "None" cells are the work left, each a task:
 
-- **Silent or generic when the program is missing** (rule 3), T1002: the integrated terminal, remote
-  search, direnv and mise, Hunspell, the database keyring, an ACP terminal
+- **Silent or generic when the program is missing** (rule 3), T1002: remote search, direnv and mise, Hunspell, the database keyring, an ACP terminal
   command, and a configured language server (named only in the status panel).
 - **No deadline and no way to stop it** (rule 4), T1003: the git runners,
   language-server and debug-adapter requests, ACP requests and terminals,
