@@ -497,8 +497,11 @@ replaces a file with a directory, deletes a directory; each write with a new mod
 time), then calls `App::check_file_changes` so clean buffers reload and dirty ones warn at
 once. The churn has its own generator, so a seed's input stream is the same with or without
 it. It also asserts, after every event, that the cursor, selections and extra
-carets lie inside the text. A failure prints the seed, Vix's own stack frames and the
-last events; `--seed N --iterations 1` replays it. It is not in the per-push gate;
+carets lie inside the text. A failure prints the seed, Vix's own stack frames, the
+last events and the command that replays it (`--seed N --iterations 1`, the same
+`--events` and the pass's flag). `--slow MS` prints each event that took MS
+milliseconds or more with its input and draw times, which finds the cause of a
+watchdog timeout that is slowness and not a hang (T977). It is not in the per-push gate;
 `scripts/check` (and `scripts/ci examples`) runs only a three-iteration fixed-seed smoke, and
 a two-iteration one with `--churn 1`, so the driver cannot rot.
 
