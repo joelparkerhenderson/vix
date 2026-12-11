@@ -6,6 +6,7 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+- Changed: the `ai_api_key_command` (and `secret-tool` on Linux) is stopped after 120 seconds and at most 64 KiB of its output is read, so a key helper that hangs no longer hangs an AI request (T1003, T1004, in part).
 - Changed: the `hunspell -D` probe that finds dictionary folders is stopped after 5 seconds and reads at most 64 KiB, so a broken `hunspell` can no longer hang spell checking's start (T1003, T1004, in part).
 - Changed: the Azure CLI call behind `{{$aadToken}}` is stopped after 60 seconds, and more than 64 KiB of output is refused; before, a hung `az` froze Vix with no limit (T1003, T1004, in part).
 - Changed: Prettier output larger than twice the file (and over 64 MiB) is refused instead of read whole into memory, and only the first 64 KiB of its error text is kept (T1004, in part). `vix-format-tool` gains `PrettierError::TooMuchOutput`.
