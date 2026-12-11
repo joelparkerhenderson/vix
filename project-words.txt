@@ -1125,3 +1125,12 @@ reroot
 # spec/lessons/romacs (Romacs research, T994–T1001)
 romacs
 Romacs
+# Org Mode Zero lessons (spec/lessons/org-mode-zero)
+ezjones
+Typst
+pandoc
+logdone
+nologrepeat
+Sched
+showall
+showeverything
