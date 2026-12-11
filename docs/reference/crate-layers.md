@@ -111,7 +111,7 @@ enforced by `tui/tests/crate_layering.rs`.
 | `vix-jupyter` | 1 | `vix-jupyter-core` | 1 |
 | `vix-large-file` | 1 | `vix-input` | 1 |
 | `vix-media-type` | 1 | `vix-list-state` | 1 |
-| `vix-menu` | 1 | `vix-i18n`, `vix-keymap-model`, `vix-locale-model`, `vix-time-zone-model` | 1 |
+| `vix-menu` | 1 | `vix-i18n`, `vix-locale-model`, `vix-time-zone-model` | 1 |
 | `vix-modal` | 1 | `vix-textops` | 1 |
 | `vix-oci` | 1 | `vix-civil-date` | 2 |
 | `vix-org` | 1 | `vix-civil-date` | 3 |
@@ -168,7 +168,7 @@ enforced by `tui/tests/crate_layering.rs`.
 | `vix-keybinding-editor-panel` | 0 | none | 1 |
 | `vix-keybindings` | 0 | none | 1 |
 | `vix-keyboard-shortcut-panel` | 0 | none | 1 |
-| `vix-keymap-model` | 0 | none | 2 |
+| `vix-keymap-model` | 0 | none | 1 |
 | `vix-list-state` | 0 | none | 29 |
 | `vix-locale-model` | 0 | none | 2 |
 | `vix-lorem` | 0 | none | 1 |

@@ -12572,7 +12572,6 @@ dependencies = [
  "ropey 1.6.1",
  "rust-embed",
  "serde",
- "serde_json",
  "streaming-iterator",
  "tree-sitter",
  "tree-sitter-json",
@@ -12968,7 +12967,6 @@ version = "3.2.0"
 dependencies = [
  "rust-i18n",
  "vix-i18n",
- "vix-keymap-model",
  "vix-locale-model",
  "vix-time-zone-model",
 ]
