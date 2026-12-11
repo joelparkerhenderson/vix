@@ -44,6 +44,15 @@
     { title: 'Containers and more', text: 'an OC menu for Docker, Podman and nerdctl, an MCP server mode, and a switch that turns AI off.' }
   ];
 
+  // On main since the latest release, from CHANGELOG.md's [Unreleased]
+  // section; labelled as not released (index.md, "Audience and content").
+  // Empty this list when a release ships them.
+  const notReleased = [
+    { title: 'Missing tools named', text: 'when git, jj, ssh, a container engine, your shell or a language server you configured is not installed, the message says which one and, for the menus’ tools, where to get it.' },
+    { title: 'Find and replace', text: 'Query Replace no longer loops on empty matches such as $, Replace All leaves a file with nothing to replace unmodified, and Replace in Files finds matches added on disk to an open file.' },
+    { title: 'Long Markdown paragraphs', text: 'a file that is one paragraph of thousands of lines redraws in milliseconds after each key, not hundreds.' }
+  ];
+
   // Their copy is in the message catalog (who.N.heading / who.N.text).
   const audiences = [1, 2, 3, 4] as const;
 
@@ -168,7 +177,7 @@
 
 <section class="section" aria-labelledby="new-heading">
   <header class="section-heading">
-    <h2 id="new-heading">What's new in the latest release</h2>
+    <h2 id="new-heading">New in 2.0</h2>
   </header>
   <div class="prose centered">
     <ul>
@@ -181,6 +190,18 @@
       <a href="/whats-new/">What’s new in 2.0</a>, or
       <a href="/features/#new">the complete list</a>.
     </p>
+    {#if notReleased.length > 0}
+      <h3 id="not-released-heading">On main, not released yet</h3>
+      <ul aria-labelledby="not-released-heading">
+        {#each notReleased as item (item.title)}
+          <li><strong>{item.title}</strong> — {item.text}</li>
+        {/each}
+      </ul>
+      <p class="small-print">
+        These are in the main branch and will ship in the next release; 3.2.0 does not have them.
+        The <a href="https://github.com/vixide/vix/blob/main/CHANGELOG.md">changelog</a> lists every change.
+      </p>
+    {/if}
   </div>
 </section>
 
