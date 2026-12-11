@@ -19,6 +19,11 @@ const ALLOWED: &[(&str, &str, &str)] = &[
         "`tasks` / `git` / `jj` features (runtime-filtered by `src/capability.rs`)",
     ),
     (
+        "tui/src/app/argv.rs",
+        "`spawn_argv`: the menus' git, jj and container-engine commands, run without a shell (T569), naming a program that is not installed (T1002)",
+        "`git` / `jj` / `oc` features (runtime-filtered by `src/capability.rs`)",
+    ),
+    (
         "tui/src/app/doc_links.rs",
         "`open`/`xdg-open` for an LSP document link to a web or mail URL (T621; argv only, no shell)",
         "`tasks` feature (without it external links report that they could not be opened)",
