@@ -3907,6 +3907,22 @@ msg.remote_bad_name:
   zh: "无效的远程路径 %{name}：%{error}"
   ja: "使用できないリモートパス %{name}: %{error}"
 
+msg.remote_program_missing:
+  en: "Could not open %{host}: %{program} is not installed, or not on PATH."
+  es: "No se pudo abrir %{host}: %{program} no está instalado o no está en el PATH."
+  fr: "Impossible d’ouvrir %{host} : %{program} n’est pas installé ou n’est pas dans le PATH."
+  de: "%{host} konnte nicht geöffnet werden: %{program} ist nicht installiert oder nicht im PATH."
+  cy: "Methu agor %{host}: nid yw %{program} wedi’i osod, neu nid yw ar y PATH."
+  ga: "Níorbh fhéidir %{host} a oscailt: níl %{program} suiteáilte, nó níl sé ar an PATH."
+  gd: "Cha b’ urrainn dhuinn %{host} fhosgladh: chan eil %{program} air a stàladh, no chan eil e air a’ PATH."
+  pl: "Nie można otworzyć %{host}: %{program} nie jest zainstalowany lub nie ma go w PATH."
+  pt: "Não foi possível abrir %{host}: %{program} não está instalado ou não está no PATH."
+  ru: "Не удалось открыть %{host}: %{program} не установлен или отсутствует в PATH."
+  ar: "تعذّر فتح %{host}: %{program} غير مثبت أو غير موجود في PATH."
+  hi: "%{host} नहीं खोला जा सका: %{program} इंस्टॉल नहीं है या PATH में नहीं है।"
+  bn: "%{host} খোলা যায়নি: %{program} ইনস্টল করা নেই বা PATH-এ নেই।"
+  zh: "无法打开 %{host}：未安装 %{program}，或它不在 PATH 中。"
+  ja: "%{host} を開けませんでした: %{program} がインストールされていないか、PATH にありません。"
 msg.remote_connect_failed:
   en: "Could not open %{host}: %{error}"
   es: "No se pudo abrir %{host}: %{error}"

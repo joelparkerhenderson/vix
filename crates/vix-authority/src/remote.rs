@@ -114,6 +114,25 @@ impl RemoteTarget {
         }
     }
 
+    /// The program on this machine that reaches the target: `ssh` for a
+    /// host or a container on a host, else the container engine, `kubectl`
+    /// or `wsl.exe` (T1002: named when it is not installed).
+    ///
+    /// # Examples
+    /// ```
+    /// use vix_authority::remote::RemoteTarget;
+    /// assert_eq!(RemoteTarget::parse("ssh://box/srv").unwrap().local_program(), "ssh");
+    /// assert_eq!(RemoteTarget::parse("docker://web/srv").unwrap().local_program(), "docker");
+    /// assert_eq!(RemoteTarget::parse("ssh+podman://box/dev/srv").unwrap().local_program(), "ssh");
+    /// ```
+    #[must_use]
+    pub fn local_program(&self) -> &'static str {
+        match self {
+            Self::Ssh(_) | Self::SshContainer(_) => "ssh",
+            Self::Container(t) => t.kind.program(),
+        }
+    }
+
     /// The SSH host's label (`user@host:port`) for a name reached over
     /// `ssh` (`ssh://`, `ssh+docker://`), else `None`.
     #[must_use]
