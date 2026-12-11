@@ -81,7 +81,7 @@ says how to run it.
 Put it in `tui/examples/` with a `//!` doc comment that names the API and
 says `Run with:`. If it needs no terminal, network, external tool or
 timing, make it check its own output with `assert!`, add it to the
-"run headless examples (T505)" step of `scripts/check`, `job_examples` in
-`scripts/ci` and the same step of `.github/workflows/ci.yml`, and list it
-here. Files it writes go in a folder under
+list in `scripts/run-examples` (which the "run headless examples (T505)"
+step of `scripts/check` and `job_examples` in `scripts/ci` both run) and to
+the same step of `.github/workflows/ci.yml`, and list it here. Files it writes go in a folder under
 `vix_fileops::user_dirs::temp_dir()`, never the user's config folder.

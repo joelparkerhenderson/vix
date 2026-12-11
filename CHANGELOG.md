@@ -6,6 +6,7 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+- Contributors: the gate's headless-examples step builds all 19 examples once and runs each executable (`scripts/run-examples`, the one list for `scripts/check` and `scripts/ci`), instead of 20 `cargo run` calls: 21 s to 13 s warm, 37 s to 26 s after a library change (T990). [CI](spec/ci/index.md#the-gate).
 - Fixed: a Markdown file that is one very long paragraph (thousands of lines with no blank line) no longer takes hundreds of milliseconds to redraw after each keystroke (T977). Inline Markdown in such a paragraph is now parsed only around the rows on screen. [Syntax highlighting](crates/vix-editor-core/spec/syntax-highlighting/index.md#injections).
 - Contributors: the chaos monkey's failure report now prints the full replay command, `--events` included, and `--slow MS` lists each slow event with its input and draw times.
 - Security: `serde_json` 1.0.154 → 1.0.157 for RUSTSEC-2026-0649, RUSTSEC-2026-0650 and RUSTSEC-2026-0659, and `serde`, `serde_core` and `serde_derive` 1.0.229 (yanked) → 1.0.230, in the root, `gui/`, `fuzz/` and `matrix/` lockfiles.
