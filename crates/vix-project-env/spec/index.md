@@ -48,7 +48,7 @@ nothing runs.
 
 JSON from `direnv`/`mise`/custom detectors must be an object of string values (`null` means
 "unset"); anything else, including keys with `=` or NUL bytes, is rejected
-whole. `direnv` and `mise` are killed after 5 seconds; a detector after its `timeout_secs` (default 5, at most 60). Stdin is closed.
+whole. `direnv` and `mise` are killed after 5 seconds; a detector after its `timeout_secs` (default 5, at most 60). Stdin is closed. More than 4 MiB of output (`run::MAX_OUTPUT_BYTES`) is not used, as if the tool had failed; the rest is read and dropped so the tool is not left blocked (T1004).
 
 ### Detector environment variables
 

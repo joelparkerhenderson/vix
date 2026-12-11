@@ -8,14 +8,34 @@ use std::path::Path;
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
+/// The most a tool may print (T1004, rule 5 of `spec/external-programs`):
+/// an exported environment is a few kilobytes, so more than this is a
+/// broken or hostile tool, and its output is not used.
+pub(crate) const MAX_OUTPUT_BYTES: u64 = 4 << 20;
+
 /// Run `program args` in `dir` with stdin closed, capturing stdout, killed
-/// after `timeout`, with `env` added to the inherited environment. `None` on any failure.
+/// after `timeout`, with `env` added to the inherited environment. `None` on
+/// any failure, including more than [`MAX_OUTPUT_BYTES`] of output.
 pub(crate) fn run_tool(
     program: &str,
     args: &[&str],
     dir: &Path,
     timeout: Duration,
     env: &[(String, String)],
+) -> Option<String> {
+    run_tool_capped(program, args, dir, timeout, env, MAX_OUTPUT_BYTES)
+}
+
+/// [`run_tool`] with the output cap `limit`. Past it the rest is read and
+/// thrown away, so the tool is never blocked on a full pipe, and the run
+/// fails.
+fn run_tool_capped(
+    program: &str,
+    args: &[&str],
+    dir: &Path,
+    timeout: Duration,
+    env: &[(String, String)],
+    limit: u64,
 ) -> Option<String> {
     let mut child = Command::new(program)
         .args(args)
@@ -30,10 +50,16 @@ pub(crate) fn run_tool(
     // Drain stdout on a thread while we poll for exit: otherwise a tool
     // printing more than a pipe buffer would block on write and look hung.
     let reader = std::thread::spawn(move || {
-        let mut buf = String::new();
-        std::io::Read::read_to_string(&mut stdout, &mut buf)
-            .ok()
-            .map(|_| buf)
+        use std::io::Read as _;
+        let mut buf = Vec::new();
+        (&mut stdout).take(limit).read_to_end(&mut buf).ok()?;
+        let mut one = [0u8; 1];
+        if stdout.read(&mut one).ok()? > 0 {
+            // Over the cap: drain the rest so the tool can finish.
+            let _ = std::io::copy(&mut stdout, &mut std::io::sink());
+            return None;
+        }
+        String::from_utf8(buf).ok()
     });
     let start = Instant::now();
     // No `wait_timeout` in std, so poll `try_wait` at a short interval.
@@ -104,6 +130,28 @@ mod tests {
             run_tool("/nonexistent/tool", &[], Path::new("/"), long, &[]),
             None
         );
+    }
+
+    /// T1004: output up to the cap is used; past it the run fails, at once
+    /// rather than at the timeout, because the rest is drained.
+    #[test]
+    fn output_past_the_cap_is_not_used() {
+        let long = Duration::from_secs(10);
+        let capped = |script: &str, limit| {
+            run_tool_capped("/bin/sh", &["-c", script], Path::new("/"), long, &[], limit)
+        };
+        assert_eq!(
+            capped("printf 0123456789", 10).as_deref(),
+            Some("0123456789")
+        );
+        assert_eq!(capped("printf 0123456789x", 10), None);
+        let start = Instant::now();
+        assert_eq!(capped("head -c 2000000 /dev/zero", 1000), None);
+        assert!(
+            start.elapsed() < Duration::from_secs(5),
+            "drained, not timed out"
+        );
+        const { assert!(MAX_OUTPUT_BYTES >= 1 << 20, "room for a real environment") };
     }
 
     #[test]
