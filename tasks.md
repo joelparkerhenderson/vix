@@ -12745,8 +12745,9 @@ the maintainer.
   *Time* cells updated. (Started: `az` for `$aadToken`, 60 s,
   `a_hanging_or_flooding_cli_is_stopped`; Hunspell's `-D`, 5 s,
   `the_probe_is_bounded_in_time_and_size`; the AI key command and
-  `secret-tool`, 120 s, `a_hanging_or_flooding_key_command_is_stopped`.
-  Left: the rest of the list.)
+  `secret-tool`, 120 s, `a_hanging_or_flooding_key_command_is_stopped`;
+  the database `password_command` and keyring helpers, 120 s,
+  `a_hanging_or_flooding_helper_is_stopped`. Left: the rest of the list.)
 - [~] **T1004 — Cap what Vix reads from outside programs (rule 5).** No cap
   on what is read from git, pipe filters, Prettier, container-engine runs and
   the remote pickers, direnv and mise, `az`, Hunspell, the keyring helpers,
@@ -12760,7 +12761,8 @@ the maintainer.
   of error text, `output_and_error_text_are_capped`. `az`: 64 KiB, past
   which the pipe is closed. Hunspell's `-D`: 64 KiB of stderr, in the new
   `crates/vix-spellcheck/src/probe.rs` (out of the long `lib.rs`). The AI
-  key command and `secret-tool`: 64 KiB. Left: the rest of the list.)
+  key command and `secret-tool`, and the database helpers: 64 KiB. Left:
+  the rest of the list.)
 
 ## Run OMZ — lessons from Org Mode Zero (2026-12-11)
 

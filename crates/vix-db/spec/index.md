@@ -82,6 +82,10 @@ The overlay's screens and keys:
   waited for, even when writing its stdin fails: a helper that closed its
   stdin (a broken pipe) is reaped rather than left a zombie, and since it
   did not read the secret, the store counts as failed even on a zero exit.
+  A helper is stopped after 120 seconds (time to answer a passphrase
+  prompt) and at most 64 KiB of its output is read; the secret is written
+  on its own thread, so a helper that neither reads nor ends cannot block
+  past that (T1003, T1004).
 - **Workbench** — `Tab`/`Shift+Tab` cycle the tree / editor / results panes;
   `Ctrl+Enter` or `F5` executes the statement at the cursor; `Alt+Shift+F`
   formats it; `Esc` returns to the connections list. `F8` toggles write mode
