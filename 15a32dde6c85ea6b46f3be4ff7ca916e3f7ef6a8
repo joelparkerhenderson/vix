@@ -1,0 +1,62 @@
+vix-gate-attestation v2
+tree=15a32dde6c85ea6b46f3be4ff7ca916e3f7ef6a8
+tier=full
+scope=all
+gate-version=afacaa66938c85f9d835b3d0b092180a2a70a333
+toolchain=rustc 1.100.0 (0ef1bc386 2026-11-09)
+cargo=cargo 1.100.0 (3acc79c0c 2026-11-05)
+os=Darwin arm64
+result=pass
+check=identifiers run
+check=fmt run
+check=build run
+check=clippy run
+check=test run cargo test
+check=semver skipped needs cargo-semver-checks >= 0.51.0 (found: none)
+check=doc run
+check=each-feature skipped cargo-hack is not installed
+check=feature-combos run
+check=examples run
+check=reference-docs run
+check=man-page run
+check=smell-ratchet run
+check=packaging run
+check=spelling skipped CSpell is not installed
+check=check-docs run
+check=test-attest run
+check=test-secret-scan-history run
+check=test-identifier-scan run
+check=test-ci run
+check=test-check-linux run
+check=test-check-alpine run
+check=test-build-linux-packages run
+check=test-build-package-repos run
+check=test-release-local run
+check=test-verify-release run
+check=test-desktop-apps run
+check=test-clean-room run
+check=test-check-groups run
+check=test-check-gui run
+check=test-run-examples run
+check=test-smell-ratchet run
+check=test-notes run
+check=test-publish run
+check=test-flaky-hunt run
+check=test-test-impact run
+check=test-bench-editors run
+check=test-bench-compare run
+check=test-bench-budgets run
+check=test-network-capture run
+check=gui skipped GTK 4 not found; cmake not found: vix-gtk4, vix-bui and vix were not checked
+check=licenses run
+check=docs-links delegated forge job: scripts/ci docs-links (lychee)
+check=deny delegated forge job: security.yml (cargo-deny)
+check=secret-history delegated forge job: security.yml (scripts/ci secret-history)
+duration-secs=679
+finished=2026-12-11T23:54:28Z
+-----BEGIN SSH SIGNATURE-----
+U1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAg1786WOT3o2uRw0TKWFo8G2MA3m
+TzlonZwOXgWrlMkhIAAAAIdml4LWdhdGUAAAAAAAAABnNoYTUxMgAAAFMAAAALc3NoLWVk
+MjU1MTkAAABAhpJ3CLUmf8t8o3Orhn/1NeH0aky6yRg/8cIkUBxdE6q0z/pFp1RQmApxOs
+aLqY/VRsR8sX0aaGybpxLgBwDqCQ==
+-----END SSH SIGNATURE-----
