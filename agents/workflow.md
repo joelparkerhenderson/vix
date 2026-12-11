@@ -255,6 +255,7 @@ the repo-root `spec/`. Notable ones:
 | `spec/dependabot`                       | Dependabot: security updates + scheduled PRs  |
 | `spec/comparisons`, `spec/emacs-menus`  | Editor comparisons; Emacs menu parity         |
 | `spec/cargo-features`                   | Capability features (`full`, `net`, opt-in `cowork`) |
+| `spec/external-programs`               | The contract for every outside program Vix starts, one row per family (T997) |
 | `spec/remote-editing`, `crates/vix-authority/spec` | Remote editing over SSH; the authority slot |
 | `spec/cowork`, `spec/instant-message`   | Real-time co-editing; the IM menu             |
 | `spec/mcp-server`, `spec/jupyter`       | `vix --mcp`; the Jupyter design (spike only)  |
