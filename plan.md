@@ -801,6 +801,31 @@ Lean proofs, and headline speedups ahead of the full table. A live image that
 keeps terminals and agent sessions across a restart is recorded as an idea,
 not a task. Romacs is GPL-3.0-or-later and partly GNU code: ideas only.
 
+## Lessons from Org Mode Zero (assessed 2026-12-11)
+
+[Org Mode Zero](https://github.com/ezjones/org-mode-zero) is a GPU desktop Org
+editor in Rust (v0.1.1, one author, public since 2026-12-10). It covers less
+of Org than Vix (no clocking, column view, archive, Babel or table formulas),
+but what it covers is checked against 600 cases produced by Emacs 30.2 itself,
+its commands change only the bytes they mean to, and it shares a folder safely
+with a running Emacs. Full study, evidence and ranking:
+[`spec/lessons/org-mode-zero`](spec/lessons/org-mode-zero/index.md), with its
+own [plan](spec/lessons/org-mode-zero/plan.md).
+
+| Takeaway | Where it fits | Tasks |
+| --- | --- | --- |
+| An honest Yes / Partial / No table of Org coverage | The vix-org spec and user docs | T1007 |
+| Org commands return edits, not a whole new buffer | Every Org command (`set_content` in `tui/src/app/org.rs` and `roam.rs`) | T1008 |
+| Emacs-generated Org goldens with a checked differences list | Shares the recorder with Run RX's T996 | T1009 |
+| Org depth for the daily loop: keyword sets and logging, repeaters, agenda dates | Core UX before breadth, for Org users | T1010, T1011, T1012 |
+| Coexist with Emacs; cross-file refile written target first | Safety of writes to files other than the active buffer | T1013, T1014 |
+| Narrowing, `#+STARTUP`, remembered folds; capture drafts and `vix capture`; word goals; a measured index | Comfort, after the above | T1015–T1018 |
+| A board view by TODO state | New surface: the maintainer decides | T1019 |
+
+Not adopted, with reasons in the study: a GPU-only front end, embedded Typst,
+DOCX and EPUB export, motion as a feature, a system-wide hotkey, bundled
+themes, and its parody branding. GPL-3.0-or-later: ideas only.
+
 ## Sequencing & dependencies
 
 - Phase 0 first, in full — it is cheap (~days) and everything else leans on
