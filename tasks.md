@@ -12729,8 +12729,11 @@ the maintainer.
   container engine, `kubectl` or `wsl.exe` is not on `PATH` names it
   (`msg.remote_program_missing`, `RemoteTarget::local_program`). On Unix a
   new terminal whose local shell (`SHELL`, else `/bin/sh`) is missing says
-  so and opens no tab (`msg.terminal_shell_missing`). Left: the rest of the
-  list.)
+  so and opens no tab (`msg.terminal_shell_missing`). A language server set
+  in `lsp_servers` for a language with a built-in server is named when its
+  program is missing, once, in a trusted local workspace
+  (`msg.lsp_configured_missing`, `a_missing_configured_server_is_named`).
+  Left: the rest of the list.)
 - [ ] **T1003 — A deadline or a stop for every outside program (rule 4).**
   No deadline and no stop today: the git runners, language-server and
   debug-adapter requests, ACP requests and terminals, container-engine runs

@@ -710,6 +710,51 @@ fn a_missing_builtin_server_says_how_to_install_it() {
     fs::remove_dir_all(&dir).ok();
 }
 
+/// T1002: a language server the user's `lsp_servers` sets for a language is
+/// named when its program is not installed, once, and not when it is.
+#[test]
+fn a_missing_configured_server_is_named() {
+    let server = |program: &str| vix_settings::LspServer {
+        language_id: "rust".into(),
+        extensions: vec!["rs".into()],
+        command: vec![program.into(), "--stdio".into()],
+    };
+    install_fakes(&[]);
+    let (mut app, dir) = trusted_workspace(
+        "lsp-configured-missing",
+        &[("main.rs", "fn main() {}\n"), ("lib.rs", "pub fn f() {}\n")],
+    );
+    app.settings.lsp_servers = vec![server("my-rust-ls")];
+    let before = app.messages.items.len();
+    app.open_initial(&dir.join("main.rs"));
+    let new: Vec<String> = message_texts(&app).split_off(before);
+    let want = t!(
+        "msg.lsp_configured_missing",
+        language = "rust",
+        program = "my-rust-ls"
+    )
+    .to_string();
+    assert_eq!(new, [want], "one warning naming the program");
+    app.open_initial(&dir.join("lib.rs"));
+    assert_eq!(
+        app.messages.items.len(),
+        before + 1,
+        "rust was looked up already"
+    );
+    app.lsp.shutdown();
+    fs::remove_dir_all(&dir).ok();
+
+    install_fakes(&["my-rust-ls"]);
+    let (mut app, dir) =
+        trusted_workspace("lsp-configured-present", &[("main.rs", "fn main() {}\n")]);
+    app.settings.lsp_servers = vec![server("my-rust-ls")];
+    let before = app.messages.items.len();
+    app.open_initial(&dir.join("main.rs"));
+    assert_eq!(app.messages.items.len(), before, "installed: no warning");
+    app.lsp.shutdown();
+    fs::remove_dir_all(&dir).ok();
+}
+
 /// A language's alternatives: the first installed one runs, unless
 /// `lsp_preferred` picks another that is installed.
 #[test]
