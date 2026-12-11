@@ -6,6 +6,7 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+- Changed: the Azure CLI call behind `{{$aadToken}}` is stopped after 60 seconds, and more than 64 KiB of output is refused; before, a hung `az` froze Vix with no limit (T1003, T1004, in part).
 - Changed: Prettier output larger than twice the file (and over 64 MiB) is refused instead of read whole into memory, and only the first 64 KiB of its error text is kept (T1004, in part). `vix-format-tool` gains `PrettierError::TooMuchOutput`.
 - Changed: a `direnv`, `mise` or project-environment detector that prints more than 4 MiB is treated as failed instead of being read whole into memory (T1004, in part).
 - Changed: a language server you set in `lsp_servers` whose program is not installed is now named in Messages when its first file opens (for the languages Vix also knows built-in servers for, in a trusted local workspace), instead of only in the LSP status panel (T1002, in part).
