@@ -24,6 +24,7 @@ serde
 jiff
 toml
 tomllib
+rundll
 rustfmt
 musl
 axodotdev
