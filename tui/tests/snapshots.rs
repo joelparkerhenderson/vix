@@ -527,10 +527,22 @@ fn styles_file_menu_open() {
 #[test]
 fn styles_theme_other_than_default() {
     let _theme = DefaultTheme::hold();
-    let mut app = app_at("styles-theme-nord");
-    app.run_action("view.theme:Nord");
-    app.on_key(alt(KeyCode::Char('f')));
-    let styles = render_styles(&mut app, 80, 24);
+    // The active theme is one process-wide value, and every `App` another
+    // test in this binary builds applies its saved theme (`Dark`) to it, so
+    // Nord can be replaced between choosing it and drawing (1 run in 6 at
+    // full parallelism). Only tests holding `THEME_LOCK` choose Nord, so a
+    // frame with Nord in force before and after it was drawn in Nord.
+    let nord = || vix::theme_model::custom_name().as_deref() == Some("Nord");
+    let styles = (0..50)
+        .find_map(|_| {
+            let mut app = app_at("styles-theme-nord");
+            app.run_action("view.theme:Nord");
+            app.on_key(alt(KeyCode::Char('f')));
+            let before = nord();
+            let styles = render_styles(&mut app, 80, 24);
+            (before && nord()).then_some(styles)
+        })
+        .expect("Nord stayed the theme for one whole frame in 50 tries");
     insta::assert_snapshot!(styles);
 }
 
