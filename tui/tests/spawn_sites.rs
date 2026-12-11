@@ -154,8 +154,8 @@ const ALLOWED: &[(&str, &str, &str)] = &[
         "`probe-git` / `probe-lsp`, enabled by `git` / `lsp`",
     ),
     (
-        "crates/vix-spellcheck/src/lib.rs",
-        "`hunspell -D` dictionary directory lookup",
+        "crates/vix-spellcheck/src/probe.rs",
+        "`hunspell -D` dictionary directory lookup (5 s, 64 KiB of stderr; T1003, T1004)",
         "`hunspell` feature",
     ),
     (

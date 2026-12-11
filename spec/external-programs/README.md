@@ -50,7 +50,7 @@ the program missing. "None" means none was found in the code on 2026-12-11.
 | ACP agents and their terminal commands | `crates/vix-acp/src/process.rs`, `crates/vix-acp/src/terminal.rs` | The configured command's first word on `PATH`; native `codex` or `claude`; terminals: the agent's argv | `status.acp_spawn_failed`, `status.agent_not_installed`; a terminal's failure goes to the agent only | No request deadline; `ai.agent_stop`, Esc twice for a native turn | 16 MiB line, 8 KiB stderr tail, 1 to 8 MiB terminal output | `a_missing_provider_is_named` |
 | Prettier | `crates/vix-format-tool/src/run.rs` | Trusted workspace: the nearest `node_modules/.bin/prettier`; then `PATH` | `status.prettier_missing`, `status.prettier_missing_untrusted` | 10 s, then killed (`status.prettier_timeout`) | Output: twice the input, at least 64 MiB, else `TooMuchOutput`; error text: 64 KiB | The lookup only |
 | Poppler (PDF) | `crates/vix-editor/src/pdf/run.rs` | `pdfinfo`, `pdftoppm`, `pdftotext` on the local `PATH` | `msg.pdf_no_renderer` | 20 s a run, then killed | 16 MiB info and text, 128 MiB image, 64 KiB stderr | `without_poppler_opening_a_pdf_shows_the_install_hint` (a forced state, not an empty `PATH`) |
-| Hunspell | `crates/vix-spellcheck/src/lib.rs` | `hunspell` on `PATH`, only for `-D`'s search directories | None: a missing program is ignored; a missing dictionary is `status.spell_unavailable` | None | None | None |
+| Hunspell | `crates/vix-spellcheck/src/probe.rs` | `hunspell` on `PATH`, only for `-D`'s search directories | None: a missing program is ignored; a missing dictionary is `status.spell_unavailable` | 5 s, then stopped (no directories) | 64 KiB of stderr; past it the pipe is closed | `the_probe_is_bounded_in_time_and_size` (time and size; not a missing program) |
 | Keyring helpers | `crates/vix-db/src/secret.rs`, `crates/vix-ai-core/src/secret.rs`, `matrix/vix-matrix/src/secrets.rs` | `secret-tool` on Linux (macOS and Windows start no process); `password_command` and `api_key_command` through `sh -c` | Database: none, it asks for the password; `msg.db_keyring_save_failed`; AI: `msg.ai_no_api_key`; Matrix: `msg.im_matrix_error_keyring` | None | None | None for the message |
 | ssh (remote workspace and agent, database tunnels) | `crates/vix-authority/src/ssh/authority.rs`, `crates/vix-authority/src/ssh/agent_boot.rs`, `crates/vix-authority/src/agent/client.rs`, `crates/vix-authority/src/agent/authority.rs`, `crates/vix-db/src/tunnel.rs` | `ssh` on `PATH` (`SshOptions` can name another) | Remote: `msg.remote_program_missing` when `ssh` is not on `PATH` (`RemoteTarget::local_program`), else `msg.remote_connect_failed` with the error; tunnel: `msg.db_tunnel_ssh_missing` | `ConnectTimeout=15`; no command deadline; tunnel ready in 10 s (`msg.db_tunnel_timeout`) | Remote agent frames 64 MiB; file reads guarded; scripts not capped | Tunnel: a built error only; remote: none |
 | Container engines | `crates/vix-authority/src/container/exec.rs`, `crates/vix-authority/src/container/ssh_exec.rs`, `crates/vix-oci/src/lib.rs`, `tui/src/app/remote_pick.rs` | `oc_engine` setting, then docker, podman, nerdctl; pickers: `kubectl`, `wsl.exe` | `msg.oc_not_installed`; opening a container workspace: `msg.remote_program_missing`; pickers: none (not offered), `msg.remote_pick_failed` | Engine runs: none; pickers 8 s (`msg.remote_pick_timeout`) | None | The error kind only |
@@ -75,12 +75,12 @@ The table's "None" cells are the work left, each a task:
   the status panel).
 - **No deadline and no way to stop it** (rule 4), T1003: the git runners,
   language-server and debug-adapter requests, ACP requests and terminals,
-  container-engine runs and `devcontainer up`, the keyring helpers,
-  Hunspell's `-D`, the Matrix helper's requests, remote search (stops only
-  when a line arrives) and ssh commands after the connection.
+  container-engine runs and `devcontainer up`, the keyring helpers, the
+  Matrix helper's requests, remote search (stops only when a line arrives)
+  and ssh commands after the connection.
 - **Nothing caps what is read** (rule 5), T1004: git, pipe filters,
-  container-engine runs and the pickers,
-  Hunspell, the keyring helpers, `devcontainer` and ssh scripts; and the
-  length of one line in the bottom dock and in remote search.
+  container-engine runs and the pickers, the keyring helpers, `devcontainer`
+  and ssh scripts; and the length of one line in the bottom dock and in
+  remote search.
 - **No test runs the family with the program missing and checks the
   message**: the rest of T997, one test per family with `PATH` emptied.

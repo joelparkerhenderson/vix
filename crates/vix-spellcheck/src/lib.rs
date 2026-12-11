@@ -54,10 +54,15 @@
 
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
-#[cfg(feature = "hunspell")]
-use std::process::Command;
 
 use spellbook::Dictionary;
+
+#[cfg(feature = "hunspell")]
+mod probe;
+#[cfg(feature = "hunspell")]
+use probe::hunspell_search_dirs;
+#[cfg(all(test, feature = "hunspell"))]
+use probe::parse_hunspell_search_dirs;
 
 /// Default cap on how many suggestions [`SpellChecker::suggest`] returns.
 pub const DEFAULT_MAX_SUGGESTIONS: usize = 7;
@@ -357,37 +362,6 @@ fn which_on_path(name: &str) -> Option<PathBuf> {
     let path = std::env::var_os("PATH")?;
     let pathext = std::env::var("PATHEXT").ok();
     which_on_path_in(name, &path, cfg!(windows), pathext.as_deref())
-}
-
-/// Parse the `SEARCH PATH:` section of `hunspell -D` stderr output.
-#[cfg(feature = "hunspell")]
-fn parse_hunspell_search_dirs(stderr: &str) -> Vec<PathBuf> {
-    let mut lines = stderr.lines();
-    while let Some(line) = lines.next() {
-        if line.trim_start().starts_with("SEARCH PATH:")
-            && let Some(paths) = lines.next()
-        {
-            return paths
-                .split(':')
-                .filter(|p| !p.is_empty())
-                .map(PathBuf::from)
-                .collect();
-        }
-    }
-    Vec::new()
-}
-
-/// Parse the search paths reported by `hunspell -D` (printed to stderr under a
-/// `SEARCH PATH:` header as a colon-separated list).
-#[cfg(feature = "hunspell")]
-fn hunspell_search_dirs() -> Vec<PathBuf> {
-    let Some(hunspell) = which_on_path("hunspell") else {
-        return Vec::new();
-    };
-    let Ok(out) = Command::new(hunspell).arg("-D").output() else {
-        return Vec::new();
-    };
-    parse_hunspell_search_dirs(&String::from_utf8_lossy(&out.stderr))
 }
 
 /// Without the `hunspell` feature the binary is never asked.
