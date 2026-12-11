@@ -6,6 +6,8 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+- Fixed: a Markdown file that is one very long paragraph (thousands of lines with no blank line) no longer takes hundreds of milliseconds to redraw after each keystroke (T977). Inline Markdown in such a paragraph is now parsed only around the rows on screen. [Syntax highlighting](crates/vix-editor-core/spec/syntax-highlighting/index.md#injections).
+- Contributors: the chaos monkey's failure report now prints the full replay command, `--events` included, and `--slow MS` lists each slow event with its input and draw times.
 - Security: `serde_json` 1.0.154 → 1.0.157 for RUSTSEC-2026-0649, RUSTSEC-2026-0650 and RUSTSEC-2026-0659, and `serde`, `serde_core` and `serde_derive` 1.0.229 (yanked) → 1.0.230, in the root, `gui/`, `fuzz/` and `matrix/` lockfiles.
 - Process: the gate's GUI step (`scripts/check-gui`) no longer fails on a machine without `cmake`; like a missing GTK 4, it leaves out `vix-bui` (whose C library builds with CMake) and the umbrella `vix`, checks the rest and records the run as partial, naming each reason. [Local CI](spec/local-ci/index.md#the-gui-workspace-t974-implemented).
 - Fixed: interactive Query Replace and Replace Once no longer loop or repeat on zero-width matches such as `$` or `(?m)^` (T985); buffer Replace All no longer marks a clean tab dirty or clears its preview/undo state on zero or no-op replacements, and switching Find to Replace with `Alt+H` respects **View → Read Only** (T989). [Find and replace](spec/find-and-replace/index.md).

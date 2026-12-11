@@ -14,10 +14,13 @@
 //! Options: `--seed N` (first iteration's seed; default from the clock, always
 //! printed), `--iterations N` (default 50), `--events N` per iteration (default
 //! 300), `--timeout SECS` per iteration (default 20), `--last N` events kept for
-//! the report (default 40), `--rtl 1` (Arabic UI with bidi reordering and the mirrored
+//! the report (default 40), `--slow MS` (print each event that took MS
+//! milliseconds or more, with its input and draw times, to find what makes a
+//! slow iteration slow), `--rtl 1` (Arabic UI with bidi reordering and the mirrored
 //! layout forced on), `--churn 1` (change the workspace from outside while the
 //! app runs, see below). Iteration `i` uses seed `seed + i`, so the seed
-//! printed for a failure replays it with `--iterations 1` (and the same flags).
+//! printed for a failure replays it with `--iterations 1` (and the same flags;
+//! the report prints the whole command, `--events` included).
 //!
 //! With `--churn 1` (T831), before about one event in 25 the driver changes the
 //! workspace the way another process would: it rewrites a file with generated
@@ -72,6 +75,8 @@ struct Options {
     events: usize,
     timeout: Duration,
     last: usize,
+    /// Report every event slower than this (`--slow MS`).
+    slow: Option<Duration>,
 }
 
 fn parse_options() -> Options {
@@ -83,6 +88,7 @@ fn parse_options() -> Options {
         events: 300,
         timeout: Duration::from_secs(20),
         last: 40,
+        slow: None,
     };
     let mut args = std::env::args().skip(1);
     while let Some(flag) = args.next() {
@@ -93,11 +99,12 @@ fn parse_options() -> Options {
             ("--events", Some(v)) => o.events = usize::try_from(v).unwrap_or(300),
             ("--timeout", Some(v)) => o.timeout = Duration::from_secs(v),
             ("--last", Some(v)) => o.last = usize::try_from(v).unwrap_or(40),
+            ("--slow", Some(v)) => o.slow = Some(Duration::from_millis(v)),
             ("--rtl", Some(v)) => RTL.store(v != 0, Ordering::Relaxed),
             ("--churn", Some(v)) => CHURN.store(v != 0, Ordering::Relaxed),
             _ => {
                 eprintln!(
-                    "usage: chaos_monkey [--seed N] [--iterations N] [--events N] [--timeout SECS] [--last N] [--rtl 1] [--churn 1]"
+                    "usage: chaos_monkey [--seed N] [--iterations N] [--events N] [--timeout SECS] [--last N] [--slow MS] [--rtl 1] [--churn 1]"
                 );
                 std::process::exit(64);
             }
@@ -411,7 +418,13 @@ fn new_app(root: &Path, session: &Path) -> App {
 }
 
 /// Run one iteration: `events` random inputs, drawing a frame after each.
-fn run_iteration(seed: u64, events: usize, log: &Mutex<VecDeque<String>>, keep: usize) {
+fn run_iteration(
+    seed: u64,
+    events: usize,
+    log: &Mutex<VecDeque<String>>,
+    keep: usize,
+    slow: Option<Duration>,
+) {
     let base =
         vix_fileops::user_dirs::temp_dir().join(format!("vix-chaos-{}-{seed}", std::process::id()));
     let root = base.join("ws");
@@ -435,7 +448,9 @@ fn run_iteration(seed: u64, events: usize, log: &Mutex<VecDeque<String>>, keep: 
             check_invariants(&app);
         }
         let input = next_input(&mut rng, width, height);
-        push_log(log, keep, format!("#{n} {}", describe(&input)));
+        let described = describe(&input);
+        push_log(log, keep, format!("#{n} {described}"));
+        let started = std::time::Instant::now();
         match input {
             Input::Key(k) => app.on_key(k),
             Input::Mouse(m) => app.on_mouse(m),
@@ -449,9 +464,21 @@ fn run_iteration(seed: u64, events: usize, log: &Mutex<VecDeque<String>>, keep: 
         }
         app.poll_command();
         check_invariants(&app);
+        let handled = started.elapsed();
         terminal
             .draw(|frame| vix::ui::draw(&mut app, frame))
             .expect("draw a frame");
+        if let Some(limit) = slow {
+            let took = started.elapsed();
+            if took >= limit {
+                eprintln!(
+                    "slow: #{n} {described} took {} ms (input {} ms, draw {} ms)",
+                    took.as_millis(),
+                    handled.as_millis(),
+                    took.saturating_sub(handled).as_millis()
+                );
+            }
+        }
         // A quit request is just the end of that session: start another.
         if app.flags.contains(AppFlags::SHOULD_QUIT) {
             app = new_app(&root, &session);
@@ -505,7 +532,7 @@ fn check_invariants(app: &App) {
 }
 
 /// Print a failure with everything needed to replay it.
-fn report(kind: &str, seed: u64, message: &str, log: &Mutex<VecDeque<String>>) {
+fn report(kind: &str, seed: u64, events: usize, message: &str, log: &Mutex<VecDeque<String>>) {
     let mut out = String::new();
     let _ = writeln!(out, "\n=== chaos monkey: {kind} ===");
     let _ = writeln!(out, "seed: {seed}");
@@ -521,7 +548,7 @@ fn report(kind: &str, seed: u64, message: &str, log: &Mutex<VecDeque<String>>) {
     }
     let _ = writeln!(
         out,
-        "replay: cargo run --release --example chaos_monkey -- --seed {seed} --iterations 1{flags}"
+        "replay: cargo run --release --example chaos_monkey -- --seed {seed} --iterations 1 --events {events}{flags}"
     );
     let _ = writeln!(out, "last events (oldest first):");
     for line in log
@@ -598,14 +625,14 @@ fn main() {
         let log = Arc::new(Mutex::new(VecDeque::new()));
         let (tx, rx) = channel();
         let worker_log = Arc::clone(&log);
-        let (events, keep) = (o.events, o.last);
+        let (events, keep, slow) = (o.events, o.last, o.slow);
         // A generous stack: the renderer and menus recurse a little, and a debug
         // build uses more than a release one.
         let spawned = std::thread::Builder::new()
             .name(format!("chaos-{seed}"))
             .stack_size(64 * 1024 * 1024)
             .spawn(move || {
-                run_iteration(seed, events, &worker_log, keep);
+                run_iteration(seed, events, &worker_log, keep, slow);
                 let _ = tx.send(());
             })
             .expect("spawn iteration thread");
@@ -614,7 +641,7 @@ fn main() {
                 let _ = spawned.join();
             }
             Err(RecvTimeoutError::Timeout) => {
-                report("HANG (watchdog timeout)", seed, "", &log);
+                report("HANG (watchdog timeout)", seed, o.events, "", &log);
                 std::process::exit(2);
             }
             Err(RecvTimeoutError::Disconnected) => {
@@ -622,7 +649,7 @@ fn main() {
                     .lock()
                     .unwrap_or_else(std::sync::PoisonError::into_inner)
                     .clone();
-                report("PANIC", seed, &message, &log);
+                report("PANIC", seed, o.events, &message, &log);
                 std::process::exit(1);
             }
         }
