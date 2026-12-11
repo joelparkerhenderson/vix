@@ -50,7 +50,10 @@ one provider name:
 
 1. `api_key_command`'s stdout, if the setting is non-empty (any command that
    prints the key — `pass show anthropic-api-key`, `op read op://…`, a
-   wrapper script; run via `sh -c`, so shell syntax works).
+   wrapper script; run via `sh -c`, so shell syntax works). The command, and
+   `secret-tool` in step 2, is stopped after 120 seconds (time to answer a
+   passphrase prompt) and at most 64 KiB of its output is read; either is no
+   key (T1003, T1004).
 2. The OS keyring, account name = the provider's name (`"anthropic"` /
    `"openai"` / `"ollama"`), service `"vix-ai"` — macOS via the native
    Security framework (login Keychain), Windows via Credential Manager, Linux

@@ -10,28 +10,66 @@
 //! Keys are never logged or stored by Vix itself; this module only reads them
 //! at request time. See `crates/vix-ai-core/spec/index.md`.
 
+use std::io::Read as _;
 use std::process::{Command, Stdio};
+use std::time::{Duration, Instant};
+
+/// How long a key command or `secret-tool` may take (T1003, rule 4 of
+/// `spec/external-programs`): long enough to answer a passphrase prompt
+/// that `pass` or `op` opens, then it is stopped.
+const TIMEOUT: Duration = Duration::from_secs(120);
+
+/// The most of its output read (T1004, rule 5): a key is short.
+const MAX_OUTPUT: u64 = 64 << 10;
 
 /// The keyring service name under which Vix stores AI provider API keys.
 const SERVICE: &str = "vix-ai";
 
 /// Run `program` with `args`, returning its trimmed stdout on a zero exit,
 /// or `None` on any failure (missing program, non-zero exit, unreadable
-/// output).
+/// output, past [`TIMEOUT`], more than [`MAX_OUTPUT`]).
 fn run(program: &str, args: &[&str]) -> Option<String> {
-    let output = Command::new(program)
+    run_bounded(program, args, TIMEOUT, MAX_OUTPUT)
+}
+
+/// [`run`] with its deadline and output cap. Past the deadline the program
+/// is stopped; past the cap the pipe is closed, so it ends.
+fn run_bounded(program: &str, args: &[&str], timeout: Duration, cap: u64) -> Option<String> {
+    let deadline = Instant::now().checked_add(timeout)?;
+    let mut child = Command::new(program)
         .args(args)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
-        .output()
+        .spawn()
         .ok()?;
-    if !output.status.success() {
+    let stdout = child.stdout.take();
+    let reader = std::thread::spawn(move || {
+        let mut pipe = stdout?;
+        let mut buf = Vec::new();
+        (&mut pipe).take(cap).read_to_end(&mut buf).ok()?;
+        let mut one = [0u8; 1];
+        // Over the cap the pipe is dropped here, so the writer ends.
+        (pipe.read(&mut one).ok()? == 0).then_some(buf)
+    });
+    let status = loop {
+        match child.try_wait() {
+            Ok(Some(status)) => break status,
+            Ok(None) if Instant::now() < deadline => std::thread::sleep(Duration::from_millis(10)),
+            _ => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return None;
+            }
+        }
+    };
+    let stdout = reader.join().ok().flatten()?;
+    if !status.success() {
         return None;
     }
     // Lossy decode: a key with invalid UTF-8 is not a usable key anyway, and
     // trimming drops the trailing newline most commands print.
-    let text = String::from_utf8_lossy(&output.stdout).trim().to_string();
+    let text = String::from_utf8_lossy(&stdout).trim().to_string();
     if text.is_empty() { None } else { Some(text) }
 }
 
@@ -103,6 +141,46 @@ mod tests {
         assert_eq!(
             resolve("anthropic", "printf '  sk-ant-test\\n'"),
             Some("sk-ant-test".to_string())
+        );
+    }
+
+    /// T1003, T1004: a key command that hangs is stopped at the deadline, and
+    /// one that floods its output at the cap.
+    #[cfg(unix)]
+    #[test]
+    fn a_hanging_or_flooding_key_command_is_stopped() {
+        let start = Instant::now();
+        assert_eq!(
+            run_bounded(
+                "sh",
+                &["-c", "exec sleep 30"],
+                Duration::from_millis(200),
+                100
+            ),
+            None
+        );
+        assert!(
+            start.elapsed() < Duration::from_secs(10),
+            "stopped at the deadline"
+        );
+        let start = Instant::now();
+        assert_eq!(
+            run_bounded("sh", &["-c", "exec yes"], Duration::from_secs(30), 1000),
+            None
+        );
+        assert!(
+            start.elapsed() < Duration::from_secs(10),
+            "stopped at the cap"
+        );
+        assert_eq!(
+            run_bounded(
+                "sh",
+                &["-c", "printf 'sk-1\\n'"],
+                Duration::from_secs(30),
+                5
+            )
+            .as_deref(),
+            Some("sk-1")
         );
     }
 
