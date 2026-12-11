@@ -1,0 +1,107 @@
+#!/bin/sh
+# The headless examples' smoke runs (T505, T990; spec/ci, "The gate").
+#
+#     scripts/run-examples          build every example once, then run each
+#     scripts/run-examples --list   print the runs, one per line
+#
+# The one list of runs, shared by scripts/check ("run headless examples") and
+# scripts/ci (job `examples`). The examples must keep running, not only
+# compiling, and each asserts its own output.
+#
+# A `cargo run --example` per run costs a cargo start-up and a freshness check
+# of the whole workspace each time. This builds all the examples with one
+# `cargo build`, reads the executables' paths from cargo's JSON messages, and
+# runs each one from the repository root, in order, stopping at the first
+# failure (a Windows path's escaped backslashes become slashes, which Git Bash
+# runs). Standard output is discarded, as before; errors stay visible.
+#
+# With a target runner (`CARGO_TARGET_<TRIPLE>_RUNNER`) or `CARGO_BUILD_TARGET`
+# set, an executable may not run directly on this machine, so each run goes
+# through `cargo run`, which applies the runner.
+set -eu
+
+top=$(cd "$(dirname "$0")/.." && pwd)
+cd "$top"
+
+# One run per line: the example, then its arguments. Order is kept.
+runs() {
+	cat <<'E'
+list_commands
+headless_edit
+render_frame index.md
+textops_pipeline index.md
+query_search tui/examples/demo-workspace TODO
+scratch_undo
+action_catalog
+keymap_lookup
+syntax_highlight
+edit_plan_apply
+dependency_scan
+idle_frames
+theme_catalog
+structural_replace
+snippet_library
+editorconfig_resolve
+textops_transforms
+i18n_lookup
+chaos_monkey --seed 1 --iterations 3 --events 150
+chaos_monkey --seed 2 --iterations 2 --events 150 --churn 1
+E
+}
+# T828: scratch_undo to i18n_lookup each show one library API
+# (tui/examples/index.md lists them). T575, T831: the two chaos_monkey runs are
+# a tiny fixed-seed smoke, the second with outside file changes, so the driver
+# cannot rot; the long randomized runs are the nightly chaos.yml workflow.
+
+case "${1:-}" in
+"") ;;
+--list)
+	runs
+	exit 0
+	;;
+*)
+	echo "usage: scripts/run-examples [--list]" >&2
+	exit 64
+	;;
+esac
+
+if [ -n "${CARGO_BUILD_TARGET:-}" ] || env | grep -q '^CARGO_TARGET_[A-Za-z0-9_]*_RUNNER='; then
+	echo "run-examples: a build target or target runner is set; using cargo run for each"
+	runs | while read -r name args; do
+		echo "    example: $name $args"
+		# shellcheck disable=SC2086 # $args is a word list
+		cargo run --example "$name" -- $args >/dev/null </dev/null
+	done
+	exit 0
+fi
+
+flags=""
+for name in $(runs | awk '{ print $1 }' | sort -u); do
+	flags="$flags --example $name"
+done
+messages=$(mktemp)
+trap 'rm -f "$messages"' EXIT
+# Diagnostics are rendered to stderr; stdout is one JSON message per line.
+# shellcheck disable=SC2086 # $flags is a word list
+cargo build $flags --message-format=json-render-diagnostics >"$messages"
+
+# The executable cargo reported for the example $1 (empty when none).
+executable() {
+	grep '"reason":"compiler-artifact"' "$messages" |
+		grep '"kind":\["example"\]' |
+		grep "\"name\":\"$1\"" |
+		sed -n 's/.*"executable":"\([^"]*\)".*/\1/p' |
+		sed 's|\\\\|/|g' |
+		tail -n 1
+}
+
+runs | while read -r name args; do
+	exe=$(executable "$name")
+	if [ -z "$exe" ] || [ ! -x "$exe" ]; then
+		echo "run-examples: cargo reported no executable for the example $name" >&2
+		exit 1
+	fi
+	echo "    example: $name $args"
+	# shellcheck disable=SC2086 # $args is a word list
+	"$exe" $args >/dev/null </dev/null
+done

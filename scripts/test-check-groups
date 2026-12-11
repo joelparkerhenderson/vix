@@ -89,6 +89,9 @@ cp "$src/check" "$src/clean-room.sh" "$src/test-impact" "$src/identifier-scan" "
 # allowlist is enough for this scratch tree.
 printf '# no allow lines
 ' >"$repo/scripts/identifier-patterns"
+# The examples step calls scripts/run-examples (T990), which needs real
+# executables from cargo; here one stub cargo call stands for it.
+printf '#!/bin/sh\ncargo build --example stub\n' >"$repo/scripts/run-examples"
 printf '[package]\nname = "core"\n' >"$repo/crates/core/Cargo.toml"
 printf '[package]\nname = "loner"\n' >"$repo/crates/loner/Cargo.toml"
 (

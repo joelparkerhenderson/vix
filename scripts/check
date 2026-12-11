@@ -470,31 +470,9 @@ if in_tier full; then
 	step_end
 
 	step_begin "run headless examples (T505)" examples
-	cargo run --example list_commands >/dev/null
-	cargo run --example headless_edit >/dev/null
-	cargo run --example render_frame -- index.md >/dev/null
-	cargo run --example textops_pipeline -- index.md >/dev/null
-	cargo run --example query_search -- tui/examples/demo-workspace TODO >/dev/null
-	# T828: each of these shows one library API and asserts its own output
-	# (tui/examples/index.md lists them).
-	cargo run --example scratch_undo >/dev/null
-	cargo run --example action_catalog >/dev/null
-	cargo run --example keymap_lookup >/dev/null
-	cargo run --example syntax_highlight >/dev/null
-	cargo run --example edit_plan_apply >/dev/null
-	cargo run --example dependency_scan >/dev/null
-	cargo run --example idle_frames >/dev/null
-	cargo run --example theme_catalog >/dev/null
-	cargo run --example structural_replace >/dev/null
-	cargo run --example snippet_library >/dev/null
-	cargo run --example editorconfig_resolve >/dev/null
-	cargo run --example textops_transforms >/dev/null
-	cargo run --example i18n_lookup >/dev/null
-	# T575: a tiny fixed-seed smoke of the chaos monkey, so the driver cannot rot. The
-	# long randomized runs are the nightly `chaos.yml` workflow, not this gate.
-	cargo run --example chaos_monkey -- --seed 1 --iterations 3 --events 150 >/dev/null
-	# T831: the same with outside file changes, so the churn cannot rot either.
-	cargo run --example chaos_monkey -- --seed 2 --iterations 2 --events 150 --churn 1 >/dev/null
+	# T990: one build of every example, then each executable in order; the list
+	# of runs is in scripts/run-examples, shared with scripts/ci.
+	sh "$(dirname "$0")/run-examples"
 	step_end
 fi
 
@@ -684,6 +662,10 @@ if in_tier push; then
 
 	step_begin "scripts/test-check-gui (T974)" test-check-gui
 	sh "$(dirname "$0")/test-check-gui"
+	step_end
+
+	step_begin "scripts/test-run-examples (T990)" test-run-examples
+	sh "$(dirname "$0")/test-run-examples"
 	step_end
 
 	step_begin "scripts/test-publish (T971)" test-publish
