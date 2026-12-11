@@ -255,7 +255,7 @@ does and exists on GitHub only; GitLab and Codeberg can call the same job.
   `test-secret-scan-history`, `test-identifier-scan`, `test-ci`, `test-check-linux`,
   `test-check-alpine`, `test-build-linux-packages`,
   `test-build-package-repos`, `test-release-local`, `test-verify-release`,
-  `test-desktop-apps`, `test-clean-room`, `test-check-groups`, `test-check-gui`, `test-run-examples`, `test-smell-ratchet`, `test-publish`,
+  `test-desktop-apps`, `test-clean-room`, `test-check-groups`, `test-check-gui`, `test-run-examples`, `test-smell-ratchet`, `test-notes`, `test-publish`,
   `test-flaky-hunt`, `test-test-impact`, `test-bench-editors`,
   `test-bench-compare`, `test-bench-budgets`, `test-network-capture`; the
   bench ones run the benchmark harnesses on fixture programs and the budget

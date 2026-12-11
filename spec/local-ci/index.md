@@ -740,6 +740,24 @@ workflow itself adds little.
   runner (T763) reuses the existing `.forgejo/workflows/` files. Verdict: no;
   T763 is the better self-hosted path.
 
+## Traps
+
+- One `CARGO_TARGET_DIR` per checkout path, never moved or shared. Cargo
+  reused artifacts built from another worktree, with that path compiled in
+  (`env!("CARGO_MANIFEST_DIR")`): `vix-acp`'s `fake_agent` tests waited 10 s
+  for a script in a removed worktree and said only "timed out" (landing T991).
+- The gate needs `python3` 3.11 or newer first on `PATH`. macOS's
+  `/usr/bin/python3` is 3.9, has no `tomllib`, and fails
+  `scripts/test-build-linux-packages` 44 times over (landing T991).
+- `scripts/attest` refuses an unclean tree, and an untracked
+  `.claude/worktrees/` in the main checkout is unclean. Keep worktrees and
+  gate logs outside the checkout, or remove them first (landing T991).
+- Leave the compiler-cache wrappers to the gate. `kache` and `sccache` gave
+  bogus linker and rustdoc failures, also in C builds through `HOST_CC`;
+  `scripts/check` strips them itself (T764).
+- A machine without `cmake` or GTK 4 checks only some GUIs and records the
+  step as skipped, so its attestation never qualifies a release (0a96819c).
+
 ## Non-goals
 
 - Do not weaken the gate, skip steps to save time, or disable commit signing.

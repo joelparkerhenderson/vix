@@ -669,6 +669,29 @@ Its tests are in `tui/tests/quality_metrics.rs`
 a stand-in counter: planted growth of each kind fails, and a declared line, a
 moved smell and a drop pass.
 
+### Traps beside the code (T1000)
+
+A crate spec says what the crate does; what has bitten someone changing it
+used to live only in an agent's private memory. A spec page may now end with a
+`## Traps` section (lesson from [Romacs](../lessons/romacs/index.md)): a list
+of at most 20 lines, each trap one item that says what goes wrong, what to do
+instead, and the task or commit that found it. `scripts/check-docs` fails a
+Traps section that is longer, holds anything but list items, or has a trap
+with no task id or commit (it runs a self-test first). A trap that no longer
+applies is deleted, not kept as history.
+
+`scripts/notes` prints the Traps and the `## Tests…` sections of the specs
+that own the files changed since the merge base with `main` (the base and the
+changed files come from `scripts/test-impact`), or of the paths given;
+`--all` prints every trap. A file in a package is owned by that package's
+`spec/` directory (the GUIs share `gui/spec`); `scripts/`, the forge
+workflows and the root Cargo and toolchain files by
+[`spec/local-ci`](../local-ci/index.md) and [`spec/ci`](../ci/index.md); a
+test file by this page as well. Run it before changing code and put its output
+in a worktree agent's brief
+([`agents/workflow.md`](../../agents/workflow.md#briefing-a-worktree-agent)).
+`scripts/test-notes` tests it in a scratch repository.
+
 ### Every test a spec names exists (T920)
 
 A spec that names a test promises the test exists; a renamed or deleted test
@@ -1123,6 +1146,23 @@ lint above enforces the form and that the task is still open; a quarantined
 test still runs with `--ignored` and under `scripts/flaky-hunt`
 (`-- --ignored`). Fixing it removes the attribute in the same change that
 ticks the task. Quarantine is the exception: no test is in it today.
+
+## Traps
+
+- A git fixture turns off `commit.gpgsign` and `tag.gpgsign`, or isolates the
+  global config. With a developer's `tag.gpgsign=true`, a plain `git tag v1`
+  fails with "no tag message?" (61699474).
+- A PTY test does not assert on the output of a command that exits at once:
+  on macOS under load the line can be lost, and a fixed sleep before reading
+  a child's output is a race (T884).
+- `post_quantum::nothing_builds_a_library_without_the_hybrid` runs
+  `cargo tree --offline` for every target, so a fresh machine needs
+  `cargo fetch` first (landing T991).
+- A comment added to a test file can move a rounded count in
+  `docs/reference/quality-metrics.md`; regenerate it before the gate
+  (13135f8a).
+- A chaos-monkey "HANG" can be slowness. Replay with the report's whole
+  command, `--events` included, and `--slow 100` to see which events (T977).
 
 ## Test impact
 

@@ -678,6 +678,10 @@ if in_tier push; then
 	sh "$(dirname "$0")/test-smell-ratchet"
 	step_end
 
+	step_begin "scripts/test-notes (T1000)" test-notes
+	sh "$(dirname "$0")/test-notes"
+	step_end
+
 	step_begin "scripts/test-publish (T971)" test-publish
 	sh "$(dirname "$0")/test-publish"
 	step_end

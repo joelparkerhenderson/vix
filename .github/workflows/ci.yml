@@ -274,6 +274,7 @@ jobs:
             scripts/test-check-gui \
             scripts/test-run-examples \
             scripts/test-smell-ratchet \
+            scripts/test-notes \
             scripts/test-publish \
             scripts/test-flaky-hunt \
             scripts/test-test-impact \
