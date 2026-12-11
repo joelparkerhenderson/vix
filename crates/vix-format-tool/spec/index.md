@@ -27,9 +27,12 @@ Node or Prettier.
   so Prettier itself reads `.prettierrc*`, `.editorconfig` and
   `.prettierignore` (an ignored file comes back unchanged). The process is
   killed after `TIMEOUT` (10 seconds). It runs synchronously, like Pipe
-  Through Command.
-- **Errors.** `PrettierError` is `NotFound`, `Io`, `TimedOut`, `Failed(stderr)`
-  and `BadOutput`.
+  Through Command. At most twice the input, and never less than 64 MiB, of
+  its output is read, and the first 64 KiB of its error text; the rest is
+  read and dropped so Prettier is never blocked (T1004).
+- **Errors.** `PrettierError` is `NotFound`, `Io`, `TimedOut`, `Failed(stderr)`,
+  `BadOutput`, `BadTimeout` and `TooMuchOutput(cap)` (output over the cap is
+  not used).
 - **Hook.** In `tui/src/app/prettier.rs`, Format Document (`lsp.format`) and
   format-on-save try Prettier first for a listed language and fall back to the
   language server for any other. A missing binary, a timeout or a syntax error
