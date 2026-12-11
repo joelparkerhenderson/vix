@@ -132,6 +132,40 @@ impl App {
         let mut servers: Vec<vix_settings::LspServer> = Vec::new();
         // (language id, program) of each server that is not installed.
         let mut missing: Vec<(&'static str, &'static str)> = Vec::new();
+        // T1002: a language the user's own `lsp_servers` covers runs that
+        // command; when its program is not there, say so once, here, rather
+        // than only in the LSP status panel.
+        let mut configured_missing: Vec<(&'static str, String)> = Vec::new();
+        for b in fresh.iter().filter(|b| b.covered_by(user)) {
+            let programs = user
+                .iter()
+                .filter(|s| {
+                    s.extensions
+                        .iter()
+                        .any(|e| b.extensions.iter().any(|x| e.eq_ignore_ascii_case(x)))
+                })
+                .filter_map(|s| s.command.first());
+            for program in programs {
+                let found = if std::path::Path::new(program).components().count() > 1 {
+                    std::path::Path::new(program).is_file()
+                } else {
+                    self.program_on_path(program)
+                };
+                if !found && !configured_missing.iter().any(|(_, p)| p == program) {
+                    configured_missing.push((b.language_id, program.clone()));
+                }
+            }
+        }
+        for (language, program) in configured_missing {
+            self.messages.warn(
+                t!(
+                    "msg.lsp_configured_missing",
+                    language = language,
+                    program = program
+                )
+                .to_string(),
+            );
+        }
         for b in fresh.iter().filter(|b| !b.covered_by(user)) {
             let preferred = self
                 .settings

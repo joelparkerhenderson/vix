@@ -6,6 +6,7 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+- Changed: a language server you set in `lsp_servers` whose program is not installed is now named in Messages when its first file opens (for the languages Vix also knows built-in servers for, in a trusted local workspace), instead of only in the LSP status panel (T1002, in part).
 - Changed: on Linux and macOS, opening a terminal when the shell in `SHELL` (or `/bin/sh`) does not exist now says which shell is missing and opens no empty tab (T1002, in part).
 - Changed: opening a remote workspace when `ssh`, the container engine, `kubectl` or `wsl.exe` is not installed now says which program is missing, instead of "Could not open …: No such file or directory" (T1002, in part). `vix-authority` gains `RemoteTarget::local_program`.
 - Changed: a task or command line that fails because a program it runs is not installed (the shell's exit code 127, or 9009 on Windows) now says so in its message, instead of only "exit 127" (T1002, in part).
