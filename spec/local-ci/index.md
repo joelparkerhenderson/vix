@@ -757,6 +757,9 @@ workflow itself adds little.
   `scripts/check` strips them itself (T764).
 - A machine without `cmake` or GTK 4 checks only some GUIs and records the
   step as skipped, so its attestation never qualifies a release (0a96819c).
+- Without CSpell the gate skips spelling and CI's `docs` job fails instead.
+  Run `npx -y cspell@10.4.0 --config cspell.json '**/*.md'` before pushing
+  prose (`tomllib`, after T1000).
 
 ## Non-goals
 
