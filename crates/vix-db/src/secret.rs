@@ -200,32 +200,72 @@ fn spawn(cmd: &Cmd) -> Option<std::process::Child> {
         .ok()
 }
 
-/// Feed `cmd`'s input to `child`, read its stdout and reap it. The child is
-/// waited for whatever happens to the write: a helper that closed its stdin
-/// and exited makes the write fail (usually with a broken pipe), and
-/// returning before `wait` would leave it a zombie until Vix exits. Such a
-/// helper did not read the secret, so even a zero exit is a failure.
+/// How long a `password_command` or keyring helper may take (T1003, rule 4
+/// of `spec/external-programs`): long enough to answer a passphrase prompt
+/// that `pass` or `op` opens, then it is stopped.
+const TIMEOUT: std::time::Duration = std::time::Duration::from_secs(120);
+
+/// The most of a helper's output read (T1004, rule 5): a password is short.
+const MAX_OUTPUT: u64 = 64 << 10;
+
+/// Feed `cmd`'s input to `child`, read its stdout and reap it, within
+/// [`TIMEOUT`] and [`MAX_OUTPUT`]. The child is waited for whatever happens
+/// to the write: a helper that closed its stdin and exited makes the write
+/// fail (usually with a broken pipe), and returning before `wait` would leave
+/// it a zombie until Vix exits. Such a helper did not read the secret, so even
+/// a zero exit is a failure.
 fn finish(child: &mut std::process::Child, cmd: &Cmd) -> Option<String> {
+    finish_bounded(child, cmd, TIMEOUT, MAX_OUTPUT)
+}
+
+/// [`finish`] with its deadline and output cap. The input is written and the
+/// output read on threads, so a helper that neither reads nor ends cannot
+/// block past the deadline; then it is killed and reaped (its threads are not
+/// waited for, since a helper's own child may still hold the pipes). Past the
+/// cap the output pipe is closed, so the helper ends.
+fn finish_bounded(
+    child: &mut std::process::Child,
+    cmd: &Cmd,
+    timeout: std::time::Duration,
+    cap: u64,
+) -> Option<String> {
     use std::io::{Read as _, Write as _};
-    let written = match &cmd.stdin {
-        // The pipe is dropped at the end of the closure, so the child sees
-        // EOF on its stdin and can finish.
-        Some(input) => child
-            .stdin
-            .take()
-            .is_some_and(|mut pipe| pipe.write_all(input.as_bytes()).is_ok()),
-        None => true,
+    use std::time::{Duration, Instant};
+    let deadline = Instant::now().checked_add(timeout);
+    // The pipe is dropped when the thread ends, so the child sees EOF on its
+    // stdin and can finish.
+    let writer = cmd.stdin.clone().map(|input| {
+        let pipe = child.stdin.take();
+        std::thread::spawn(move || pipe.is_some_and(|mut p| p.write_all(input.as_bytes()).is_ok()))
+    });
+    let stdout = child.stdout.take();
+    let reader = std::thread::spawn(move || {
+        let mut pipe = stdout?;
+        let mut buf = Vec::new();
+        (&mut pipe).take(cap).read_to_end(&mut buf).ok()?;
+        let mut one = [0u8; 1];
+        // Over the cap the pipe is dropped here, so the helper ends.
+        (pipe.read(&mut one).ok()? == 0).then_some(buf)
+    });
+    let status = loop {
+        match child.try_wait() {
+            Ok(Some(status)) => break status,
+            Ok(None) if deadline.is_some_and(|d| Instant::now() < d) => {
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            _ => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return None;
+            }
+        }
     };
-    let mut stdout = Vec::new();
-    let read = child
-        .stdout
-        .take()
-        .map_or(Ok(0), |mut pipe| pipe.read_to_end(&mut stdout));
-    let status = child.wait().ok()?;
-    if !written || read.is_err() || !status.success() {
+    let written = writer.is_none_or(|w| w.join().unwrap_or(false));
+    let stdout = reader.join().ok().flatten();
+    if !written || !status.success() {
         return None;
     }
-    Some(String::from_utf8_lossy(&stdout).trim().to_string())
+    Some(String::from_utf8_lossy(&stdout?).trim().to_string())
 }
 
 /// Resolve `conn`'s password non-interactively: try its `password_command`,
@@ -366,6 +406,49 @@ mod tests {
         };
         assert_eq!(resolve(&blank_cmd), None);
         assert!(!store(&blank_cmd, "pw"));
+    }
+
+    /// T1003, T1004: a helper that neither reads its input nor ends is stopped
+    /// at the deadline (the write of a large secret cannot block it), and one
+    /// that floods its output at the cap; both are reaped.
+    #[cfg(unix)]
+    #[test]
+    fn a_hanging_or_flooding_helper_is_stopped() {
+        use std::time::{Duration, Instant};
+        let sh = |script: &str, stdin: Option<String>| Cmd {
+            program: "sh".into(),
+            args: vec!["-c".into(), script.into()],
+            stdin,
+        };
+        let hang = sh("exec sleep 30", Some("x".repeat(4 * 1024 * 1024)));
+        let mut child = spawn(&hang).expect("sh spawns");
+        let start = Instant::now();
+        assert_eq!(
+            finish_bounded(&mut child, &hang, Duration::from_millis(200), 100),
+            None
+        );
+        assert!(
+            start.elapsed() < Duration::from_secs(10),
+            "stopped at the deadline"
+        );
+        assert!(child.try_wait().is_ok_and(|s| s.is_some()), "reaped");
+        let flood = sh("exec yes", None);
+        let mut child = spawn(&flood).expect("sh spawns");
+        let start = Instant::now();
+        assert_eq!(
+            finish_bounded(&mut child, &flood, Duration::from_secs(30), 1000),
+            None
+        );
+        assert!(
+            start.elapsed() < Duration::from_secs(10),
+            "stopped at the cap"
+        );
+        let ok = sh("cat", Some("pw\n".into()));
+        let mut child = spawn(&ok).expect("sh spawns");
+        assert_eq!(
+            finish_bounded(&mut child, &ok, Duration::from_secs(30), 3).as_deref(),
+            Some("pw")
+        );
     }
 
     // A helper that closes its stdin and exits makes the write of a secret
