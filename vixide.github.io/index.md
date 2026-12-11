@@ -21,7 +21,9 @@ The site is for a visitor deciding in about 30 seconds whether to try Vix.
 The home page leads with what Vix is (a terminal text editor and IDE in
 Rust, with familiar Ctrl/Cmd keys and a menu bar rather than modal editing
 by default), a copyable install command, a real screenshot, a six-card
-"Why Vix" grid, a short "New in 2.0" list, recorded demos and then one recording for each menu in the menu bar (captioned
+"Why Vix" grid, a short "New in 2.0" list followed, while `main` has any, by a
+short "On main, not released yet" list of user-facing changes from the
+changelog's `[Unreleased]` section (emptied when they ship), recorded demos and then one recording for each menu in the menu bar (captioned
 "<Menu> menu: <what> capabilities"), each recording on its own row at every
 width, the keys to
 start with, links to the documentation's `for-*-users` guides and feature
