@@ -679,6 +679,235 @@ fn write_summary(
     );
 }
 
+/// A non-test Rust file longer than this is a smell (T995).
+pub const LONG_FILE_LINES: usize = 800;
+
+/// What the merge-base ratchet counts in one non-test Rust file (T995,
+/// `scripts/smell-ratchet`).
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub struct Smells {
+    /// The file's line count when it is over [`LONG_FILE_LINES`], else 0.
+    pub long: usize,
+    /// `.unwrap()` and `.expect(` calls.
+    pub unwraps: usize,
+    /// `#[allow(…)]`, `#![allow(…)]`, `#[expect(…)]` and `#![expect(…)]`.
+    pub suppressions: usize,
+    /// `TODO` and `FIXME` in a comment with no task id (`T123`) on the line.
+    pub todos: usize,
+}
+
+impl Smells {
+    /// The field-by-field sum of `self` and `other`.
+    pub fn add(&mut self, other: &Self) {
+        self.long = self.long.saturating_add(other.long);
+        self.unwraps = self.unwraps.saturating_add(other.unwraps);
+        self.suppressions = self.suppressions.saturating_add(other.suppressions);
+        self.todos = self.todos.saturating_add(other.todos);
+    }
+
+    /// Whether every count is zero.
+    pub fn is_empty(&self) -> bool {
+        *self == Self::default()
+    }
+}
+
+/// Whether `line` holds a task id: `T` and a digit, not inside a word.
+fn has_task_id(line: &str) -> bool {
+    let bytes = line.as_bytes();
+    bytes.iter().enumerate().any(|(i, &b)| {
+        b == b'T'
+            && bytes
+                .get(i.saturating_add(1))
+                .is_some_and(u8::is_ascii_digit)
+            && (i == 0
+                || !bytes
+                    .get(i.saturating_sub(1))
+                    .is_some_and(|p| p.is_ascii_alphanumeric() || *p == b'_'))
+    })
+}
+
+/// Whether the line `raw` (`masked` is its [`mask`]ed form) has a line
+/// comment that is a note to come back to: its text starts with `TODO` or
+/// `FIXME`, or holds one followed by `:` or `(`. The bare word inside a
+/// sentence is not one (Org's `TODO` keyword, say), nor is one in a string.
+fn is_open_note(raw: &str, masked: &str) -> bool {
+    let Some(start) = raw.match_indices("//").map(|(i, _)| i).find(|&i| {
+        // A real comment start is blanked by the mask and is not inside a
+        // string: an even number of quote marks precede it.
+        masked.get(i..i.saturating_add(2)) == Some("  ")
+            && masked
+                .get(..i)
+                .is_some_and(|b| b.matches('"').count() % 2 == 0)
+    }) else {
+        return false;
+    };
+    let comment = raw.get(start..).unwrap_or("");
+    let body = comment.trim_start_matches(['/', '!']).trim_start();
+    ["TODO", "FIXME"].iter().any(|word| {
+        body.starts_with(word)
+            || comment.contains(&format!("{word}:"))
+            || comment.contains(&format!("{word}("))
+    })
+}
+
+/// Count the [`Smells`] of the Rust source `text` (T995).
+///
+/// Only the code before the file's first `#[cfg(test)]` at the start of a
+/// line is read, since the test module is the last item by convention; the
+/// length is the whole file's. A file with a `#[test]` before that point is
+/// a test module of its own (`mod cov_r3;` under `#[cfg(test)]` in its
+/// parent) and has no smells. A line with `SMELL(reason)` on it is not
+/// counted, and a `SMELL(reason)` in the first ten lines lets a long file
+/// grow. Calls and attributes are found in the [`mask`]ed text, so one in
+/// a comment or a string is not counted; `TODO` and `FIXME` are found only
+/// there.
+pub fn count_smells(text: &str) -> Smells {
+    let code = mask(text);
+    let own_code = code
+        .match_indices("#[cfg(test)]")
+        .find(|(i, _)| *i == 0 || code.get(..*i).is_some_and(|b| b.ends_with('\n')))
+        .map_or(code.as_str(), |(i, _)| code.get(..i).unwrap_or(""));
+    if own_code.contains("#[test]") || own_code.contains("#[tokio::test") {
+        return Smells::default();
+    }
+    let lines = text.lines().count();
+    let declared_long = text.lines().take(10).any(|l| l.contains("SMELL("));
+    let mut smells = Smells {
+        long: if lines > LONG_FILE_LINES && !declared_long {
+            lines
+        } else {
+            0
+        },
+        ..Smells::default()
+    };
+    for (raw, masked) in text.lines().zip(code.lines()) {
+        if masked.starts_with("#[cfg(test)]") {
+            break;
+        }
+        if raw.contains("SMELL(") {
+            continue;
+        }
+        let calls = masked
+            .matches(".unwrap()")
+            .count()
+            .saturating_add(masked.matches(".expect(").count());
+        smells.unwraps = smells.unwraps.saturating_add(calls);
+        let attributes = ["#[allow(", "#![allow(", "#[expect(", "#![expect("]
+            .iter()
+            .map(|n| masked.matches(n).count())
+            .fold(0usize, usize::saturating_add);
+        smells.suppressions = smells.suppressions.saturating_add(attributes);
+        if is_open_note(raw, masked) && !has_task_id(raw) {
+            smells.todos = smells.todos.saturating_add(1);
+        }
+    }
+    smells
+}
+
+/// Whether the path `rel` (inside a package's `src/`) is test code by its
+/// name: a `tests` directory, `tests.rs`, `*_tests.rs`, `tests_*.rs` or
+/// `test_*.rs`.
+fn is_test_path(rel: &Path) -> bool {
+    rel.components().any(|c| {
+        let name = c.as_os_str().to_string_lossy();
+        let stem = name.strip_suffix(".rs").unwrap_or(&name);
+        stem == "tests"
+            || stem.ends_with("_tests")
+            || stem.starts_with("tests_")
+            || stem.starts_with("test_")
+    })
+}
+
+/// The [`Smells`] of every non-test Rust file under the `src/` of the
+/// packages [`packages`] scans, keyed by its path from `root` with `/`
+/// separators; files with none are left out (T995).
+pub fn smells(root: &Path) -> BTreeMap<String, Smells> {
+    let mut dirs = vec![root.join("tui")];
+    for group in ["crates", "gui"] {
+        let mut names: Vec<PathBuf> = std::fs::read_dir(root.join(group))
+            .into_iter()
+            .flatten()
+            .flatten()
+            .map(|e| e.path())
+            .filter(|p| p.join("Cargo.toml").is_file())
+            .filter(|p| {
+                p.file_name()
+                    .is_some_and(|n| n.to_string_lossy().starts_with("vix-"))
+            })
+            .collect();
+        names.sort();
+        dirs.extend(names);
+    }
+    let mut out = BTreeMap::new();
+    for dir in dirs {
+        let src = dir.join("src");
+        let mut files = Vec::new();
+        rust_files(&src, &mut files);
+        for f in files {
+            if is_test_path(f.strip_prefix(&src).unwrap_or(&f)) {
+                continue;
+            }
+            let Ok(text) = std::fs::read_to_string(&f) else {
+                continue;
+            };
+            let counts = count_smells(&text);
+            if counts.is_empty() {
+                continue;
+            }
+            let rel = f.strip_prefix(root).unwrap_or(&f);
+            let key = rel
+                .components()
+                .map(|c| c.as_os_str().to_string_lossy().into_owned())
+                .collect::<Vec<_>>()
+                .join("/");
+            out.insert(key, counts);
+        }
+    }
+    out
+}
+
+/// [`smells`] as the table `scripts/smell-ratchet` reads: one line per
+/// file, `path`, `long`, `unwraps`, `suppressions`, `todos`, tab-separated.
+pub fn smells_tsv(root: &Path) -> String {
+    let mut out = String::new();
+    for (path, s) in smells(root) {
+        let _ = writeln!(
+            out,
+            "{path}\t{}\t{}\t{}\t{}",
+            s.long, s.unwraps, s.suppressions, s.todos
+        );
+    }
+    out
+}
+
+/// The page's "Code smells" section (T995).
+fn write_smells(out: &mut String, root: &Path) {
+    let all = smells(root);
+    let long = all.values().filter(|s| s.long > 0).count();
+    let mut total = Smells::default();
+    for s in all.values() {
+        total.add(s);
+    }
+    let _ = write!(
+        *out,
+        "## Code smells\n\n\
+         What `scripts/smell-ratchet` counts (T995) in the non-test Rust under each\n\
+         package's `src/`: a branch may not raise a total above its merge base\n\
+         with `main`, and no file over {LONG_FILE_LINES} lines may grow. A line marked\n\
+         `SMELL(reason)` is not counted. See\n\
+         [`spec/test`](../../spec/test/index.md#the-smell-ratchet-t995).\n\n\
+         | Smell | Count |\n\
+         |---|---|\n\
+         | Files over {LONG_FILE_LINES} lines | {long} |\n\
+         | `.unwrap()` and `.expect(` calls | {} |\n\
+         | `allow` and `expect` attributes | {} |\n\
+         | `TODO` and `FIXME` without a task id | {} |\n\n",
+        thousands(total.unwraps),
+        thousands(total.suppressions),
+        thousands(total.todos),
+    );
+}
+
 /// The page's "Crates per layer" section.
 fn write_layers(out: &mut String, layers: &BTreeMap<String, usize>) {
     let top = layers.values().copied().max().unwrap_or(0);
@@ -806,6 +1035,7 @@ pub fn render(root: &Path, layers: &BTreeMap<String, usize>) -> String {
          Every other number (crates, tests, keys, allowlist entries) is exact.\n\n",
     );
     write_summary(&mut out, root, &workspace, &gui, &cat);
+    write_smells(&mut out, root);
     write_layers(&mut out, layers);
     write_translations(&mut out, &cat);
     write_allowlists(&mut out, root);
