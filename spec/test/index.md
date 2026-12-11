@@ -1161,6 +1161,10 @@ ticks the task. Quarantine is the exception: no test is in it today.
 - A comment added to a test file can move a rounded count in
   `docs/reference/quality-metrics.md`; regenerate it before the gate
   (13135f8a).
+- The theme is one process-wide value and every `App` built applies its
+  saved theme to it, so a test of another theme loses races with tests
+  running beside it. Check the theme held for the whole frame and retry
+  (`styles_theme_other_than_default`, ce5c0804).
 - A chaos-monkey "HANG" can be slowness. Replay with the report's whole
   command, `--events` included, and `--slow 100` to see which events (T977).
 
