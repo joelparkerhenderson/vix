@@ -492,6 +492,12 @@ if in_tier push; then
 		exit 1
 	}
 	step_end
+
+	# T995 (spec/test, "The smell ratchet"): this branch's code smells against
+	# its merge base with main, counted by the list_commands example built above.
+	step_begin "code-smell ratchet (T995)" smell-ratchet
+	python3 "$(dirname "$0")/smell-ratchet"
+	step_end
 fi
 }
 
@@ -666,6 +672,10 @@ if in_tier push; then
 
 	step_begin "scripts/test-run-examples (T990)" test-run-examples
 	sh "$(dirname "$0")/test-run-examples"
+	step_end
+
+	step_begin "scripts/test-smell-ratchet (T995)" test-smell-ratchet
+	sh "$(dirname "$0")/test-smell-ratchet"
 	step_end
 
 	step_begin "scripts/test-publish (T971)" test-publish

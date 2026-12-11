@@ -40,7 +40,10 @@ implements it. Cross-cutting / app-level specs live at the repo-root `spec/`.
 7. **Verify**: run the whole `scripts/check` gate (fmt, build, clippy at
    pedantic with `-D warnings`, tests, feature combinations, headless
    examples, `cargo doc` with warnings denied, generated reference docs and
-   man page current, semver, `scripts/check-docs` with CSpell, per-binary
+   man page current, the code-smell ratchet (T995: no long file grows, no
+   new `unwrap()`, `#[allow]` or untracked `TODO` outside tests, or a
+   `SMELL(reason)` on the line; [`spec/test`](../spec/test/index.md#the-smell-ratchet-t995)),
+   semver, `scripts/check-docs` with CSpell, per-binary
    licenses). It ends with `OK (scope changed, …)` by default, because locally
    `cargo doc` and semver cover only the crates changed since `main` plus their
    dependents (a root, toolchain or lint file change widens this to the whole

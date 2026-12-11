@@ -11,9 +11,110 @@
 pub(crate) mod metrics;
 
 use metrics::{
-    Catalog, add_catalog_file, allowlist, count_file, mask, percent, round_to, rounded_lines,
-    thousands,
+    Catalog, LONG_FILE_LINES, Smells, add_catalog_file, allowlist, count_file, count_smells, mask,
+    percent, round_to, rounded_lines, smells, smells_tsv, thousands,
 };
+
+/// T995: calls and attributes in code count; ones in comments, strings and
+/// the test module, and lines marked `SMELL(reason)`, do not.
+#[test]
+fn smells_count_code_outside_tests_and_skip_declared_lines() {
+    let src = r##"
+#![allow(dead_code, reason = "x")]
+// a.unwrap() in a comment, and "#[allow(" too
+fn f(a: Option<u8>) -> u8 {
+    let s = "b.unwrap() .expect(";
+    let n = a.unwrap();
+    let m = a.expect("set"); // SMELL(checked above)
+    #[expect(unused, reason = "x")]
+    let k = a.unwrap_or(0).max(a.expect("set"));
+    n + m + k
+}
+// TODO: tidy this
+// TODO(T123): tracked
+// FIXME later, see T9
+// FIXME now
+// TODO SMELL(waiting for upstream)
+// Org's TODO keyword in a sentence is no note
+const NOTE: &str = "TODO: in a string // TODO: still the string";
+/// FIXME(someone) in a doc comment counts
+#[cfg(test)]
+mod tests {
+    #[allow(clippy::unwrap_used)]
+    fn t() { None::<u8>.unwrap(); } // TODO
+}
+"##;
+    assert_eq!(
+        count_smells(src),
+        Smells {
+            long: 0,
+            unwraps: 2,
+            suppressions: 2,
+            todos: 3,
+        }
+    );
+    // A file with a test outside a test module is a test module itself.
+    assert_eq!(
+        count_smells("#[test]\nfn t() { None::<u8>.unwrap(); } // TODO\n"),
+        Smells::default()
+    );
+}
+
+/// T995: a file over the limit reports its length, unless its first ten
+/// lines declare it.
+#[test]
+fn a_long_file_reports_its_length_unless_declared() {
+    let body = "fn f() {}\n".repeat(LONG_FILE_LINES);
+    assert_eq!(count_smells(&body).long, 0, "exactly the limit is fine");
+    let long = format!("{body}fn g() {{}}\n");
+    assert_eq!(count_smells(&long).long, LONG_FILE_LINES + 1);
+    let declared = format!("// SMELL(generated table)\n{long}");
+    assert_eq!(count_smells(&declared).long, 0);
+    let late = format!("{long}// SMELL(too late to count)\n");
+    assert_eq!(count_smells(&late).long, LONG_FILE_LINES + 2);
+}
+
+/// T995: only non-test files under a package's `src/` are scanned, and the
+/// table has one tab-separated line per file with a smell.
+#[test]
+fn the_smell_table_covers_non_test_source_files_only() {
+    let root = std::env::temp_dir().join(format!("vix-smells-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    let put = |rel: &str, text: &str| {
+        let path = root.join(rel);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, text).unwrap();
+    };
+    let smelly = "fn f() { None::<u8>.unwrap(); }\n";
+    put("tui/Cargo.toml", "");
+    put("tui/src/app.rs", smelly);
+    put("tui/src/app/tests.rs", smelly);
+    put("tui/src/app/git_tests.rs", smelly);
+    put("tui/tests/it.rs", smelly);
+    put("tui/examples/ex.rs", smelly);
+    put("crates/vix-a/Cargo.toml", "");
+    put("crates/vix-a/src/lib.rs", "// TODO one\nfn g() {}\n");
+    put("crates/vix-a/src/clean.rs", "fn h() {}\n");
+    put("crates/not-a-crate/src/lib.rs", smelly);
+    put("gui/vix-g/Cargo.toml", "");
+    put("gui/vix-g/src/main.rs", "#[allow(dead_code)]\nfn m() {}\n");
+    let found = smells(&root);
+    assert_eq!(
+        found.keys().map(String::as_str).collect::<Vec<_>>(),
+        [
+            "crates/vix-a/src/lib.rs",
+            "gui/vix-g/src/main.rs",
+            "tui/src/app.rs"
+        ]
+    );
+    assert_eq!(
+        smells_tsv(&root),
+        "crates/vix-a/src/lib.rs\t0\t0\t0\t1\n\
+         gui/vix-g/src/main.rs\t0\t0\t1\t0\n\
+         tui/src/app.rs\t0\t1\t0\t0\n"
+    );
+    let _ = std::fs::remove_dir_all(&root);
+}
 
 #[test]
 fn mask_keeps_offsets_and_blanks_comments_and_literals() {

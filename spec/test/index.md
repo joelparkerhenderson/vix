@@ -614,6 +614,61 @@ the same size.
 | `tui/src/app/acp.rs` | `.output()` | 3 | Nothing: an ACP terminal's captured output, already in memory | — | Not a process call; listed because the scan matches the name. |
 | `tui/src/app/oc/workspace.rs` | `.output()` | 1 | `devcontainer up`, inside `start_remote_job` | — | Already on a worker thread, not this one. |
 
+### The smell ratchet (T995)
+
+A branch may not add code smells. `scripts/smell-ratchet`, a step of
+`scripts/check` (push and full tiers, after the generated-docs checks), counts
+four things in this checkout and in its merge base with `main`, both from the
+trees, and fails when the branch has more (lesson from
+[Romacs](../lessons/romacs/index.md)):
+
+| Smell | Rule |
+| ----- | ---- |
+| A file over 800 lines | No such file may grow, and no file may newly pass 800 lines |
+| `.unwrap()` and `.expect(` calls | The total may not grow |
+| `#[allow(…)]` and `#[expect(…)]` attributes (inner ones too) | The total may not grow |
+| `TODO` and `FIXME` line comments with no task id (`T123`) on the line | The total may not grow |
+
+Nothing is stored: the base's counts are read from its tree on every run, so
+there is no baseline file to update or to merge. A drop needs no record. A
+total, not a per-file count, is compared for the last three, so moving code
+between files passes. A deliberate new instance is declared where it is:
+`SMELL(reason)` on its line takes the line out of the count, and
+`SMELL(reason)` in a file's first ten lines lets a long file grow. The failure
+names each file that grew, with the count before and after. Without a `main`
+branch the step is skipped, and on `main` itself only uncommitted changes are
+compared; `--base REV` compares with another commit.
+
+What is counted is the non-test Rust under `src/` of `tui/`, `crates/vix-*`
+and `gui/vix-*`:
+
+- not a file in a `tests` directory or named `tests.rs`, `*_tests.rs`,
+  `tests_*.rs` or `test_*.rs`;
+- not a file with a `#[test]` outside a test module (a test module of its
+  own, such as `cov_r3.rs`);
+- in any other file, only the code before the first `#[cfg(test)]` at the
+  start of a line, since the test module comes last (code after it is not
+  counted). A file's length is the whole file's.
+
+Calls and attributes are found with comments and string literals blanked, so
+one in a doc example or a string is not counted. A note is a line comment
+whose text starts with `TODO` or `FIXME`, or that has `TODO:`, `TODO(`,
+`FIXME:` or `FIXME(`; the bare word in a sentence (Org's `TODO` keyword) is
+not one.
+
+There is one counter: `count_smells` and `smells` in
+`tui/tests/support/quality_metrics.rs`, printed by `cargo run --example
+list_commands -- --smells [ROOT]` as one tab-separated line per file, and
+totalled in the "Code smells" section of
+[`docs/reference/quality-metrics.md`](../../docs/reference/quality-metrics.md).
+Its tests are in `tui/tests/quality_metrics.rs`
+(`smells_count_code_outside_tests_and_skip_declared_lines`,
+`a_long_file_reports_its_length_unless_declared`,
+`the_smell_table_covers_non_test_source_files_only`).
+`scripts/test-smell-ratchet` tests the comparison in a scratch repository with
+a stand-in counter: planted growth of each kind fails, and a declared line, a
+moved smell and a drop pass.
+
 ### Every test a spec names exists (T920)
 
 A spec that names a test promises the test exists; a renamed or deleted test

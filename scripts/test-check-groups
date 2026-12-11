@@ -84,7 +84,7 @@ export PATH="$work/bin:$PATH"
 # A scratch repo so changed_crates() has a main to compare with.
 repo="$work/repo"
 mkdir -p "$repo/scripts" "$repo/crates/core" "$repo/crates/loner"
-cp "$src/check" "$src/clean-room.sh" "$src/test-impact" "$src/identifier-scan" "$repo/scripts/"
+cp "$src/check" "$src/clean-room.sh" "$src/test-impact" "$src/identifier-scan" "$src/smell-ratchet" "$repo/scripts/"
 # The private-identifier scan runs first at every tier (T931); an empty
 # allowlist is enough for this scratch tree.
 printf '# no allow lines

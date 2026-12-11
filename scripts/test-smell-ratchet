@@ -1,0 +1,167 @@
+#!/bin/sh
+# Tests for scripts/smell-ratchet (T995).
+#
+#     scripts/test-smell-ratchet
+#
+# No build. A scratch repository with a main branch and a topic branch, and a
+# small stand-in counter (VIX_SMELL_COUNTER) that prints the same table as
+# `list_commands --smells`: the real counter has its own tests in
+# tui/tests/quality_metrics.rs.
+set -u
+
+src=$(cd "$(dirname "$0")" && pwd)
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+export HOME="$work/home"
+mkdir -p "$HOME"
+unset GIT_DIR GIT_WORK_TREE
+
+fails=0
+checks=0
+ok() {
+	checks=$((checks + 1))
+	echo "  ok   $1"
+}
+bad() {
+	checks=$((checks + 1))
+	fails=$((fails + 1))
+	echo "  FAIL $1"
+	sed 's/^/       /' "$work/out"
+}
+
+# The stand-in: per .rs file, its length when over 800, then the lines with
+# "unwrap()", "#[allow(" and "TODO"; lines with SMELL( are not counted.
+cat >"$work/counter" <<'E'
+#!/bin/sh
+cd "$1" || exit 1
+find . -name '*.rs' | sort | while read -r f; do
+	lines=$(wc -l <"$f" | tr -d ' ')
+	if [ "$lines" -le 800 ] || head -n 10 "$f" | grep -q 'SMELL('; then lines=0; fi
+	n() { grep -v 'SMELL(' "$f" | grep -c -- "$1"; }
+	printf '%s\t%s\t%s\t%s\t%s\n' "${f#./}" "$lines" "$(n 'unwrap()')" "$(n '#\[allow(')" "$(n 'TODO')"
+done
+E
+chmod +x "$work/counter"
+export VIX_SMELL_COUNTER="$work/counter"
+
+repo="$work/repo"
+mkdir -p "$repo/src"
+cd "$repo" || exit 2
+git init -q -b main
+git config user.email t@example.com
+git config user.name Tester
+git config commit.gpgsign false
+lines() { awk -v n="$1" 'BEGIN { for (i = 0; i < n; i++) print "fn f" i "() {}" }'; }
+lines 900 >src/long.rs
+printf 'fn a() { x.unwrap(); }\n#[allow(dead_code)]\n// TODO old\n' >src/a.rs
+lines 10 >src/small.rs
+git add -A
+git commit -q -m base
+
+# ratchet WANT-STATUS NAME [ARGS...]
+ratchet() {
+	want=$1
+	name=$2
+	shift 2
+	python3 "$src/smell-ratchet" "$@" >"$work/out" 2>&1
+	got=$?
+	if [ "$got" = "$want" ]; then ok "$name (exit $got)"; else bad "$name (exit $got, want $want)"; fi
+}
+has() { if grep -q -- "$2" "$work/out"; then ok "$1"; else bad "$1"; fi; }
+hasnt() { if grep -q -- "$2" "$work/out"; then bad "$1"; else ok "$1"; fi; }
+reset() { git checkout -q -- . && git clean -q -fd; }
+
+echo "== nothing changed"
+git checkout -q -b topic
+ratchet 0 "an unchanged branch passes"
+has "it prints the totals" "files over 800 lines 1 -> 1, unwraps 1 -> 1, suppressions 1 -> 1, todos 1 -> 1"
+
+echo "== growth fails, in the working tree and committed"
+echo 'fn more() {}' >>src/long.rs
+ratchet 1 "a long file that grew"
+has "is named with both lengths" "src/long.rs: 900 -> 901 lines"
+has "and the way out is said" "SMELL(reason)"
+git commit -q -am grow
+ratchet 1 "the same once committed"
+git reset -q --hard main
+
+lines 801 >src/new.rs
+ratchet 1 "a new file over 800 lines"
+has "is named" "src/new.rs: 800 or fewer, or new -> 801 lines"
+reset
+lines 801 >src/small.rs
+ratchet 1 "a file that crossed 800 lines"
+has "is named" "src/small.rs: 800 or fewer, or new -> 801 lines"
+reset
+
+echo 'fn b() { y.unwrap(); }' >>src/small.rs
+ratchet 1 "one more unwrap"
+has "the total is shown" "calls: 1 -> 2; more in:"
+has "with the file" "src/small.rs: 0 -> 1"
+hasnt "and not the file that did not change" "src/a.rs"
+reset
+echo '#[allow(unused)]' >>src/small.rs
+ratchet 1 "one more allow attribute"
+has "the total is shown" "attributes: 1 -> 2"
+reset
+echo '// TODO new' >>src/small.rs
+ratchet 1 "one more TODO"
+has "the total is shown" "task id: 1 -> 2"
+reset
+
+echo "== what passes"
+echo 'fn b() { y.unwrap(); } // SMELL(checked by the caller)' >>src/small.rs
+ratchet 0 "a declared instance is not counted"
+reset
+printf 'fn a() {}\n' >src/a.rs
+printf 'fn b() { y.unwrap(); }\n#[allow(unused)]\n// TODO moved\n' >src/small.rs
+ratchet 0 "a smell moved to another file keeps the total"
+reset
+printf 'fn a() {}\n' >src/a.rs
+lines 850 >src/long.rs
+ratchet 0 "a drop needs no record"
+has "and shows in the totals" "unwraps 1 -> 0"
+reset
+{
+	echo '// SMELL(a generated table)'
+	lines 2000
+} >src/new.rs
+ratchet 0 "a long file declared in its first lines"
+reset
+
+echo "== the base"
+git checkout -q main
+echo 'fn b() { y.unwrap(); }' >>src/small.rs
+git commit -q -am "on main"
+git checkout -q topic
+ratchet 0 "main moving on does not fail the branch"
+ratchet 0 "--base REV compares with that commit" --base main
+has "which has one more" "unwraps 2 -> 1"
+git checkout -q main
+git checkout -q -b other
+echo 'fn c() { z.unwrap(); }' >>src/small.rs
+ratchet 1 "--base=REV too" --base=main
+ratchet 2 "an unknown base is an error" --base nope
+has "that says so" "nope is not a commit"
+ratchet 64 "an unknown argument is a usage error" --nope
+reset
+git branch -q -m main trunk
+ratchet 0 "no main branch: skipped"
+has "and it says so" "skipped, there is no main branch"
+git branch -q -m trunk main
+
+echo "== a broken counter"
+VIX_SMELL_COUNTER=false
+ratchet 2 "a failing counter is an error, not a pass"
+printf '#!/bin/sh\necho "one field"\n' >"$work/odd"
+chmod +x "$work/odd"
+VIX_SMELL_COUNTER="$work/odd"
+ratchet 2 "and so is output it cannot read"
+
+echo
+if [ "$fails" = 0 ]; then
+	echo "test-smell-ratchet: all $checks checks passed"
+else
+	echo "test-smell-ratchet: $fails of $checks failed"
+	exit 1
+fi
