@@ -56,7 +56,7 @@ the program missing. "None" means none was found in the code on 2026-12-11.
 | Container engines | `crates/vix-authority/src/container/exec.rs`, `crates/vix-authority/src/container/ssh_exec.rs`, `crates/vix-oci/src/lib.rs`, `tui/src/app/remote_pick.rs` | `oc_engine` setting, then docker, podman, nerdctl; pickers: `kubectl`, `wsl.exe` | `msg.oc_not_installed`; opening a container workspace: `msg.remote_program_missing`; pickers: none (not offered), `msg.remote_pick_failed` | Engine runs: none; pickers 8 s (`msg.remote_pick_timeout`) | None | The error kind only |
 | Remote search | `tui/src/app/remote_search.rs` | `rg`, else `grep` (fixed strings), on the remote `PATH` | None: falls back to the in-process scan | None; cancel is seen only when a line arrives | 50,000 lines, then killed; no line cap | None |
 | direnv and mise | `crates/vix-project-env/src/run.rs` | `direnv` or `mise`, or the detector in `.vix/env.toml`; trusted workspaces only | None; an explicit reload says `status.project_env_none` | 5 s; a detector may set 1 to 60 s | 4 MiB of output, past which the run fails (the rest drained) | Returns nothing; no message checked |
-| Azure CLI | `crates/vix-http-client/src/aad.rs` | `az` (`az.cmd` on Windows) on `PATH` | `msg.http_az_missing` | None | None | The error kind only |
+| Azure CLI | `crates/vix-http-client/src/aad.rs` | `az` (`az.cmd` on Windows) on `PATH` | `msg.http_az_missing` | 60 s, then stopped (a failure); on the UI thread, so that long a freeze is still possible | 64 KiB of output; past it the pipe is closed | The error kind only; `a_hanging_or_flooding_cli_is_stopped` |
 | Jupyter kernels | `crates/vix-jupyter/src/kernel.rs`, `crates/vix-jupyter/src/worker.rs` | The kernelspec's `argv[0]` on `PATH` | `msg.jupyter_start_failed`, `msg.jupyter_kernel_died` | 30 s to start, 2 s to shut down; `jupyter.interrupt`, `jupyter.restart` | 64 frames, 64 MiB | `a_missing_kernel_program_is_reported_not_run` (counts the message, not its text) |
 | Matrix helper | `crates/vix-matrix-protocol/src/net.rs` | `im.matrix_helper`, then `vix-matrix` beside `vix`, then `PATH` | `msg.im_matrix_error_helper_missing`, `msg.im_matrix_error_helper_exited` | No request deadline; 3 s to close | 1 MiB line; longer ones skipped | `a_missing_helper_says_so_and_the_link_ends` (counts lines) |
 | Opening a link | `tui/src/app/doc_links.rs` | `open` (macOS), `rundll32 url.dll` (Windows), else `xdg-open` | `status.link_open_failed` | Not waited for | Output dropped | The argv only |
@@ -75,11 +75,11 @@ The table's "None" cells are the work left, each a task:
   the status panel).
 - **No deadline and no way to stop it** (rule 4), T1003: the git runners,
   language-server and debug-adapter requests, ACP requests and terminals,
-  container-engine runs and `devcontainer up`, the keyring helpers, `az`,
+  container-engine runs and `devcontainer up`, the keyring helpers,
   Hunspell's `-D`, the Matrix helper's requests, remote search (stops only
   when a line arrives) and ssh commands after the connection.
 - **Nothing caps what is read** (rule 5), T1004: git, pipe filters,
-  container-engine runs and the pickers, `az`,
+  container-engine runs and the pickers,
   Hunspell, the keyring helpers, `devcontainer` and ssh scripts; and the
   length of one line in the bottom dock and in remote search.
 - **No test runs the family with the program missing and checks the

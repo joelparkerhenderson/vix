@@ -8,7 +8,17 @@
 //! Called by [`crate::rest`] when expanding `{{$aadToken ...}}` in a request.
 //! Owning spec: `crates/vix-http-client/spec/index.md`.
 
+use std::io::Read as _;
 use std::process::{Command, Stdio};
+use std::time::{Duration, Instant};
+
+/// How long `az` may take before it is stopped (T1003, rule 4 of
+/// `spec/external-programs`); getting a token is usually a second or two.
+const TIMEOUT: Duration = Duration::from_secs(60);
+
+/// The most of `az`'s output read (T1004, rule 5): a token is a few
+/// kilobytes.
+const MAX_OUTPUT: u64 = 64 << 10;
 
 /// Why a token could not be acquired.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -56,13 +66,37 @@ pub fn token(args: &[&str]) -> Result<String, AadError> {
 /// An [`AadError`].
 pub fn token_with(program: &str, args: &[&str]) -> Result<String, AadError> {
     let command_line = build_args(args)?;
-    let out = Command::new(program)
-        .args(&command_line)
+    let stdout = run_bounded(program, &command_line, TIMEOUT, MAX_OUTPUT)?;
+    // `--output tsv --query accessToken` prints the bare token plus a newline.
+    let token = String::from_utf8_lossy(&stdout).trim().to_string();
+    if token.is_empty() {
+        Err(AadError::Failed)
+    } else {
+        Ok(token)
+    }
+}
+
+/// Run `program` with `command_line` and return its stdout, stopping it after
+/// `timeout` and refusing more than `cap` bytes of output (past it the pipe
+/// is closed, so the CLI gets a broken pipe and ends). A timeout, too much
+/// output or a non-zero exit is [`AadError::Failed`].
+fn run_bounded(
+    program: &str,
+    command_line: &[String],
+    timeout: Duration,
+    cap: u64,
+) -> Result<Vec<u8>, AadError> {
+    let deadline = Instant::now()
+        .checked_add(timeout)
+        .ok_or(AadError::Failed)?;
+    let mut child = Command::new(program)
+        .args(command_line)
         .stdin(Stdio::null())
+        .stdout(Stdio::piped())
         // Discarded on purpose: `az` can print account details or hints that
         // must never leak into an error shown in the UI.
         .stderr(Stdio::null())
-        .output()
+        .spawn()
         .map_err(|e| {
             // Distinguishing "not installed" lets the UI suggest installing
             // `az`; every other spawn failure collapses to `Failed`.
@@ -72,16 +106,37 @@ pub fn token_with(program: &str, args: &[&str]) -> Result<String, AadError> {
                 AadError::Failed
             }
         })?;
-    if !out.status.success() {
+    let stdout = child.stdout.take();
+    let reader = std::thread::spawn(move || {
+        let mut buf = Vec::new();
+        let Some(mut pipe) = stdout else {
+            return (buf, false);
+        };
+        let _ = (&mut pipe).take(cap).read_to_end(&mut buf);
+        let mut one = [0u8; 1];
+        // Over the cap, the pipe is closed here (dropped), so a CLI still
+        // writing gets a broken pipe and ends instead of running on.
+        let more = pipe.read(&mut one).is_ok_and(|n| n > 0);
+        (buf, more)
+    });
+    let status = loop {
+        match child.try_wait() {
+            Ok(Some(status)) => break status,
+            Ok(None) if Instant::now() < deadline => std::thread::sleep(Duration::from_millis(10)),
+            // Past the deadline, or the child cannot be waited on: stop it.
+            // The reader ends when the pipe closes with the child.
+            _ => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return Err(AadError::Failed);
+            }
+        }
+    };
+    let (stdout, too_much) = reader.join().map_err(|_| AadError::Failed)?;
+    if !status.success() || too_much {
         return Err(AadError::Failed);
     }
-    // `--output tsv --query accessToken` prints the bare token plus a newline.
-    let token = String::from_utf8_lossy(&out.stdout).trim().to_string();
-    if token.is_empty() {
-        Err(AadError::Failed)
-    } else {
-        Ok(token)
-    }
+    Ok(stdout)
 }
 
 /// The `az` argument vector for `args`. Each user-supplied word is validated
@@ -202,6 +257,42 @@ mod cov_tests {
             assert_eq!(build_args(&[bad]), Err(AadError::BadArgument), "{bad:?}");
         }
         assert!(build_args(&["api://abc-123/.default"]).is_ok());
+    }
+
+    /// T1003, T1004: a CLI that never ends is stopped at the deadline, and
+    /// one that prints without end at the cap, both well before the test's
+    /// own patience runs out.
+    #[cfg(unix)]
+    #[test]
+    fn a_hanging_or_flooding_cli_is_stopped() {
+        let args = |a: &[&str]| a.iter().map(|s| (*s).to_string()).collect::<Vec<_>>();
+        let start = Instant::now();
+        assert_eq!(
+            run_bounded(
+                "sleep",
+                &args(&["30"]),
+                Duration::from_millis(200),
+                MAX_OUTPUT
+            ),
+            Err(AadError::Failed)
+        );
+        assert!(
+            start.elapsed() < Duration::from_secs(10),
+            "stopped at the deadline"
+        );
+        let start = Instant::now();
+        assert_eq!(
+            run_bounded("yes", &[], Duration::from_secs(30), 1000),
+            Err(AadError::Failed)
+        );
+        assert!(
+            start.elapsed() < Duration::from_secs(10),
+            "stopped at the cap"
+        );
+        assert_eq!(
+            run_bounded("printf", &args(&["abc"]), Duration::from_secs(30), 3),
+            Ok(b"abc".to_vec())
+        );
     }
 
     #[cfg(unix)]
