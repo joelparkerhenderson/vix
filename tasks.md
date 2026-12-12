@@ -12594,9 +12594,21 @@ the maintainer.
   Emacs. The welcome panel code moved to `tui/src/app/welcome.rs`. The
   explorer hint (`msg.welcome_hint`, `%{explorer}`/`%{focus}`) names the
   keymap's keys too, and is left out in a keymap without them (Emacs, Vi),
-  `the_explorer_hint_names_the_keymaps_keys_or_is_left_out`. Left:
-  the menu-path fallback for other actions, the repository test and its
-  allowlist, the other strings, the spec rule.)
+  `the_explorer_hint_names_the_keymaps_keys_or_is_left_out`. The guard:
+  `tui/tests/key_hints.rs` fails on an English catalog string that spells
+  a modified key (`Ctrl+X`, `Ctrl X`, `C-x`, `M-x`, `^S`), outside an
+  `ALLOWED` list with reasons (2) and a `NOT_YET` list of the 38 strings
+  still to convert, which fails when an entry goes stale; the pattern test
+  plants each spelling and checks ranges and placeholders pass.
+  `spec/accessibility` §5 states the rule. Left: convert the 38
+  `NOT_YET` strings in `tui/tests/key_hints.rs` (each to a placeholder
+  filled by `key_for` + `key_label`, or to `ALLOWED` with the reason the
+  key is the same in every keymap, such as an overlay that reads it
+  itself), deleting each from the list; a menu-path fallback
+  ("Tools → Command Palette") for an action the keymap binds to no key;
+  the integration test that switches between two keymaps and sees two keys
+  in one hint; [`crates/vix-keymap-model/spec`](crates/vix-keymap-model/spec/index.md)
+  states the rule.)
 - [x] **T995 — A merge-base ratchet on code smells.** (Done:
   `scripts/smell-ratchet` with `scripts/test-smell-ratchet`, a step of
   `scripts/check`; the counter is `list_commands --smells`, which also
