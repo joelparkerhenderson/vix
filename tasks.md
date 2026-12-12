@@ -12747,8 +12747,11 @@ the maintainer.
   `the_probe_is_bounded_in_time_and_size`; the AI key command and
   `secret-tool`, 120 s, `a_hanging_or_flooding_key_command_is_stopped`;
   the database `password_command` and keyring helpers, 120 s,
-  `a_hanging_or_flooding_helper_is_stopped`; Matrix's `secret-tool`, 120 s.
-  Left: the rest of the list.)
+  `a_hanging_or_flooding_helper_is_stopped`; Matrix's `secret-tool`, 120 s;
+  remote search stops its tool as soon as it is cancelled, even while the
+  tool prints nothing (`tui/src/app/remote_search/remote_tool.rs`,
+  `a_silent_tool_is_stopped_when_the_search_is_cancelled`). Left: the rest
+  of the list.)
 - [~] **T1004 — Cap what Vix reads from outside programs (rule 5).** No cap
   on what is read from git, pipe filters, Prettier, container-engine runs and
   the remote pickers, direnv and mise, `az`, Hunspell, the keyring helpers,
@@ -12766,8 +12769,9 @@ the maintainer.
   `secret-tool`: 64 KiB. A line in the bottom dock: 64 KiB, decoded
   lossily (`shell::for_each_line`), which also fixed a stall: the old
   reader stopped at the first non-UTF-8 byte and left the command blocked
-  on a full pipe, `a_command_with_non_utf8_output_still_finishes`. Left: the
-  rest of the list.)
+  on a full pipe, `a_command_with_non_utf8_output_still_finishes`. A line
+  of remote search output: 64 KiB, `a_huge_line_is_cut`. Left: the rest of
+  the list.)
 
 ## Run OMZ — lessons from Org Mode Zero (2026-12-11)
 

@@ -6,6 +6,7 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+- Changed: cancelling a search in a remote workspace now stops the remote `rg` or `grep` at once, even while it prints nothing; before, it ran on until its next line. A line of its output is read only up to 64 KiB (T1003, T1004, in part).
 - Fixed: a task or menu command whose output is not UTF-8 (Latin-1 text, a stray binary byte) no longer stops showing output at that line and hangs once it prints more; the bad bytes show as `�` and the command finishes. A line longer than 64 KiB is cut and ends in `…` (T1004, in part).
 - Changed: on Linux, the Matrix helper's `secret-tool` calls are stopped after 120 seconds and read at most 64 KiB, and a failed write of the secret no longer leaves the process behind as a zombie (T1003, T1004, in part).
 - Changed: a database `password_command` or keyring helper is stopped after 120 seconds and at most 64 KiB of its output is read, so a helper that hangs no longer hangs connecting (T1003, T1004, in part).

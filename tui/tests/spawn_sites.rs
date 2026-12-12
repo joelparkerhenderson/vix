@@ -29,8 +29,8 @@ const ALLOWED: &[(&str, &str, &str)] = &[
         "`tasks` feature (without it external links report that they could not be opened)",
     ),
     (
-        "tui/src/app/remote_search.rs",
-        "`rg`/`grep` for project-wide search under a non-local authority (T715; argv only, no shell)",
+        "tui/src/app/remote_search/remote_tool.rs",
+        "`rg`/`grep` for project-wide search under a non-local authority (T715; argv only, no shell; stopped on cancel, lines cut at 64 KiB, T1003, T1004)",
         "`tasks` feature (without it the scan stays in-process)",
     ),
     (
