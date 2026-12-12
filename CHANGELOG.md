@@ -6,6 +6,7 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+- Changed: the **Open Remote** pickers read at most 4 MiB of `kubectl` or `wsl.exe` output, and say so when a listing is longer, instead of reading it whole (T1004, in part).
 - Changed: an **OC** menu command or `devcontainer up` whose engine prints more than 64 MiB is refused instead of read whole into memory, and only the first 64 KiB of its error text is kept (T1004, in part). `vix-oci` gains `OciError::TooMuchOutput`.
 - Changed: **Pipe Selection Through Command** and **Insert Command Output** refuse output larger than twice the text (and over 64 MiB), leaving the text unchanged with a message, and keep only the first 64 KiB of the command's error text (T1004, in part).
 - Changed: cancelling a search in a remote workspace now stops the remote `rg` or `grep` at once, even while it prints nothing; before, it ran on until its next line. A line of its output is read only up to 64 KiB (T1003, T1004, in part).

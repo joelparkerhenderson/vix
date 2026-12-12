@@ -36,6 +36,13 @@ use super::{App, Prompt, PromptKind};
 /// How long a listing may run before it is killed.
 const LIST_DEADLINE: Duration = Duration::from_secs(8);
 
+/// The most of a picker listing read (T1004, rule 5 of
+/// `spec/external-programs`): tens of thousands of names.
+const MAX_LISTING: u64 = 4 << 20;
+
+/// The most of a picker's error output kept.
+const MAX_STDERR: u64 = 64 << 10;
+
 /// The picker programs, when tests or callers choose them; `None` leaves
 /// that picker out.
 #[derive(Debug, Clone, Default)]
@@ -149,8 +156,8 @@ fn run_listing(program: &Path, args: &[String]) -> Result<Vec<u8>, String> {
     // Read both pipes on their own threads so a chatty child cannot block.
     let mut stdout = child.stdout.take();
     let mut stderr = child.stderr.take();
-    let out = std::thread::spawn(move || drain(stdout.as_mut()));
-    let err = std::thread::spawn(move || drain(stderr.as_mut()));
+    let out = std::thread::spawn(move || drain(stdout.as_mut(), MAX_LISTING));
+    let err = std::thread::spawn(move || drain(stderr.as_mut(), MAX_STDERR));
     let start = Instant::now();
     let status = loop {
         match child.try_wait() {
@@ -168,8 +175,11 @@ fn run_listing(program: &Path, args: &[String]) -> Result<Vec<u8>, String> {
             Err(e) => return Err(e.to_string()),
         }
     };
-    let stdout = out.join().unwrap_or_default();
-    let stderr = err.join().unwrap_or_default();
+    let (stdout, too_long) = out.join().unwrap_or_default();
+    let (stderr, _) = err.join().unwrap_or_default();
+    if status.success() && too_long {
+        return Err(t!("msg.remote_pick_too_long", bytes = MAX_LISTING).to_string());
+    }
     if status.success() {
         return Ok(stdout);
     }
@@ -181,13 +191,21 @@ fn run_listing(program: &Path, args: &[String]) -> Result<Vec<u8>, String> {
         .map_or_else(|| status.to_string(), str::to_string))
 }
 
-/// Everything left in `pipe`.
-fn drain(pipe: Option<&mut impl Read>) -> Vec<u8> {
+/// At most `cap` bytes of what is left in `pipe`, and whether there was more.
+/// The rest is read and dropped, so the child is never blocked on a full
+/// pipe (T1004).
+fn drain(pipe: Option<&mut impl Read>, cap: u64) -> (Vec<u8>, bool) {
     let mut buf = Vec::new();
-    if let Some(pipe) = pipe {
-        let _ = pipe.read_to_end(&mut buf);
+    let Some(pipe) = pipe else {
+        return (buf, false);
+    };
+    let _ = pipe.take(cap).read_to_end(&mut buf);
+    let mut one = [0u8; 1];
+    let more = pipe.read(&mut one).is_ok_and(|n| n > 0);
+    if more {
+        let _ = std::io::copy(pipe, &mut std::io::sink());
     }
-    buf
+    (buf, more)
 }
 
 #[cfg(test)]
@@ -236,6 +254,25 @@ mod tests {
 
     fn enter(app: &mut App) {
         app.on_key(KeyEvent::from(KeyCode::Enter));
+    }
+
+    /// T1004: a listing over its cap is refused with a message, at once
+    /// rather than at the deadline, and one within it is read.
+    #[test]
+    fn a_listing_over_its_cap_is_refused() {
+        let sh = Path::new("/bin/sh");
+        let args = |s: &str| vec!["-c".to_string(), s.to_string()];
+        assert_eq!(
+            run_listing(sh, &args("printf 'pod-a\\npod-b\\n'")).unwrap(),
+            b"pod-a\npod-b\n"
+        );
+        let start = Instant::now();
+        let err = run_listing(sh, &args("head -c 5000000 /dev/zero")).unwrap_err();
+        assert_eq!(
+            err,
+            t!("msg.remote_pick_too_long", bytes = MAX_LISTING).to_string()
+        );
+        assert!(start.elapsed() < LIST_DEADLINE, "drained, not timed out");
     }
 
     #[test]
@@ -340,8 +377,8 @@ mod tests {
         // run_listing spawn error with nonexistent binary (L148) and drain(None) (L189)
         assert!(run_listing(Path::new("/nonexistent-vix-remote-pick"), &[]).is_err());
         let none_pipe: Option<&mut std::io::Empty> = None;
-        let empty = drain(none_pipe);
-        assert_eq!(empty.len(), 0);
+        let (empty, more) = drain(none_pipe, MAX_LISTING);
+        assert!(empty.is_empty() && !more);
 
         let _ = std::fs::remove_dir_all(&dir);
     }

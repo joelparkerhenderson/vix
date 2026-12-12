@@ -12776,8 +12776,9 @@ the maintainer.
   `run_shell_filter` moved to `tui/src/app/pipe.rs`. Container-engine runs
   and `devcontainer up` (`vix_oci::run`): 64 MiB of output, else
   `OciError::TooMuchOutput`, and 64 KiB of stderr,
-  `output_and_error_text_are_capped`. Left: git, the container pickers and
-  ssh scripts.)
+  `output_and_error_text_are_capped`. The remote pickers: 4 MiB of listing
+  (else `msg.remote_pick_too_long`) and 64 KiB of stderr,
+  `a_listing_over_its_cap_is_refused`. Left: git and ssh scripts.)
 
 ## Run OMZ — lessons from Org Mode Zero (2026-12-11)
 
