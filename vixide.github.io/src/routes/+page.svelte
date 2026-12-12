@@ -50,7 +50,8 @@
   const notReleased = [
     { title: 'Missing tools named', text: 'when git, jj, ssh, a container engine, your shell or a language server you configured is not installed, the message says which one and, for the menus’ tools, where to get it.' },
     { title: 'Find and replace', text: 'Query Replace no longer loops on empty matches such as $, Replace All leaves a file with nothing to replace unmodified, and Replace in Files finds matches added on disk to an open file.' },
-    { title: 'Long Markdown paragraphs', text: 'a file that is one paragraph of thousands of lines redraws in milliseconds after each key, not hundreds.' }
+    { title: 'Long Markdown paragraphs', text: 'a file that is one paragraph of thousands of lines redraws in milliseconds after each key, not hundreds.' },
+    { title: 'No more stuck commands', text: 'a task whose output is not UTF-8 no longer hangs once it prints more; a key helper, the Azure CLI or Hunspell that stops answering is stopped; and cancelling a remote search stops it at once.' }
   ];
 
   // Their copy is in the message catalog (who.N.heading / who.N.text).
