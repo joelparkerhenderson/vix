@@ -3266,8 +3266,7 @@ impl App {
                 .set_relative_line_numbers(settings.gutter.relative_line_numbers);
         }
         let mut messages = Messages::default();
-        messages.advice(welcome::message(&settings.keymap));
-        messages.info(t!("msg.welcome_hint").to_string());
+        welcome::greet(&mut messages, &settings.keymap);
 
         let lsp = crate::lsp::Lsp::new(
             settings.subsystems.lsp_enabled,

@@ -5,7 +5,7 @@ expression: screen
  Vix  File  Edit  View  Go  Run  AI  DB  JJ  Git  IM  Org  Project  OC  Tools  Help              
   Explorer ───────╮  untitled         ╭  Messages ─────────────╭ IM ─────────────────────────────
  src              │────────────────────│ Welcome to Vix. Press C│> Notes
- Cargo.toml       │    1              ●│ Ctrl B toggles the file│No messages yet
+ Cargo.toml       │    1              ●│ Ctrl+B toggles the file│No messages yet
  README.md        │                   ││                         │
                    │                   ││                         │
                    │                   ││                         │

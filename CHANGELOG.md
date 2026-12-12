@@ -6,6 +6,7 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+- Fixed: the second welcome message names the file explorer and focus keys of your keymap, and is left out in keymaps that bind neither to a single key (Emacs, Vi), instead of naming Ctrl B and Ctrl E, which run other commands there (T994, in part).
 - Fixed: the first message names the command palette's key in your keymap (Alt+X in Emacs, Ctrl+Shift+P in VS Code) instead of always "Ctrl P", which is a different command in some keymaps; a keymap with no palette key is pointed to the Tools menu (T994, in part). `vix-keybindings` gains `key_for` and `key_label`.
 - Changed: the **Open Remote** pickers read at most 4 MiB of `kubectl` or `wsl.exe` output, and say so when a listing is longer, instead of reading it whole (T1004, in part).
 - Changed: an **OC** menu command or `devcontainer up` whose engine prints more than 64 MiB is refused instead of read whole into memory, and only the first 64 KiB of its error text is kept (T1004, in part). `vix-oci` gains `OciError::TooMuchOutput`.

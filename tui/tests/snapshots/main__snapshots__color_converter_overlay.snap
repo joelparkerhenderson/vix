@@ -5,7 +5,7 @@ expression: "overlay_screen(\"ov-color\", \"\", \"tools.color_converter\")"
  Vix  File  Edit  View  Go  Run  AI  DB  JJ  Git  IM  Org  Project  OC  Tools  Help              
   Explorer ───────────╮  untitled                                       ╭  Messages ─────────────
  src                  │──────────────────────────────────────────────────│ Welcome to Vix. Press C
- Cargo.toml           │    1                                            ●│ Ctrl B toggles the file
+ Cargo.toml           │    1                                            ●│ Ctrl+B toggles the file
  README.md            │                                                 ││
                        │                                                 ││
                        │                                                 ││
