@@ -15116,12 +15116,12 @@ impl App {
         let (tx, rx) = std::sync::mpsc::channel();
         let reader_child = std::sync::Arc::clone(&child);
         std::thread::spawn(move || {
-            use std::io::BufRead;
-            let reader = std::io::BufReader::new(stdout);
-            for line in reader.lines().map_while(Result::ok) {
-                if tx.send(CmdMsg::Line(line)).is_err() {
-                    return; // the app dropped the receiver
-                }
+            // T1004: each line decoded lossily and cut to MAX_DOCK_LINE.
+            let sent = shell::for_each_line(stdout, shell::MAX_DOCK_LINE, |line| {
+                tx.send(CmdMsg::Line(line)).is_ok()
+            });
+            if !sent {
+                return; // the app dropped the receiver
             }
             // Pipe closed: the process is finishing. Reap it for the exit code,
             // but NEVER hold the lock across a blocking `wait()` — a cancel on the
