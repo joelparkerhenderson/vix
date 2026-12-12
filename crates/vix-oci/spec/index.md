@@ -63,7 +63,9 @@ The App runs it (see
 With the `process` feature (default) `run(program, args, stdin)` starts the
 engine with piped output, writes optional text to its standard input, and
 returns stdout or a typed `OciError` (`NotInstalled`, `Io`, `Failed {code,
-stderr}`, `InvalidArgument`, `Parse`). `DOCKER_HOST` and context variables are
+stderr}`, `InvalidArgument`, `Parse`, `TooMuchOutput`). At most 64 MiB of
+stdout is read (more is `TooMuchOutput`) and the first 64 KiB of stderr kept;
+the rest of each is read and dropped so the engine never blocks (T1004). `DOCKER_HOST` and context variables are
 inherited, never overridden. The root `oc` Cargo feature turns `process` on;
 without it the crate is detection, builders and parsers only, and
 `tui/tests/spawn_sites.rs` lists `crates/vix-oci/src/lib.rs` as the single spawn site.
