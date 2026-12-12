@@ -24,6 +24,11 @@ const ALLOWED: &[(&str, &str, &str)] = &[
         "`git` / `jj` / `oc` features (runtime-filtered by `src/capability.rs`)",
     ),
     (
+        "tui/src/app/pipe.rs",
+        "`run_shell_filter`: Pipe Selection Through Command and Insert Command Output (T659), the user's own command line in the platform shell, killed after 10 s, output capped (T1004)",
+        "`tasks` feature (without it the filter reports the capability missing)",
+    ),
+    (
         "tui/src/app/doc_links.rs",
         "`open`/`xdg-open` for an LSP document link to a web or mail URL (T621; argv only, no shell)",
         "`tasks` feature (without it external links report that they could not be opened)",

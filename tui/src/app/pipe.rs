@@ -17,7 +17,144 @@
 
 use std::cell::RefCell;
 
-use super::{App, Prompt, PromptKind, Visible, run_shell_filter};
+use super::{App, Prompt, PromptKind, Visible};
+
+/// The least of a piped command's output kept (T1004, rule 5 of
+/// `spec/external-programs`); more than twice the input past this is refused.
+#[cfg(feature = "tasks")]
+const MIN_OUTPUT_CAP: u64 = 64 << 20;
+
+/// What is kept of a piped command's error text.
+#[cfg(feature = "tasks")]
+const STDERR_CAP: u64 = 64 << 10;
+
+/// What [`run_shell_filter`] collected from a command that ran to completion.
+pub(super) struct FilterOutput {
+    /// Whether the command exited with status 0.
+    pub(super) success: bool,
+    /// Everything the command wrote to stdout.
+    pub(super) stdout: Vec<u8>,
+    /// Everything the command wrote to stderr.
+    pub(super) stderr: Vec<u8>,
+}
+
+/// Run `script` in the platform shell in `dir` as a filter: `input` goes to its
+/// stdin, and its stdout and stderr are collected separately. Kills the command
+/// and returns a `TimedOut` error if it runs longer than `timeout` (T659).
+#[cfg(feature = "tasks")]
+pub(super) fn run_shell_filter(
+    script: &str,
+    dir: &std::path::Path,
+    input: &[u8],
+    timeout: std::time::Duration,
+) -> std::io::Result<FilterOutput> {
+    // The output replaces text, so it may be twice the input and never less
+    // than MIN_OUTPUT_CAP; the error text is only shown.
+    let out_cap = u64::try_from(input.len())
+        .ok()
+        .and_then(|n| n.checked_mul(2))
+        .map_or(u64::MAX, |n| n.max(MIN_OUTPUT_CAP));
+    run_shell_filter_capped(script, dir, input, timeout, out_cap, STDERR_CAP)
+}
+
+/// [`run_shell_filter`] with the caps on the output and the error text.
+#[cfg(feature = "tasks")]
+fn run_shell_filter_capped(
+    script: &str,
+    dir: &std::path::Path,
+    input: &[u8],
+    timeout: std::time::Duration,
+    out_cap: u64,
+    err_cap: u64,
+) -> std::io::Result<FilterOutput> {
+    use std::io::{Read, Write};
+    // Read a child's pipe on its own thread, so a full stdout or stderr pipe
+    // can never block the child while the other is waited on. At most `cap`
+    // bytes are kept; past that the rest is read and dropped, and `true` says
+    // there was more (T1004).
+    fn drain<R: Read + Send + 'static>(
+        r: Option<R>,
+        cap: u64,
+    ) -> std::thread::JoinHandle<(Vec<u8>, bool)> {
+        std::thread::spawn(move || {
+            let mut buf = Vec::new();
+            let Some(mut r) = r else {
+                return (buf, false);
+            };
+            let _ = (&mut r).take(cap).read_to_end(&mut buf);
+            let mut one = [0u8; 1];
+            let more = r.read(&mut one).is_ok_and(|n| n > 0);
+            if more {
+                let _ = std::io::copy(&mut r, &mut std::io::sink());
+            }
+            (buf, more)
+        })
+    }
+    let auth = crate::authority::current();
+    let mut command = auth.command(&super::no_tty_prompts(
+        super::shell_command(&*auth, script).current_dir(dir),
+    ))?;
+    super::apply_project_env(&*auth, &mut command);
+    super::detach_from_tty(&mut command);
+    let mut child = command
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .spawn()?;
+    // Write stdin on its own thread so a command that fills its stdout pipe
+    // before reading all of its input can't deadlock us.
+    let stdin = child.stdin.take();
+    let owned = input.to_vec();
+    let writer = std::thread::spawn(move || {
+        if let Some(mut w) = stdin {
+            // A command that exits without reading its input closes the pipe;
+            // that is not an error here.
+            let _ = w.write_all(&owned);
+        }
+    });
+    let stdout = drain(child.stdout.take(), out_cap);
+    let stderr = drain(child.stderr.take(), err_cap);
+    let started = std::time::Instant::now();
+    let status = loop {
+        if let Some(status) = child.try_wait()? {
+            break status;
+        }
+        if started.elapsed() >= timeout {
+            let _ = child.kill();
+            let _ = child.wait();
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::TimedOut,
+                t!("msg.pipe_timed_out", seconds = timeout.as_secs()).to_string(),
+            ));
+        }
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    };
+    let _ = writer.join();
+    let (stdout, too_much) = stdout.join().unwrap_or_default();
+    if too_much {
+        return Err(std::io::Error::other(
+            t!("msg.pipe_too_much_output").to_string(),
+        ));
+    }
+    Ok(FilterOutput {
+        success: status.success(),
+        stdout,
+        stderr: stderr.join().unwrap_or_default().0,
+    })
+}
+
+/// Without `tasks` Vix never starts a shell.
+#[cfg(not(feature = "tasks"))]
+pub(super) fn run_shell_filter(
+    _script: &str,
+    _dir: &std::path::Path,
+    _input: &[u8],
+    _timeout: std::time::Duration,
+) -> std::io::Result<FilterOutput> {
+    Err(std::io::Error::other(
+        t!("msg.capability_missing", name = "tasks").to_string(),
+    ))
+}
 
 /// How long a piped command may run before it is killed.
 pub(super) const PIPE_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(10);
@@ -135,6 +272,37 @@ fn trim_added_newline(input: &str, mut output: String) -> String {
 #[cfg(test)]
 mod tests {
     use super::trim_added_newline;
+
+    /// T1004: output over its cap is refused (the text stays as it was), and
+    /// error text is cut to its cap; both are drained, so the command ends.
+    #[cfg(all(unix, feature = "tasks"))]
+    #[test]
+    fn filter_output_and_error_text_are_capped() {
+        use super::run_shell_filter_capped;
+        use std::time::Duration;
+        let dir = std::env::temp_dir();
+        let long = Duration::from_secs(30);
+        let ok = run_shell_filter_capped("printf 0123456789", &dir, b"", long, 10, 10).unwrap();
+        assert_eq!(ok.stdout, b"0123456789");
+        let err = run_shell_filter_capped("printf 0123456789x", &dir, b"", long, 10, 10)
+            .err()
+            .expect("too much output is an error");
+        assert_eq!(err.to_string(), t!("msg.pipe_too_much_output").to_string());
+        let start = std::time::Instant::now();
+        assert!(
+            run_shell_filter_capped("head -c 2000000 /dev/zero", &dir, b"", long, 1000, 10)
+                .is_err()
+        );
+        assert!(
+            start.elapsed() < Duration::from_secs(10),
+            "drained, not timed out"
+        );
+        let failed =
+            run_shell_filter_capped("printf abcdefghij >&2; exit 1", &dir, b"", long, 10, 4)
+                .unwrap();
+        assert!(!failed.success);
+        assert_eq!(failed.stderr, b"abcd");
+    }
 
     #[test]
     fn keeps_newline_when_input_had_one() {

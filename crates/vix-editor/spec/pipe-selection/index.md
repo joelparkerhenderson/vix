@@ -20,12 +20,15 @@ Unix, `cmd /C` on Windows), through the one shell launcher in
   the input had no trailing newline and the output ends in exactly one, that
   newline is dropped, so `sort` on a mid-line selection doesn't add a line
   break.
-- **Failure** (non-zero exit, a spawn error, or the timeout): the buffer is
-  not changed. The command line and its stderr go to the bottom dock, which
+- **Failure** (non-zero exit, a spawn error, the timeout, or too much
+  output): the buffer is not changed. The command line and its stderr go to the bottom dock, which
   is shown, and the status line reports the failure.
 - **Timeout**: the command is killed after 10 seconds. The editor waits for
   the command, like Emacs `shell-command-on-region`, because the result
   applies to the text as it was when the command started.
+- **Too much output**: more than twice the input, and more than 64 MiB, is
+  refused (`msg.pipe_too_much_output`); only the first 64 KiB of stderr is
+  kept. The rest is read and dropped, so the command still ends (T1004).
 
 Input bytes are passed through unchanged (CRLF stays CRLF). Output that isn't
 valid UTF-8 is decoded lossily.

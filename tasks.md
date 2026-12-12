@@ -12770,8 +12770,11 @@ the maintainer.
   lossily (`shell::for_each_line`), which also fixed a stall: the old
   reader stopped at the first non-UTF-8 byte and left the command blocked
   on a full pipe, `a_command_with_non_utf8_output_still_finishes`. A line
-  of remote search output: 64 KiB, `a_huge_line_is_cut`. Left: the rest of
-  the list.)
+  of remote search output: 64 KiB, `a_huge_line_is_cut`. Pipe filters:
+  twice the input (at least 64 MiB), else `msg.pipe_too_much_output`, and
+  64 KiB of stderr, `filter_output_and_error_text_are_capped`, with
+  `run_shell_filter` moved to `tui/src/app/pipe.rs`. Left: the rest of the
+  list.)
 
 ## Run OMZ — lessons from Org Mode Zero (2026-12-11)
 
