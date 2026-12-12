@@ -40,7 +40,10 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime};
 
 use super::App;
-use crate::workspace_search::tool::{Tool, ToolLine, ToolQuery};
+use remote_tool::run_tool;
+
+mod remote_tool;
+use crate::workspace_search::tool::{Tool, ToolQuery};
 
 /// Where a scan reads a file's text from.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -833,73 +836,6 @@ fn pick_tool(
 /// The [`Source::Buffers`] size limit, for a query over that source.
 pub(super) fn buffers_query(query: ToolQuery) -> ToolQuery {
     query.max_filesize(BUFFERS_MAX_BYTES)
-}
-
-/// Run `program` with `args` in `dir` under `auth` and parse its output.
-/// `None` when it can't start, or failed (exit status other than 0 or 1)
-/// without reporting a line; partial results from a tool that hit an
-/// unreadable file are kept.
-#[cfg(feature = "tasks")]
-fn run_tool(
-    auth: &dyn crate::authority::Authority,
-    tool: Tool,
-    program: &Path,
-    args: &[String],
-    dir: &Path,
-    known: &dyn Fn(&str) -> bool,
-    cancel: Option<&AtomicBool>,
-) -> Option<Vec<ToolLine>> {
-    use std::io::BufRead as _;
-    let spec = crate::authority::ProcessSpec::new(program)
-        .args(args)
-        .current_dir(dir);
-    let mut command = auth.command(&spec).ok()?;
-    super::detach_from_tty(&mut command);
-    let mut child = command
-        .stdin(std::process::Stdio::null())
-        .stdout(std::process::Stdio::piped())
-        .stderr(std::process::Stdio::null())
-        .spawn()
-        .ok()?;
-    let stdout = child.stdout.take()?;
-    let mut lines = Vec::new();
-    let mut capped = false;
-    for raw in std::io::BufReader::new(stdout).split(b'\n') {
-        if cancel.is_some_and(|c| c.load(Ordering::Relaxed)) {
-            // Nobody wants the lines: stop the tool (T869).
-            let _ = child.kill();
-            break;
-        }
-        let Ok(raw) = raw else { break };
-        let Ok(text) = std::str::from_utf8(&raw) else {
-            continue;
-        };
-        if let Some(line) = tool.parse(text, known) {
-            lines.push(line);
-            if lines.len() >= MAX_TOOL_LINES {
-                capped = true;
-                let _ = child.kill();
-                break;
-            }
-        }
-    }
-    let status = child.wait().ok()?;
-    let ok = capped || matches!(status.code(), Some(0 | 1)) || !lines.is_empty();
-    ok.then_some(lines)
-}
-
-/// Without `tasks` no authority runs processes: always scan in-process.
-#[cfg(not(feature = "tasks"))]
-fn run_tool(
-    _auth: &dyn crate::authority::Authority,
-    _tool: Tool,
-    _program: &Path,
-    _args: &[String],
-    _dir: &Path,
-    _known: &dyn Fn(&str) -> bool,
-    _cancel: Option<&AtomicBool>,
-) -> Option<Vec<ToolLine>> {
-    None
 }
 
 /// Counts the files with at least one hit the way the in-process scans

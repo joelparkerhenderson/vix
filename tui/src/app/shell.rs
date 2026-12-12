@@ -19,6 +19,22 @@ pub(super) fn for_each_line(
     max: usize,
     mut send: impl FnMut(String) -> bool,
 ) -> bool {
+    for_each_raw_line(reader, max, |line, cut| {
+        let mut text = String::from_utf8_lossy(&line).into_owned();
+        if cut {
+            text.push('…');
+        }
+        send(text)
+    })
+}
+
+/// [`for_each_line`] as bytes: each line, without its break, and whether it
+/// was cut at `max`.
+pub(super) fn for_each_raw_line(
+    reader: impl std::io::Read,
+    max: usize,
+    mut send: impl FnMut(Vec<u8>, bool) -> bool,
+) -> bool {
     use std::io::BufRead as _;
     let mut reader = std::io::BufReader::new(reader);
     let limit = u64::try_from(max).unwrap_or(u64::MAX);
@@ -44,11 +60,7 @@ pub(super) fn for_each_line(
         while line.last().is_some_and(|b| *b == b'\n' || *b == b'\r') {
             line.pop();
         }
-        let mut text = String::from_utf8_lossy(&line).into_owned();
-        if cut {
-            text.push('…');
-        }
-        if !send(text) {
+        if !send(line, cut) {
             return false;
         }
     }
