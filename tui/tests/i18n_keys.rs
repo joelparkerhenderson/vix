@@ -358,7 +358,7 @@ const LOCALE_FLOORS: &[(&str, usize)] = &[
 /// `_version`; a malformed non-mapping entry is
 /// `catalog_entries_are_maps_of_locale_to_string`'s job to report, so it's
 /// just dropped here rather than double-reported).
-fn catalog_entries(root: &Path) -> BTreeMap<String, serde_norway::Mapping> {
+pub(crate) fn catalog_entries(root: &Path) -> BTreeMap<String, serde_norway::Mapping> {
     load_catalog(root)
         .into_iter()
         .filter_map(|(k, v)| match v {

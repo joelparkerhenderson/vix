@@ -121,6 +121,16 @@ The database browser's history and saved-query lists go back to the
 workbench on Esc when a connection is open; opened with none (straight
 from the editor), Esc closes the browser.
 
+**Hints name the active keymap's key** (T994). A message or hint that tells
+someone to press a key gets that key from the keymap in use
+(`vix_keybindings::key_for`, shown by `key_label`: `Alt+X` in Emacs,
+`Ctrl+Shift+P` in VS Code), never from text written for one keymap, and
+says nothing about a key the keymap doesn't have (the welcome's explorer
+hint is left out in Emacs and Vi). `tui/tests/key_hints.rs` fails on a
+catalog string that spells a modified key, except the strings it lists as
+right in every keymap and the ones still to convert, a list that only
+shrinks.
+
 ## 6. Messages are kept
 
 The status line shows only its latest message and never times out. In
