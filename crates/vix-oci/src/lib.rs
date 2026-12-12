@@ -141,6 +141,9 @@ pub enum OciError {
     InvalidArgument(String),
     /// Engine output could not be read as the expected JSON.
     Parse(String),
+    /// The engine printed more than the cap, in bytes; the output is not
+    /// used (T1004).
+    TooMuchOutput(u64),
 }
 
 impl std::fmt::Display for OciError {
@@ -154,6 +157,7 @@ impl std::fmt::Display for OciError {
             },
             Self::InvalidArgument(a) => write!(f, "refused argument {a:?}"),
             Self::Parse(why) => write!(f, "unreadable engine output: {why}"),
+            Self::TooMuchOutput(cap) => write!(f, "the engine printed more than {cap} bytes"),
         }
     }
 }
@@ -215,8 +219,51 @@ pub fn run(
     args: &[String],
     stdin: Option<&str>,
 ) -> Result<String, OciError> {
-    use std::io::Write;
+    run_capped(program, args, stdin, MAX_OUTPUT, MAX_STDERR)
+}
+
+/// The most of an engine's output [`run`] reads (T1004, rule 5 of
+/// `spec/external-programs`); listings and `logs --tail` are far smaller.
+#[cfg(feature = "process")]
+const MAX_OUTPUT: u64 = 64 << 20;
+
+/// The most of an engine's error output [`run`] keeps.
+#[cfg(feature = "process")]
+const MAX_STDERR: u64 = 64 << 10;
+
+/// [`run`] with its caps. Each pipe is read on its own thread up to its cap,
+/// the rest read and dropped so the engine never blocks on a full pipe.
+///
+/// # Errors
+/// As [`run`], and [`OciError::TooMuchOutput`] past `out_cap`.
+#[cfg(feature = "process")]
+fn run_capped(
+    program: &std::path::Path,
+    args: &[String],
+    stdin: Option<&str>,
+    out_cap: u64,
+    err_cap: u64,
+) -> Result<String, OciError> {
+    use std::io::{Read, Write};
     use std::process::{Command, Stdio};
+    fn drain<R: Read + Send + 'static>(
+        r: Option<R>,
+        cap: u64,
+    ) -> std::thread::JoinHandle<(Vec<u8>, bool)> {
+        std::thread::spawn(move || {
+            let mut buf = Vec::new();
+            let Some(mut r) = r else {
+                return (buf, false);
+            };
+            let _ = (&mut r).take(cap).read_to_end(&mut buf);
+            let mut one = [0u8; 1];
+            let more = r.read(&mut one).is_ok_and(|n| n > 0);
+            if more {
+                let _ = std::io::copy(&mut r, &mut std::io::sink());
+            }
+            (buf, more)
+        })
+    }
 
     // Arguments are passed as an argv vector with no shell, so quoting is
     // never an issue; `argv` has already refused option-like values.
@@ -237,16 +284,67 @@ pub fn run(
         // `pipe` drops here, closing stdin so the engine sees end of input
         // (a `docker login --password-stdin` would otherwise wait forever).
     }
-    // `wait_with_output` drains stdout and stderr concurrently, so a chatty
-    // engine cannot deadlock on a full pipe.
-    let out = child.wait_with_output()?;
-    if out.status.success() {
-        Ok(String::from_utf8_lossy(&out.stdout).into_owned())
-    } else {
-        Err(OciError::Failed {
-            code: out.status.code(),
-            stderr: String::from_utf8_lossy(&out.stderr).trim().to_string(),
-        })
+    // Both pipes are drained concurrently, so a chatty engine cannot
+    // deadlock on a full pipe.
+    let stdout = drain(child.stdout.take(), out_cap);
+    let stderr = drain(child.stderr.take(), err_cap);
+    let status = child.wait()?;
+    let (stdout, too_much) = stdout.join().unwrap_or_default();
+    let (stderr, _) = stderr.join().unwrap_or_default();
+    if !status.success() {
+        return Err(OciError::Failed {
+            code: status.code(),
+            stderr: String::from_utf8_lossy(&stderr).trim().to_string(),
+        });
+    }
+    if too_much {
+        return Err(OciError::TooMuchOutput(out_cap));
+    }
+    Ok(String::from_utf8_lossy(&stdout).into_owned())
+}
+
+/// T1004: output over its cap is refused, error text is cut to its cap, and
+/// both are drained so the engine ends.
+#[cfg(all(test, unix, feature = "process"))]
+mod cap_tests {
+    use super::{OciError, run_capped};
+    use std::path::Path;
+
+    fn sh(script: &str) -> Vec<String> {
+        vec!["-c".to_string(), script.to_string()]
+    }
+
+    #[test]
+    fn output_and_error_text_are_capped() {
+        let sh_path = Path::new("/bin/sh");
+        assert_eq!(
+            run_capped(sh_path, &sh("printf 0123456789"), None, 10, 10).unwrap(),
+            "0123456789"
+        );
+        assert!(matches!(
+            run_capped(sh_path, &sh("printf 0123456789x"), None, 10, 10),
+            Err(OciError::TooMuchOutput(10))
+        ));
+        let start = std::time::Instant::now();
+        assert!(matches!(
+            run_capped(sh_path, &sh("head -c 2000000 /dev/zero"), None, 1000, 10),
+            Err(OciError::TooMuchOutput(1000))
+        ));
+        assert!(
+            start.elapsed() < std::time::Duration::from_secs(10),
+            "drained"
+        );
+        match run_capped(sh_path, &sh("printf abcdefgh >&2; exit 3"), None, 10, 4) {
+            Err(OciError::Failed { code, stderr }) => {
+                assert_eq!(code, Some(3));
+                assert_eq!(stderr, "abcd");
+            }
+            other => panic!("{other:?}"),
+        }
+        assert_eq!(
+            run_capped(sh_path, &sh("cat"), Some("pw"), 10, 10).unwrap(),
+            "pw"
+        );
     }
 }
 

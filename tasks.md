@@ -12773,8 +12773,11 @@ the maintainer.
   of remote search output: 64 KiB, `a_huge_line_is_cut`. Pipe filters:
   twice the input (at least 64 MiB), else `msg.pipe_too_much_output`, and
   64 KiB of stderr, `filter_output_and_error_text_are_capped`, with
-  `run_shell_filter` moved to `tui/src/app/pipe.rs`. Left: the rest of the
-  list.)
+  `run_shell_filter` moved to `tui/src/app/pipe.rs`. Container-engine runs
+  and `devcontainer up` (`vix_oci::run`): 64 MiB of output, else
+  `OciError::TooMuchOutput`, and 64 KiB of stderr,
+  `output_and_error_text_are_capped`. Left: git, the container pickers and
+  ssh scripts.)
 
 ## Run OMZ — lessons from Org Mode Zero (2026-12-11)
 
