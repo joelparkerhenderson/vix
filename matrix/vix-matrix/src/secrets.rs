@@ -129,14 +129,89 @@ impl SecretStore for OsKeyring {
     }
 }
 
+/// How long `secret-tool` may take (T1003, rule 4 of
+/// `spec/external-programs`): long enough to unlock the keyring, then it is
+/// stopped.
+#[cfg(all(unix, not(target_os = "macos")))]
+const TIMEOUT: std::time::Duration = std::time::Duration::from_secs(120);
+
+/// The most of its output read (T1004, rule 5): a stored session is short.
+#[cfg(all(unix, not(target_os = "macos")))]
+const MAX_OUTPUT: u64 = 64 << 10;
+
+/// Run `program args`, writing `stdin` to it on a thread, within `timeout`
+/// and `cap` (T1003, T1004). `Err` when it cannot be started, its input
+/// cannot be written, it runs past the deadline (it is then stopped and
+/// reaped) or prints more than `cap` bytes (the pipe is closed); `Ok(None)`
+/// on a non-zero exit; else its stdout. stderr is discarded so nothing a
+/// backend prints can leak. Unix only, where `secret-tool` is used.
+#[cfg(all(unix, any(test, not(target_os = "macos"))))]
+fn run_bounded(
+    program: &str,
+    args: &[String],
+    stdin: Option<&str>,
+    timeout: std::time::Duration,
+    cap: u64,
+) -> Result<Option<Vec<u8>>, KeyringError> {
+    use std::io::{Read as _, Write as _};
+    use std::process::{Command, Stdio};
+    use std::time::{Duration, Instant};
+    let deadline = Instant::now().checked_add(timeout).ok_or(KeyringError)?;
+    let mut child = Command::new(program)
+        .args(args)
+        .stdin(if stdin.is_some() {
+            Stdio::piped()
+        } else {
+            Stdio::null()
+        })
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .map_err(|_| KeyringError)?;
+    // Dropping the handle when the thread ends closes the pipe, so the child
+    // sees EOF.
+    let writer = stdin.map(|input| {
+        let input = input.to_string();
+        let pipe = child.stdin.take();
+        std::thread::spawn(move || pipe.is_some_and(|mut p| p.write_all(input.as_bytes()).is_ok()))
+    });
+    let stdout = child.stdout.take();
+    let reader = std::thread::spawn(move || {
+        let mut pipe = stdout?;
+        let mut buf = Vec::new();
+        (&mut pipe).take(cap).read_to_end(&mut buf).ok()?;
+        let mut one = [0u8; 1];
+        // Over the cap the pipe is dropped here, so the writer ends.
+        (pipe.read(&mut one).ok()? == 0).then_some(buf)
+    });
+    let status = loop {
+        match child.try_wait() {
+            Ok(Some(status)) => break status,
+            Ok(None) if Instant::now() < deadline => std::thread::sleep(Duration::from_millis(10)),
+            // Its threads are not waited for: a child of its own may still
+            // hold the pipes.
+            _ => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return Err(KeyringError);
+            }
+        }
+    };
+    let written = writer.is_none_or(|w| w.join().unwrap_or(false));
+    // Checked before the exit status: a helper stopped by the closed pipe
+    // exits non-zero, but too much output is an error, not "no secret".
+    let stdout = reader.join().ok().flatten().ok_or(KeyringError)?;
+    if !written {
+        return Err(KeyringError);
+    }
+    Ok(status.success().then_some(stdout))
+}
+
 /// The `secret-tool` commands (Linux). Built as plain data so the tests
 /// can check that the secret never lands on the argument list.
 #[cfg(all(unix, not(target_os = "macos")))]
 mod linux {
-    use std::io::Write as _;
-    use std::process::{Command, Stdio};
-
-    use super::{KeyringError, SERVICE};
+    use super::{KeyringError, MAX_OUTPUT, SERVICE, TIMEOUT};
 
     /// One `secret-tool` run: its arguments and what goes to its stdin.
     #[derive(Debug)]
@@ -189,29 +264,17 @@ mod linux {
     /// a non-zero exit, else its stdout (trailing line break removed).
     /// stderr is discarded so nothing a backend prints can leak.
     pub fn run(cmd: &Cmd) -> Result<Option<String>, KeyringError> {
-        let mut child = Command::new("secret-tool")
-            .args(&cmd.args)
-            .stdin(if cmd.stdin.is_some() {
-                Stdio::piped()
-            } else {
-                Stdio::null()
-            })
-            .stdout(Stdio::piped())
-            .stderr(Stdio::null())
-            .spawn()
-            .map_err(|_| KeyringError)?;
-        if let Some(input) = &cmd.stdin {
-            // Dropping the handle closes the pipe, so the child sees EOF.
-            let mut stdin = child.stdin.take().ok_or(KeyringError)?;
-            stdin
-                .write_all(input.as_bytes())
-                .map_err(|_| KeyringError)?;
-        }
-        let output = child.wait_with_output().map_err(|_| KeyringError)?;
-        if !output.status.success() {
+        let Some(stdout) = super::run_bounded(
+            "secret-tool",
+            &cmd.args,
+            cmd.stdin.as_deref(),
+            TIMEOUT,
+            MAX_OUTPUT,
+        )?
+        else {
             return Ok(None);
-        }
-        let text = String::from_utf8(output.stdout).map_err(|_| KeyringError)?;
+        };
+        let text = String::from_utf8(stdout).map_err(|_| KeyringError)?;
         Ok(Some(text.trim_end_matches(['\r', '\n']).to_string()))
     }
 
@@ -230,6 +293,65 @@ mod linux {
                 assert!(cmd.stdin.is_none());
             }
         }
+    }
+}
+
+/// T1003, T1004: `run_bounded` stops a hang and a flood, reaps the child,
+/// and passes a stored secret through stdin.
+#[cfg(all(test, unix))]
+mod bounded_tests {
+    use super::{KeyringError, run_bounded};
+    use std::time::{Duration, Instant};
+
+    fn sh(script: &str) -> Vec<String> {
+        vec!["-c".to_string(), script.to_string()]
+    }
+
+    #[test]
+    fn a_hanging_or_flooding_helper_is_stopped() {
+        let start = Instant::now();
+        let big = "x".repeat(4 * 1024 * 1024);
+        assert_eq!(
+            run_bounded(
+                "sh",
+                &sh("exec sleep 30"),
+                Some(&big),
+                Duration::from_millis(200),
+                100
+            ),
+            Err(KeyringError)
+        );
+        assert!(
+            start.elapsed() < Duration::from_secs(10),
+            "stopped at the deadline"
+        );
+        let start = Instant::now();
+        assert_eq!(
+            run_bounded("sh", &sh("exec yes"), None, Duration::from_secs(30), 1000),
+            Err(KeyringError)
+        );
+        assert!(
+            start.elapsed() < Duration::from_secs(10),
+            "stopped at the cap"
+        );
+        assert_eq!(
+            run_bounded("sh", &sh("cat"), Some("tok"), Duration::from_secs(30), 3),
+            Ok(Some(b"tok".to_vec()))
+        );
+        assert_eq!(
+            run_bounded("sh", &sh("exit 1"), None, Duration::from_secs(30), 3),
+            Ok(None)
+        );
+        assert_eq!(
+            run_bounded(
+                "vix-no-such-secret-tool",
+                &[],
+                None,
+                Duration::from_secs(30),
+                3
+            ),
+            Err(KeyringError)
+        );
     }
 }
 

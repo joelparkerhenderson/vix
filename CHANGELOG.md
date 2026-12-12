@@ -6,6 +6,7 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+- Changed: on Linux, the Matrix helper's `secret-tool` calls are stopped after 120 seconds and read at most 64 KiB, and a failed write of the secret no longer leaves the process behind as a zombie (T1003, T1004, in part).
 - Changed: a database `password_command` or keyring helper is stopped after 120 seconds and at most 64 KiB of its output is read, so a helper that hangs no longer hangs connecting (T1003, T1004, in part).
 - Changed: the `ai_api_key_command` (and `secret-tool` on Linux) is stopped after 120 seconds and at most 64 KiB of its output is read, so a key helper that hangs no longer hangs an AI request (T1003, T1004, in part).
 - Changed: the `hunspell -D` probe that finds dictionary folders is stopped after 5 seconds and reads at most 64 KiB, so a broken `hunspell` can no longer hang spell checking's start (T1003, T1004, in part).
