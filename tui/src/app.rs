@@ -204,6 +204,7 @@ mod textobjects;
 mod trust;
 mod tutor;
 mod undo_tree;
+mod welcome;
 mod whats_new;
 mod workspace_edit;
 
@@ -3265,7 +3266,7 @@ impl App {
                 .set_relative_line_numbers(settings.gutter.relative_line_numbers);
         }
         let mut messages = Messages::default();
-        messages.advice(t!("msg.welcome").to_string());
+        messages.advice(welcome::message(&settings.keymap));
         messages.info(t!("msg.welcome_hint").to_string());
 
         let lsp = crate::lsp::Lsp::new(
@@ -12328,18 +12329,6 @@ impl App {
         if self.editor.insert_str(&glyph, area) {
             self.status = t!("status.html_inserted", name = glyph).to_string();
         }
-    }
-
-    // ----- Welcome panel --------------------------------------------------
-
-    /// Open the welcome panel with the localized welcome text.
-    fn open_welcome(&mut self) {
-        self.welcome = Some(WelcomePanel::open(Self::welcome_lines()));
-    }
-
-    /// The welcome text from the i18n catalog, split into lines.
-    fn welcome_lines() -> Vec<String> {
-        t!("welcome.body").lines().map(str::to_string).collect()
     }
 
     /// License/about information sourced from the crate metadata (`Cargo.toml`,
