@@ -258,7 +258,9 @@ the path. Nothing connects until that prompt is accepted.
   fails is dropped, so a hostile pod or distribution name cannot reach an
   engine command line.
 - The App runs the listing with no stdin, both pipes drained on threads, and
-  an 8-second deadline after which the child is killed. A failure shows the
+  an 8-second deadline after which the child is killed. At most 4 MiB of the
+  listing and 64 KiB of its error output are read, the rest drained; a longer
+  listing is a failure (`msg.remote_pick_too_long`, T1004). A failure shows the
   first line of its stderr in Messages; an empty result says so on the status
   line. A build without process spawning (no `tasks` feature) shows no
   pickers.
