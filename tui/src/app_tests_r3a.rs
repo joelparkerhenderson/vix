@@ -2017,7 +2017,7 @@ mod commands {
     #[test]
     fn the_shell_filter_collects_output_and_enforces_its_timeout() {
         let dir = temp("r3-filter");
-        let out = run_shell_filter(
+        let out = super::pipe::run_shell_filter(
             "cat; echo err >&2",
             &dir,
             b"piped in",
@@ -2028,9 +2028,15 @@ mod commands {
         assert_eq!(out.stdout, b"piped in");
         assert_eq!(out.stderr, b"err\n");
         let failed =
-            run_shell_filter("exit 1", &dir, b"", std::time::Duration::from_secs(20)).unwrap();
+            super::pipe::run_shell_filter("exit 1", &dir, b"", std::time::Duration::from_secs(20))
+                .unwrap();
         assert!(!failed.success);
-        let timed = run_shell_filter("sleep 30", &dir, b"", std::time::Duration::from_millis(100));
+        let timed = super::pipe::run_shell_filter(
+            "sleep 30",
+            &dir,
+            b"",
+            std::time::Duration::from_millis(100),
+        );
         let err = timed.err().expect("a timeout is an error");
         assert_eq!(err.kind(), std::io::ErrorKind::TimedOut);
     }
