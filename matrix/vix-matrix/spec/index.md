@@ -89,8 +89,10 @@ and Windows builds are unmeasured.
   login Keychain and Windows the Credential Manager, through `keyring-core`
   1 (`apple-native-keyring-store`, `windows-native-keyring-store`). Linux
   runs `secret-tool` (`lookup` / `store` / `clear`), with the arguments as
-  argv, no shell, and the secret on stdin. Other platforms have no keyring,
-  so Login answers `keyring`.
+  argv, no shell, and the secret on stdin, written on its own thread. It is
+  stopped after 120 seconds and at most 64 KiB of its output is read (the
+  pipe is then closed); either is a keyring error (T1003, T1004). Other
+  platforms have no keyring, so Login answers `keyring`.
 
 ## Login
 
