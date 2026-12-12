@@ -1,7 +1,7 @@
 //! The welcome panel and the first message a new session shows, which
 //! names the keys of the active keymap rather than one keymap's (T994).
 
-use super::{App, WelcomePanel};
+use super::{App, Messages, WelcomePanel};
 
 impl App {
     /// Open the welcome panel with the localized welcome text.
@@ -13,6 +13,31 @@ impl App {
     pub(super) fn welcome_lines() -> Vec<String> {
         t!("welcome.body").lines().map(str::to_string).collect()
     }
+}
+
+/// Post the first messages of a session for `keymap`: [`message`], then
+/// [`hint`] when the keymap has its keys.
+pub(super) fn greet(messages: &mut Messages, keymap: &str) {
+    messages.advice(message(keymap));
+    if let Some(hint) = hint(keymap) {
+        messages.info(hint);
+    }
+}
+
+/// The second message: the explorer's and focus keys in `keymap`, or
+/// `None` when the keymap binds either to no single key (Emacs, Vi), where
+/// naming another keymap's keys would point at the wrong commands.
+pub(super) fn hint(keymap: &str) -> Option<String> {
+    let explorer = vix_keybindings::key_for(keymap, "view.explorer")?;
+    let focus = vix_keybindings::key_for(keymap, "view.toggle_explorer_focus")?;
+    Some(
+        t!(
+            "msg.welcome_hint",
+            explorer = vix_keybindings::key_label(explorer),
+            focus = vix_keybindings::key_label(focus)
+        )
+        .to_string(),
+    )
 }
 
 /// The first message: the command palette's and help's keys in `keymap`
@@ -34,7 +59,7 @@ pub(super) fn message(keymap: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::message;
+    use super::{hint, message};
 
     /// T994: each keymap's welcome names its own palette key.
     #[test]
@@ -56,5 +81,18 @@ mod tests {
             t!("msg.welcome_no_palette_key", help = "F1").to_string()
         );
         assert_ne!(message("emacs"), message("apple"), "two keymaps, two keys");
+    }
+
+    /// T994: the explorer hint names the keymap's own keys, and a keymap
+    /// without them gets no hint instead of another keymap's keys.
+    #[test]
+    fn the_explorer_hint_names_the_keymaps_keys_or_is_left_out() {
+        assert_eq!(
+            hint("apple"),
+            Some(t!("msg.welcome_hint", explorer = "Ctrl+B", focus = "Ctrl+E").to_string())
+        );
+        assert!(hint("vscode-macos").is_some());
+        assert_eq!(hint("emacs"), None);
+        assert_eq!(hint("vi"), None);
     }
 }

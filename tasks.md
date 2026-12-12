@@ -12591,7 +12591,10 @@ the maintainer.
   and `%{help}`), or the Tools menu when the keymap binds no palette key
   (`msg.welcome_no_palette_key`, Vi), `the_welcome_names_the_active_keymaps_keys`
   for four keymaps; it was "Ctrl P" everywhere, which is previous-line in
-  Emacs. The welcome panel code moved to `tui/src/app/welcome.rs`. Left:
+  Emacs. The welcome panel code moved to `tui/src/app/welcome.rs`. The
+  explorer hint (`msg.welcome_hint`, `%{explorer}`/`%{focus}`) names the
+  keymap's keys too, and is left out in a keymap without them (Emacs, Vi),
+  `the_explorer_hint_names_the_keymaps_keys_or_is_left_out`. Left:
   the menu-path fallback for other actions, the repository test and its
   allowlist, the other strings, the spec rule.)
 - [x] **T995 — A merge-base ratchet on code smells.** (Done:

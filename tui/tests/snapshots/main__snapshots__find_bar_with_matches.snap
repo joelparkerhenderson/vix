@@ -5,7 +5,7 @@ expression: screen
  Vix  File  Edit  View  Go  Run  AI  DB  JJ  Git  IM  Org  Project  OC  Tools  Help                                                                                                                                      
   Explorer ───────────╮  main.r╭  Find ────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮       ╭  Messages ─────────────
  src                  │─────────│❯ Find main                                                                                                                                             │───────│ Welcome to Vix. Press C
- Cargo.toml           │    1  fn│Match 4 of 4)   Smart (Alt S)   Word (Alt W)   Regex (Alt R)   Replace   In: Buffer                                                                     │      ┃│ Ctrl B toggles the file
+ Cargo.toml           │    1  fn│Match 4 of 4)   Smart (Alt S)   Word (Alt W)   Regex (Alt R)   Replace   In: Buffer                                                                     │      ┃│ Ctrl+B toggles the file
  README.md            │    2  │ ╰────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯      ││
                        │    3  │   println!("{main_result}");                                                                                                                                    ││
                        │    4  }                                                                                                                                                                 ││

@@ -5,7 +5,7 @@ expression: screen
  Vix  File  Edit  View  Go  Run  AI  DB  JJ  Git  IM  Org  Project  OC  Tools  Help                                                                                                                                      
   Explorer ───────────╮  main.rs                                                                                                                                                                ╭  Messages ─────────────
  src                  │──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────│ Welcome to Vix. Press C
- Cargo.toml           │    1  struct Point {                                                                                                                                                    ●│ Ctrl B toggles the file
+ Cargo.toml           │    1  struct Point {                                                                                                                                                    ●│ Ctrl+B toggles the file
  README.md            │    2  │   x: i32,                                                                                                                                                       ││
                        │    3  │   y: i32,                                                                                                                                                       ││
                        │    4  }                                                                                                                                                                 ││
