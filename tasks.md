@@ -12763,7 +12763,11 @@ the maintainer.
   which the pipe is closed. Hunspell's `-D`: 64 KiB of stderr, in the new
   `crates/vix-spellcheck/src/probe.rs` (out of the long `lib.rs`). The AI
   key command and `secret-tool`, the database helpers and Matrix's
-  `secret-tool`: 64 KiB. Left: the rest of the list.)
+  `secret-tool`: 64 KiB. A line in the bottom dock: 64 KiB, decoded
+  lossily (`shell::for_each_line`), which also fixed a stall: the old
+  reader stopped at the first non-UTF-8 byte and left the command blocked
+  on a full pipe, `a_command_with_non_utf8_output_still_finishes`. Left: the
+  rest of the list.)
 
 ## Run OMZ — lessons from Org Mode Zero (2026-12-11)
 
